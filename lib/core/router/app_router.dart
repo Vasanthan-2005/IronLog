@@ -20,6 +20,7 @@ import 'package:ironlog/features/routines/routine_builder_screen.dart';
 import 'package:ironlog/features/routines/routine_detail_screen.dart';
 import 'package:ironlog/features/routines/workouts_routines_screen.dart';
 import 'package:ironlog/features/settings/settings_backup_screen.dart';
+import 'package:ironlog/features/statistics/advanced_statistics_screens.dart';
 import 'package:ironlog/features/statistics/statistics_screen.dart';
 import 'package:ironlog/features/utilities/utilities_screens.dart';
 import 'package:ironlog/features/workouts/active_workout_screen.dart';
@@ -175,6 +176,26 @@ GoRouter createIronLogRouter({String initialLocation = '/splash'}) {
         path: '/settings/backup',
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, _) => const BackupScreen(),
+      ),
+      GoRoute(
+        path: '/statistics/sets-per-muscle',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const SetCountMuscleScreen(),
+      ),
+      GoRoute(
+        path: '/statistics/muscle-chart',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const MuscleDistributionChartScreen(),
+      ),
+      GoRoute(
+        path: '/statistics/muscle-body',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const MuscleDistributionBodyScreen(),
+      ),
+      GoRoute(
+        path: '/statistics/main-exercises',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const MainExercisesScreen(),
       ),
     ],
   );

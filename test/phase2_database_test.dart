@@ -16,7 +16,7 @@ import 'package:path/path.dart' as p;
 void main() {
   group('Phase 2 Database & Repository Integrity', () {
     test(
-      'creates all 21 tables and seeds 156 original exercises across 12 groups',
+      'creates all 21 tables and seeds 230 original exercises across 12 groups',
       () async {
         final db = AppDatabase.forTesting(NativeDatabase.memory());
         addTearDown(db.close);
@@ -26,8 +26,24 @@ void main() {
         expect(muscles.length, 12);
 
         final exercises = await db.select(db.exercises).get();
-        expect(exercises.length, greaterThanOrEqualTo(150));
+        expect(exercises.length, greaterThanOrEqualTo(230));
         expect(exercises.length, ExerciseSeedCatalog.exercises.length);
+        final names = exercises.map((e) => e.name).toSet();
+        expect(
+          names,
+          containsAll([
+            'Dumbbell Row',
+            'Bent Over Row (Dumbbell)',
+            'Shrug (Dumbbell)',
+            'Floor Press (Dumbbell)',
+            'Upright Row (Dumbbell)',
+            'Triceps Pushdown',
+            'Bicep Curl (Dumbbell)',
+            'Lateral Raise (Dumbbell)',
+            'Chin Up',
+            'Warm Up',
+          ]),
+        );
 
         final tableRows = await db
             .customSelect(

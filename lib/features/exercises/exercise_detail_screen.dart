@@ -16,18 +16,67 @@ final exerciseDetailProvider =
       return ref.watch(exerciseRepositoryProvider).getExerciseDetail(id);
     });
 
-class ExerciseDetailScreen extends ConsumerWidget {
+enum _ExerciseChartMetric {
+  heaviestWeight('Heaviest Weight'),
+  oneRepMax('One Rep Max'),
+  bestSetVolume('Best Set Volume'),
+  sessionVolume('Session Volume'),
+  totalReps('Total Reps'),
+  mostRepsSet('Most Reps (Set)'),
+  sessionReps('Session Reps'),
+  longestDuration('Longest Duration'),
+  totalDuration('Total Duration'),
+  greatestDistance('Greatest Distance');
+
+  const _ExerciseChartMetric(this.label);
+  final String label;
+}
+
+class ExerciseDetailScreen extends ConsumerStatefulWidget {
   const ExerciseDetailScreen({super.key, required this.exerciseId});
 
   final String exerciseId;
 
-  Future<void> _addNoteDialog(BuildContext context, WidgetRef ref) async {
+  @override
+  ConsumerState<ExerciseDetailScreen> createState() =>
+      _ExerciseDetailScreenState();
+}
+
+class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
+  _ExerciseChartMetric? _selectedMetric;
+  TimeFilterRange _chartRange = TimeFilterRange.oneYear;
+
+  List<_ExerciseChartMetric> _metricsForType(ExerciseType type) {
+    return switch (type) {
+      ExerciseType.weightedReps => const [
+        _ExerciseChartMetric.heaviestWeight,
+        _ExerciseChartMetric.oneRepMax,
+        _ExerciseChartMetric.bestSetVolume,
+        _ExerciseChartMetric.sessionVolume,
+        _ExerciseChartMetric.totalReps,
+      ],
+      ExerciseType.bodyweightReps || ExerciseType.assistedBodyweight => const [
+        _ExerciseChartMetric.mostRepsSet,
+        _ExerciseChartMetric.sessionReps,
+      ],
+      ExerciseType.duration => const [
+        _ExerciseChartMetric.longestDuration,
+        _ExerciseChartMetric.totalDuration,
+      ],
+      ExerciseType.distance || ExerciseType.cardio => const [
+        _ExerciseChartMetric.greatestDistance,
+        _ExerciseChartMetric.totalDuration,
+      ],
+    };
+  }
+
+  Future<void> _addNoteDialog(BuildContext context) async {
     final controller = TextEditingController();
     var pinned = false;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
+        builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Add Exercise Note'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -43,7 +92,7 @@ class ExerciseDetailScreen extends ConsumerWidget {
                 contentPadding: EdgeInsets.zero,
                 value: pinned,
                 title: const Text('Pin note'),
-                onChanged: (v) => setState(() => pinned = v ?? false),
+                onChanged: (v) => setDialogState(() => pinned = v ?? false),
               ),
             ],
           ),
@@ -64,18 +113,41 @@ class ExerciseDetailScreen extends ConsumerWidget {
       await ref
           .read(exerciseRepositoryProvider)
           .addExerciseNote(
-            exerciseId: exerciseId,
+            exerciseId: widget.exerciseId,
             note: controller.text.trim(),
             isPinned: pinned,
           );
-      ref.invalidate(exerciseDetailProvider(exerciseId));
+      ref.invalidate(exerciseDetailProvider(widget.exerciseId));
     }
     controller.dispose();
   }
 
+  void _showLoggingGuide(ExerciseEntity ex) {
+    final guidance = switch (ex.equipment) {
+      EquipmentType.dumbbell => 'For unilateral dumbbell movements (like Dumbbell Row), log the weight of a single dumbbell you hold per hand. For bilateral presses/curls, log the weight of one dumbbell or total load consistently.',
+      EquipmentType.barbell || EquipmentType.ezBar || EquipmentType.trapBar => 'Include the weight of the barbell itself (typically 20 kg / 45 lb) plus all loaded plates on both sides.',
+      EquipmentType.bodyweight => 'Log completed repetitions cleanly (or add any extra belt/vest load if weighted).',
+      _ => 'Log the selected stack or plate resistance consistently across sessions for accurate 1RM and volume trends.',
+    };
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('How to log ${ex.equipment.label.toLowerCase()} exercises'),
+        content: Text(guidance),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final detailAsync = ref.watch(exerciseDetailProvider(exerciseId));
+  Widget build(BuildContext context) {
+    final detailAsync = ref.watch(exerciseDetailProvider(widget.exerciseId));
     final settings = ref.watch(userSettingsProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
     final distanceUnit = settings?.distanceUnit ?? DistanceUnit.km;
@@ -87,11 +159,17 @@ class ExerciseDetailScreen extends ConsumerWidget {
         appBar: AppBar(),
         body: AppErrorView(
           message: e.toString(),
-          onRetry: () => ref.invalidate(exerciseDetailProvider(exerciseId)),
+          onRetry: () =>
+              ref.invalidate(exerciseDetailProvider(widget.exerciseId)),
         ),
       ),
       data: (detail) {
         final ex = detail.exercise;
+        final availableMetrics = _metricsForType(ex.exerciseType);
+        final activeMetric = availableMetrics.contains(_selectedMetric)
+            ? _selectedMetric!
+            : availableMetrics.first;
+
         return DefaultTabController(
           length: 3,
           child: Scaffold(
@@ -108,7 +186,7 @@ class ExerciseDetailScreen extends ConsumerWidget {
                     await ref
                         .read(exerciseRepositoryProvider)
                         .toggleFavorite(ex.id);
-                    ref.invalidate(exerciseDetailProvider(exerciseId));
+                    ref.invalidate(exerciseDetailProvider(widget.exerciseId));
                   },
                 ),
                 if (ex.isCustom)
@@ -117,29 +195,29 @@ class ExerciseDetailScreen extends ConsumerWidget {
                     icon: const Icon(Icons.edit_outlined),
                     onPressed: () async {
                       await context.push('/exercises/${ex.id}/edit');
-                      ref.invalidate(exerciseDetailProvider(exerciseId));
+                      ref.invalidate(exerciseDetailProvider(widget.exerciseId));
                     },
                   ),
               ],
               bottom: const TabBar(
                 tabs: [
-                  Tab(text: 'Overview'),
-                  Tab(text: 'Charts'),
+                  Tab(text: 'Summary'),
                   Tab(text: 'History'),
+                  Tab(text: 'How to'),
                 ],
               ),
             ),
             body: TabBarView(
               children: [
-                _buildOverviewTab(
+                _buildSummaryTab(
                   context,
-                  ref,
                   detail,
+                  availableMetrics,
+                  activeMetric,
                   weightUnit,
                   distanceUnit,
                   theme,
                 ),
-                _buildChartsTab(context, detail, weightUnit, theme),
                 _buildHistoryTab(
                   context,
                   detail,
@@ -147,6 +225,7 @@ class ExerciseDetailScreen extends ConsumerWidget {
                   distanceUnit,
                   theme,
                 ),
+                _buildHowToTab(context, detail, theme),
               ],
             ),
           ),
@@ -155,15 +234,145 @@ class ExerciseDetailScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildOverviewTab(
+  Widget _buildSummaryTab(
     BuildContext context,
-    WidgetRef ref,
     ExerciseDetailEntity detail,
+    List<_ExerciseChartMetric> availableMetrics,
+    _ExerciseChartMetric activeMetric,
     WeightUnit weightUnit,
     DistanceUnit distanceUnit,
     ThemeData theme,
   ) {
     final ex = detail.exercise;
+    final now = DateTime.now();
+    final cutoffMs = _chartRange.days == null
+        ? null
+        : now
+              .subtract(Duration(days: _chartRange.days!))
+              .toUtc()
+              .millisecondsSinceEpoch;
+
+    final filteredEntries = detail.history
+        .where((h) => cutoffMs == null || h.performedAtMs >= cutoffMs)
+        .toList()
+        .reversed
+        .toList();
+
+    final points = <({DateTime date, double value, String formatted})>[];
+    for (final entry in filteredEntries) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(
+        entry.performedAtMs,
+        isUtc: true,
+      ).toLocal();
+      final workingSets = entry.sets
+          .where((s) => s.setType != SetType.warmup)
+          .toList();
+      final sourceSets = workingSets.isNotEmpty ? workingSets : entry.sets;
+
+      double? val;
+      String formatted = '—';
+
+      switch (activeMetric) {
+        case _ExerciseChartMetric.heaviestWeight:
+          final maxG = sourceSets
+              .map((s) => s.weightGrams ?? 0)
+              .fold<int>(0, (a, b) => a > b ? a : b);
+          if (maxG > 0) {
+            val = UnitConverter.gramsToWeight(maxG, weightUnit);
+            formatted = UnitConverter.formatWeight(maxG, weightUnit);
+          }
+        case _ExerciseChartMetric.oneRepMax:
+          var best1Rm = 0;
+          for (final s in sourceSets) {
+            final est = UnitConverter.calculateEstimated1RmGrams(
+              exerciseType: ex.exerciseType,
+              weightGrams: s.weightGrams,
+              reps: s.reps,
+            );
+            if (est != null && est > best1Rm) best1Rm = est;
+          }
+          if (best1Rm > 0) {
+            val = UnitConverter.gramsToWeight(best1Rm, weightUnit);
+            formatted = UnitConverter.formatWeight(best1Rm, weightUnit);
+          }
+        case _ExerciseChartMetric.bestSetVolume:
+          var bestVol = 0;
+          for (final s in sourceSets) {
+            final sv = UnitConverter.calculateSetVolumeGramReps(
+              exerciseType: ex.exerciseType,
+              weightGrams: s.weightGrams,
+              reps: s.reps,
+            );
+            if (sv > bestVol) bestVol = sv;
+          }
+          if (bestVol > 0) {
+            val = UnitConverter.gramsToWeight(bestVol, weightUnit);
+            formatted = UnitConverter.formatWeight(bestVol, weightUnit);
+          }
+        case _ExerciseChartMetric.sessionVolume:
+          if (entry.totalVolumeGramReps > 0) {
+            val = UnitConverter.gramsToWeight(
+              entry.totalVolumeGramReps,
+              weightUnit,
+            );
+            formatted = UnitConverter.formatWeight(
+              entry.totalVolumeGramReps,
+              weightUnit,
+            );
+          }
+        case _ExerciseChartMetric.totalReps:
+        case _ExerciseChartMetric.sessionReps:
+          final totalR = sourceSets.fold<int>(
+            0,
+            (sum, s) => sum + (s.reps ?? 0),
+          );
+          if (totalR > 0) {
+            val = totalR.toDouble();
+            formatted = '$totalR reps';
+          }
+        case _ExerciseChartMetric.mostRepsSet:
+          final maxR = sourceSets
+              .map((s) => s.reps ?? 0)
+              .fold<int>(0, (a, b) => a > b ? a : b);
+          if (maxR > 0) {
+            val = maxR.toDouble();
+            formatted = '$maxR reps';
+          }
+        case _ExerciseChartMetric.longestDuration:
+          final maxD = sourceSets
+              .map((s) => s.durationSeconds ?? 0)
+              .fold<int>(0, (a, b) => a > b ? a : b);
+          if (maxD > 0) {
+            val = maxD.toDouble();
+            formatted = UnitConverter.formatDuration(maxD);
+          }
+        case _ExerciseChartMetric.totalDuration:
+          final totD = sourceSets.fold<int>(
+            0,
+            (sum, s) => sum + (s.durationSeconds ?? 0),
+          );
+          if (totD > 0) {
+            val = totD.toDouble();
+            formatted = UnitConverter.formatDuration(totD);
+          }
+        case _ExerciseChartMetric.greatestDistance:
+          final maxDist = sourceSets
+              .map((s) => s.distanceMm ?? 0)
+              .fold<int>(0, (a, b) => a > b ? a : b);
+          if (maxDist > 0) {
+            val = UnitConverter.mmToDistance(maxDist, distanceUnit);
+            formatted = UnitConverter.formatDistance(maxDist, distanceUnit);
+          }
+      }
+
+      if (val != null) {
+        points.add((date: dt, value: val, formatted: formatted));
+      }
+    }
+
+    final latestPoint = points.isNotEmpty ? points.last : null;
+    final secondaryText = detail.secondaryMuscles.map((m) => m.name).join(', ');
+
     final bestSetLabel =
         detail.bestSetWeightGrams != null && detail.bestSetReps != null
         ? '${UnitConverter.formatWeight(detail.bestSetWeightGrams!, weightUnit)} × ${detail.bestSetReps}'
@@ -176,51 +385,216 @@ class ExerciseDetailScreen extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
-        AppCard(
-          child: Row(
-            children: [
-              ExerciseIllustration(
-                equipment: ex.equipment,
-                exerciseType: ex.exerciseType,
-                muscleSlug: ex.primaryMuscleSlug,
-                size: 64,
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(ex.name, style: theme.textTheme.titleLarge),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xxs,
-                      children: [
-                        AppChip(label: ex.equipment.label),
-                        AppChip(label: ex.exerciseType.label),
-                        if (ex.primaryMuscleName != null)
-                          AppChip(label: ex.primaryMuscleName!, selected: true),
-                      ],
+        ExerciseDemoCard(
+          exerciseName: ex.name,
+          equipment: ex.equipment,
+          exerciseType: ex.exerciseType,
+          primaryMuscleSlug: ex.primaryMuscleSlug ?? 'chest',
+          secondaryMuscleSlugs: detail.secondaryMuscles
+              .map((m) => m.slug)
+              .toList(),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Text(ex.name, style: theme.textTheme.headlineSmall),
+        const SizedBox(height: 4),
+        Text(
+          'Primary: ${ex.primaryMuscleName ?? ''}',
+          style: theme.textTheme.bodySmall,
+        ),
+        if (secondaryText.isNotEmpty)
+          Text('Secondary: $secondaryText', style: theme.textTheme.bodySmall),
+        const SizedBox(height: AppSpacing.xs),
+        InkWell(
+          onTap: () => _showLoggingGuide(ex),
+          borderRadius: BorderRadius.circular(AppRadius.xs),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.lightbulb_outline,
+                  size: 16,
+                  color: theme.colorScheme.secondary,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'How to log ${ex.equipment.label.toLowerCase()} exercises',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.secondary,
                     ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+
+        // Headline metric + timeframe dropdown
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: RichText(
+                text: TextSpan(
+                  children: [
+                    TextSpan(
+                      text: latestPoint?.formatted ?? 'No data',
+                      style: AppTypography.metric(context, size: 20),
+                    ),
+                    if (latestPoint != null)
+                      TextSpan(
+                        text: '  ${DateFormat.MMMd().format(latestPoint.date)}',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
                   ],
                 ),
               ),
-            ],
+            ),
+            PopupMenuButton<TimeFilterRange>(
+              initialValue: _chartRange,
+              onSelected: (r) => setState(() => _chartRange = r),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: TimeFilterRange.ninetyDays,
+                  child: Text('Last 3 months'),
+                ),
+                PopupMenuItem(
+                  value: TimeFilterRange.oneYear,
+                  child: Text('Year'),
+                ),
+                PopupMenuItem(
+                  value: TimeFilterRange.allTime,
+                  child: Text('All time'),
+                ),
+              ],
+              child: Row(
+                children: [
+                  Text(
+                    _chartRange == TimeFilterRange.oneYear
+                        ? 'Year'
+                        : _chartRange.label,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                  Icon(
+                    Icons.keyboard_arrow_down,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+
+        // Interactive Line Chart
+        AppCard(
+          padding: const EdgeInsets.fromLTRB(12, 16, 16, 12),
+          child: points.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                  child: Center(
+                    child: Text(
+                      'Log completed sets for ${ex.name} to plot ${activeMetric.label}.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                )
+              : SizedBox(
+                  height: 190,
+                  child: LineChart(
+                    LineChartData(
+                      gridData: const FlGridData(
+                        show: true,
+                        drawVerticalLine: false,
+                      ),
+                      borderData: FlBorderData(show: false),
+                      titlesData: FlTitlesData(
+                        topTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
+                        rightTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
+                        bottomTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: 22,
+                            getTitlesWidget: (x, _) {
+                              final idx = x.toInt();
+                              if (idx < 0 || idx >= points.length) {
+                                return const SizedBox.shrink();
+                              }
+                              if (points.length > 5 &&
+                                  idx != 0 &&
+                                  idx != points.length - 1 &&
+                                  idx != points.length ~/ 2) {
+                                return const SizedBox.shrink();
+                              }
+                              return Text(
+                                DateFormat.MMMd().format(points[idx].date),
+                                style: theme.textTheme.labelSmall,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      lineBarsData: [
+                        LineChartBarData(
+                          spots: points
+                              .asMap()
+                              .entries
+                              .map(
+                                (e) => FlSpot(e.key.toDouble(), e.value.value),
+                              )
+                              .toList(),
+                          isCurved: false,
+                          color: theme.colorScheme.primary,
+                          barWidth: 2.5,
+                          dotData: const FlDotData(show: true),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+
+        // Horizontal Metric Selector Pills (Hevy style)
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: availableMetrics.length,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.xs),
+            itemBuilder: (_, idx) {
+              final m = availableMetrics[idx];
+              return AppChip(
+                label: m.label,
+                selected: m == activeMetric,
+                onTap: () => setState(() => _selectedMetric = m),
+              );
+            },
           ),
         ),
-        if (detail.secondaryMuscles.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.xs,
-            children: [
-              Text('Secondary:', style: theme.textTheme.labelMedium),
-              ...detail.secondaryMuscles.map(
-                (m) => Text(m.name, style: theme.textTheme.bodySmall),
-              ),
-            ],
-          ),
-        ],
-        const SizedBox(height: AppSpacing.md),
+
+        const SizedBox(height: AppSpacing.lg),
+        Row(
+          children: [
+            const Icon(Icons.emoji_events, color: AppColors.gold, size: 20),
+            const SizedBox(width: AppSpacing.xs),
+            Text('Personal Records', style: theme.textTheme.titleMedium),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,
@@ -229,9 +603,17 @@ class ExerciseDetailScreen extends ConsumerWidget {
           crossAxisSpacing: AppSpacing.xs,
           childAspectRatio: 1.75,
           children: [
-            _StatBox(label: 'Workouts', value: '${detail.totalWorkouts}'),
             _StatBox(
-              label: 'Est. 1RM',
+              label: 'Heaviest Weight',
+              value: detail.heaviestWeightGrams != null
+                  ? UnitConverter.formatWeight(
+                      detail.heaviestWeightGrams!,
+                      weightUnit,
+                    )
+                  : '—',
+            ),
+            _StatBox(
+              label: 'Estimated 1RM',
               value: detail.bestEstimated1RmGrams != null
                   ? UnitConverter.formatWeight(
                       detail.bestEstimated1RmGrams!,
@@ -246,162 +628,6 @@ class ExerciseDetailScreen extends ConsumerWidget {
                   '${UnitConverter.gramsToWeight(detail.totalVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
             ),
           ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        if (ex.description.isNotEmpty || ex.instructions.isNotEmpty) ...[
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Instructions', style: theme.textTheme.titleMedium),
-                if (ex.description.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(ex.description, style: theme.textTheme.bodyMedium),
-                ],
-                if (ex.instructions.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(ex.instructions, style: theme.textTheme.bodySmall),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-        ],
-        AppSectionHeader(
-          title: 'Pinned & Personal Notes',
-          actionLabel: 'Add Note',
-          onAction: () => _addNoteDialog(context, ref),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        if (detail.notes.isEmpty)
-          AppCard(
-            child: Text(
-              'Save bench heights, grip cues, or pain-free range reminders here.',
-              style: theme.textTheme.bodySmall,
-            ),
-          )
-        else
-          ...detail.notes.map((n) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-              child: AppCard(
-                borderColor: n.isPinned ? AppColors.gold : null,
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: Icon(
-                        n.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
-                        color: n.isPinned ? AppColors.gold : null,
-                      ),
-                      onPressed: () async {
-                        await ref
-                            .read(exerciseRepositoryProvider)
-                            .togglePinExerciseNote(n.id);
-                        ref.invalidate(exerciseDetailProvider(exerciseId));
-                      },
-                    ),
-                    Expanded(
-                      child: Text(n.note, style: theme.textTheme.bodyMedium),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () async {
-                        await ref
-                            .read(exerciseRepositoryProvider)
-                            .deleteExerciseNote(n.id);
-                        ref.invalidate(exerciseDetailProvider(exerciseId));
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-        if (ex.isCustom) ...[
-          const SizedBox(height: AppSpacing.lg),
-          AppButton(
-            label: ex.isArchived ? 'Restore Exercise' : 'Archive Exercise',
-            variant: AppButtonVariant.secondary,
-            onPressed: () async {
-              final repo = ref.read(exerciseRepositoryProvider);
-              if (ex.isArchived) {
-                await repo.unarchiveExercise(ex.id);
-              } else {
-                await repo.archiveExercise(ex.id);
-              }
-              if (context.mounted) Navigator.of(context).pop();
-            },
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildChartsTab(
-    BuildContext context,
-    ExerciseDetailEntity detail,
-    WeightUnit weightUnit,
-    ThemeData theme,
-  ) {
-    final chron = detail.history.reversed.toList();
-    if (chron.isEmpty) {
-      return const AppEmptyState(
-        icon: Icons.show_chart,
-        title: 'No Performance Data Yet',
-        message: 'Log this exercise in a completed workout to see progression curves.',
-      );
-    }
-
-    final spots = <FlSpot>[];
-    for (var i = 0; i < chron.length; i++) {
-      final entry = chron[i];
-      final maxWeight = entry.sets
-          .map((s) => s.weightGrams ?? 0)
-          .fold<int>(0, (a, b) => a > b ? a : b);
-      final val = UnitConverter.gramsToWeight(maxWeight, weightUnit);
-      spots.add(FlSpot(i.toDouble(), val));
-    }
-
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      children: [
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Top Weight Progression (${weightUnit.label})',
-                style: theme.textTheme.titleMedium,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              SizedBox(
-                height: 220,
-                child: LineChart(
-                  LineChartData(
-                    gridData: const FlGridData(show: true),
-                    titlesData: const FlTitlesData(
-                      topTitles: AxisTitles(
-                        sideTitles: SideTitles(showTitles: false),
-                      ),
-                      rightTitles: AxisTitles(
-                        sideTitles: SideTitles(showTitles: false),
-                      ),
-                    ),
-                    borderData: FlBorderData(show: false),
-                    lineBarsData: [
-                      LineChartBarData(
-                        spots: spots,
-                        isCurved: true,
-                        color: AppColors.ember,
-                        barWidth: 3,
-                        dotData: const FlDotData(show: true),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ],
     );
@@ -490,6 +716,121 @@ class ExerciseDetailScreen extends ConsumerWidget {
       },
     );
   }
+
+  Widget _buildHowToTab(
+    BuildContext context,
+    ExerciseDetailEntity detail,
+    ThemeData theme,
+  ) {
+    final ex = detail.exercise;
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      children: [
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Form & Execution', style: theme.textTheme.titleMedium),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                ex.description.isNotEmpty
+                    ? ex.description
+                    : 'Controlled compound or isolation movement.',
+                style: theme.textTheme.bodyMedium,
+              ),
+              if (ex.instructions.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(ex.instructions, style: theme.textTheme.bodySmall),
+              ],
+              const SizedBox(height: AppSpacing.md),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  AppChip(label: ex.equipment.label),
+                  AppChip(label: ex.exerciseType.label),
+                  if (ex.primaryMuscleName != null)
+                    AppChip(label: ex.primaryMuscleName!, selected: true),
+                  ...detail.secondaryMuscles.map((m) => AppChip(label: m.name)),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppSectionHeader(
+          title: 'Pinned & Personal Notes',
+          actionLabel: 'Add Note',
+          onAction: () => _addNoteDialog(context),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        if (detail.notes.isEmpty)
+          AppCard(
+            child: Text(
+              'Save bench heights, grip cues, or setup reminders here.',
+              style: theme.textTheme.bodySmall,
+            ),
+          )
+        else
+          ...detail.notes.map((n) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+              child: AppCard(
+                borderColor: n.isPinned ? AppColors.gold : null,
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: Icon(
+                        n.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                        color: n.isPinned ? AppColors.gold : null,
+                      ),
+                      onPressed: () async {
+                        await ref
+                            .read(exerciseRepositoryProvider)
+                            .togglePinExerciseNote(n.id);
+                        ref.invalidate(
+                          exerciseDetailProvider(widget.exerciseId),
+                        );
+                      },
+                    ),
+                    Expanded(
+                      child: Text(n.note, style: theme.textTheme.bodyMedium),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        await ref
+                            .read(exerciseRepositoryProvider)
+                            .deleteExerciseNote(n.id);
+                        ref.invalidate(
+                          exerciseDetailProvider(widget.exerciseId),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        if (ex.isCustom) ...[
+          const SizedBox(height: AppSpacing.lg),
+          AppButton(
+            label: ex.isArchived ? 'Restore Exercise' : 'Archive Exercise',
+            variant: AppButtonVariant.secondary,
+            onPressed: () async {
+              final repo = ref.read(exerciseRepositoryProvider);
+              if (ex.isArchived) {
+                await repo.unarchiveExercise(ex.id);
+              } else {
+                await repo.archiveExercise(ex.id);
+              }
+              if (context.mounted) Navigator.of(context).pop();
+            },
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 class _StatBox extends StatelessWidget {
@@ -506,13 +847,18 @@ class _StatBox extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           const SizedBox(height: 2),
           Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: AppTypography.metric(context, size: 16),
+            style: AppTypography.metric(context, size: 15),
           ),
         ],
       ),

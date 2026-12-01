@@ -1,7 +1,7 @@
 # IRONLOG Database Schema
 
 - **Engine**: SQLite via `drift` (`2.35.4`) + `drift_flutter` (`0.3.1`)
-- **Schema Version**: `2` (with `onUpgrade` migration from v1 to v2)
+- **Schema Version**: `3` (with `onUpgrade` migration from v1→v2 schema changes and v2→v3 additive seed integrity upgrade)
 - **Foreign Keys**: Enforced via `PRAGMA foreign_keys = ON` in `beforeOpen`
 - **Keys & Timestamps**: UUID `TEXT PRIMARY KEY`, UTC epoch milliseconds `INTEGER`
 

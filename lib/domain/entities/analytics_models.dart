@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
 
 @immutable
 class AnalyticsTimePoint {
@@ -18,12 +19,14 @@ class MuscleDistributionEntry {
   const MuscleDistributionEntry({
     required this.muscleId,
     required this.muscleName,
+    this.muscleSlug = '',
     required this.setCount,
     required this.volumeGramReps,
   });
 
   final String muscleId;
   final String muscleName;
+  final String muscleSlug;
   final int setCount;
   final int volumeGramReps;
 }
@@ -33,6 +36,9 @@ class TopExerciseStat {
   const TopExerciseStat({
     required this.exerciseId,
     required this.exerciseName,
+    this.equipment = EquipmentType.other,
+    this.exerciseType = ExerciseType.weightedReps,
+    this.muscleSlug = '',
     required this.workoutCount,
     required this.setCount,
     required this.totalVolumeGramReps,
@@ -40,6 +46,9 @@ class TopExerciseStat {
 
   final String exerciseId;
   final String exerciseName;
+  final EquipmentType equipment;
+  final ExerciseType exerciseType;
+  final String muscleSlug;
   final int workoutCount;
   final int setCount;
   final int totalVolumeGramReps;

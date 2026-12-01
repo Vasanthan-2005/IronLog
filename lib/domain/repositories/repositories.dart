@@ -1,3 +1,4 @@
+import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/measurement_models.dart';
@@ -71,6 +72,10 @@ abstract interface class RoutineRepository {
     required String name,
     required String notes,
     required List<RoutineExerciseEntity> exercises,
+  });
+  Future<RoutineFolderEntity> createSplitProgram({
+    required String folderName,
+    required List<SplitDayTemplate> days,
   });
 }
 

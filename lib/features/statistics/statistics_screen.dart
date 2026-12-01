@@ -1,6 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
@@ -49,7 +50,6 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
     final settings = ref.watch(userSettingsProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
     final weekStartDay = settings?.weekStartDay ?? 1;
-    // Watch active workout & measurements to auto-refresh on completion or weight log.
     ref.watch(activeWorkoutProvider);
     final measurements =
         ref.watch(bodyMeasurementsProvider).asData?.value ?? const [];
@@ -97,9 +97,111 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                     .reversed
                     .toList();
 
+                final maxMuscleSets = stats.muscleDistribution.isEmpty
+                    ? 1
+                    : stats.muscleDistribution
+                          .map((e) => e.setCount)
+                          .reduce((a, b) => a > b ? a : b);
+                final bodyHeat = {
+                  for (final m in stats.muscleDistribution)
+                    if (m.muscleSlug.isNotEmpty)
+                      m.muscleSlug: (m.setCount / maxMuscleSets).clamp(
+                        0.15,
+                        1.0,
+                      ),
+                };
+
                 return ListView(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   children: [
+                    // Anatomical Body Heat Map matching Screenshot 2.1
+                    AppCard(
+                      child: Column(
+                        children: [
+                          AnatomicalBodyMap(
+                            muscleIntensity: bodyHeat,
+                            height: 185,
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            stats.muscleDistribution.isEmpty
+                                ? 'Complete workouts to light up your muscle distribution map'
+                                : 'Muscle workload heat map (${_range.label})',
+                            style: theme.textTheme.bodySmall,
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+
+                    // Advanced Statistics Navigation Card matching Screenshot 2.1
+                    const AppSectionHeader(title: 'Advanced statistics'),
+                    const SizedBox(height: AppSpacing.xs),
+                    AppCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          ListTile(
+                            leading: Icon(
+                              Icons.insights,
+                              color: theme.colorScheme.primary,
+                            ),
+                            title: const Text('Set count per muscle group'),
+                            subtitle: const Text(
+                              'Number of sets logged for each muscle group.',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () =>
+                                context.push('/statistics/sets-per-muscle'),
+                          ),
+                          const Divider(),
+                          ListTile(
+                            leading: Icon(
+                              Icons.pie_chart_outline,
+                              color: theme.colorScheme.primary,
+                            ),
+                            title: const Text('Muscle distribution (Chart)'),
+                            subtitle: const Text(
+                              'Compare your current and previous muscle distributions.',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () =>
+                                context.push('/statistics/muscle-chart'),
+                          ),
+                          const Divider(),
+                          ListTile(
+                            leading: Icon(
+                              Icons.accessibility_new,
+                              color: theme.colorScheme.primary,
+                            ),
+                            title: const Text('Muscle distribution (Body)'),
+                            subtitle: const Text(
+                              'Weekly heat map of muscles worked.',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () =>
+                                context.push('/statistics/muscle-body'),
+                          ),
+                          const Divider(),
+                          ListTile(
+                            leading: Icon(
+                              Icons.fitness_center,
+                              color: theme.colorScheme.primary,
+                            ),
+                            title: const Text('Main exercises'),
+                            subtitle: const Text(
+                              'List of exercises you do most often.',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () =>
+                                context.push('/statistics/main-exercises'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+
                     SizedBox(
                       height: 40,
                       child: ListView(
@@ -236,46 +338,6 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                                   ],
                                 ),
                               )
-                              .toList(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    _ChartCard(
-                      title: 'Sets Per Muscle Group',
-                      isEmpty: stats.muscleDistribution.isEmpty,
-                      emptyText: 'No muscle distribution data in this period.',
-                      chart: PieChart(
-                        PieChartData(
-                          sectionsSpace: 2,
-                          centerSpaceRadius: 36,
-                          sections: stats.muscleDistribution
-                              .take(6)
-                              .toList()
-                              .asMap()
-                              .entries
-                              .map((entry) {
-                                final colors = [
-                                  AppColors.ember,
-                                  AppColors.cyan,
-                                  AppColors.gold,
-                                  AppColors.success,
-                                  const Color(0xFFA78BFA),
-                                  const Color(0xFFF472B6),
-                                ];
-                                return PieChartSectionData(
-                                  value: entry.value.setCount.toDouble(),
-                                  title:
-                                      '${entry.value.muscleName}\n${entry.value.setCount}',
-                                  radius: 62,
-                                  color: colors[entry.key % colors.length],
-                                  titleStyle: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                );
-                              })
                               .toList(),
                         ),
                       ),
@@ -420,6 +482,8 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                         (ex) => Padding(
                           padding: const EdgeInsets.only(bottom: AppSpacing.xs),
                           child: AppCard(
+                            onTap: () =>
+                                context.push('/exercises/${ex.exerciseId}'),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [

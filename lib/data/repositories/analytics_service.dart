@@ -148,6 +148,7 @@ class AnalyticsService {
       SELECT
         mg.id AS muscle_id,
         mg.name AS muscle_name,
+        mg.slug AS muscle_slug,
         COUNT(ws.id) AS set_count,
         COALESCE(SUM(CASE WHEN we.exercise_type_snapshot = 'weighted_reps'
           THEN COALESCE(ws.weight_grams, 0) * COALESCE(ws.reps, 0) ELSE 0 END), 0) AS vol
@@ -156,7 +157,7 @@ class AnalyticsService {
       INNER JOIN workout_sets ws ON ws.workout_exercise_id = we.id AND ws.is_completed = 1
       INNER JOIN muscle_groups mg ON mg.id = we.primary_muscle_id_snapshot
       WHERE $rangeWhereSql
-      GROUP BY mg.id, mg.name
+      GROUP BY mg.id, mg.name, mg.slug
       ORDER BY set_count DESC, vol DESC;
       ''', variables: rangeVars).get();
 
@@ -165,17 +166,21 @@ class AnalyticsService {
           (r) => MuscleDistributionEntry(
             muscleId: r.read<String>('muscle_id'),
             muscleName: r.read<String>('muscle_name'),
+            muscleSlug: r.read<String>('muscle_slug'),
             setCount: r.read<int>('set_count'),
             volumeGramReps: r.read<int>('vol'),
           ),
         )
         .toList();
 
-    // Top exercises.
+    // Top exercises (for Main Exercises breakdown & reports).
     final topExRows = await _db.customSelect('''
       SELECT
         we.exercise_id,
         we.exercise_name_snapshot,
+        we.equipment_snapshot,
+        we.exercise_type_snapshot,
+        COALESCE(mg.slug, '') AS muscle_slug,
         COUNT(DISTINCT w.id) AS wk_count,
         COUNT(ws.id) AS set_count,
         COALESCE(SUM(CASE WHEN we.exercise_type_snapshot = 'weighted_reps'
@@ -183,10 +188,11 @@ class AnalyticsService {
       FROM workouts w
       INNER JOIN workout_exercises we ON we.workout_id = w.id
       INNER JOIN workout_sets ws ON ws.workout_exercise_id = we.id AND ws.is_completed = 1
+      LEFT JOIN muscle_groups mg ON mg.id = we.primary_muscle_id_snapshot
       WHERE $rangeWhereSql
-      GROUP BY we.exercise_id, we.exercise_name_snapshot
+      GROUP BY we.exercise_id, we.exercise_name_snapshot, we.equipment_snapshot, we.exercise_type_snapshot, mg.slug
       ORDER BY wk_count DESC, vol DESC
-      LIMIT 10;
+      LIMIT 50;
       ''', variables: rangeVars).get();
 
     final topExercises = topExRows
@@ -194,6 +200,13 @@ class AnalyticsService {
           (r) => TopExerciseStat(
             exerciseId: r.read<String>('exercise_id'),
             exerciseName: r.read<String>('exercise_name_snapshot'),
+            equipment: EquipmentType.fromDb(
+              r.read<String>('equipment_snapshot'),
+            ),
+            exerciseType: ExerciseType.fromDb(
+              r.read<String>('exercise_type_snapshot'),
+            ),
+            muscleSlug: r.read<String>('muscle_slug'),
             workoutCount: r.read<int>('wk_count'),
             setCount: r.read<int>('set_count'),
             totalVolumeGramReps: r.read<int>('vol'),
