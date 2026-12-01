@@ -152,9 +152,7 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
         widget.borderRadius ??
         BorderRadius.circular(widget.compact ? 12.0 : AppRadius.md);
 
-    final stageBg = isDark
-        ? scheme.surfaceContainerLow
-        : const Color(0xFFF8FAFC);
+    const stageBg = Colors.white;
 
     final content = _buildStageBody(isDark, scheme);
 
@@ -182,6 +180,10 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
               right: 8,
               child: IconButton.filledTonal(
                 tooltip: _playing ? 'Pause animation' : 'Play animation',
+                style: IconButton.styleFrom(
+                  backgroundColor: const Color(0xFFE2E8F0),
+                  foregroundColor: const Color(0xFF1E293B),
+                ),
                 onPressed: _togglePlayback,
                 icon: Icon(_playing ? Icons.pause : Icons.play_arrow, size: 18),
               ),
@@ -304,8 +306,9 @@ class _MuscleLegendPill extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: theme.colorScheme.surface.withValues(alpha: 0.78),
+          color: const Color(0xCCF8FAFC),
           borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -319,7 +322,12 @@ class _MuscleLegendPill extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            Text('Primary', style: theme.textTheme.labelSmall),
+            Text(
+              'Primary',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: const Color(0xFF1E293B),
+              ),
+            ),
             if (hasSecondary) ...[
               const SizedBox(width: 8),
               Container(
@@ -331,7 +339,12 @@ class _MuscleLegendPill extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              Text('Secondary', style: theme.textTheme.labelSmall),
+              Text(
+                'Secondary',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: const Color(0xFF1E293B),
+                ),
+              ),
             ],
           ],
         ),

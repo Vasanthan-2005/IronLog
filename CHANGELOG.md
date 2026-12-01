@@ -2,6 +2,19 @@
 
 All notable changes to IRONLOG will be documented in this file.
 
+## [1.3.0] - 2026-12-01
+
+### Added
+- **Custom Exercise Image Upload**: Added Gallery & Camera image upload and management in `CustomExerciseFormScreen`, stored in app-documents media storage and linked through `ExerciseMedia` (`ExerciseRepositoryImpl.createCustomExercise` & `updateCustomExercise`).
+- **Universal Long-Press Exercise Showcase**: Long-pressing exercises anywhere (including Picker mode and Recent chips) opens `ExerciseDetailScreen` featuring an inline **Recommended Target** sets/reps/rest card (`TrainingCalculators.recommendExercisePrescription`) and exercise description.
+- **Short-Tabs Exercise Reordering**: Long-pressing any exercise header in `ActiveWorkoutScreen` activates a collapsed short-tabs `ReorderableListView` (`onReorderItem`) backed by transactional `WorkoutRepository.reorderWorkoutExercises`.
+- **Settings Rest Timer Control & Untick Cancellation**: Added Drift schema v4 `user_settings.rest_timer_enabled` + **Rest Timer Between Sets** Settings switch, and ensured unticking a completed set automatically removes the active rest timer.
+- **Live & Post-Session Encouragement**: Added real-time overload/volume milestone detection with haptic vibration (`WorkoutFeedbackService.triggerMilestoneHaptic`) and a minimal `AnimatedSwitcher` banner during workouts, plus `Session Highlights` volume/milestone comparisons on `WorkoutSummaryScreen`.
+- **3D-Shaded White-Studio Anatomy**: Redesigned `AnatomicalRigPainter` and `ExerciseAnimation` onto a pure white studio stage with 3D-shaded musculature, charcoal shorts, brushed aluminum racks, and 3/4 isometric bench press, pull-up/chin-up (crossed calves), and dumbbell row perspectives.
+
+### Removed
+- Removed unused `ExerciseDemoCard` compatibility wrapper from `anatomy_heatmap.dart`.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added

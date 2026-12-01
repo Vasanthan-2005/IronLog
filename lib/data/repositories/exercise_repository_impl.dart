@@ -40,6 +40,11 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         _db.muscleGroups,
         _db.muscleGroups.id.equalsExp(_db.exercises.primaryMuscleId),
       ),
+      leftOuterJoin(
+        _db.exerciseMedia,
+        _db.exerciseMedia.exerciseId.equalsExp(_db.exercises.id) &
+            _db.exerciseMedia.sortOrder.equals(0),
+      ),
     ]);
 
     if (!filter.includeArchived) {
@@ -77,6 +82,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       return rows.map((row) {
         final ex = row.readTable(_db.exercises);
         final mg = row.readTable(_db.muscleGroups);
+        final media = row.readTableOrNull(_db.exerciseMedia);
         return ExerciseEntity(
           id: ex.id,
           name: ex.name,
@@ -93,6 +99,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           archivedAtMs: ex.archivedAtMs,
           primaryMuscleName: mg.name,
           primaryMuscleSlug: mg.slug,
+          mediaAssetPath: media?.assetPath,
         );
       }).toList();
     });
@@ -345,6 +352,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         primaryMuscleName: primaryMg.name,
         primaryMuscleSlug: primaryMg.slug,
         secondaryMuscleIds: secondaryMuscles.map((m) => m.id).toList(),
+        mediaAssetPath: mediaRow?.assetPath,
       ),
       secondaryMuscles: secondaryMuscles,
       notes: notes,
@@ -372,6 +380,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     required String instructions,
     int defaultIncrementGrams = 2500,
     String? initialNote,
+    String? imagePath,
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
@@ -400,6 +409,11 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
 
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final cleanImg = imagePath?.trim();
+    final hasImg = cleanImg != null && cleanImg.isNotEmpty;
+    final storedAsset = hasImg
+        ? cleanImg
+        : ExerciseAnimationRegistry.rigUriForExercise(id);
 
     await _db.transaction(() async {
       await _db
@@ -452,9 +466,9 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
             ExerciseMediaCompanion.insert(
               id: 'media-$id',
               exerciseId: id,
-              mediaType: 'anatomical_rig',
-              assetPath: ExerciseAnimationRegistry.rigUriForExercise(id),
-              caption: Value('$trimmed animated form guide'),
+              mediaType: hasImg ? 'custom_image' : 'anatomical_rig',
+              assetPath: storedAsset,
+              caption: Value('$trimmed visual demonstration'),
               sortOrder: const Value(0),
             ),
           );
@@ -493,6 +507,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       secondaryMuscleIds: secondaryMuscleIds
           .where((s) => s != primaryMuscleId)
           .toList(),
+      mediaAssetPath: storedAsset,
     );
   }
 
@@ -507,6 +522,8 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     required ExerciseType exerciseType,
     required String instructions,
     int defaultIncrementGrams = 2500,
+    String? imagePath,
+    bool clearImage = false,
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
@@ -575,7 +592,44 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
               );
         }
       }
+
+      if (clearImage) {
+        await _db
+            .into(_db.exerciseMedia)
+            .insertOnConflictUpdate(
+              ExerciseMediaCompanion.insert(
+                id: 'media-$exerciseId',
+                exerciseId: exerciseId,
+                mediaType: 'anatomical_rig',
+                assetPath: ExerciseAnimationRegistry.rigUriForExercise(
+                  exerciseId,
+                ),
+                caption: Value('$trimmed form guide'),
+                sortOrder: const Value(0),
+              ),
+            );
+      } else if (imagePath != null && imagePath.trim().isNotEmpty) {
+        await _db
+            .into(_db.exerciseMedia)
+            .insertOnConflictUpdate(
+              ExerciseMediaCompanion.insert(
+                id: 'media-$exerciseId',
+                exerciseId: exerciseId,
+                mediaType: 'custom_image',
+                assetPath: imagePath.trim(),
+                caption: Value('$trimmed visual demonstration'),
+                sortOrder: const Value(0),
+              ),
+            );
+      }
     });
+
+    final mediaRow =
+        await (_db.select(_db.exerciseMedia)
+              ..where((t) => t.exerciseId.equals(exerciseId))
+              ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])
+              ..limit(1))
+            .getSingleOrNull();
 
     return ExerciseEntity(
       id: exerciseId,
@@ -596,6 +650,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       secondaryMuscleIds: secondaryMuscleIds
           .where((s) => s != primaryMuscleId)
           .toList(),
+      mediaAssetPath: mediaRow?.assetPath,
     );
   }
 

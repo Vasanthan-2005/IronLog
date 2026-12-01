@@ -64,6 +64,7 @@ class UserSettingsEntity {
     this.hapticFeedback = true,
     this.prNotifications = true,
     this.includeWarmupsInPr = false,
+    this.restTimerEnabled = true,
     required this.updatedAtMs,
   });
 
@@ -84,6 +85,7 @@ class UserSettingsEntity {
   final bool hapticFeedback;
   final bool prNotifications;
   final bool includeWarmupsInPr;
+  final bool restTimerEnabled;
   final int updatedAtMs;
 
   UserSettingsEntity copyWith({
@@ -103,6 +105,7 @@ class UserSettingsEntity {
     bool? hapticFeedback,
     bool? prNotifications,
     bool? includeWarmupsInPr,
+    bool? restTimerEnabled,
     int? updatedAtMs,
   }) {
     return UserSettingsEntity(
@@ -124,6 +127,7 @@ class UserSettingsEntity {
       hapticFeedback: hapticFeedback ?? this.hapticFeedback,
       prNotifications: prNotifications ?? this.prNotifications,
       includeWarmupsInPr: includeWarmupsInPr ?? this.includeWarmupsInPr,
+      restTimerEnabled: restTimerEnabled ?? this.restTimerEnabled,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
   }

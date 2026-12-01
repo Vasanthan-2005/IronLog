@@ -191,6 +191,9 @@ class WorkoutDetailScreen extends ConsumerWidget {
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                     child: AppCard(
                       borderColor: ssColor,
+                      onTap: () => context.push('/exercises/${ex.exerciseId}'),
+                      onLongPress: () =>
+                          context.push('/exercises/${ex.exerciseId}'),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

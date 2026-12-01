@@ -183,6 +183,15 @@ class WorkoutFeedbackService {
     } catch (_) {}
   }
 
+  Future<void> triggerMilestoneHaptic(bool enabled) async {
+    if (!enabled) return;
+    try {
+      await HapticFeedback.mediumImpact();
+      await Future<void>.delayed(const Duration(milliseconds: 85));
+      await HapticFeedback.heavyImpact();
+    } catch (_) {}
+  }
+
   Future<void> setKeepScreenAwake(bool keepAwake) async {
     try {
       await WakelockPlus.toggle(enable: keepAwake);

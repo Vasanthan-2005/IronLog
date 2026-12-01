@@ -22,6 +22,7 @@ abstract interface class ExerciseRepository {
     required String instructions,
     int defaultIncrementGrams = 2500,
     String? initialNote,
+    String? imagePath,
   });
   Future<ExerciseEntity> updateCustomExercise({
     required String exerciseId,
@@ -33,6 +34,8 @@ abstract interface class ExerciseRepository {
     required ExerciseType exerciseType,
     required String instructions,
     int defaultIncrementGrams = 2500,
+    String? imagePath,
+    bool clearImage = false,
   });
   Future<void> toggleFavorite(String exerciseId);
   Future<void> archiveExercise(String exerciseId);
@@ -124,6 +127,10 @@ abstract interface class WorkoutRepository {
     required List<String> workoutExerciseIds,
     required String? supersetGroupId,
   });
+  Future<void> reorderWorkoutExercises(
+    String workoutId,
+    List<String> orderedWorkoutExerciseIds,
+  );
 
   Future<WorkoutSetEntity> addSet(String workoutExerciseId);
   Future<WorkoutSetEntity> duplicateSet(String workoutSetId);

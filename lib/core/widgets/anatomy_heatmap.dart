@@ -2,8 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
-import 'package:ironlog/core/widgets/exercise_animation.dart';
-import 'package:ironlog/domain/enums/workout_enums.dart';
 
 /// Original front & back anatomical muscle map rendered via Flutter CustomPainter.
 ///
@@ -221,36 +219,5 @@ class _AnatomyFigurePainter extends CustomPainter {
     return oldDelegate.isFront != isFront ||
         oldDelegate.colors != colors ||
         oldDelegate.outlineColor != outlineColor;
-  }
-}
-
-/// Compatibility wrapper delegating anatomical & movement demonstrations
-/// to the reusable [ExerciseAnimation] component.
-class ExerciseDemoCard extends StatelessWidget {
-  const ExerciseDemoCard({
-    super.key,
-    required this.exerciseName,
-    required this.equipment,
-    required this.exerciseType,
-    required this.primaryMuscleSlug,
-    this.secondaryMuscleSlugs = const [],
-    this.exerciseId,
-  });
-
-  final String exerciseName;
-  final EquipmentType equipment;
-  final ExerciseType exerciseType;
-  final String primaryMuscleSlug;
-  final List<String> secondaryMuscleSlugs;
-  final String? exerciseId;
-
-  @override
-  Widget build(BuildContext context) {
-    return ExerciseAnimation(
-      exerciseId: exerciseId ?? 'custom-$exerciseName',
-      secondaryMuscleSlugs: secondaryMuscleSlugs,
-      height: 224,
-      showMuscleLegend: true,
-    );
   }
 }

@@ -136,6 +136,19 @@ class SettingsScreen extends ConsumerWidget {
                 AppCard(
                   child: Column(
                     children: [
+                      SwitchListTile(
+                        title: const Text('Rest Timer Between Sets'),
+                        subtitle: const Text(
+                          'Automatically start countdown when a set is marked done',
+                        ),
+                        value: s.restTimerEnabled,
+                        onChanged: (v) => _update(
+                          ref,
+                          s,
+                          (x) => x.copyWith(restTimerEnabled: v),
+                        ),
+                      ),
+                      const Divider(),
                       ListTile(
                         title: const Text('Default Rest Timer'),
                         subtitle: Text('${s.defaultRestSeconds} seconds'),

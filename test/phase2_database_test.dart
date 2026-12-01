@@ -9,6 +9,7 @@ import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
 import 'package:ironlog/data/repositories/routine_repository_impl.dart';
 import 'package:ironlog/data/repositories/workout_repository_impl.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
+import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:path/path.dart' as p;
@@ -200,6 +201,10 @@ void main() {
           cols.any((r) => r.read<String>('name') == 'include_warmups_in_pr'),
           isTrue,
         );
+        expect(
+          cols.any((r) => r.read<String>('name') == 'rest_timer_enabled'),
+          isTrue,
+        );
         final wCols = await opener
             .customSelect('PRAGMA table_info(workouts);')
             .get();
@@ -269,5 +274,42 @@ void main() {
       expect(historical.exercises.first.sets.first.weightGrams, 80000);
       expect(historical.exercises.first.sets.first.reps, 8);
     });
+
+    test(
+      'custom exercise persists uploaded image path into ExerciseMedia',
+      () async {
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(db.close);
+
+        final exRepo = ExerciseRepositoryImpl(db);
+        final tempDir = await Directory.systemTemp.createTemp('ironlog_img_');
+        addTearDown(() => tempDir.delete(recursive: true));
+        final fakePhoto = File(p.join(tempDir.path, 'custom_demo.png'));
+        await fakePhoto.writeAsBytes([137, 80, 78, 71, 13, 10, 26, 10]);
+
+        final created = await exRepo.createCustomExercise(
+          name: 'Landmine Chest Press',
+          description: 'Angled barbell pressing pattern',
+          equipment: EquipmentType.barbell,
+          primaryMuscleId: ExerciseSeedCatalog.mgChest,
+          secondaryMuscleIds: const [],
+          exerciseType: ExerciseType.weightedReps,
+          instructions:
+              'Angled barbell pressing pattern from anchored landmine.',
+          imagePath: fakePhoto.path,
+        );
+
+        expect(created.mediaAssetPath, fakePhoto.path);
+        final detail = await exRepo.getExerciseDetail(created.id);
+        expect(detail.mediaAssetPath, fakePhoto.path);
+        final streamList = await exRepo
+            .watchExercises(const ExerciseFilter())
+            .first;
+        expect(
+          streamList.firstWhere((e) => e.id == created.id).mediaAssetPath,
+          fakePhoto.path,
+        );
+      },
+    );
   });
 }

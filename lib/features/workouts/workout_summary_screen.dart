@@ -56,6 +56,55 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
       widget.summary.totalVolumeGramReps,
       weightUnit,
     ).round();
+    final prevVolGrams = widget.summary.previousSessionVolumeGramReps;
+    final bestPriorGrams = widget.summary.bestPriorVolumeGramReps;
+
+    final praises = <String>[];
+    if (widget.summary.totalSessionsCompleted == 1) {
+      praises.add(
+        'First session complete — great start to building your habit!',
+      );
+    } else if (widget.summary.totalSessionsCompleted == 5 ||
+        widget.summary.totalSessionsCompleted == 10 ||
+        widget.summary.totalSessionsCompleted % 25 == 0) {
+      praises.add(
+        'Session #${widget.summary.totalSessionsCompleted} milestone unlocked! Your consistency stands out.',
+      );
+    } else {
+      praises.add(
+        'Session #${widget.summary.totalSessionsCompleted} finished — strong work showing up today!',
+      );
+    }
+
+    if (widget.summary.totalVolumeGramReps > 0 &&
+        bestPriorGrams != null &&
+        bestPriorGrams > 0 &&
+        widget.summary.totalVolumeGramReps > bestPriorGrams) {
+      final delta = UnitConverter.gramsToWeight(
+        widget.summary.totalVolumeGramReps - bestPriorGrams,
+        weightUnit,
+      ).round();
+      praises.add(
+        'New All-Time Session Volume Best! +$delta ${weightUnit.label} above your previous record.',
+      );
+    } else if (widget.summary.totalVolumeGramReps > 0 &&
+        prevVolGrams != null &&
+        prevVolGrams > 0 &&
+        widget.summary.totalVolumeGramReps > prevVolGrams) {
+      final delta = UnitConverter.gramsToWeight(
+        widget.summary.totalVolumeGramReps - prevVolGrams,
+        weightUnit,
+      ).round();
+      praises.add(
+        '+$delta ${weightUnit.label} more volume than your last workout!',
+      );
+    }
+
+    if (widget.summary.newRecords.isNotEmpty) {
+      praises.add(
+        'Crushed ${widget.summary.newRecords.length} new Personal Record(s)!',
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('Workout Complete')),
@@ -69,6 +118,39 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
               widget.summary.workout.name,
               textAlign: TextAlign.center,
               style: theme.textTheme.headlineMedium,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            AppCard(
+              borderColor: AppColors.success.withValues(alpha: 0.45),
+              backgroundColor: AppColors.successSoft.withValues(alpha: 0.35),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.auto_awesome,
+                        color: AppColors.success,
+                        size: 20,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Text(
+                        'Session Highlights',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: AppColors.success,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  ...praises.map(
+                    (msg) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text('• $msg', style: theme.textTheme.bodyMedium),
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: AppSpacing.lg),
             Row(

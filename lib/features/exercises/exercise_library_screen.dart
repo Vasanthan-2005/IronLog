@@ -6,6 +6,8 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/exercises/custom_exercise_form_screen.dart';
+import 'package:ironlog/features/exercises/exercise_detail_screen.dart';
 
 class ExerciseFilterNotifier extends Notifier<ExerciseFilter> {
   @override
@@ -220,7 +222,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
           IconButton(
             tooltip: 'Create Custom Exercise',
             icon: const Icon(Icons.add),
-            onPressed: () => context.push('/exercises/create'),
+            onPressed: () => _openCreateCustomExercise(context),
           ),
         ],
       ),
@@ -314,7 +316,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                           _searchController.clear();
                           notifier.clear();
                         } else {
-                          context.push('/exercises/create');
+                          _openCreateCustomExercise(context);
                         }
                       },
                     );
@@ -365,10 +367,14 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                       const SizedBox(width: AppSpacing.xs),
                                   itemBuilder: (ctx, i) {
                                     final rx = recent[i];
-                                    return ActionChip(
-                                      label: Text(rx.name),
-                                      onPressed: () =>
-                                          _handleTapExercise(context, rx),
+                                    return GestureDetector(
+                                      onLongPress: () =>
+                                          _openExerciseShowcase(context, rx),
+                                      child: ActionChip(
+                                        label: Text(rx.name),
+                                        onPressed: () =>
+                                            _handleTapExercise(context, rx),
+                                      ),
                                     );
                                   },
                                 ),
@@ -411,6 +417,8 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                     ? theme.colorScheme.primary
                                     : null,
                                 onTap: () => _handleTapExercise(context, ex),
+                                onLongPress: () =>
+                                    _openExerciseShowcase(context, ex),
                                 child: Row(
                                   children: [
                                     ExerciseIllustration(
@@ -418,6 +426,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                       exerciseType: ex.exerciseType,
                                       muscleSlug: ex.primaryMuscleSlug,
                                       exerciseId: ex.id,
+                                      assetPath: ex.mediaAssetPath,
                                       size: 44,
                                     ),
                                     const SizedBox(width: AppSpacing.sm),
@@ -498,5 +507,29 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
       return;
     }
     context.push('/exercises/${ex.id}');
+  }
+
+  void _openExerciseShowcase(BuildContext context, ExerciseEntity ex) {
+    if (widget.pickerMode) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ExerciseDetailScreen(exerciseId: ex.id),
+        ),
+      );
+      return;
+    }
+    context.push('/exercises/${ex.id}');
+  }
+
+  void _openCreateCustomExercise(BuildContext context) {
+    if (widget.pickerMode) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const CustomExerciseFormScreen(),
+        ),
+      );
+      return;
+    }
+    context.push('/exercises/create');
   }
 }

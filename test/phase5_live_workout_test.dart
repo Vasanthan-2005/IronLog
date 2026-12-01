@@ -87,15 +87,16 @@ void main() {
 
       // Complete warm-up set of ex1 (inside superset with ex2) -> should suggest scrolling to ex2 and NOT start rest timer.
       var detail = await repo.getWorkoutDetail(started.workout.id);
-      final scrollTarget = await coordinator.toggleSetCompletion(
+      final toggleResult = await coordinator.toggleSetCompletion(
         detail: detail,
         exercise: detail.exercises[0],
         set: detail.exercises[0].sets[0],
         smartSupersetScrolling: true,
         hapticEnabled: false,
+        restTimerEnabled: true,
         defaultRestSeconds: 90,
       );
-      expect(scrollTarget, we2.id);
+      expect(toggleResult.scrollToExerciseId, we2.id);
 
       detail = await repo.getWorkoutDetail(started.workout.id);
       expect(detail.workout.activeTimerDurationSeconds, isNull);
@@ -107,6 +108,7 @@ void main() {
         set: detail.exercises[2].sets[0],
         smartSupersetScrolling: true,
         hapticEnabled: false,
+        restTimerEnabled: true,
         defaultRestSeconds: 90,
       );
       detail = await repo.getWorkoutDetail(started.workout.id);
@@ -119,6 +121,7 @@ void main() {
         set: detail.exercises[2].sets[1],
         smartSupersetScrolling: true,
         hapticEnabled: false,
+        restTimerEnabled: true,
         defaultRestSeconds: 90,
       );
       detail = await repo.getWorkoutDetail(started.workout.id);
@@ -162,6 +165,171 @@ void main() {
       expect(activeAfterFinish, isNull);
 
       await db.close();
+    });
+
+    test('unticking a completed set clears active rest timer and honors restTimerEnabled=false', () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final repo = WorkoutRepositoryImpl(db, prRepo);
+      final coordinator = WorkoutInteractionCoordinator(
+        workoutRepository: repo,
+        feedbackService: WorkoutFeedbackService(),
+      );
+
+      final started = await repo.startEmptyWorkout(name: 'Timer Control Test');
+      final benchId = ExerciseSeedCatalog.exercises[0].id;
+      final we = await repo.addExerciseToWorkout(
+        workoutId: started.workout.id,
+        exerciseId: benchId,
+      );
+      await repo.updateSet(
+        we.sets.first.copyWith(weightGrams: () => 50000, reps: () => 10),
+      );
+
+      // 1. With restTimerEnabled = false, ticking a set does NOT start a rest timer.
+      var detail = await repo.getWorkoutDetail(started.workout.id);
+      await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises.first,
+        set: detail.exercises.first.sets.first,
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        restTimerEnabled: false,
+        defaultRestSeconds: 90,
+      );
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      expect(detail.exercises.first.sets.first.isCompleted, isTrue);
+      expect(detail.workout.activeTimerDurationSeconds, isNull);
+
+      // Untick set cleanly.
+      await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises.first,
+        set: detail.exercises.first.sets.first,
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        restTimerEnabled: false,
+        defaultRestSeconds: 90,
+      );
+
+      // 2. With restTimerEnabled = true, ticking starts timer and unticking removes it.
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises.first,
+        set: detail.exercises.first.sets.first,
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        restTimerEnabled: true,
+        defaultRestSeconds: 90,
+      );
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      expect(detail.workout.activeTimerDurationSeconds, 90);
+      expect(detail.workout.activeTimerStartedAtMs, isNotNull);
+
+      await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises.first,
+        set: detail.exercises.first.sets.first,
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        restTimerEnabled: true,
+        defaultRestSeconds: 90,
+      );
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      expect(detail.exercises.first.sets.first.isCompleted, isFalse);
+      expect(detail.workout.activeTimerDurationSeconds, isNull);
+      expect(detail.workout.activeTimerStartedAtMs, isNull);
+    });
+
+    test('detects live overload encouragement, compares session volume, and persists exercise reorder', () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final repo = WorkoutRepositoryImpl(db, prRepo);
+      final coordinator = WorkoutInteractionCoordinator(
+        workoutRepository: repo,
+        feedbackService: WorkoutFeedbackService(),
+      );
+
+      final benchId = ExerciseSeedCatalog.exercises[0].id;
+      final rowId = ExerciseSeedCatalog.exercises[16].id;
+      final curlId = ExerciseSeedCatalog.exercises[34].id;
+
+      // Baseline completed session: 1 working set of 60 kg x 8 = 480,000 gram-reps.
+      final session1 = await repo.startEmptyWorkout(name: 'Baseline Push');
+      final s1We = await repo.addExerciseToWorkout(
+        workoutId: session1.workout.id,
+        exerciseId: benchId,
+      );
+      await repo.updateSet(
+        s1We.sets.first.copyWith(
+          weightGrams: () => 60000,
+          reps: () => 8,
+          isCompleted: true,
+          completedAtMs: () => DateTime.now().toUtc().millisecondsSinceEpoch,
+        ),
+      );
+      final summary1 = await repo.finishWorkout(session1.workout.id);
+      expect(summary1.totalSessionsCompleted, 1);
+      expect(summary1.previousSessionVolumeGramReps, isNull);
+
+      // Session 2: beat weight (70 kg x 8) and test exercise reordering.
+      final session2 = await repo.startEmptyWorkout(name: 'Overload Push');
+      final we1 = await repo.addExerciseToWorkout(
+        workoutId: session2.workout.id,
+        exerciseId: benchId,
+      );
+      final we2 = await repo.addExerciseToWorkout(
+        workoutId: session2.workout.id,
+        exerciseId: rowId,
+      );
+      final we3 = await repo.addExerciseToWorkout(
+        workoutId: session2.workout.id,
+        exerciseId: curlId,
+      );
+
+      await repo.updateSet(
+        we1.sets.first.copyWith(weightGrams: () => 70000, reps: () => 8),
+      );
+
+      final detail = await repo.getWorkoutDetail(session2.workout.id);
+      expect(detail.exercises.first.previousBestWeightGrams, 60000);
+      expect(detail.exercises.first.previousCompletedSetCount, 1);
+      expect(detail.exercises.first.previousSessionVolumeGramReps, 480000);
+
+      final overloadResult = await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises.first,
+        set: detail.exercises.first.sets.first,
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        restTimerEnabled: true,
+        defaultRestSeconds: 90,
+      );
+      expect(overloadResult.encouragementMessage, isNotNull);
+
+      // Persist drag-and-drop reorder across workout exercises.
+      await repo.reorderWorkoutExercises(session2.workout.id, [
+        we3.id,
+        we1.id,
+        we2.id,
+      ]);
+      final reordered = await repo.getWorkoutDetail(session2.workout.id);
+      expect(reordered.exercises.map((e) => e.id).toList(), [
+        we3.id,
+        we1.id,
+        we2.id,
+      ]);
+      expect(reordered.exercises.map((e) => e.sortOrder).toList(), [0, 1, 2]);
+
+      final summary2 = await repo.finishWorkout(session2.workout.id);
+      expect(summary2.totalSessionsCompleted, 2);
+      expect(summary2.previousSessionVolumeGramReps, 480000);
+      expect(summary2.totalVolumeGramReps, 560000);
     });
   });
 }

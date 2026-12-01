@@ -1,7 +1,7 @@
 # IRONLOG Database Schema
 
 - **Engine**: SQLite via `drift` (`2.35.4`) + `drift_flutter` (`0.3.1`)
-- **Schema Version**: `3` (with `onUpgrade` migration from v1→v2 schema changes and v2→v3 additive seed integrity upgrade)
+- **Schema Version**: `4` (with `onUpgrade` migration from v1→v2→v3→v4 including `user_settings.rest_timer_enabled` and additive seed integrity upgrades)
 - **Foreign Keys**: Enforced via `PRAGMA foreign_keys = ON` in `beforeOpen`
 - **Keys & Timestamps**: UUID `TEXT PRIMARY KEY`, UTC epoch milliseconds `INTEGER`
 
@@ -10,11 +10,11 @@
 | # | Table | Purpose | Key Constraints / Indexes |
 | --- | --- | --- | --- |
 | 1 | `user_profiles` | Athlete display name, height (mm), target weight (g), weekly goal, onboarding flag | PK `id` |
-| 2 | `user_settings` | Theme, units, week start, rest duration, timer audio/volume, RPE, superset/PR toggles | PK `id` |
+| 2 | `user_settings` | Theme, units, week start, rest duration, rest-timer between-sets toggle (`rest_timer_enabled`), timer audio/volume, RPE, superset/PR toggles | PK `id` |
 | 3 | `muscle_groups` | 12 canonical muscle/modality categories | Unique index `idx_muscle_groups_slug` |
 | 4 | `exercises` | Built-in & custom exercises with type, equipment, increment (g), archive timestamp | Indexes on `name`, `primary_muscle_id`, `equipment`, `exercise_type`; FK `primary_muscle_id` (`restrict`) |
 | 5 | `exercise_muscles` | Primary & secondary muscle links per exercise | Composite PK `(exercise_id, muscle_group_id)`, cascade delete |
-| 6 | `exercise_media` | Original vector badge / form media references | Index on `exercise_id`, cascade delete |
+| 6 | `exercise_media` | Anatomical rig URIs and user-uploaded custom exercise image paths | Index on `exercise_id`, cascade delete |
 | 7 | `exercise_notes` | Personal cues and pinned exercise notes | Index on `exercise_id`, cascade delete |
 | 8 | `routine_folders` | Ordered routine grouping folders | PK `id` |
 | 9 | `routines` | Reusable workout templates with folder reference and stable `sort_order` | Index on `folder_id`; FK `folder_id` (`setNull`) |

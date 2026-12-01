@@ -102,6 +102,9 @@ class WorkoutExerciseEntity {
     this.restSeconds = 90,
     this.notes = '',
     this.sets = const [],
+    this.previousCompletedSetCount = 0,
+    this.previousSessionVolumeGramReps = 0,
+    this.previousBestWeightGrams = 0,
   });
 
   final String id;
@@ -118,6 +121,9 @@ class WorkoutExerciseEntity {
   final int restSeconds;
   final String notes;
   final List<WorkoutSetEntity> sets;
+  final int previousCompletedSetCount;
+  final int previousSessionVolumeGramReps;
+  final int previousBestWeightGrams;
 
   WorkoutExerciseEntity copyWith({
     String? exerciseId,
@@ -132,6 +138,9 @@ class WorkoutExerciseEntity {
     int? restSeconds,
     String? notes,
     List<WorkoutSetEntity>? sets,
+    int? previousCompletedSetCount,
+    int? previousSessionVolumeGramReps,
+    int? previousBestWeightGrams,
   }) {
     return WorkoutExerciseEntity(
       id: id,
@@ -152,6 +161,12 @@ class WorkoutExerciseEntity {
       restSeconds: restSeconds ?? this.restSeconds,
       notes: notes ?? this.notes,
       sets: sets ?? this.sets,
+      previousCompletedSetCount:
+          previousCompletedSetCount ?? this.previousCompletedSetCount,
+      previousSessionVolumeGramReps:
+          previousSessionVolumeGramReps ?? this.previousSessionVolumeGramReps,
+      previousBestWeightGrams:
+          previousBestWeightGrams ?? this.previousBestWeightGrams,
     );
   }
 }
@@ -285,6 +300,9 @@ class WorkoutSummaryResult {
     required this.durationSeconds,
     required this.newRecords,
     this.sourceRoutineId,
+    this.totalSessionsCompleted = 1,
+    this.previousSessionVolumeGramReps,
+    this.bestPriorVolumeGramReps,
   });
 
   final WorkoutEntity workout;
@@ -293,6 +311,9 @@ class WorkoutSummaryResult {
   final int durationSeconds;
   final List<PersonalRecordEntity> newRecords;
   final String? sourceRoutineId;
+  final int totalSessionsCompleted;
+  final int? previousSessionVolumeGramReps;
+  final int? bestPriorVolumeGramReps;
 }
 
 @immutable

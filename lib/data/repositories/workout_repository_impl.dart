@@ -555,6 +555,30 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
   }
 
   @override
+  Future<void> reorderWorkoutExercises(
+    String workoutId,
+    List<String> orderedWorkoutExerciseIds,
+  ) async {
+    await _db.transaction(() async {
+      for (var i = 0; i < orderedWorkoutExerciseIds.length; i++) {
+        await (_db.update(_db.workoutExercises)..where(
+              (t) =>
+                  t.id.equals(orderedWorkoutExerciseIds[i]) &
+                  t.workoutId.equals(workoutId),
+            ))
+            .write(WorkoutExercisesCompanion(sortOrder: Value(i)));
+      }
+      await (_db.update(
+        _db.workouts,
+      )..where((t) => t.id.equals(workoutId))).write(
+        WorkoutsCompanion(
+          updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
+        ),
+      );
+    });
+  }
+
+  @override
   Future<WorkoutSetEntity> addSet(String workoutExerciseId) async {
     final existingSets =
         await (_db.select(_db.workoutSets)
@@ -754,6 +778,34 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       }, now);
 
       final detail = await getWorkoutDetail(workoutId);
+      final priorRows = await _db
+          .customSelect(
+            '''
+        SELECT
+          w.id,
+          COALESCE(SUM(CASE WHEN we.exercise_type_snapshot = 'weighted_reps' AND ws.is_completed = 1
+            THEN COALESCE(ws.weight_grams, 0) * COALESCE(ws.reps, 0) ELSE 0 END), 0) AS vol
+        FROM workouts w
+        LEFT JOIN workout_exercises we ON we.workout_id = w.id
+        LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id AND ws.is_completed = 1
+        WHERE w.status = 'completed' AND w.id != ?
+        GROUP BY w.id
+        ORDER BY w.started_at_ms DESC;
+        ''',
+            variables: [Variable.withString(workoutId)],
+          )
+          .get();
+
+      final totalSessions = priorRows.length + 1;
+      final prevVol = priorRows.isNotEmpty
+          ? priorRows.first.read<int>('vol')
+          : null;
+      final bestPriorVol = priorRows.isEmpty
+          ? null
+          : priorRows
+                .map((r) => r.read<int>('vol'))
+                .reduce((a, b) => a > b ? a : b);
+
       return WorkoutSummaryResult(
         workout: detail.workout,
         completedSetCount: detail.completedSetCount,
@@ -761,6 +813,9 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         durationSeconds: effectiveDuration,
         newRecords: records,
         sourceRoutineId: detail.workout.routineId,
+        totalSessionsCompleted: totalSessions,
+        previousSessionVolumeGramReps: prevVol,
+        bestPriorVolumeGramReps: bestPriorVol,
       );
     });
   }
@@ -955,9 +1010,9 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
 
     for (final we in weRows) {
       final rawSets = setsByWe[we.id] ?? const [];
-      Map<int, PreviousSetData> previousMap = const {};
+      _PreviousExerciseSnapshot prevSnap = const _PreviousExerciseSnapshot();
       if (isActive) {
-        previousMap = await _fetchPreviousSetsForExercise(
+        prevSnap = await _fetchPreviousSetsForExercise(
           exerciseId: we.exerciseId,
           beforeTimestampMs: row.startedAtMs,
           currentWorkoutId: row.id,
@@ -967,6 +1022,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         );
       }
 
+      final previousMap = prevSnap.setsMap;
       final mappedSets = rawSets.map((s) {
         final prev =
             previousMap[s.sortOrder] ??
@@ -1006,6 +1062,9 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
           restSeconds: we.restSeconds,
           notes: we.notes,
           sets: mappedSets,
+          previousCompletedSetCount: prevSnap.completedSetCount,
+          previousSessionVolumeGramReps: prevSnap.totalVolumeGramReps,
+          previousBestWeightGrams: prevSnap.bestWeightGrams,
         ),
       );
     }
@@ -1041,7 +1100,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     );
   }
 
-  Future<Map<int, PreviousSetData>> _fetchPreviousSetsForExercise({
+  Future<_PreviousExerciseSnapshot> _fetchPreviousSetsForExercise({
     required String exerciseId,
     required int beforeTimestampMs,
     required String currentWorkoutId,
@@ -1068,7 +1127,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       LIMIT 1;
       ''', variables: vars).get();
 
-    if (prevWorkoutRows.isEmpty) return const {};
+    if (prevWorkoutRows.isEmpty) return const _PreviousExerciseSnapshot();
     final prevWeId = prevWorkoutRows.first.read<String>('we_id');
 
     final prevSets =
@@ -1082,8 +1141,14 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
             .get();
 
     final result = <int, PreviousSetData>{};
+    var totalVol = 0;
+    var bestWeight = 0;
     for (var i = 0; i < prevSets.length; i++) {
       final s = prevSets[i];
+      if ((s.weightGrams ?? 0) > bestWeight) {
+        bestWeight = s.weightGrams!;
+      }
+      totalVol += (s.weightGrams ?? 0) * (s.reps ?? 0);
       result[i] = PreviousSetData(
         weightGrams: s.weightGrams,
         reps: s.reps,
@@ -1092,7 +1157,12 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         rpeTenths: s.rpeTenths,
       );
     }
-    return result;
+    return _PreviousExerciseSnapshot(
+      setsMap: result,
+      completedSetCount: prevSets.length,
+      totalVolumeGramReps: totalVol,
+      bestWeightGrams: bestWeight,
+    );
   }
 
   @override
@@ -1320,4 +1390,18 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       updatedAtMs: r.read<int>('updated_at_ms'),
     );
   }
+}
+
+class _PreviousExerciseSnapshot {
+  const _PreviousExerciseSnapshot({
+    this.setsMap = const {},
+    this.completedSetCount = 0,
+    this.totalVolumeGramReps = 0,
+    this.bestWeightGrams = 0,
+  });
+
+  final Map<int, PreviousSetData> setsMap;
+  final int completedSetCount;
+  final int totalVolumeGramReps;
+  final int bestWeightGrams;
 }

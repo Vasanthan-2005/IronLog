@@ -2,11 +2,21 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
+import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
 
-/// Encapsulates rest timer transitions, drop-set suppression, and superset routing.
+@immutable
+class SetToggleResult {
+  const SetToggleResult({this.scrollToExerciseId, this.encouragementMessage});
+
+  final String? scrollToExerciseId;
+  final String? encouragementMessage;
+}
+
+/// Encapsulates rest timer transitions, drop-set suppression, superset routing,
+/// and live progressive-overload encouragement detection.
 class WorkoutInteractionCoordinator {
   WorkoutInteractionCoordinator({
     required WorkoutRepository workoutRepository,
@@ -17,15 +27,17 @@ class WorkoutInteractionCoordinator {
   final WorkoutRepository _repo;
   final WorkoutFeedbackService _feedback;
 
-  /// Persists set completion/uncompletion and returns the target [WorkoutExerciseEntity.id]
-  /// to scroll to next if smart superset scrolling applies.
-  Future<String?> toggleSetCompletion({
+  /// Persists set completion/uncompletion, cancels active rest timers on untick,
+  /// checks weight/set/volume breakthroughs, and returns navigation & celebration info.
+  Future<SetToggleResult> toggleSetCompletion({
     required WorkoutDetailEntity detail,
     required WorkoutExerciseEntity exercise,
     required WorkoutSetEntity set,
     required bool smartSupersetScrolling,
     required bool hapticEnabled,
+    required bool restTimerEnabled,
     required int defaultRestSeconds,
+    WeightUnit weightUnit = WeightUnit.kg,
   }) async {
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
     final nextCompleted = !set.isCompleted;
@@ -35,10 +47,24 @@ class WorkoutInteractionCoordinator {
     );
 
     await _repo.updateSet(updated);
-    unawaited(_feedback.triggerLightHaptic(hapticEnabled));
 
+    // Unticking a completed set clears any running rest timer cleanly.
     if (!nextCompleted) {
-      return null;
+      unawaited(_feedback.triggerLightHaptic(hapticEnabled));
+      await skipRestTimer(detail.workout.id);
+      return const SetToggleResult();
+    }
+
+    // Detect live volume / weight / set-count milestone against previous session.
+    final milestone = _detectMilestone(
+      exercise: exercise,
+      completedSet: updated,
+      weightUnit: weightUnit,
+    );
+    if (milestone != null) {
+      unawaited(_feedback.triggerMilestoneHaptic(hapticEnabled));
+    } else {
+      unawaited(_feedback.triggerLightHaptic(hapticEnabled));
     }
 
     // Check drop-set rule: do NOT auto-start rest when current set is a drop set
@@ -48,7 +74,7 @@ class WorkoutInteractionCoordinator {
         setIndex >= 0 &&
         setIndex + 1 < exercise.sets.length &&
         exercise.sets[setIndex + 1].setType == SetType.dropSet) {
-      return null;
+      return SetToggleResult(encouragementMessage: milestone);
     }
 
     // Check superset progression.
@@ -61,10 +87,7 @@ class WorkoutInteractionCoordinator {
 
       final currentIdx = group.indexWhere((e) => e.id == exercise.id);
       if (currentIdx >= 0 && group.length >= 2) {
-        // Determine which set index was just completed (0-based).
         final roundIndex = setIndex >= 0 ? setIndex : 0;
-        // Look for the next exercise in the superset that still has an incomplete set
-        // at or before roundIndex.
         for (var offset = 1; offset < group.length; offset++) {
           final candidate = group[(currentIdx + offset) % group.length];
           final hasPendingInRound =
@@ -72,24 +95,77 @@ class WorkoutInteractionCoordinator {
               candidate.sets[roundIndex].id != set.id &&
               !candidate.sets[roundIndex].isCompleted;
           if (hasPendingInRound) {
-            // Do not start rest timer mid-superset round; scroll to peer instead.
-            return smartSupersetScrolling ? candidate.id : null;
+            return SetToggleResult(
+              scrollToExerciseId: smartSupersetScrolling ? candidate.id : null,
+              encouragementMessage: milestone,
+            );
           }
         }
       }
     }
 
-    // Otherwise start the persisted rest timer.
-    final restDur = exercise.restSeconds > 0
-        ? exercise.restSeconds
-        : defaultRestSeconds;
-    if (restDur > 0) {
-      await startRestTimer(
-        workoutId: detail.workout.id,
-        durationSeconds: restDur,
-        exerciseName: exercise.exerciseName,
-        exerciseId: exercise.id,
+    // Start persisted rest timer only if rest timer between sets is enabled.
+    if (restTimerEnabled) {
+      final restDur = exercise.restSeconds > 0
+          ? exercise.restSeconds
+          : defaultRestSeconds;
+      if (restDur > 0) {
+        await startRestTimer(
+          workoutId: detail.workout.id,
+          durationSeconds: restDur,
+          exerciseName: exercise.exerciseName,
+          exerciseId: exercise.id,
+        );
+      }
+    }
+
+    return SetToggleResult(encouragementMessage: milestone);
+  }
+
+  String? _detectMilestone({
+    required WorkoutExerciseEntity exercise,
+    required WorkoutSetEntity completedSet,
+    required WeightUnit weightUnit,
+  }) {
+    if (completedSet.setType == SetType.warmup) return null;
+
+    var prevRunningVol = 0;
+    var prevCompletedCount = 0;
+    for (final s in exercise.sets) {
+      if (s.id != completedSet.id && s.isCompleted) {
+        prevCompletedCount++;
+        prevRunningVol += (s.weightGrams ?? 0) * (s.reps ?? 0);
+      }
+    }
+
+    final thisSetVol =
+        (completedSet.weightGrams ?? 0) * (completedSet.reps ?? 0);
+    final newRunningVol = prevRunningVol + thisSetVol;
+    final newCompletedCount = prevCompletedCount + 1;
+
+    if (exercise.previousBestWeightGrams > 0 &&
+        (completedSet.weightGrams ?? 0) > exercise.previousBestWeightGrams) {
+      final gain = UnitConverter.formatWeight(
+        completedSet.weightGrams! - exercise.previousBestWeightGrams,
+        weightUnit,
       );
+      return 'Heavier Weight! +$gain over previous best on ${exercise.exerciseName}';
+    }
+
+    if (exercise.previousSessionVolumeGramReps > 0 &&
+        prevRunningVol <= exercise.previousSessionVolumeGramReps &&
+        newRunningVol > exercise.previousSessionVolumeGramReps) {
+      final delta = UnitConverter.formatWeight(
+        newRunningVol - exercise.previousSessionVolumeGramReps,
+        weightUnit,
+      );
+      return 'New Volume High! +$delta total volume on ${exercise.exerciseName}';
+    }
+
+    if (exercise.previousCompletedSetCount > 0 &&
+        prevCompletedCount <= exercise.previousCompletedSetCount &&
+        newCompletedCount > exercise.previousCompletedSetCount) {
+      return 'Extra Set Unlocked! Past last session\'s ${exercise.previousCompletedSetCount} sets on ${exercise.exerciseName}';
     }
 
     return null;
