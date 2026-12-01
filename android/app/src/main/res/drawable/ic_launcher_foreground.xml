@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer forged iron octagon ring -->
+    <path
+        android:fillColor="#181D27"
+        android:strokeColor="#2A3344"
+        android:strokeWidth="2.5"
+        android:pathData="M39,20 L69,20 L88,39 L88,69 L69,88 L39,88 L20,69 L20,39 Z" />
+    <!-- Precision barbell / iron monogram: left weight plate -->
+    <path
+        android:fillColor="#E9EEF7"
+        android:pathData="M28,41 L35,41 A2,2 0 0,1 37,43 L37,65 A2,2 0 0,1 35,67 L28,67 A2,2 0 0,1 26,65 L26,43 A2,2 0 0,1 28,41 Z" />
+    <!-- Inner left sleeve -->
+    <path
+        android:fillColor="#9AA7BE"
+        android:pathData="M38,46 L42,46 L42,62 L38,62 Z" />
+    <!-- Right weight plate -->
+    <path
+        android:fillColor="#E9EEF7"
+        android:pathData="M73,41 L80,41 A2,2 0 0,1 82,43 L82,65 A2,2 0 0,1 80,67 L73,67 A2,2 0 0,1 71,65 L71,43 A2,2 0 0,1 73,41 Z" />
+    <!-- Inner right sleeve -->
+    <path
+        android:fillColor="#9AA7BE"
+        android:pathData="M66,46 L70,46 L70,62 L66,62 Z" />
+    <!-- Center forged shaft + ascending spark accent -->
+    <path
+        android:fillColor="#E9EEF7"
+        android:pathData="M42,51.5 L66,51.5 L66,56.5 L42,56.5 Z" />
+    <!-- Orange-ember progress chevron / PR bolt -->
+    <path
+        android:fillColor="#FF5A2C"
+        android:pathData="M54,31 L62,46 L56,46 L54,42 L52,46 L46,46 Z" />
+    <path
+        android:fillColor="#FF5A2C"
+        android:pathData="M49,62 L59,62 L54,76 Z" />
+</vector>
