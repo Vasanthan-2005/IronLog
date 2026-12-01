@@ -6,18 +6,18 @@
 ## Phases 1 & 2 — Design System, Navigation & Drift Persistence
 - Built full Material 3 dark-first and light themes (`AppTheme`, `AppColors`, `AppTypography`, `AppSpacing`, `AppRadius`, `AppElevation`) and reusable components (`AppButton`, `AppIconButton`, `AppCard`, `AppTextField`, `AppBottomSheet`, `AppDialog`, `AppChip`, `AppSectionHeader`, `AppEmptyState`, `AppLoadingIndicator`, `AppErrorView`, `ExerciseIllustration`).
 - Implemented GoRouter `StatefulShellRoute.indexedStack` across 5 tabs (`Home`, `Workouts`, `History`, `Statistics`, `Profile`) plus modal/detail routes and onboarding (`SplashScreen`, `OnboardingScreen`, `ProfileSetupScreen`).
-- Built all 21 Drift tables in `ironlog_tables.dart`, `AppDatabase` with v1→v2 migrations, `ExerciseSeedCatalog` (12 muscle groups, 156 original exercises), and 7 repository implementations.
+- Built all 21 Drift tables in `ironlog_tables.dart`, `AppDatabase` (schema v3 with v1→v2→v3 migrations and `_ensureSeedIntegrity()`), `ExerciseSeedCatalog` (12 muscle groups, 230 original exercises), `RoutineSplitTemplates` (1–7 day split presets including 5-day PPL+UL and classic body-part split), and 7 repository implementations.
 
 ## Phases 3 & 4 — Exercise Library & Routine Builder
-- Implemented reactive search + multi-filter exercise library, custom exercise form with validation & archiving, and exercise detail tabs (`Overview`, `Charts`, `History`) with pinned notes.
-- Implemented routine folders, drag-and-drop routine builder (`SliverReorderableList` with `onReorderItem`), rep ranges, warm-up presets, duplication, and stable superset/giant-set grouping.
+- Implemented reactive search + multi-filter exercise library, custom exercise form with validation & archiving, and Hevy-inspired `ExerciseDetailScreen` (`Summary`, `History`, `How to` tabs) with original `ExerciseDemoCard` anatomical/pose painter, logging guide dialog, timeframe dropdown, interactive metric selector pills + `fl_chart`, Personal Records grid, and pinned notes.
+- Implemented routine folders, drag-and-drop routine builder (`SliverReorderableList` with `onReorderItem`), rep ranges, warm-up presets, duplication, stable superset/giant-set grouping, and atomic N-day split generation (`RoutineRepository.createSplitProgram`) wired into both `ProfileSetupScreen` and `WorkoutsRoutinesScreen`.
 
 ## Phase 5 — Live Workout Engine
 - Implemented crash-safe SQLite autosave active workout logging (`WorkoutRepositoryImpl` + `ActiveWorkoutScreen`), timestamp-derived stopwatch & rest timer, offline WAV timer chimes (`WorkoutFeedbackService`), drop-set rest suppression, smart superset scrolling, and explicit post-finish routine update confirmation (`WorkoutSummaryScreen`).
 
 ## Phases 6, 7 & 8 — History, PR Engine, Analytics & Body Tracking
 - Implemented workout list & interactive monthly calendar, detail/edit/duplicate/delete flows, and transactional `PersonalRecordRepositoryImpl` recalculation.
-- Implemented SQL-backed `AnalyticsService` powering `fl_chart` line/bar/pie charts, time filters (`7D`..`Custom`), weekly streaks, monthly reports, and yearly reports.
+- Implemented SQL-backed `AnalyticsService` powering `AnatomicalBodyMap` front/back workload heat map, `StatisticsScreen` + 4 dedicated Advanced Statistics routes (`SetCountMuscleScreen`, `MuscleDistributionChartScreen`, `MuscleDistributionBodyScreen`, `MainExercisesScreen`), `fl_chart` charts, time filters (`7D`..`Custom`), weekly streaks, monthly reports, and yearly reports.
 - Implemented partial-entry 16-metric `MeasurementsScreen` and private local `ProgressPhotosScreen` with camera ghost-overlay capture and side-by-side/slider comparison.
 
 ## Phases 9 & 10 — Utilities, Settings & Backup Portability

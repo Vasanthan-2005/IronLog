@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
 
 class WorkoutsRoutinesScreen extends ConsumerWidget {
@@ -119,6 +120,14 @@ class WorkoutsRoutinesScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _showSplitCreatorSheet(BuildContext context) async {
+    await AppBottomSheet.show<void>(
+      context: context,
+      title: 'Create Multi-Day Split',
+      builder: (_) => const _SplitCreatorSheet(),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activeWorkout = ref.watch(activeWorkoutProvider).asData?.value;
@@ -130,6 +139,11 @@ class WorkoutsRoutinesScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Workouts & Routines'),
         actions: [
+          IconButton(
+            tooltip: 'Multi-Day Split',
+            icon: const Icon(Icons.calendar_view_week_outlined),
+            onPressed: () => _showSplitCreatorSheet(context),
+          ),
           IconButton(
             tooltip: 'New Folder',
             icon: const Icon(Icons.create_new_folder_outlined),
@@ -179,6 +193,13 @@ class WorkoutsRoutinesScreen extends ConsumerWidget {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            AppButton(
+              label: 'Enter Multi-Day Split (3–7 Days)',
+              icon: Icons.date_range_outlined,
+              variant: AppButtonVariant.ghost,
+              onPressed: () => _showSplitCreatorSheet(context),
             ),
             const SizedBox(height: AppSpacing.lg),
             routinesAsync.when(
@@ -401,6 +422,223 @@ class _RoutineTile extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SplitCreatorSheet extends ConsumerStatefulWidget {
+  const _SplitCreatorSheet();
+
+  @override
+  ConsumerState<_SplitCreatorSheet> createState() => _SplitCreatorSheetState();
+}
+
+class _SplitCreatorSheetState extends ConsumerState<_SplitCreatorSheet> {
+  late SplitProgramTemplate _selectedTemplate;
+  late TextEditingController _folderController;
+  final List<TextEditingController> _dayControllers = [];
+  int _dayCount = 5;
+  bool _includeDefaultExercises = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedTemplate = RoutineSplitTemplates.forDaysCount(_dayCount);
+    _folderController = TextEditingController(text: _selectedTemplate.title);
+    _syncDayControllers();
+  }
+
+  void _syncDayControllers() {
+    for (final ctrl in _dayControllers) {
+      ctrl.dispose();
+    }
+    _dayControllers.clear();
+    for (var i = 0; i < _dayCount; i++) {
+      final presetName = i < _selectedTemplate.days.length
+          ? _selectedTemplate.days[i].dayName
+          : 'Day ${i + 1}';
+      _dayControllers.add(TextEditingController(text: presetName));
+    }
+  }
+
+  void _applyTemplate(SplitProgramTemplate template) {
+    setState(() {
+      _selectedTemplate = template;
+      _dayCount = template.daysPerWeek;
+      _folderController.text = template.title;
+      _syncDayControllers();
+    });
+  }
+
+  void _applyDayCount(int days) {
+    final template = RoutineSplitTemplates.forDaysCount(days);
+    setState(() {
+      _dayCount = days;
+      _selectedTemplate = template;
+      _folderController.text = template.title;
+      _syncDayControllers();
+    });
+  }
+
+  @override
+  void dispose() {
+    _folderController.dispose();
+    for (final ctrl in _dayControllers) {
+      ctrl.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final folderName = _folderController.text.trim().isEmpty
+        ? '$_dayCount-Day Split'
+        : _folderController.text.trim();
+    setState(() => _saving = true);
+    try {
+      final daysToCreate = List<SplitDayTemplate>.generate(_dayCount, (index) {
+        final base = index < _selectedTemplate.days.length
+            ? _selectedTemplate.days[index]
+            : SplitDayTemplate(
+                dayName: 'Day ${index + 1}',
+                notes: '',
+                exercises: const [],
+              );
+        final enteredName = _dayControllers[index].text.trim();
+        return SplitDayTemplate(
+          dayName: enteredName.isEmpty ? base.dayName : enteredName,
+          notes: base.notes,
+          exercises: _includeDefaultExercises ? base.exercises : const [],
+        );
+      });
+
+      await ref
+          .read(routineRepositoryProvider)
+          .createSplitProgram(folderName: folderName, days: daysToCreate);
+
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Created "$folderName" with ${daysToCreate.length} day routines.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.md,
+              AppSpacing.md,
+              AppSpacing.sm,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Quick Split Presets', style: theme.textTheme.labelLarge),
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: RoutineSplitTemplates.presets.map((preset) {
+                    return AppChip(
+                      label: preset.title,
+                      selected:
+                          _selectedTemplate.id == preset.id &&
+                          _dayCount == preset.daysPerWeek,
+                      onTap: () => _applyTemplate(preset),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Number of Training Days: $_dayCount days',
+                  style: theme.textTheme.labelLarge,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: List.generate(7, (i) {
+                    final days = i + 1;
+                    return AppChip(
+                      label: '$days d',
+                      selected: _dayCount == days,
+                      onTap: () => _applyDayCount(days),
+                    );
+                  }),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AppTextField(
+                  controller: _folderController,
+                  label: 'Program / Folder Name',
+                  prefixIcon: Icons.folder_outlined,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Pre-fill general gym exercises'),
+                  subtitle: Text(
+                    'Populate each day with matching gym movements, sets, and rest times.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  value: _includeDefaultExercises,
+                  onChanged: (v) =>
+                      setState(() => _includeDefaultExercises = v),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'Day Routines to Create ($_dayCount)',
+                  style: theme.textTheme.labelLarge,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                ...List.generate(_dayControllers.length, (i) {
+                  final exerciseCount =
+                      i < _selectedTemplate.days.length &&
+                          _includeDefaultExercises
+                      ? _selectedTemplate.days[i].exercises.length
+                      : 0;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                    child: AppTextField(
+                      controller: _dayControllers[i],
+                      label:
+                          'Day ${i + 1}'
+                          '${exerciseCount > 0 ? ' ($exerciseCount exercises)' : ''}',
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.xs,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          child: AppButton(
+            label: 'Create $_dayCount-Day Split',
+            icon: Icons.check,
+            isLoading: _saving,
+            onPressed: _submit,
+          ),
+        ),
+      ],
     );
   }
 }

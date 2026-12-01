@@ -13,24 +13,24 @@ lib/
 │   ├── services/        # WorkoutFeedbackService (local notifications, WAV audio, wakelock, haptics)
 │   ├── theme/           # AppColors, AppSpacing, AppRadius, AppElevation, AppTypography, AppTheme
 │   ├── utils/           # UnitConverter (grams, mm, bps, tenths, Epley 1RM, volume)
-│   └── widgets/         # AppButton, AppIconButton, AppCard, AppTextField, AppChip, AppBottomSheet, AppDialog, etc.
+│   └── widgets/         # AppButton, AppIconButton, AppCard, AppTextField, AppChip, AppBottomSheet, AppDialog, AnatomicalBodyMap, ExerciseDemoCard
 ├── data/
-│   ├── database/        # AppDatabase (21 Drift tables, v1->v2 migration, PRAGMA foreign_keys = ON)
+│   ├── database/        # AppDatabase (21 Drift tables, v1->v2->v3 migration, PRAGMA foreign_keys = ON)
 │   ├── repositories/    # Drift repository implementations & AnalyticsService
-│   └── seed/            # ExerciseSeedCatalog (12 muscle groups, 156 original exercises, default tags)
+│   └── seed/            # ExerciseSeedCatalog (12 muscle groups, 230 original exercises, tags) & RoutineSplitTemplates (1–7 day splits)
 ├── domain/
 │   ├── entities/        # Immutable domain entities across user, exercise, routine, workout, measurement, analytics
 │   ├── enums/           # ExerciseType, EquipmentType, SetType, WorkoutStatus, PersonalRecordType, units
 │   ├── repositories/    # 7 repository interfaces
 │   └── services/        # TrainingCalculators (plate calculator, warm-up ramp, progressive overload engine)
 └── features/
-    ├── onboarding/      # SplashScreen, OnboardingScreen, ProfileSetupScreen, MainShellScreen
+    ├── onboarding/      # SplashScreen, OnboardingScreen, ProfileSetupScreen (with N-day split setup), MainShellScreen
     ├── home/            # HomeScreen dashboard
-    ├── exercises/       # ExerciseLibraryScreen, ExerciseDetailScreen, CustomExerciseFormScreen
-    ├── routines/        # WorkoutsRoutinesScreen, RoutineDetailScreen, RoutineBuilderScreen
+    ├── exercises/       # ExerciseLibraryScreen, ExerciseDetailScreen (Summary/History/How to), CustomExerciseFormScreen
+    ├── routines/        # WorkoutsRoutinesScreen (with Multi-Day Split sheet), RoutineDetailScreen, RoutineBuilderScreen
     ├── workouts/        # WorkoutInteractionCoordinator, ActiveWorkoutScreen, WorkoutSummaryScreen
     ├── history/         # HistoryScreen (list + calendar), WorkoutDetailScreen, EditCompletedWorkoutScreen
-    ├── statistics/      # StatisticsScreen (fl_chart visualizations, monthly & yearly reports)
+    ├── statistics/      # StatisticsScreen (anatomical heat map + monthly/yearly), SetCountMuscleScreen, MuscleDistributionChartScreen, MuscleDistributionBodyScreen, MainExercisesScreen
     ├── measurements/    # MeasurementsScreen, ProgressPhotosScreen (camera + ghost overlay + comparisons)
     ├── utilities/       # PlateCalculatorScreen, WarmupCalculatorScreen
     ├── profile/         # ProfileScreen hub

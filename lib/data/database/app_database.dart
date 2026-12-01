@@ -41,7 +41,7 @@ class AppDatabase extends _$AppDatabase {
   static const String defaultSettingsId = 'local-user-settings';
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -60,6 +60,9 @@ class AppDatabase extends _$AppDatabase {
       onUpgrade: (Migrator m, int from, int to) async {
         if (from < 2) {
           await _migrateV1ToV2(m);
+        }
+        if (from < 3) {
+          await _ensureSeedIntegrity();
         }
       },
       beforeOpen: (OpeningDetails details) async {
@@ -97,7 +100,7 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
-  /// Idempotent seeding for muscle groups, 156 original exercises, tags, and defaults.
+  /// Idempotent seeding for muscle groups, 230 original exercises, tags, and defaults.
   Future<void> seedInitialData() async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
 
@@ -216,9 +219,9 @@ class AppDatabase extends _$AppDatabase {
     if (tableCheck.isEmpty) return;
 
     final countRow = await customSelect(
-      'SELECT COUNT(*) AS cnt FROM muscle_groups;',
+      'SELECT COUNT(*) AS cnt FROM exercises WHERE is_custom = 0;',
     ).getSingle();
-    if (countRow.read<int>('cnt') == 0) {
+    if (countRow.read<int>('cnt') < ExerciseSeedCatalog.exercises.length) {
       await seedInitialData();
     }
   }

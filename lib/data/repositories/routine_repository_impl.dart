@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -560,5 +561,111 @@ class RoutineRepositoryImpl implements RoutineRepository {
         }
       }
     });
+  }
+
+  @override
+  Future<RoutineFolderEntity> createSplitProgram({
+    required String folderName,
+    required List<SplitDayTemplate> days,
+  }) async {
+    final trimmedFolder = folderName.trim();
+    if (trimmedFolder.isEmpty) {
+      throw const ValidationFailure('Program folder name cannot be empty.');
+    }
+    if (days.isEmpty) {
+      throw const ValidationFailure('At least one routine day is required.');
+    }
+
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final folderId = _uuid.v4();
+
+    final existingFolders = await _db.select(_db.routineFolders).get();
+    final nextFolderSort = existingFolders.isEmpty
+        ? 0
+        : existingFolders
+                  .map((f) => f.sortOrder)
+                  .reduce((a, b) => a > b ? a : b) +
+              1;
+
+    final existingRoutines = await _db.select(_db.routines).get();
+    var nextRoutineSort = existingRoutines.isEmpty
+        ? 0
+        : existingRoutines
+                  .map((r) => r.sortOrder)
+                  .reduce((a, b) => a > b ? a : b) +
+              1;
+
+    await _db.transaction(() async {
+      await _db
+          .into(_db.routineFolders)
+          .insert(
+            RoutineFoldersCompanion.insert(
+              id: folderId,
+              name: trimmedFolder,
+              sortOrder: nextFolderSort,
+              createdAtMs: now,
+              updatedAtMs: now,
+            ),
+          );
+
+      for (final day in days) {
+        final routineId = _uuid.v4();
+        await _db
+            .into(_db.routines)
+            .insert(
+              RoutinesCompanion.insert(
+                id: routineId,
+                folderId: Value(folderId),
+                name: day.dayName,
+                notes: Value(day.notes),
+                sortOrder: nextRoutineSort++,
+                createdAtMs: now,
+                updatedAtMs: now,
+              ),
+            );
+
+        for (var exIdx = 0; exIdx < day.exercises.length; exIdx++) {
+          final ex = day.exercises[exIdx];
+          final reId = _uuid.v4();
+          await _db
+              .into(_db.routineExercises)
+              .insert(
+                RoutineExercisesCompanion.insert(
+                  id: reId,
+                  routineId: routineId,
+                  exerciseId: ex.exerciseId,
+                  sortOrder: exIdx,
+                  restSeconds: Value(ex.restSeconds),
+                ),
+              );
+
+          for (var sIdx = 0; sIdx < ex.sets.length; sIdx++) {
+            final s = ex.sets[sIdx];
+            await _db
+                .into(_db.routineSets)
+                .insert(
+                  RoutineSetsCompanion.insert(
+                    id: _uuid.v4(),
+                    routineExerciseId: reId,
+                    sortOrder: sIdx,
+                    setType: Value(SetType.normal.dbValue),
+                    targetReps: Value(s.reps ?? s.minReps),
+                    minReps: Value(s.minReps),
+                    maxReps: Value(s.maxReps),
+                    targetDurationSeconds: Value(s.durationSeconds),
+                  ),
+                );
+          }
+        }
+      }
+    });
+
+    return RoutineFolderEntity(
+      id: folderId,
+      name: trimmedFolder,
+      sortOrder: nextFolderSort,
+      createdAtMs: now,
+      updatedAtMs: now,
+    );
   }
 }

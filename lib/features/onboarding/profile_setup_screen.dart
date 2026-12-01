@@ -5,6 +5,7 @@ import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
 class ProfileSetupScreen extends ConsumerStatefulWidget {
@@ -18,6 +19,7 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
   final _nameController = TextEditingController(text: 'Athlete');
   final _targetWeightController = TextEditingController();
   int _weeklyGoal = 4;
+  bool _generateStarterSplit = true;
   bool _saving = false;
 
   @override
@@ -49,6 +51,16 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
           onboardingCompleted: true,
         ),
       );
+
+      if (_generateStarterSplit) {
+        final template = RoutineSplitTemplates.forDaysCount(_weeklyGoal);
+        await ref
+            .read(routineRepositoryProvider)
+            .createSplitProgram(
+              folderName: template.title,
+              days: template.days,
+            );
+      }
 
       if (!mounted) return;
       context.go('/home');
@@ -112,6 +124,24 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
                   onTap: () => setState(() => _weeklyGoal = goal),
                 );
               }),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            AppCard(
+              padding: EdgeInsets.zero,
+              child: CheckboxListTile(
+                value: _generateStarterSplit,
+                onChanged: (value) {
+                  setState(() => _generateStarterSplit = value ?? true);
+                },
+                title: Text(
+                  'Create $_weeklyGoal-day training split',
+                  style: theme.textTheme.titleSmall,
+                ),
+                subtitle: Text(
+                  RoutineSplitTemplates.forDaysCount(_weeklyGoal).subtitle,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
             ),
             const SizedBox(height: AppSpacing.xxl),
             AppButton(

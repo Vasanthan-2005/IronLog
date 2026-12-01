@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/router/app_router.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/main.dart';
 
@@ -35,8 +36,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
+      // Starts in dark theme by default.
       var app = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(app.themeMode, ThemeMode.dark);
+
+      // Verify all 5 bottom navigation destinations work cleanly.
       expect(find.text('IRONLOG'), findsWidgets);
 
       Finder navTab(String label) => find.descendant(
@@ -64,11 +68,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Profile & Tools'), findsOneWidget);
 
+      // Switch back to Home and verify navigation survives tab switches.
       await tester.tap(navTab('Home'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Quick Start Routines'), findsOneWidget);
 
+      // Switch theme preference in settings stream and verify MaterialApp updates.
       final container = ProviderScope.containerOf(
         tester.element(find.byType(IronLogApp)),
       );
@@ -85,6 +91,110 @@ void main() {
 
       app = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(app.themeMode, ThemeMode.light);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(db.close);
+    },
+  );
+
+  testWidgets(
+    'ExerciseDetail tabs, Statistics Advanced links, and 5-day split UI work on narrow screen',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      await tester.runAsync(() => db.select(db.muscleGroups).get());
+
+      final dumbbellRow = ExerciseSeedCatalog.exercises.firstWhere(
+        (e) => e.name == 'Dumbbell Row',
+      );
+      final router = createIronLogRouter(
+        initialLocation: '/exercises/${dumbbellRow.id}',
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: IronLogApp(routerOverride: router),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('Dumbbell Row'), findsWidgets);
+      expect(find.text('Summary'), findsOneWidget);
+      expect(find.text('History'), findsOneWidget);
+      expect(find.text('How to'), findsOneWidget);
+      expect(find.text('How to log dumbbell exercises'), findsOneWidget);
+      expect(find.text('One Rep Max'), findsOneWidget);
+
+      await tester.tap(find.text('How to'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Form & Execution'), findsOneWidget);
+
+      // Navigate to Statistics -> Main exercises screen.
+      router.go('/statistics');
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('Advanced statistics'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Main exercises'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pump();
+      await tester.tap(find.text('Main exercises'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Main exercises'), findsOneWidget);
+
+      // Navigate to Workouts tab and create a 5-day routine split.
+      router.go('/workouts');
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await tester.tap(find.text('Enter Multi-Day Split (3–7 Days)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Create 5-Day Split'), findsOneWidget);
+
+      await tester.tap(find.text('Create 5-Day Split'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(
+        find.textContaining(
+          '5-Day Power & Hypertrophy (PPL + Upper/Lower) (5)',
+        ),
+        findsOneWidget,
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 50));

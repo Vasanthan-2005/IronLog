@@ -5,6 +5,7 @@ import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/repositories/exercise_repository_impl.dart';
 import 'package:ironlog/data/repositories/routine_repository_impl.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
+import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -165,6 +166,36 @@ void main() {
           dupDetail.exercises[1].supersetGroupId,
         );
         expect(dupDetail.exercises[0].supersetGroupId, isNot('ss-1'));
+      },
+    );
+
+    test(
+      'createSplitProgram creates a complete 5-day routine split atomically',
+      () async {
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(db.close);
+        final routineRepo = RoutineRepositoryImpl(db);
+
+        final template = RoutineSplitTemplates.forDaysCount(5);
+        expect(template.days.length, 5);
+
+        final folder = await routineRepo.createSplitProgram(
+          folderName: template.title,
+          days: template.days,
+        );
+        expect(folder.name, template.title);
+
+        final routines = await routineRepo.watchRoutines().first;
+        final createdDays = routines
+            .where((r) => r.folderId == folder.id)
+            .toList();
+        expect(createdDays.length, 5);
+        for (var i = 0; i < 5; i++) {
+          expect(createdDays[i].name, template.days[i].dayName);
+          final detail = await routineRepo.getRoutineDetail(createdDays[i].id);
+          expect(detail.exercises.length, template.days[i].exercises.length);
+          expect(detail.exercises.first.sets, isNotEmpty);
+        }
       },
     );
   });
