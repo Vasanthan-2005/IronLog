@@ -42,7 +42,7 @@ class AppDatabase extends _$AppDatabase {
   static const String defaultSettingsId = 'local-user-settings';
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -64,6 +64,9 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 3) {
           await _ensureSeedIntegrity();
+        }
+        if (from < 4) {
+          await _migrateToV4(m);
         }
       },
       beforeOpen: (OpeningDetails details) async {
@@ -98,6 +101,17 @@ class AppDatabase extends _$AppDatabase {
     );
     if (!hasTimerEx) {
       await m.addColumn(workouts, workouts.activeTimerExerciseId);
+    }
+  }
+
+  Future<void> _migrateToV4(Migrator m) async {
+    final settingsCols = await customSelect('PRAGMA table_info(user_settings);')
+        .get();
+    final hasRestEnabled = settingsCols.any(
+      (row) => row.read<String>('name') == 'rest_timer_enabled',
+    );
+    if (!hasRestEnabled) {
+      await m.addColumn(userSettings, userSettings.restTimerEnabled);
     }
   }
 

@@ -126,6 +126,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
             hapticFeedback: Value(settings.hapticFeedback),
             prNotifications: Value(settings.prNotifications),
             includeWarmupsInPr: Value(settings.includeWarmupsInPr),
+            restTimerEnabled: Value(settings.restTimerEnabled),
             updatedAtMs: Value(now),
           ),
         );
@@ -163,6 +164,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
       hapticFeedback: row.hapticFeedback,
       prNotifications: row.prNotifications,
       includeWarmupsInPr: row.includeWarmupsInPr,
+      restTimerEnabled: row.restTimerEnabled,
       updatedAtMs: row.updatedAtMs,
     );
   }

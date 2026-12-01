@@ -1,11 +1,18 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
 
 class CustomExerciseFormScreen extends ConsumerStatefulWidget {
   const CustomExerciseFormScreen({super.key, this.exerciseId});
@@ -30,6 +37,8 @@ class _CustomExerciseFormScreenState
   ExerciseType _exerciseType = ExerciseType.weightedReps;
   String? _primaryMuscleId;
   final Set<String> _secondaryMuscleIds = {};
+  String? _uploadedImagePath;
+  bool _clearExistingImage = false;
   bool _saving = false;
   bool _loaded = false;
 
@@ -64,8 +73,48 @@ class _CustomExerciseFormScreenState
       _secondaryMuscleIds
         ..clear()
         ..addAll(ex.secondaryMuscleIds);
+      final asset = detail.mediaAssetPath;
+      if (asset != null &&
+          !asset.startsWith('rig://') &&
+          !asset.startsWith('generated://')) {
+        _uploadedImagePath = asset;
+      }
       _loaded = true;
     });
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: source,
+        maxWidth: 1080,
+        maxHeight: 1080,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+
+      final docsDir = await getApplicationDocumentsDirectory();
+      final mediaDir = Directory(p.join(docsDir.path, 'exercise_media'));
+      if (!await mediaDir.exists()) {
+        await mediaDir.create(recursive: true);
+      }
+      final ext = p.extension(picked.path).isEmpty
+          ? '.jpg'
+          : p.extension(picked.path);
+      final dest = p.join(mediaDir.path, '${const Uuid().v4()}$ext');
+      await File(picked.path).copy(dest);
+
+      if (!mounted) return;
+      setState(() {
+        _uploadedImagePath = dest;
+        _clearExistingImage = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not pick image: $e')));
+    }
   }
 
   @override
@@ -108,6 +157,8 @@ class _CustomExerciseFormScreenState
           exerciseType: _exerciseType,
           instructions: _instCtrl.text.trim(),
           defaultIncrementGrams: incGrams,
+          imagePath: _uploadedImagePath,
+          clearImage: _clearExistingImage,
         );
       } else {
         await repo.createCustomExercise(
@@ -120,6 +171,7 @@ class _CustomExerciseFormScreenState
           instructions: _instCtrl.text.trim(),
           defaultIncrementGrams: incGrams,
           initialNote: _noteCtrl.text.trim(),
+          imagePath: _uploadedImagePath,
         );
       }
       if (!mounted) return;
@@ -157,6 +209,68 @@ class _CustomExerciseFormScreenState
           child: ListView(
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
+              Text(
+                'Exercise Image / Visual (Optional)',
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              ExerciseAnimation(
+                exerciseId: widget.exerciseId,
+                assetPath: _uploadedImagePath,
+                exercise: _uploadedImagePath == null
+                    ? ExerciseEntity(
+                        id: widget.exerciseId ?? 'preview-custom',
+                        name: _nameCtrl.text.trim().isEmpty
+                            ? 'Custom Exercise'
+                            : _nameCtrl.text.trim(),
+                        equipment: _equipment,
+                        primaryMuscleId: _primaryMuscleId ?? '',
+                        primaryMuscleSlug: muscles
+                            .where((m) => m.id == _primaryMuscleId)
+                            .map((m) => m.slug)
+                            .firstOrNull,
+                        exerciseType: _exerciseType,
+                        isCustom: true,
+                        createdAtMs: 0,
+                        updatedAtMs: 0,
+                      )
+                    : null,
+                height: 156,
+                autoPlay: true,
+                showPlaybackControl: _uploadedImagePath == null,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _pickImage(ImageSource.gallery),
+                      icon: const Icon(Icons.photo_library_outlined, size: 18),
+                      label: const Text('Gallery'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _pickImage(ImageSource.camera),
+                      icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                      label: const Text('Camera'),
+                    ),
+                  ),
+                  if (_uploadedImagePath != null) ...[
+                    const SizedBox(width: AppSpacing.xs),
+                    IconButton(
+                      tooltip: 'Remove Uploaded Image',
+                      onPressed: () => setState(() {
+                        _uploadedImagePath = null;
+                        _clearExistingImage = true;
+                      }),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
               AppTextField(
                 controller: _nameCtrl,
                 label: 'Exercise Name',
@@ -168,6 +282,7 @@ class _CustomExerciseFormScreenState
               const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<ExerciseType>(
                 initialValue: _exerciseType,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Exercise Type'),
                 items: ExerciseType.values
                     .map(
@@ -181,6 +296,7 @@ class _CustomExerciseFormScreenState
               const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<EquipmentType>(
                 initialValue: _equipment,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Equipment'),
                 items: EquipmentType.values
                     .map(

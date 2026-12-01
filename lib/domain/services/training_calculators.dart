@@ -1,6 +1,21 @@
 import 'package:ironlog/domain/entities/analytics_models.dart';
+import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+
+class ExercisePrescription {
+  const ExercisePrescription({
+    required this.setsLabel,
+    required this.repsLabel,
+    required this.restLabel,
+    required this.focusTag,
+  });
+
+  final String setsLabel;
+  final String repsLabel;
+  final String restLabel;
+  final String focusTag;
+}
 
 /// Pure deterministic utility calculators for Phase 9:
 /// - Plate calculator (fixed-precision gram arithmetic)
@@ -248,5 +263,63 @@ abstract final class TrainingCalculators {
       reason:
           'Maintain weight until all $targetSetCount sets reach $maxTargetReps reps.',
     );
+  }
+
+  /// Computes evidence-based recommended sets, reps/duration, and rest interval
+  /// for the Exercise Showcase screen.
+  static ExercisePrescription recommendExercisePrescription(ExerciseEntity ex) {
+    final lower = ex.name.toLowerCase();
+    final isMajorCompound =
+        lower.contains('squat') ||
+        lower.contains('deadlift') ||
+        lower.contains('bench press') ||
+        lower.contains('overhead press') ||
+        lower.contains('row') ||
+        lower.contains('pull-up') ||
+        lower.contains('chin up') ||
+        lower.contains('chin-up') ||
+        lower.contains('hip thrust') ||
+        lower.contains('leg press');
+
+    return switch (ex.exerciseType) {
+      ExerciseType.weightedReps when isMajorCompound =>
+        const ExercisePrescription(
+          setsLabel: '3–4 sets',
+          repsLabel: '6–10 reps',
+          restLabel: '120–180s rest',
+          focusTag: 'Primary Strength & Hypertrophy',
+        ),
+      ExerciseType.weightedReps => const ExercisePrescription(
+        setsLabel: '3–4 sets',
+        repsLabel: '10–15 reps',
+        restLabel: '60–90s rest',
+        focusTag: 'Controlled Hypertrophy',
+      ),
+      ExerciseType.bodyweightReps ||
+      ExerciseType.assistedBodyweight => const ExercisePrescription(
+        setsLabel: '3–4 sets',
+        repsLabel: '8–15 reps',
+        restLabel: '90–120s rest',
+        focusTag: 'Relative Strength',
+      ),
+      ExerciseType.duration => const ExercisePrescription(
+        setsLabel: '3–4 sets',
+        repsLabel: '30–60 sec',
+        restLabel: '45–60s rest',
+        focusTag: 'Isometric & Core Endurance',
+      ),
+      ExerciseType.distance => const ExercisePrescription(
+        setsLabel: '3–5 intervals',
+        repsLabel: '20–50 m / 400 m',
+        restLabel: '60–90s rest',
+        focusTag: 'Power & Distance Output',
+      ),
+      ExerciseType.cardio => const ExercisePrescription(
+        setsLabel: '1–4 bouts',
+        repsLabel: '10–30 min steady or HIIT',
+        restLabel: '60s between intervals',
+        focusTag: 'Aerobic Conditioning',
+      ),
+    };
   }
 }

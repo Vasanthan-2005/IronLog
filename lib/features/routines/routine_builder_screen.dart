@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
@@ -360,6 +361,8 @@ class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
                       borderColor: isSelectedForSs
                           ? theme.colorScheme.primary
                           : ssColor,
+                      onLongPress: () =>
+                          context.push('/exercises/${re.exerciseId}'),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

@@ -37,6 +37,7 @@ class ExerciseEntity {
     this.primaryMuscleName,
     this.primaryMuscleSlug,
     this.secondaryMuscleIds = const [],
+    this.mediaAssetPath,
   });
 
   final String id;
@@ -55,6 +56,7 @@ class ExerciseEntity {
   final String? primaryMuscleName;
   final String? primaryMuscleSlug;
   final List<String> secondaryMuscleIds;
+  final String? mediaAssetPath;
 
   bool get isArchived => archivedAtMs != null;
 
@@ -73,6 +75,7 @@ class ExerciseEntity {
     String? primaryMuscleName,
     String? primaryMuscleSlug,
     List<String>? secondaryMuscleIds,
+    String? mediaAssetPath,
   }) {
     return ExerciseEntity(
       id: id,
@@ -92,6 +95,7 @@ class ExerciseEntity {
       primaryMuscleName: primaryMuscleName ?? this.primaryMuscleName,
       primaryMuscleSlug: primaryMuscleSlug ?? this.primaryMuscleSlug,
       secondaryMuscleIds: secondaryMuscleIds ?? this.secondaryMuscleIds,
+      mediaAssetPath: mediaAssetPath ?? this.mediaAssetPath,
     );
   }
 }

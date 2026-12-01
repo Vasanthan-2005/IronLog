@@ -10,6 +10,7 @@ import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/training_calculators.dart';
 
 final exerciseDetailProvider =
     FutureProvider.family<ExerciseDetailEntity, String>((ref, id) {
@@ -372,6 +373,7 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
 
     final latestPoint = points.isNotEmpty ? points.last : null;
     final secondaryText = detail.secondaryMuscles.map((m) => m.name).join(', ');
+    final prescription = TrainingCalculators.recommendExercisePrescription(ex);
 
     final bestSetLabel =
         detail.bestSetWeightGrams != null && detail.bestSetReps != null
@@ -432,6 +434,50 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
                 ),
               ],
             ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        AppCard(
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.recommend_outlined,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      'Recommended Target • ${prescription.focusTag}',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  AppChip(label: prescription.setsLabel, selected: true),
+                  AppChip(label: prescription.repsLabel, selected: true),
+                  AppChip(label: prescription.restLabel),
+                ],
+              ),
+              if (ex.description.isNotEmpty || ex.instructions.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  ex.description.isNotEmpty ? ex.description : ex.instructions,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ],
           ),
         ),
         const SizedBox(height: AppSpacing.md),

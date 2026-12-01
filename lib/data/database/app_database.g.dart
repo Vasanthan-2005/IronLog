@@ -777,6 +777,21 @@ class $UserSettingsTable extends UserSettings
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _restTimerEnabledMeta = const VerificationMeta(
+    'restTimerEnabled',
+  );
+  @override
+  late final GeneratedColumn<bool> restTimerEnabled = GeneratedColumn<bool>(
+    'rest_timer_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("rest_timer_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
   static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
     'updatedAtMs',
   );
@@ -807,6 +822,7 @@ class $UserSettingsTable extends UserSettings
     hapticFeedback,
     prNotifications,
     includeWarmupsInPr,
+    restTimerEnabled,
     updatedAtMs,
   ];
   @override
@@ -961,6 +977,15 @@ class $UserSettingsTable extends UserSettings
         ),
       );
     }
+    if (data.containsKey('rest_timer_enabled')) {
+      context.handle(
+        _restTimerEnabledMeta,
+        restTimerEnabled.isAcceptableOrUnknown(
+          data['rest_timer_enabled']!,
+          _restTimerEnabledMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at_ms')) {
       context.handle(
         _updatedAtMsMeta,
@@ -1049,6 +1074,10 @@ class $UserSettingsTable extends UserSettings
         DriftSqlType.bool,
         data['${effectivePrefix}include_warmups_in_pr'],
       )!,
+      restTimerEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}rest_timer_enabled'],
+      )!,
       updatedAtMs: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}updated_at_ms'],
@@ -1080,6 +1109,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
   final bool hapticFeedback;
   final bool prNotifications;
   final bool includeWarmupsInPr;
+  final bool restTimerEnabled;
   final int updatedAtMs;
   const UserSetting({
     required this.id,
@@ -1099,6 +1129,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     required this.hapticFeedback,
     required this.prNotifications,
     required this.includeWarmupsInPr,
+    required this.restTimerEnabled,
     required this.updatedAtMs,
   });
   @override
@@ -1121,6 +1152,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     map['haptic_feedback'] = Variable<bool>(hapticFeedback);
     map['pr_notifications'] = Variable<bool>(prNotifications);
     map['include_warmups_in_pr'] = Variable<bool>(includeWarmupsInPr);
+    map['rest_timer_enabled'] = Variable<bool>(restTimerEnabled);
     map['updated_at_ms'] = Variable<int>(updatedAtMs);
     return map;
   }
@@ -1144,6 +1176,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       hapticFeedback: Value(hapticFeedback),
       prNotifications: Value(prNotifications),
       includeWarmupsInPr: Value(includeWarmupsInPr),
+      restTimerEnabled: Value(restTimerEnabled),
       updatedAtMs: Value(updatedAtMs),
     );
   }
@@ -1173,6 +1206,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       hapticFeedback: serializer.fromJson<bool>(json['hapticFeedback']),
       prNotifications: serializer.fromJson<bool>(json['prNotifications']),
       includeWarmupsInPr: serializer.fromJson<bool>(json['includeWarmupsInPr']),
+      restTimerEnabled: serializer.fromJson<bool>(json['restTimerEnabled']),
       updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
     );
   }
@@ -1197,6 +1231,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       'hapticFeedback': serializer.toJson<bool>(hapticFeedback),
       'prNotifications': serializer.toJson<bool>(prNotifications),
       'includeWarmupsInPr': serializer.toJson<bool>(includeWarmupsInPr),
+      'restTimerEnabled': serializer.toJson<bool>(restTimerEnabled),
       'updatedAtMs': serializer.toJson<int>(updatedAtMs),
     };
   }
@@ -1219,6 +1254,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     bool? hapticFeedback,
     bool? prNotifications,
     bool? includeWarmupsInPr,
+    bool? restTimerEnabled,
     int? updatedAtMs,
   }) => UserSetting(
     id: id ?? this.id,
@@ -1239,6 +1275,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     hapticFeedback: hapticFeedback ?? this.hapticFeedback,
     prNotifications: prNotifications ?? this.prNotifications,
     includeWarmupsInPr: includeWarmupsInPr ?? this.includeWarmupsInPr,
+    restTimerEnabled: restTimerEnabled ?? this.restTimerEnabled,
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
   );
   UserSetting copyWithCompanion(UserSettingsCompanion data) {
@@ -1288,6 +1325,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       includeWarmupsInPr: data.includeWarmupsInPr.present
           ? data.includeWarmupsInPr.value
           : this.includeWarmupsInPr,
+      restTimerEnabled: data.restTimerEnabled.present
+          ? data.restTimerEnabled.value
+          : this.restTimerEnabled,
       updatedAtMs: data.updatedAtMs.present
           ? data.updatedAtMs.value
           : this.updatedAtMs,
@@ -1314,6 +1354,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
           ..write('hapticFeedback: $hapticFeedback, ')
           ..write('prNotifications: $prNotifications, ')
           ..write('includeWarmupsInPr: $includeWarmupsInPr, ')
+          ..write('restTimerEnabled: $restTimerEnabled, ')
           ..write('updatedAtMs: $updatedAtMs')
           ..write(')'))
         .toString();
@@ -1338,6 +1379,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     hapticFeedback,
     prNotifications,
     includeWarmupsInPr,
+    restTimerEnabled,
     updatedAtMs,
   );
   @override
@@ -1361,6 +1403,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
           other.hapticFeedback == this.hapticFeedback &&
           other.prNotifications == this.prNotifications &&
           other.includeWarmupsInPr == this.includeWarmupsInPr &&
+          other.restTimerEnabled == this.restTimerEnabled &&
           other.updatedAtMs == this.updatedAtMs);
 }
 
@@ -1382,6 +1425,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
   final Value<bool> hapticFeedback;
   final Value<bool> prNotifications;
   final Value<bool> includeWarmupsInPr;
+  final Value<bool> restTimerEnabled;
   final Value<int> updatedAtMs;
   final Value<int> rowid;
   const UserSettingsCompanion({
@@ -1402,6 +1446,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     this.hapticFeedback = const Value.absent(),
     this.prNotifications = const Value.absent(),
     this.includeWarmupsInPr = const Value.absent(),
+    this.restTimerEnabled = const Value.absent(),
     this.updatedAtMs = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -1423,6 +1468,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     this.hapticFeedback = const Value.absent(),
     this.prNotifications = const Value.absent(),
     this.includeWarmupsInPr = const Value.absent(),
+    this.restTimerEnabled = const Value.absent(),
     required int updatedAtMs,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -1445,6 +1491,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     Expression<bool>? hapticFeedback,
     Expression<bool>? prNotifications,
     Expression<bool>? includeWarmupsInPr,
+    Expression<bool>? restTimerEnabled,
     Expression<int>? updatedAtMs,
     Expression<int>? rowid,
   }) {
@@ -1469,6 +1516,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
       if (prNotifications != null) 'pr_notifications': prNotifications,
       if (includeWarmupsInPr != null)
         'include_warmups_in_pr': includeWarmupsInPr,
+      if (restTimerEnabled != null) 'rest_timer_enabled': restTimerEnabled,
       if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
       if (rowid != null) 'rowid': rowid,
     });
@@ -1492,6 +1540,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     Value<bool>? hapticFeedback,
     Value<bool>? prNotifications,
     Value<bool>? includeWarmupsInPr,
+    Value<bool>? restTimerEnabled,
     Value<int>? updatedAtMs,
     Value<int>? rowid,
   }) {
@@ -1514,6 +1563,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
       hapticFeedback: hapticFeedback ?? this.hapticFeedback,
       prNotifications: prNotifications ?? this.prNotifications,
       includeWarmupsInPr: includeWarmupsInPr ?? this.includeWarmupsInPr,
+      restTimerEnabled: restTimerEnabled ?? this.restTimerEnabled,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       rowid: rowid ?? this.rowid,
     );
@@ -1575,6 +1625,9 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     if (includeWarmupsInPr.present) {
       map['include_warmups_in_pr'] = Variable<bool>(includeWarmupsInPr.value);
     }
+    if (restTimerEnabled.present) {
+      map['rest_timer_enabled'] = Variable<bool>(restTimerEnabled.value);
+    }
     if (updatedAtMs.present) {
       map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
     }
@@ -1604,6 +1657,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
           ..write('hapticFeedback: $hapticFeedback, ')
           ..write('prNotifications: $prNotifications, ')
           ..write('includeWarmupsInPr: $includeWarmupsInPr, ')
+          ..write('restTimerEnabled: $restTimerEnabled, ')
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -12949,6 +13003,7 @@ typedef $$UserSettingsTableCreateCompanionBuilder =
       Value<bool> hapticFeedback,
       Value<bool> prNotifications,
       Value<bool> includeWarmupsInPr,
+      Value<bool> restTimerEnabled,
       required int updatedAtMs,
       Value<int> rowid,
     });
@@ -12971,6 +13026,7 @@ typedef $$UserSettingsTableUpdateCompanionBuilder =
       Value<bool> hapticFeedback,
       Value<bool> prNotifications,
       Value<bool> includeWarmupsInPr,
+      Value<bool> restTimerEnabled,
       Value<int> updatedAtMs,
       Value<int> rowid,
     });
@@ -13066,6 +13122,11 @@ class $$UserSettingsTableFilterComposer
 
   ColumnFilters<bool> get includeWarmupsInPr => $composableBuilder(
     column: $table.includeWarmupsInPr,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get restTimerEnabled => $composableBuilder(
+    column: $table.restTimerEnabled,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -13169,6 +13230,11 @@ class $$UserSettingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get restTimerEnabled => $composableBuilder(
+    column: $table.restTimerEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get updatedAtMs => $composableBuilder(
     column: $table.updatedAtMs,
     builder: (column) => ColumnOrderings(column),
@@ -13263,6 +13329,11 @@ class $$UserSettingsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get restTimerEnabled => $composableBuilder(
+    column: $table.restTimerEnabled,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get updatedAtMs => $composableBuilder(
     column: $table.updatedAtMs,
     builder: (column) => column,
@@ -13317,6 +13388,7 @@ class $$UserSettingsTableTableManager
                 Value<bool> hapticFeedback = const Value.absent(),
                 Value<bool> prNotifications = const Value.absent(),
                 Value<bool> includeWarmupsInPr = const Value.absent(),
+                Value<bool> restTimerEnabled = const Value.absent(),
                 Value<int> updatedAtMs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => UserSettingsCompanion(
@@ -13337,6 +13409,7 @@ class $$UserSettingsTableTableManager
                 hapticFeedback: hapticFeedback,
                 prNotifications: prNotifications,
                 includeWarmupsInPr: includeWarmupsInPr,
+                restTimerEnabled: restTimerEnabled,
                 updatedAtMs: updatedAtMs,
                 rowid: rowid,
               ),
@@ -13359,6 +13432,7 @@ class $$UserSettingsTableTableManager
                 Value<bool> hapticFeedback = const Value.absent(),
                 Value<bool> prNotifications = const Value.absent(),
                 Value<bool> includeWarmupsInPr = const Value.absent(),
+                Value<bool> restTimerEnabled = const Value.absent(),
                 required int updatedAtMs,
                 Value<int> rowid = const Value.absent(),
               }) => UserSettingsCompanion.insert(
@@ -13379,6 +13453,7 @@ class $$UserSettingsTableTableManager
                 hapticFeedback: hapticFeedback,
                 prNotifications: prNotifications,
                 includeWarmupsInPr: includeWarmupsInPr,
+                restTimerEnabled: restTimerEnabled,
                 updatedAtMs: updatedAtMs,
                 rowid: rowid,
               ),

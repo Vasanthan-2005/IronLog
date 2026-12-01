@@ -43,6 +43,8 @@ class UserSettings extends Table {
       boolean().withDefault(const Constant(true))();
   BoolColumn get includeWarmupsInPr =>
       boolean().withDefault(const Constant(false))();
+  BoolColumn get restTimerEnabled =>
+      boolean().withDefault(const Constant(true))();
   IntColumn get updatedAtMs => integer()();
 
   @override

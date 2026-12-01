@@ -453,6 +453,8 @@ class _MainExercisesScreenState extends ConsumerState<MainExercisesScreen> {
                         ),
                         onTap: () =>
                             context.push('/exercises/${ex.exerciseId}'),
+                        onLongPress: () =>
+                            context.push('/exercises/${ex.exerciseId}'),
                         child: Row(
                           children: [
                             ExerciseIllustration(
