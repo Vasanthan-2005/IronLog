@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/data/database/tables/ironlog_tables.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 
@@ -165,10 +166,9 @@ class AppDatabase extends _$AppDatabase {
             ExerciseMediaCompanion.insert(
               id: 'media-${ex.id}',
               exerciseId: ex.id,
-              mediaType: 'vector_badge',
-              assetPath:
-                  'generated://${ex.equipment.dbValue}/${ex.primaryMuscleId}',
-              caption: Value('${ex.name} form guide'),
+              mediaType: 'anatomical_rig',
+              assetPath: ExerciseAnimationRegistry.rigUriForExercise(ex.id),
+              caption: Value('${ex.name} animated form guide'),
               sortOrder: const Value(0),
             ),
           );
@@ -179,7 +179,7 @@ class AppDatabase extends _$AppDatabase {
           muscleLinks,
           mode: InsertMode.insertOrIgnore,
         );
-        b.insertAll(exerciseMedia, mediaRows, mode: InsertMode.insertOrIgnore);
+        b.insertAllOnConflictUpdate(exerciseMedia, mediaRows);
 
         b.insertAll(
           workoutTags,

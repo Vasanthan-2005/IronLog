@@ -7,13 +7,14 @@ IRONLOG uses a **feature-first, layered architecture** enforcing clean separatio
 ```text
 lib/
 ├── core/
+│   ├── animations/      # ExerciseAnimationRegistry, per-muscle kinematic specs (230 built-ins), AnatomicalRigPainter
 │   ├── errors/          # Typed AppFailure hierarchy (Database, Validation, NotFound, Backup, Media)
 │   ├── providers/       # Riverpod DI graph & core streams (app_providers.dart)
 │   ├── router/          # GoRouter StatefulShellRoute + nested/modal routes (app_router.dart)
 │   ├── services/        # WorkoutFeedbackService (local notifications, WAV audio, wakelock, haptics)
 │   ├── theme/           # AppColors, AppSpacing, AppRadius, AppElevation, AppTypography, AppTheme
 │   ├── utils/           # UnitConverter (grams, mm, bps, tenths, Epley 1RM, volume)
-│   └── widgets/         # AppButton, AppIconButton, AppCard, AppTextField, AppChip, AppBottomSheet, AppDialog, AnatomicalBodyMap, ExerciseDemoCard
+│   └── widgets/         # ExerciseAnimation, AppButton, AppIconButton, AppCard, AppTextField, AppChip, AppBottomSheet, AppDialog, AnatomicalBodyMap
 ├── data/
 │   ├── database/        # AppDatabase (21 Drift tables, v1->v2->v3 migration, PRAGMA foreign_keys = ON)
 │   ├── repositories/    # Drift repository implementations & AnalyticsService

@@ -130,7 +130,8 @@ class RoutineDetailScreen extends ConsumerWidget {
                                   equipment: ex.exercise.equipment,
                                   exerciseType: ex.exercise.exerciseType,
                                   muscleSlug: ex.exercise.primaryMuscleSlug,
-                                  size: 40,
+                                  exerciseId: ex.exerciseId,
+                                  size: 42,
                                 ),
                                 const SizedBox(width: AppSpacing.sm),
                                 Expanded(

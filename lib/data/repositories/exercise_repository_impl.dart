@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/data/database/app_database.dart';
@@ -197,6 +198,13 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         )
         .toList();
 
+    final mediaRow =
+        await (_db.select(_db.exerciseMedia)
+              ..where((t) => t.exerciseId.equals(exerciseId))
+              ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])
+              ..limit(1))
+            .getSingleOrNull();
+
     final exerciseType = ExerciseType.fromDb(exRow.exerciseType);
 
     final historyRows = await _db
@@ -340,6 +348,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       ),
       secondaryMuscles: secondaryMuscles,
       notes: notes,
+      mediaAssetPath: mediaRow?.assetPath,
       totalWorkouts: history.length,
       totalVolumeGramReps: totalVolume,
       heaviestWeightGrams: heaviestWeight,
@@ -436,6 +445,19 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
               );
         }
       }
+
+      await _db
+          .into(_db.exerciseMedia)
+          .insert(
+            ExerciseMediaCompanion.insert(
+              id: 'media-$id',
+              exerciseId: id,
+              mediaType: 'anatomical_rig',
+              assetPath: ExerciseAnimationRegistry.rigUriForExercise(id),
+              caption: Value('$trimmed animated form guide'),
+              sortOrder: const Value(0),
+            ),
+          );
 
       if (initialNote != null && initialNote.trim().isNotEmpty) {
         await _db

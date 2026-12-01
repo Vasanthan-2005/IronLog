@@ -1,24 +1,46 @@
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
+import 'package:ironlog/core/widgets/exercise_animation.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
-/// Original vector-painted illustration badge for exercises by equipment & muscle focus.
+/// Original vector-painted illustration thumbnail for exercises.
+///
+/// When [exerciseId] or [assetPath] is provided, renders a compact static-frame
+/// anatomical pose preview via [ExerciseAnimation] with zero scroll-jank overhead.
 class ExerciseIllustration extends StatelessWidget {
   const ExerciseIllustration({
     super.key,
     required this.equipment,
     required this.exerciseType,
     this.muscleSlug,
+    this.exerciseId,
+    this.assetPath,
     this.size = 48,
   });
 
   final EquipmentType equipment;
   final ExerciseType exerciseType;
   final String? muscleSlug;
+  final String? exerciseId;
+  final String? assetPath;
   final double size;
 
   @override
   Widget build(BuildContext context) {
+    if (exerciseId != null || assetPath != null) {
+      return ExerciseAnimation(
+        exerciseId: exerciseId,
+        assetPath: assetPath,
+        width: size,
+        height: size,
+        autoPlay: false,
+        showPlaybackControl: false,
+        showMuscleLegend: false,
+        compact: true,
+        borderRadius: BorderRadius.circular(size * 0.24),
+      );
+    }
+
     final scheme = Theme.of(context).colorScheme;
     final accent = switch (muscleSlug) {
       'chest' => AppColors.ember,
