@@ -20,6 +20,8 @@ class UserProfiles extends Table {
 class UserSettings extends Table {
   TextColumn get id => text()();
   TextColumn get themeMode => text().withDefault(const Constant('dark'))();
+  TextColumn get themeVariant =>
+      text().withDefault(const Constant('obsidian_orange'))();
   TextColumn get weightUnit => text().withDefault(const Constant('kg'))();
   TextColumn get distanceUnit => text().withDefault(const Constant('km'))();
   TextColumn get measurementUnit => text().withDefault(const Constant('cm'))();

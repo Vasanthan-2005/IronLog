@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/animations/exercise_animation_models.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
+import 'package:ironlog/core/animations/exercise_sprite_atlas.dart';
+import 'package:ironlog/core/widgets/anatomy_heatmap.dart';
 import 'package:ironlog/core/widgets/exercise_animation.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
@@ -210,6 +212,41 @@ void main() {
 
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.byType(Lottie), findsOneWidget);
+        expect(find.byType(CustomPaint), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'preloads 3D anatomy sprite atlas and renders 3D AnatomicalBodyMap',
+      (WidgetTester tester) async {
+        await tester.runAsync(() => ExerciseSpriteAtlas.preload());
+        expect(ExerciseSpriteAtlas.isLoaded, isTrue);
+        expect(ExerciseSpriteAtlas.get('body_front'), isNotNull);
+        expect(ExerciseSpriteAtlas.get('body_back'), isNotNull);
+        expect(ExerciseSpriteAtlas.get('f_torso'), isNotNull);
+        expect(ExerciseSpriteAtlas.get('b_torso'), isNotNull);
+        expect(ExerciseSpriteAtlas.get('s_torso'), isNotNull);
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                height: 280,
+                child: AnatomicalBodyMap(
+                  muscleIntensity: {
+                    'chest': 1.0,
+                    'back': 0.7,
+                    'quadriceps': 0.5,
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('Front'), findsOneWidget);
+        expect(find.text('Back'), findsOneWidget);
         expect(find.byType(CustomPaint), findsWidgets);
       },
     );

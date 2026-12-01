@@ -206,6 +206,30 @@ enum AppThemePreference {
   }
 }
 
+/// Curated 2-color visual identities pairing neutral black/light bases with an accent.
+enum AppThemeVariant {
+  obsidianOrange('obsidian_orange', 'Obsidian & Orange'),
+  pitchCrimson('pitch_crimson', 'Black & Crimson'),
+  midnightCobalt('midnight_cobalt', 'Midnight & Cobalt'),
+  carbonVolt('carbon_volt', 'Carbon & Volt Lime'),
+  onyxGold('onyx_gold', 'Onyx & Gold'),
+  slateCyan('slate_cyan', 'Slate & Cyan'),
+  voidViolet('void_violet', 'Void & Violet'),
+  monochromeSteel('monochrome_steel', 'Monochrome Steel');
+
+  const AppThemeVariant(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  static AppThemeVariant fromDb(String value) {
+    return AppThemeVariant.values.firstWhere(
+      (e) => e.dbValue == value,
+      orElse: () => AppThemeVariant.obsidianOrange,
+    );
+  }
+}
+
 enum PreviousValueMode {
   allRoutines('all_routines', 'Last performance across all routines'),
   currentRoutine('current_routine', 'Last performance within current routine');

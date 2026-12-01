@@ -1,10 +1,12 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/animations/exercise_animation_models.dart';
+import 'package:ironlog/core/animations/exercise_sprite_atlas.dart';
 
-/// 3D-shaded 2D anatomical écorché exercise painter rendered inside a crisp
-/// white 260x200 studio stage with perspective benches, racks, cables, and weights.
+/// 3D-sculpted anatomical écorché exercise painter rendered inside a matte
+/// grey 260x200 studio stage with perspective benches, racks, cables, and weights.
 class AnatomicalRigPainter extends CustomPainter {
   const AnatomicalRigPainter({
     required this.spec,
@@ -12,6 +14,8 @@ class AnatomicalRigPainter extends CustomPainter {
     required this.cyclePhase,
     required this.isDark,
     this.compact = false,
+    this.accentColor,
+    this.atlasVersion = 0,
   });
 
   final ExerciseAnimationSpec spec;
@@ -19,6 +23,8 @@ class AnatomicalRigPainter extends CustomPainter {
   final double cyclePhase;
   final bool isDark;
   final bool compact;
+  final Color? accentColor;
+  final int atlasVersion;
 
   static const double stageW = 260.0;
   static const double stageH = 200.0;
@@ -34,11 +40,14 @@ class AnatomicalRigPainter extends CustomPainter {
     canvas.translate(ox, oy);
     canvas.scale(scale, scale);
 
+    _paintStudioBackdrop(canvas);
+
     final pulse = (0.65 + 0.35 * cyclePhase).clamp(0.0, 1.0);
     final pal = _EcorchePalette(
       primarySlug: spec.primaryMuscleSlug,
       secondarySlugs: spec.secondaryMuscleSlugs,
       pulse: pulse,
+      accentColor: accentColor,
     );
 
     if (!compact) {
@@ -49,7 +58,7 @@ class AnatomicalRigPainter extends CustomPainter {
           width: 136,
           height: 10,
         ),
-        Paint()..color = const Color(0x140F172A),
+        Paint()..color = const Color(0x1E0F172A),
       );
     }
 
@@ -83,6 +92,53 @@ class AnatomicalRigPainter extends CustomPainter {
     }
 
     canvas.restore();
+  }
+
+  void _paintStudioBackdrop(Canvas canvas) {
+    const wallRect = Rect.fromLTRB(-220, -120, stageW + 220, floorY - 6);
+    canvas.drawRect(
+      wallRect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFB3B8C0), Color(0xFFCFD4DB)],
+        ).createShader(wallRect),
+    );
+
+    // Architectural studio baseboard
+    const baseboard = Rect.fromLTRB(-220, floorY - 6, stageW + 220, floorY - 1);
+    canvas.drawRect(baseboard, Paint()..color = const Color(0xFFDBE0E6));
+    canvas.drawLine(
+      const Offset(-220, floorY - 6),
+      const Offset(stageW + 220, floorY - 6),
+      Paint()
+        ..color = const Color(0xFFE7EBEF)
+        ..strokeWidth = 0.8,
+    );
+    canvas.drawLine(
+      const Offset(-220, floorY - 1),
+      const Offset(stageW + 220, floorY - 1),
+      Paint()
+        ..color = const Color(0xFF9EA5AF)
+        ..strokeWidth = 0.8,
+    );
+
+    const floorRect = Rect.fromLTRB(
+      -220,
+      floorY - 1,
+      stageW + 220,
+      stageH + 140,
+    );
+    canvas.drawRect(
+      floorRect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFC2C8D0), Color(0xFFAAB2BC)],
+        ).createShader(floorRect),
+    );
   }
 
   KinematicPose _interpolatedPose() {
@@ -149,61 +205,94 @@ class AnatomicalRigPainter extends CustomPainter {
     const ankleR = Offset(78, 174);
 
     // Rear straddle leg (left)
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       pelvis.translate(-6, -4),
       kneeL,
       9,
       10.5,
       6.5,
-      pal.shaderFor('quadriceps'),
+      ['quadriceps'],
       pal,
+      spriteKey: 'f_thigh',
+      farDim: 0.16,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       kneeL,
       ankleL,
       6.5,
       6.8,
       3.6,
-      pal.shaderFor('calves'),
+      ['calves'],
       pal,
+      spriteKey: 'f_calf',
+      farDim: 0.16,
     );
-    _drawStudioFoot(canvas, ankleL, leftDir: true, pal: pal);
+    _drawStudioFoot(
+      canvas,
+      ankleL,
+      leftDir: true,
+      pal: pal,
+      calfSpriteKey: 'f_calf',
+    );
 
     // Torso anchored diagonally along bench
     final shoulderCenter = Offset(154, 78 + tiltBoost);
     _drawIsometricSupineTorso(canvas, pelvis, shoulderCenter, pal);
 
-    // Shorts over hips
-    _drawShorts3D(canvas, pelvis.translate(-2, 4), 15, 11, pal);
-
     // Near straddle leg (right)
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       pelvis.translate(4, 4),
       kneeR,
       10,
       11.5,
       7,
-      pal.shaderFor('quadriceps'),
+      ['quadriceps'],
       pal,
+      spriteKey: 'f_thigh',
+      flipX: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       kneeR,
       ankleR,
       7,
       7.4,
       3.8,
-      pal.shaderFor('calves'),
+      ['calves'],
       pal,
+      spriteKey: 'f_calf',
+      flipX: true,
     );
-    _drawStudioFoot(canvas, ankleR, leftDir: true, pal: pal);
+    _drawStudioFoot(
+      canvas,
+      ankleR,
+      leftDir: true,
+      pal: pal,
+      calfSpriteKey: 'f_calf',
+    );
+
+    // Shorts over hips & waist seam
+    final diagAngle =
+        math.atan2(
+          shoulderCenter.dy - pelvis.dy,
+          shoulderCenter.dx - pelvis.dx,
+        ) +
+        math.pi / 2;
+    _drawShorts3D(
+      canvas,
+      pelvis.translate(-2, 4),
+      15,
+      11,
+      pal,
+      angle: diagAngle,
+    );
 
     // Head resting cleanly at bench top
     final head = shoulderCenter.translate(15, -8 + tiltBoost * 0.25);
-    _drawHead3D(canvas, shoulderCenter, head, pal);
+    _drawHead3D(canvas, shoulderCenter, head, pal, isSide: true, flipX: true);
 
     // Arms & Barbell / Dumbbells in 3/4 diagonal perspective
     final shFar = shoulderCenter.translate(-14, -7);
@@ -229,31 +318,32 @@ class AnatomicalRigPainter extends CustomPainter {
     )!;
 
     // Far arm
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       shFar,
       elbFar,
       6.4,
       6.8,
       4.6,
-      pal.shaderFor('triceps'),
+      ['triceps', 'shoulders'],
       pal,
+      spriteKey: 's_upper_arm',
+      isUpperArm: true,
+      farDim: 0.14,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       elbFar,
       wristFar,
       4.6,
       4.8,
       3.2,
-      pal.shaderFor('forearms'),
+      ['forearms'],
       pal,
+      spriteKey: 's_forearm',
+      farDim: 0.14,
     );
-    canvas.drawCircle(
-      shFar,
-      7.2,
-      Paint()..shader = pal.circleShader(shFar, 7.2, 'shoulders'),
-    );
+    _drawShoulderCap(canvas, shFar, 7.2, pal, upperArmSpriteKey: 's_upper_arm');
 
     // Implement (3/4 perspective Barbell + Black Bumper Plates OR Pair of Dumbbells)
     if (spec.implement == ImplementType.dumbbellPair ||
@@ -267,30 +357,35 @@ class AnatomicalRigPainter extends CustomPainter {
     }
 
     // Near arm overlapping barbell center cleanly
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       shNear,
       elbNear,
       7.2,
       7.5,
       5.0,
-      pal.shaderFor('triceps'),
+      ['triceps', 'shoulders'],
       pal,
+      spriteKey: 's_upper_arm',
+      isUpperArm: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       elbNear,
       wristNear,
       5.0,
       5.2,
       3.4,
-      pal.shaderFor('forearms'),
+      ['forearms'],
       pal,
+      spriteKey: 's_forearm',
     );
-    canvas.drawCircle(
+    _drawShoulderCap(
+      canvas,
       shNear,
       8.0,
-      Paint()..shader = pal.circleShader(shNear, 8.0, 'shoulders'),
+      pal,
+      upperArmSpriteKey: 's_upper_arm',
     );
 
     if (spec.implement == ImplementType.dumbbellPair ||
@@ -356,45 +451,53 @@ class AnatomicalRigPainter extends CustomPainter {
       (shoulderR.dy + wristR.dy) * 0.5 + rep * 12,
     );
 
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       shoulderL,
       elbL,
       6.2,
       6.4,
       4.4,
-      pal.shaderForAny(['triceps', 'biceps']),
+      ['triceps', 'biceps'],
       pal,
+      spriteKey: 'b_upper_arm',
+      flipX: true,
+      isUpperArm: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       elbL,
       wristL,
       4.4,
       4.6,
       3.0,
-      pal.shaderFor('forearms'),
+      ['forearms'],
       pal,
+      spriteKey: 'b_forearm',
+      flipX: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       shoulderR,
       elbR,
       6.6,
       6.8,
       4.6,
-      pal.shaderForAny(['triceps', 'biceps']),
+      ['triceps', 'biceps'],
       pal,
+      spriteKey: 'b_upper_arm',
+      isUpperArm: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       elbR,
       wristR,
       4.6,
       4.8,
       3.2,
-      pal.shaderFor('forearms'),
+      ['forearms'],
       pal,
+      spriteKey: 'b_forearm',
     );
 
     // Crossed bent lower legs in 3/4 rear angle (signature Chin-Up pose!)
@@ -403,52 +506,71 @@ class AnatomicalRigPainter extends CustomPainter {
     final ankleL = kneeL.translate(16, 20);
     final ankleR = kneeR.translate(-12, 22);
 
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       hipMid.translate(6, 4),
       kneeR,
       8.5,
       9.2,
       5.8,
-      pal.shaderForAny(['hamstrings', 'glutes']),
+      ['hamstrings', 'glutes'],
       pal,
+      spriteKey: 'b_thigh',
+      farDim: 0.14,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       kneeR,
       ankleR,
       5.8,
       6.2,
       3.4,
-      pal.shaderFor('calves'),
+      ['calves'],
       pal,
+      spriteKey: 'b_calf',
+      farDim: 0.14,
     );
-    _drawStudioFoot(canvas, ankleR, leftDir: true, pal: pal);
+    _drawStudioFoot(
+      canvas,
+      ankleR,
+      leftDir: true,
+      pal: pal,
+      calfSpriteKey: 'b_calf',
+    );
 
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       hipMid.translate(-6, 4),
       kneeL,
       8.8,
       9.5,
       6.0,
-      pal.shaderForAny(['hamstrings', 'glutes']),
+      ['hamstrings', 'glutes'],
       pal,
+      spriteKey: 'b_thigh',
+      flipX: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       kneeL,
       ankleL,
       6.0,
       6.4,
       3.4,
-      pal.shaderFor('calves'),
+      ['calves'],
       pal,
+      spriteKey: 'b_calf',
+      flipX: true,
     );
-    _drawStudioFoot(canvas, ankleL, leftDir: false, pal: pal);
+    _drawStudioFoot(
+      canvas,
+      ankleL,
+      leftDir: false,
+      pal: pal,
+      calfSpriteKey: 'b_calf',
+    );
 
-    // Charcoal shorts + sculpted rear V-back (Lats, Traps, Spinal groove!)
-    _drawShorts3D(canvas, hipMid, 14, 12, pal);
+    // Sculpted rear V-back + charcoal shorts overlapping lumbar waist seam
     _drawFrontalTorso3D(
       canvas,
       hipMid,
@@ -457,16 +579,21 @@ class AnatomicalRigPainter extends CustomPainter {
       pal,
       isBack: true,
     );
+    _drawShorts3D(canvas, hipMid, 14, 12, pal, isBack: true);
 
-    canvas.drawCircle(
+    _drawShoulderCap(
+      canvas,
       shoulderL,
       7.2,
-      Paint()..shader = pal.circleShader(shoulderL, 7.2, 'shoulders'),
+      pal,
+      upperArmSpriteKey: 'b_upper_arm',
     );
-    canvas.drawCircle(
+    _drawShoulderCap(
+      canvas,
       shoulderR,
       7.6,
-      Paint()..shader = pal.circleShader(shoulderR, 7.6, 'shoulders'),
+      pal,
+      upperArmSpriteKey: 'b_upper_arm',
     );
     _drawHead3D(canvas, shoulderMid, head, pal, isBack: true);
   }
@@ -499,73 +626,106 @@ class AnatomicalRigPainter extends CustomPainter {
     const head = Offset(86, 78);
 
     // Support arm & bench knee
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       sh.translate(-4, 2),
       const Offset(96, 108),
       5.4,
       5.6,
       4.0,
-      pal.shaderFor('shoulders'),
+      ['shoulders'],
       pal,
+      spriteKey: 's_upper_arm',
+      flipX: true,
+      isUpperArm: true,
+      farDim: 0.14,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       const Offset(96, 108),
       const Offset(92, 129),
       4.0,
       4.2,
       2.8,
-      pal.shaderFor('forearms'),
+      ['forearms'],
       pal,
+      spriteKey: 's_forearm',
+      flipX: true,
+      farDim: 0.14,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       hip.translate(-4, 4),
       const Offset(140, 122),
       7.8,
       8.2,
       5.6,
-      pal.shaderFor('quadriceps'),
+      ['quadriceps'],
       pal,
+      spriteKey: 's_thigh',
+      flipX: true,
+      farDim: 0.14,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       const Offset(140, 122),
       const Offset(164, 132),
       5.2,
       5.4,
       3.0,
-      pal.shaderFor('calves'),
+      ['calves'],
       pal,
+      spriteKey: 's_calf',
+      flipX: true,
+      farDim: 0.14,
     );
 
     // Planted tripod leg
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       hip.translate(6, 4),
       const Offset(170, 138),
       8.6,
       9.2,
       6.2,
-      pal.shaderFor('hamstrings'),
+      ['hamstrings'],
       pal,
+      spriteKey: 's_thigh',
+      flipX: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       const Offset(170, 138),
       const Offset(180, 172),
       6.0,
       6.4,
       3.4,
-      pal.shaderFor('calves'),
+      ['calves'],
       pal,
+      spriteKey: 's_calf',
+      flipX: true,
     );
-    _drawStudioFoot(canvas, const Offset(180, 172), leftDir: false, pal: pal);
+    _drawStudioFoot(
+      canvas,
+      const Offset(180, 172),
+      leftDir: false,
+      pal: pal,
+      calfSpriteKey: 's_calf',
+    );
 
-    _drawShorts3D(canvas, hip, 12, 10, pal);
     _drawSideTorso3D(canvas, hip, sh, 1.38, pal, emphasizeBack: true);
-    _drawHead3D(canvas, sh, head, pal);
+    final rowAngle = math.atan2(sh.dy - hip.dy, sh.dx - hip.dx) + math.pi / 2;
+    _drawShorts3D(
+      canvas,
+      hip,
+      12,
+      10,
+      pal,
+      isSide: true,
+      angle: rowAngle,
+      flipX: true,
+    );
+    _drawHead3D(canvas, sh, head, pal, isSide: true, flipX: true);
 
     final elb = Offset.lerp(
       const Offset(112, 114),
@@ -575,31 +735,32 @@ class AnatomicalRigPainter extends CustomPainter {
     final wrist = Offset(elb.dx - 4, elb.dy + 26);
 
     _drawPerspectiveDumbbell(canvas, wrist, 1.0, pal);
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       sh,
       elb,
       6.6,
       7.0,
       4.8,
-      pal.shaderForAny(['biceps', 'back']),
+      ['biceps', 'back'],
       pal,
+      spriteKey: 's_upper_arm',
+      flipX: true,
+      isUpperArm: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       elb,
       wrist,
       4.6,
       4.8,
       3.2,
-      pal.shaderFor('forearms'),
+      ['forearms'],
       pal,
+      spriteKey: 's_forearm',
+      flipX: true,
     );
-    canvas.drawCircle(
-      sh,
-      7.6,
-      Paint()..shader = pal.circleShader(sh, 7.6, 'shoulders'),
-    );
+    _drawShoulderCap(canvas, sh, 7.6, pal, upperArmSpriteKey: 's_upper_arm');
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -653,102 +814,129 @@ class AnatomicalRigPainter extends CustomPainter {
     _paintSideApparatus(canvas, pal, hip, shoulder, ankleFront, wristR);
 
     // Far leg + Far arm
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       hip,
       kneeBack,
       7.6,
       8.2,
       5.4,
-      pal.shaderForAny(['quadriceps', 'hamstrings']),
+      ['quadriceps', 'hamstrings'],
       pal,
+      spriteKey: 's_thigh',
+      farDim: 0.16,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       kneeBack,
       ankleBack,
       5.2,
       5.6,
       3.2,
-      pal.shaderFor('calves'),
+      ['calves'],
       pal,
+      spriteKey: 's_calf',
+      farDim: 0.16,
     );
-    _drawStudioFoot(canvas, ankleBack, leftDir: false, pal: pal);
+    _drawStudioFoot(
+      canvas,
+      ankleBack,
+      leftDir: false,
+      pal: pal,
+      calfSpriteKey: 's_calf',
+    );
 
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       shoulder,
       elbowL,
       5.6,
       6.0,
       4.2,
-      pal.shaderForAny(['biceps', 'triceps']),
+      ['biceps', 'triceps', 'shoulders'],
       pal,
+      spriteKey: 's_upper_arm',
+      isUpperArm: true,
+      farDim: 0.16,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       elbowL,
       wristL,
       4.2,
       4.4,
       2.8,
-      pal.shaderFor('forearms'),
+      ['forearms'],
       pal,
+      spriteKey: 's_forearm',
+      farDim: 0.16,
     );
 
-    _drawShorts3D(canvas, hip, 12, 10, pal);
-    _drawSideTorso3D(canvas, hip, shoulder, torsoRad, pal);
-
-    // Near leg
-    _drawBellyLimb(
+    // Near leg drawn before shorts so compression hem cleanly anchors hips
+    _drawLimbSegment(
       canvas,
       hip,
       kneeFront,
       8.6,
       9.4,
       5.8,
-      pal.shaderForAny(['quadriceps', 'hamstrings', 'glutes']),
+      ['quadriceps', 'hamstrings', 'glutes'],
       pal,
+      spriteKey: 's_thigh',
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       kneeFront,
       ankleFront,
       5.6,
       6.2,
       3.4,
-      pal.shaderFor('calves'),
+      ['calves'],
       pal,
+      spriteKey: 's_calf',
     );
-    _drawStudioFoot(canvas, ankleFront, leftDir: false, pal: pal);
+    _drawStudioFoot(
+      canvas,
+      ankleFront,
+      leftDir: false,
+      pal: pal,
+      calfSpriteKey: 's_calf',
+    );
 
-    _drawHead3D(canvas, shoulder, head, pal);
+    _drawSideTorso3D(canvas, hip, shoulder, torsoRad, pal);
+    _drawShorts3D(canvas, hip, 12, 10, pal, isSide: true, angle: torsoRad);
+    _drawHead3D(canvas, shoulder, head, pal, isSide: true);
 
     // Near arm + Deltoid cap
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       shoulder,
       elbowR,
       6.4,
       6.8,
       4.6,
-      pal.shaderForAny(['biceps', 'triceps']),
+      ['biceps', 'triceps', 'shoulders'],
       pal,
+      spriteKey: 's_upper_arm',
+      isUpperArm: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       elbowR,
       wristR,
       4.6,
       4.8,
       3.0,
-      pal.shaderFor('forearms'),
+      ['forearms'],
       pal,
+      spriteKey: 's_forearm',
     );
-    canvas.drawCircle(
+    _drawShoulderCap(
+      canvas,
       shoulder,
       7.4,
-      Paint()..shader = pal.circleShader(shoulder, 7.4, 'shoulders'),
+      pal,
+      upperArmSpriteKey: 's_upper_arm',
     );
 
     _paintSideImplement(canvas, pal, wristL, wristR, hip);
@@ -848,113 +1036,414 @@ class AnatomicalRigPainter extends CustomPainter {
 
     _paintFrontalApparatus(canvas, pal, hip, armL.$2, armR.$2);
 
+    final thighSprite = isBack ? 'b_thigh' : 'f_thigh';
+    final calfSprite = isBack ? 'b_calf' : 'f_calf';
+    final upperSprite = isBack ? 'b_upper_arm' : 'f_upper_arm';
+    final forearmSprite = isBack ? 'b_forearm' : 'f_forearm';
+
     final legMuscle = isBack ? ['hamstrings', 'glutes'] : ['quadriceps'];
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       hipL,
       kneeL,
       8.6,
       9.4,
       5.6,
-      pal.shaderForAny(legMuscle),
+      legMuscle,
       pal,
+      spriteKey: thighSprite,
+      flipX: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       hipR,
       kneeR,
       8.6,
       9.4,
       5.6,
-      pal.shaderForAny(legMuscle),
+      legMuscle,
       pal,
+      spriteKey: thighSprite,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       kneeL,
       ankleL,
       5.6,
       6.2,
       3.2,
-      pal.shaderFor('calves'),
+      ['calves'],
       pal,
+      spriteKey: calfSprite,
+      flipX: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       kneeR,
       ankleR,
       5.6,
       6.2,
       3.2,
-      pal.shaderFor('calves'),
+      ['calves'],
       pal,
+      spriteKey: calfSprite,
     );
-    _drawStudioFoot(canvas, ankleL, leftDir: true, pal: pal);
-    _drawStudioFoot(canvas, ankleR, leftDir: false, pal: pal);
+    _drawStudioFoot(
+      canvas,
+      ankleL,
+      leftDir: true,
+      pal: pal,
+      calfSpriteKey: calfSprite,
+    );
+    _drawStudioFoot(
+      canvas,
+      ankleR,
+      leftDir: false,
+      pal: pal,
+      calfSpriteKey: calfSprite,
+    );
 
-    _drawShorts3D(canvas, hip, 15, 12, pal);
     _drawFrontalTorso3D(canvas, hip, shoulderL, shoulderR, pal, isBack: isBack);
+    _drawShorts3D(canvas, hip, 15, 12, pal, isBack: isBack, angle: tiltRad);
     _drawHead3D(canvas, shoulderMid, head, pal, isBack: isBack);
 
-    final armMuscle = isBack ? ['triceps', 'biceps'] : ['biceps', 'triceps'];
-    _drawBellyLimb(
+    final armMuscle = isBack
+        ? ['triceps', 'biceps', 'shoulders']
+        : ['biceps', 'triceps', 'shoulders'];
+    _drawLimbSegment(
       canvas,
       shoulderL,
       armL.$1,
       6.0,
       6.4,
       4.4,
-      pal.shaderForAny(armMuscle),
+      armMuscle,
       pal,
+      spriteKey: upperSprite,
+      flipX: true,
+      isUpperArm: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       armL.$1,
       armL.$2,
       4.4,
       4.6,
       2.9,
-      pal.shaderFor('forearms'),
+      ['forearms'],
       pal,
+      spriteKey: forearmSprite,
+      flipX: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       shoulderR,
       armR.$1,
       6.0,
       6.4,
       4.4,
-      pal.shaderForAny(armMuscle),
+      armMuscle,
       pal,
+      spriteKey: upperSprite,
+      isUpperArm: true,
     );
-    _drawBellyLimb(
+    _drawLimbSegment(
       canvas,
       armR.$1,
       armR.$2,
       4.4,
       4.6,
       2.9,
-      pal.shaderFor('forearms'),
+      ['forearms'],
       pal,
+      spriteKey: forearmSprite,
     );
 
-    canvas.drawCircle(
+    _drawShoulderCap(
+      canvas,
       shoulderL,
       7.2,
-      Paint()..shader = pal.circleShader(shoulderL, 7.2, 'shoulders'),
+      pal,
+      upperArmSpriteKey: upperSprite,
     );
-    canvas.drawCircle(
+    _drawShoulderCap(
+      canvas,
       shoulderR,
       7.2,
-      Paint()..shader = pal.circleShader(shoulderR, 7.2, 'shoulders'),
+      pal,
+      upperArmSpriteKey: upperSprite,
     );
 
     _paintFrontalImplement(canvas, pal, armL.$2, armR.$2);
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 3D ÉCORCHÉ SCULPTING HELPERS
+  // 3D ÉCORCHÉ SCULPTING & ZBRUSH SPRITE HELPERS
   // ───────────────────────────────────────────────────────────────────────────
+  static const Map<String, ({double topFrac, double bodyFrac})> _limbMetrics = {
+    'f_upper_arm': (topFrac: 0.2000, bodyFrac: 0.6667),
+    'f_forearm': (topFrac: 0.1078, bodyFrac: 0.4902),
+    'f_thigh': (topFrac: 0.0317, bodyFrac: 0.7937),
+    'f_calf': (topFrac: 0.1139, bodyFrac: 0.6329),
+    'b_upper_arm': (topFrac: 0.1892, bodyFrac: 0.6757),
+    'b_forearm': (topFrac: 0.1146, bodyFrac: 0.5208),
+    'b_thigh': (topFrac: 0.0394, bodyFrac: 0.7874),
+    'b_calf': (topFrac: 0.1184, bodyFrac: 0.6579),
+    's_upper_arm': (topFrac: 0.1892, bodyFrac: 0.6757),
+    's_forearm': (topFrac: 0.0976, bodyFrac: 0.4878),
+    's_thigh': (topFrac: 0.0394, bodyFrac: 0.7874),
+    's_calf': (topFrac: 0.1039, bodyFrac: 0.6494),
+  };
+
+  void _paintTintedSprite(
+    Canvas canvas,
+    ui.Image img,
+    Rect dst,
+    List<({Rect fracRect, Color color, double overlayAlpha})> masks, {
+    double farDim = 0.0,
+  }) {
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      img.width.toDouble(),
+      img.height.toDouble(),
+    );
+    final imgPaint = Paint()..filterQuality = FilterQuality.medium;
+
+    if (masks.isEmpty && farDim <= 0.0) {
+      canvas.drawImageRect(img, src, dst, imgPaint);
+      return;
+    }
+
+    canvas.saveLayer(dst.inflate(2), Paint());
+    canvas.drawImageRect(img, src, dst, imgPaint);
+
+    for (final m in masks) {
+      final zone = Rect.fromLTWH(
+        dst.left + dst.width * m.fracRect.left,
+        dst.top + dst.height * m.fracRect.top,
+        dst.width * m.fracRect.width,
+        dst.height * m.fracRect.height,
+      );
+      canvas.drawOval(
+        zone,
+        Paint()
+          ..blendMode = BlendMode.color
+          ..shader = RadialGradient(
+            colors: [m.color, m.color.withValues(alpha: 0.0)],
+            stops: const [0.45, 1.0],
+          ).createShader(zone),
+      );
+      canvas.drawOval(
+        zone,
+        Paint()
+          ..blendMode = BlendMode.srcATop
+          ..shader = RadialGradient(
+            colors: [
+              m.color.withValues(alpha: m.overlayAlpha),
+              m.color.withValues(alpha: 0.0),
+            ],
+            stops: const [0.35, 1.0],
+          ).createShader(zone),
+      );
+    }
+
+    if (farDim > 0.0) {
+      canvas.drawRect(
+        dst,
+        Paint()
+          ..blendMode = BlendMode.srcATop
+          ..color = const Color(0xFF334155).withValues(alpha: farDim),
+      );
+    }
+
+    // Clip glow strictly back inside the ZBrush alpha silhouette.
+    canvas.drawImageRect(img, src, dst, Paint()..blendMode = BlendMode.dstIn);
+    canvas.restore();
+  }
+
+  List<({Rect fracRect, Color color, double overlayAlpha})> _limbMasksFor(
+    String spriteKey,
+    List<String> slugs,
+    _EcorchePalette pal, {
+    bool isUpperArm = false,
+  }) {
+    final masks = <({Rect fracRect, Color color, double overlayAlpha})>[];
+    void addTint(Rect rect, Color? tint, {required bool primary}) {
+      if (tint == null) return;
+      masks.add((
+        fracRect: rect,
+        color: tint,
+        overlayAlpha: primary ? 0.25 : 0.14,
+      ));
+    }
+
+    if (isUpperArm) {
+      final deltoid = pal.tintFor('shoulders');
+      if (deltoid != null) {
+        addTint(
+          const Rect.fromLTWH(0.08, 0.02, 0.84, 0.36),
+          deltoid,
+          primary: pal.isPrimarySlug('shoulders'),
+        );
+      }
+      if (spriteKey == 's_upper_arm') {
+        final tri = pal.tintFor('triceps');
+        if (tri != null) {
+          addTint(
+            const Rect.fromLTWH(0.04, 0.28, 0.54, 0.56),
+            tri,
+            primary: pal.isPrimarySlug('triceps'),
+          );
+        }
+        final bi = pal.tintFor('biceps');
+        if (bi != null) {
+          addTint(
+            const Rect.fromLTWH(0.42, 0.26, 0.54, 0.56),
+            bi,
+            primary: pal.isPrimarySlug('biceps'),
+          );
+        }
+      } else {
+        final armTint = pal.tintForAny(slugs);
+        if (armTint != null) {
+          addTint(
+            const Rect.fromLTWH(0.08, 0.28, 0.84, 0.56),
+            armTint,
+            primary: slugs.contains(pal.primarySlug),
+          );
+        }
+      }
+      return masks;
+    }
+
+    final tint = pal.tintForAny(slugs);
+    if (tint == null) return masks;
+    final isPrimary = slugs.contains(pal.primarySlug);
+
+    if (spriteKey.endsWith('_calf')) {
+      // Keep tendons & sculpted foot clean neutral bone grey.
+      addTint(
+        const Rect.fromLTWH(0.08, 0.14, 0.84, 0.48),
+        tint,
+        primary: isPrimary,
+      );
+    } else if (spriteKey.endsWith('_forearm')) {
+      // Highlight forearm belly while preserving wrist tendons and fingers.
+      addTint(
+        const Rect.fromLTWH(0.10, 0.10, 0.80, 0.46),
+        tint,
+        primary: isPrimary,
+      );
+    } else if (spriteKey.endsWith('_thigh')) {
+      if (pal.tintFor('glutes') != null && slugs.contains('glutes')) {
+        addTint(
+          const Rect.fromLTWH(0.06, 0.0, 0.88, 0.38),
+          pal.tintFor('glutes'),
+          primary: pal.isPrimarySlug('glutes'),
+        );
+      }
+      final quadOrHam = pal.tintForAny(
+        slugs.where((s) => s != 'glutes').toList(),
+      );
+      if (quadOrHam != null) {
+        addTint(
+          const Rect.fromLTWH(0.06, 0.08, 0.88, 0.72),
+          quadOrHam,
+          primary: slugs.where((s) => s != 'glutes').contains(pal.primarySlug),
+        );
+      }
+    }
+    return masks;
+  }
+
+  bool _tryDrawSpriteLimb(
+    Canvas canvas, {
+    required String spriteKey,
+    required Offset pA,
+    required Offset pB,
+    required List<String> slugs,
+    required _EcorchePalette pal,
+    double widthMultiplier = 1.0,
+    bool flipX = false,
+    bool isUpperArm = false,
+    double farDim = 0.0,
+  }) {
+    final img = ExerciseSpriteAtlas.get(spriteKey);
+    final metrics = _limbMetrics[spriteKey];
+    if (img == null || metrics == null) return false;
+
+    final diff = pB - pA;
+    final len = diff.distance;
+    if (len < 1.0) return true;
+
+    final totalDrawH = len / metrics.bodyFrac;
+    final topOffset = totalDrawH * metrics.topFrac;
+    final drawW = totalDrawH * (img.width / img.height) * widthMultiplier;
+    final angle = math.atan2(diff.dy, diff.dx) - math.pi / 2;
+
+    canvas.save();
+    canvas.translate(pA.dx, pA.dy);
+    canvas.rotate(angle);
+    if (flipX) {
+      canvas.scale(-1.0, 1.0);
+    }
+    final dst = Rect.fromLTWH(-drawW / 2.0, -topOffset, drawW, totalDrawH);
+    final masks = _limbMasksFor(spriteKey, slugs, pal, isUpperArm: isUpperArm);
+    _paintTintedSprite(canvas, img, dst, masks, farDim: farDim);
+    canvas.restore();
+    return true;
+  }
+
+  void _drawLimbSegment(
+    Canvas canvas,
+    Offset p1,
+    Offset p2,
+    double r1,
+    double rMid,
+    double r2,
+    List<String> slugs,
+    _EcorchePalette pal, {
+    required String spriteKey,
+    double widthMultiplier = 1.0,
+    bool flipX = false,
+    bool isUpperArm = false,
+    double farDim = 0.0,
+  }) {
+    if (_tryDrawSpriteLimb(
+      canvas,
+      spriteKey: spriteKey,
+      pA: p1,
+      pB: p2,
+      slugs: slugs,
+      pal: pal,
+      widthMultiplier: widthMultiplier,
+      flipX: flipX,
+      isUpperArm: isUpperArm,
+      farDim: farDim,
+    )) {
+      return;
+    }
+    _drawBellyLimb(canvas, p1, p2, r1, rMid, r2, pal.shaderForAny(slugs), pal);
+  }
+
+  void _drawShoulderCap(
+    Canvas canvas,
+    Offset shoulder,
+    double radius,
+    _EcorchePalette pal, {
+    required String upperArmSpriteKey,
+  }) {
+    if (ExerciseSpriteAtlas.get(upperArmSpriteKey) != null) {
+      return;
+    }
+    canvas.drawCircle(
+      shoulder,
+      radius,
+      Paint()..shader = pal.circleShader(shoulder, radius, 'shoulders'),
+    );
+  }
+
   void _drawBellyLimb(
     Canvas canvas,
     Offset p1,
@@ -1008,6 +1497,55 @@ class AnatomicalRigPainter extends CustomPainter {
     _EcorchePalette pal, {
     required bool isBack,
   }) {
+    final spriteKey = isBack ? 'b_torso' : 'f_torso';
+    final img = ExerciseSpriteAtlas.get(spriteKey);
+    if (img != null) {
+      final shoulderMid = Offset.lerp(shoulderL, shoulderR, 0.5)!;
+      final vec = shoulderMid - hip;
+      final torsoLen = math.max(16.0, vec.distance);
+      final shoulderSpan = math.max(24.0, (shoulderR - shoulderL).distance);
+      final drawW = shoulderSpan * 1.18;
+      final drawH = torsoLen * 1.18;
+      final angle = math.atan2(vec.dy, vec.dx) + math.pi / 2;
+
+      final masks = <({Rect fracRect, Color color, double overlayAlpha})>[];
+      void add(Rect r, String slug) {
+        final t = pal.tintFor(slug);
+        if (t != null) {
+          masks.add((
+            fracRect: r,
+            color: t,
+            overlayAlpha: pal.isPrimarySlug(slug) ? 0.26 : 0.15,
+          ));
+        }
+      }
+
+      if (isBack) {
+        add(const Rect.fromLTWH(0.16, 0.04, 0.68, 0.44), 'traps');
+        add(const Rect.fromLTWH(0.06, 0.24, 0.88, 0.52), 'back');
+        add(const Rect.fromLTWH(0.06, 0.34, 0.88, 0.44), 'lats');
+        add(const Rect.fromLTWH(0.28, 0.64, 0.44, 0.32), 'lower_back');
+      } else {
+        add(const Rect.fromLTWH(0.06, 0.14, 0.44, 0.34), 'chest');
+        add(const Rect.fromLTWH(0.50, 0.14, 0.44, 0.34), 'chest');
+        add(const Rect.fromLTWH(0.20, 0.44, 0.60, 0.50), 'core');
+        add(const Rect.fromLTWH(0.14, 0.01, 0.72, 0.16), 'traps');
+      }
+
+      canvas.save();
+      canvas.translate(hip.dx, hip.dy);
+      canvas.rotate(angle);
+      final dst = Rect.fromLTRB(
+        -drawW / 2.0,
+        -drawH * 0.94,
+        drawW / 2.0,
+        drawH * 0.06,
+      );
+      _paintTintedSprite(canvas, img, dst, masks);
+      canvas.restore();
+      return;
+    }
+
     final shoulderMid = Offset.lerp(shoulderL, shoulderR, 0.5)!;
     final mid = Offset.lerp(shoulderMid, hip, 0.52)!;
     final waistL = mid.translate(-12, 0);
@@ -1113,6 +1651,50 @@ class AnatomicalRigPainter extends CustomPainter {
     Offset shoulderCenter,
     _EcorchePalette pal,
   ) {
+    final img = ExerciseSpriteAtlas.get('f_torso');
+    if (img != null) {
+      final vec = shoulderCenter - pelvis;
+      final torsoLen = math.max(20.0, vec.distance);
+      final angle = math.atan2(vec.dy, vec.dx) + math.pi / 2;
+      final drawH = torsoLen * 1.15;
+      final drawW = drawH * (img.width / img.height);
+      final masks = <({Rect fracRect, Color color, double overlayAlpha})>[];
+      final chestTint = pal.tintFor('chest');
+      if (chestTint != null) {
+        masks.add((
+          fracRect: const Rect.fromLTWH(0.06, 0.14, 0.44, 0.34),
+          color: chestTint,
+          overlayAlpha: pal.isPrimarySlug('chest') ? 0.28 : 0.16,
+        ));
+        masks.add((
+          fracRect: const Rect.fromLTWH(0.50, 0.14, 0.44, 0.34),
+          color: chestTint,
+          overlayAlpha: pal.isPrimarySlug('chest') ? 0.28 : 0.16,
+        ));
+      }
+      final coreTint = pal.tintFor('core');
+      if (coreTint != null) {
+        masks.add((
+          fracRect: const Rect.fromLTWH(0.20, 0.44, 0.60, 0.50),
+          color: coreTint,
+          overlayAlpha: pal.isPrimarySlug('core') ? 0.24 : 0.14,
+        ));
+      }
+
+      canvas.save();
+      canvas.translate(pelvis.dx, pelvis.dy);
+      canvas.rotate(angle);
+      final dst = Rect.fromLTRB(
+        -drawW / 2.0,
+        -drawH * 0.94,
+        drawW / 2.0,
+        drawH * 0.06,
+      );
+      _paintTintedSprite(canvas, img, dst, masks);
+      canvas.restore();
+      return;
+    }
+
     final torsoPath = Path()
       ..moveTo(pelvis.dx - 8, pelvis.dy - 5)
       ..lineTo(shoulderCenter.dx - 16, shoulderCenter.dy - 8)
@@ -1156,6 +1738,53 @@ class AnatomicalRigPainter extends CustomPainter {
     _EcorchePalette pal, {
     bool emphasizeBack = false,
   }) {
+    final img = ExerciseSpriteAtlas.get('s_torso');
+    if (img != null) {
+      final vec = shoulder - hip;
+      final torsoLen = math.max(20.0, vec.distance);
+      final drawH = torsoLen * 1.18;
+      final drawW = drawH * (img.width / img.height);
+      final flipX = emphasizeBack && shoulder.dx < hip.dx;
+      final angle = math.atan2(vec.dy, vec.dx) + math.pi / 2;
+
+      final masks = <({Rect fracRect, Color color, double overlayAlpha})>[];
+      void add(Rect r, String slug) {
+        final t = pal.tintFor(slug);
+        if (t != null) {
+          masks.add((
+            fracRect: r,
+            color: t,
+            overlayAlpha: pal.isPrimarySlug(slug) ? 0.26 : 0.15,
+          ));
+        }
+      }
+
+      add(const Rect.fromLTWH(0.06, 0.14, 0.50, 0.66), 'back');
+      add(const Rect.fromLTWH(0.08, 0.28, 0.46, 0.52), 'lats');
+      add(const Rect.fromLTWH(0.14, 0.04, 0.42, 0.24), 'traps');
+      add(const Rect.fromLTWH(0.12, 0.58, 0.40, 0.36), 'lower_back');
+      if (!emphasizeBack) {
+        add(const Rect.fromLTWH(0.52, 0.20, 0.46, 0.30), 'chest');
+        add(const Rect.fromLTWH(0.46, 0.46, 0.50, 0.50), 'core');
+      }
+
+      canvas.save();
+      canvas.translate(hip.dx, hip.dy);
+      canvas.rotate(angle);
+      if (flipX) {
+        canvas.scale(-1.0, 1.0);
+      }
+      final dst = Rect.fromLTRB(
+        -drawW / 2.0,
+        -drawH * 0.94,
+        drawW / 2.0,
+        drawH * 0.06,
+      );
+      _paintTintedSprite(canvas, img, dst, masks);
+      canvas.restore();
+      return;
+    }
+
     final perpX = math.cos(torsoRad);
     final perpY = math.sin(torsoRad);
     final backTop = Offset(
@@ -1216,8 +1845,34 @@ class AnatomicalRigPainter extends CustomPainter {
     Offset hip,
     double halfW,
     double halfH,
-    _EcorchePalette pal,
-  ) {
+    _EcorchePalette pal, {
+    bool isBack = false,
+    bool isSide = false,
+    double angle = 0.0,
+    bool flipX = false,
+  }) {
+    final key = isSide ? 's_shorts' : (isBack ? 'b_shorts' : 'f_shorts');
+    final img = ExerciseSpriteAtlas.get(key);
+    if (img != null) {
+      final w = halfW * 2.15;
+      final h = w * (img.height / img.width);
+      canvas.save();
+      canvas.translate(hip.dx, hip.dy + halfH * 0.25);
+      canvas.rotate(angle);
+      if (flipX) {
+        canvas.scale(-1.0, 1.0);
+      }
+      final dst = Rect.fromCenter(center: Offset.zero, width: w, height: h);
+      canvas.drawImageRect(
+        img,
+        Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+        dst,
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+      canvas.restore();
+      return;
+    }
+
     final rect = RRect.fromLTRBR(
       hip.dx - halfW,
       hip.dy - 6,
@@ -1243,7 +1898,33 @@ class AnatomicalRigPainter extends CustomPainter {
     Offset headCenter,
     _EcorchePalette pal, {
     bool isBack = false,
+    bool isSide = false,
+    bool flipX = false,
   }) {
+    final key = isSide ? 's_head' : (isBack ? 'b_head' : 'f_head');
+    final img = ExerciseSpriteAtlas.get(key);
+    if (img != null) {
+      final vec = headCenter - neckStart;
+      final angle = math.atan2(vec.dy, vec.dx) + math.pi / 2;
+      const double drawH = 24.5;
+      final drawW = drawH * (img.width / img.height);
+      canvas.save();
+      canvas.translate(neckStart.dx, neckStart.dy);
+      canvas.rotate(angle);
+      if (flipX) {
+        canvas.scale(-1.0, 1.0);
+      }
+      final dst = Rect.fromLTWH(-drawW / 2.0, -drawH * 0.90, drawW, drawH);
+      canvas.drawImageRect(
+        img,
+        Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+        dst,
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+      canvas.restore();
+      return;
+    }
+
     canvas.drawLine(neckStart, headCenter, pal.neckStroke);
     final r = Rect.fromCircle(center: headCenter, radius: 9.0);
     canvas.drawOval(
@@ -1274,7 +1955,12 @@ class AnatomicalRigPainter extends CustomPainter {
     Offset ankle, {
     required bool leftDir,
     required _EcorchePalette pal,
+    String? calfSpriteKey,
   }) {
+    if (calfSpriteKey != null &&
+        ExerciseSpriteAtlas.get(calfSpriteKey) != null) {
+      return;
+    }
     final r = RRect.fromLTRBR(
       leftDir ? ankle.dx - 11 : ankle.dx - 4,
       ankle.dy - 2,
@@ -1821,7 +2507,9 @@ class AnatomicalRigPainter extends CustomPainter {
     return oldDelegate.progress != progress ||
         oldDelegate.cyclePhase != cyclePhase ||
         oldDelegate.spec.exerciseId != spec.exerciseId ||
-        oldDelegate.compact != compact;
+        oldDelegate.compact != compact ||
+        oldDelegate.accentColor != accentColor ||
+        oldDelegate.atlasVersion != atlasVersion;
   }
 }
 
@@ -1830,22 +2518,20 @@ class _EcorchePalette {
     required this.primarySlug,
     required this.secondarySlugs,
     required this.pulse,
+    Color? accentColor,
   }) {
-    final activePeak = Color.lerp(
-      const Color(0xFFFF7854),
-      const Color(0xFFFF8F6B),
-      pulse,
-    )!;
-    final activeMid = Color.lerp(
-      const Color(0xFFEF4444),
-      const Color(0xFFE03E1F),
-      pulse,
-    )!;
-    primaryColors = [activePeak, activeMid, const Color(0xFFB91C1C)];
-    secondaryColors = const [
-      Color(0xFFFDBA74),
-      Color(0xFFF97316),
-      Color(0xFFC2410C),
+    final baseAccent = accentColor ?? const Color(0xFFE85D3F);
+    final activePeak = Color.lerp(baseAccent, Colors.white, 0.22 * pulse)!;
+    final activeMid = baseAccent;
+    final activeDeep = Color.lerp(baseAccent, Colors.black, 0.28)!;
+    primaryTint = Color.lerp(baseAccent, Colors.white, 0.08 * pulse)!;
+    secondaryTint = Color.lerp(baseAccent, const Color(0xFFF59E0B), 0.56)!;
+
+    primaryColors = [activePeak, activeMid, activeDeep];
+    secondaryColors = [
+      Color.lerp(secondaryTint, Colors.white, 0.28)!,
+      secondaryTint,
+      Color.lerp(secondaryTint, Colors.black, 0.28)!,
     ];
     neutralColors = const [
       Color(0xFFF1F5F9),
@@ -1884,6 +2570,8 @@ class _EcorchePalette {
   final List<String> secondarySlugs;
   final double pulse;
 
+  late final Color primaryTint;
+  late final Color secondaryTint;
   late final List<Color> primaryColors;
   late final List<Color> secondaryColors;
   late final List<Color> neutralColors;
@@ -1892,6 +2580,22 @@ class _EcorchePalette {
   late final Paint neckStroke;
   late final Paint steelStroke;
   late final Paint barChrome;
+
+  bool isPrimarySlug(String slug) => slug == primarySlug;
+
+  Color? tintFor(String slug) {
+    if (slug == primarySlug) return primaryTint;
+    if (secondarySlugs.contains(slug)) return secondaryTint;
+    return null;
+  }
+
+  Color? tintForAny(List<String> slugs) {
+    if (slugs.contains(primarySlug)) return primaryTint;
+    for (final s in slugs) {
+      if (secondarySlugs.contains(s)) return secondaryTint;
+    }
+    return null;
+  }
 
   List<Color> shaderFor(String slug) {
     if (slug == primarySlug) return primaryColors;

@@ -109,6 +109,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
           UserSettingsCompanion(
             id: Value(settings.id),
             themeMode: Value(settings.themeMode.dbValue),
+            themeVariant: Value(settings.themeVariant.dbValue),
             weightUnit: Value(settings.weightUnit.dbValue),
             distanceUnit: Value(settings.distanceUnit.dbValue),
             measurementUnit: Value(settings.measurementUnit.dbValue),
@@ -149,6 +150,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
     return UserSettingsEntity(
       id: row.id,
       themeMode: AppThemePreference.fromDb(row.themeMode),
+      themeVariant: AppThemeVariant.fromDb(row.themeVariant),
       weightUnit: WeightUnit.fromDb(row.weightUnit),
       distanceUnit: DistanceUnit.fromDb(row.distanceUnit),
       measurementUnit: BodyMeasurementUnit.fromDb(row.measurementUnit),

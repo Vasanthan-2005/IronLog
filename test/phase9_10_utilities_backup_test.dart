@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
@@ -238,7 +241,97 @@ void main() {
           ),
           throwsA(isA<BackupFailure>()),
         );
+
+        // Restoring legacy backup JSON missing themeVariant and exerciseMedia
+        // normalizes v5 defaults and re-seeds anatomical animation media.
+        final decoded = jsonDecode(jsonBackup) as Map<String, dynamic>;
+        final data = Map<String, dynamic>.from(decoded['data'] as Map);
+        final rawSettings = (data['userSettings'] as List)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        for (final s in rawSettings) {
+          s.remove('themeVariant');
+          s.remove('includeWarmupsInPr');
+          s.remove('restTimerEnabled');
+        }
+        data['userSettings'] = rawSettings;
+        data.remove('exerciseMedia');
+        decoded['data'] = data;
+
+        await backupRepo2.importFullJsonBackup(
+          jsonEncode(decoded),
+          confirmedOverwrite: true,
+        );
+        final settingsRows = await db2.select(db2.userSettings).get();
+        expect(settingsRows.single.themeVariant, 'obsidian_orange');
+        final mediaRows = await db2.select(db2.exerciseMedia).get();
+        expect(mediaRows.length, greaterThanOrEqualTo(230));
       },
     );
+
+    test('analytics computes unweighted average workout duration and yearly breakdowns', () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+      final analytics = AnalyticsService(db);
+
+      final benchId = ExerciseSeedCatalog.exercises.first.id;
+      final w1 = await workoutRepo.startEmptyWorkout(name: 'High Set Day');
+      final we1 = await workoutRepo.addExerciseToWorkout(
+        workoutId: w1.workout.id,
+        exerciseId: benchId,
+      );
+      // Mark all sets completed on workout 1 (600s).
+      for (var i = 0; i < we1.sets.length; i++) {
+        await workoutRepo.updateSet(
+          we1.sets[i].copyWith(
+            weightGrams: () => 80000,
+            reps: () => 8,
+            isCompleted: true,
+          ),
+        );
+      }
+      await workoutRepo.finishWorkout(w1.workout.id);
+      await db.customUpdate(
+        'UPDATE workouts SET duration_seconds = 600 WHERE id = ?;',
+        variables: [drift.Variable.withString(w1.workout.id)],
+      );
+
+      final w2 = await workoutRepo.startEmptyWorkout(name: 'Quick Day');
+      final we2 = await workoutRepo.addExerciseToWorkout(
+        workoutId: w2.workout.id,
+        exerciseId: benchId,
+      );
+      await workoutRepo.updateSet(
+        we2.sets.first.copyWith(
+          weightGrams: () => 90000,
+          reps: () => 5,
+          isCompleted: true,
+        ),
+      );
+      await workoutRepo.finishWorkout(w2.workout.id);
+      await db.customUpdate(
+        'UPDATE workouts SET duration_seconds = 1200 WHERE id = ?;',
+        variables: [drift.Variable.withString(w2.workout.id)],
+      );
+
+      final stats = await analytics.getDashboardStats(
+        range: TimeFilterRange.allTime,
+      );
+      expect(stats.totalWorkouts, 2);
+      // Average per workout = (600 + 1200) / 2 = 900, NOT weighted by set rows.
+      expect(stats.averageWorkoutDurationSeconds, 900);
+
+      final yearReport = await analytics.getYearlyReport(
+        DateTime.now().year,
+        weekStartDay: 7,
+      );
+      expect(yearReport.totalWorkouts, 2);
+      expect(yearReport.totalReps, greaterThanOrEqualTo(2));
+      expect(yearReport.muscleDistribution, isNotEmpty);
+      expect(yearReport.topExercises, isNotEmpty);
+    });
   });
 }

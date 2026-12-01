@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/core/theme/app_theme.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
@@ -29,6 +30,7 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsAsync = ref.watch(userSettingsProvider);
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
@@ -46,7 +48,7 @@ class SettingsScreen extends ConsumerWidget {
                   child: Column(
                     children: [
                       ListTile(
-                        title: const Text('Theme'),
+                        title: const Text('Theme Brightness'),
                         trailing: DropdownButton<AppThemePreference>(
                           value: s.themeMode,
                           underline: const SizedBox.shrink(),
@@ -63,6 +65,118 @@ class SettingsScreen extends ConsumerWidget {
                               _update(ref, s, (x) => x.copyWith(themeMode: v));
                             }
                           },
+                        ),
+                      ),
+                      const Divider(),
+                      Padding(
+                        padding: const EdgeInsets.all(AppSpacing.xs),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '2-Color Theme Style',
+                              style: theme.textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Choose your signature base + accent palette',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            Wrap(
+                              spacing: AppSpacing.xs,
+                              runSpacing: AppSpacing.xs,
+                              children: AppThemeVariant.values.map((v) {
+                                final pal = ThemeVariantPalette.of(v);
+                                final isDarkUi =
+                                    theme.brightness == Brightness.dark;
+                                final baseSwatch = isDarkUi
+                                    ? pal.darkBackground
+                                    : AppColors.lightSurface;
+                                final accentSwatch = isDarkUi
+                                    ? pal.darkAccent
+                                    : pal.lightAccent;
+                                final selected = s.themeVariant == v;
+                                return InkWell(
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.sm,
+                                  ),
+                                  onTap: () => _update(
+                                    ref,
+                                    s,
+                                    (x) => x.copyWith(themeVariant: v),
+                                  ),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? accentSwatch.withValues(alpha: 0.14)
+                                          : theme
+                                                .colorScheme
+                                                .surfaceContainerHighest,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.sm,
+                                      ),
+                                      border: Border.all(
+                                        color: selected
+                                            ? accentSwatch
+                                            : theme.colorScheme.outline,
+                                        width: selected ? 1.6 : 1.0,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 12,
+                                          height: 12,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: baseSwatch,
+                                            border: Border.all(
+                                              color: theme.colorScheme.outline,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Container(
+                                          width: 12,
+                                          height: 12,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: accentSwatch,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            v.label,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.labelMedium
+                                                ?.copyWith(
+                                                  fontWeight: selected
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w500,
+                                                  color: selected
+                                                      ? accentSwatch
+                                                      : theme
+                                                            .colorScheme
+                                                            .onSurface,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
                         ),
                       ),
                       const Divider(),

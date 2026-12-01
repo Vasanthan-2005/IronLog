@@ -205,6 +205,10 @@ void main() {
           cols.any((r) => r.read<String>('name') == 'rest_timer_enabled'),
           isTrue,
         );
+        expect(
+          cols.any((r) => r.read<String>('name') == 'theme_variant'),
+          isTrue,
+        );
         final wCols = await opener
             .customSelect('PRAGMA table_info(workouts);')
             .get();

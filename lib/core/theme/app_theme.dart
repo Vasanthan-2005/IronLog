@@ -2,6 +2,136 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
+
+/// Two-color palette descriptor pairing a neutral dark/light base with a primary accent.
+@immutable
+class ThemeVariantPalette {
+  const ThemeVariantPalette({
+    required this.variant,
+    required this.darkAccent,
+    required this.onDarkAccent,
+    required this.lightAccent,
+    required this.onLightAccent,
+    required this.darkBackground,
+    required this.darkSurface,
+    required this.darkSurfaceElevated,
+    required this.darkSurfaceHighest,
+    required this.darkBorder,
+  });
+
+  final AppThemeVariant variant;
+  final Color darkAccent;
+  final Color onDarkAccent;
+  final Color lightAccent;
+  final Color onLightAccent;
+  final Color darkBackground;
+  final Color darkSurface;
+  final Color darkSurfaceElevated;
+  final Color darkSurfaceHighest;
+  final Color darkBorder;
+
+  static ThemeVariantPalette of(AppThemeVariant variant) {
+    return switch (variant) {
+      AppThemeVariant.obsidianOrange => const ThemeVariantPalette(
+        variant: AppThemeVariant.obsidianOrange,
+        darkAccent: AppColors.ember,
+        onDarkAccent: Colors.white,
+        lightAccent: Color(0xFFE0481C),
+        onLightAccent: Colors.white,
+        darkBackground: AppColors.darkBackground,
+        darkSurface: AppColors.darkSurface,
+        darkSurfaceElevated: AppColors.darkSurfaceElevated,
+        darkSurfaceHighest: AppColors.darkSurfaceHighest,
+        darkBorder: AppColors.darkBorder,
+      ),
+      AppThemeVariant.pitchCrimson => const ThemeVariantPalette(
+        variant: AppThemeVariant.pitchCrimson,
+        darkAccent: Color(0xFFFF3B53),
+        onDarkAccent: Colors.white,
+        lightAccent: Color(0xFFD9263D),
+        onLightAccent: Colors.white,
+        darkBackground: Color(0xFF040406),
+        darkSurface: Color(0xFF0D0D12),
+        darkSurfaceElevated: Color(0xFF16161F),
+        darkSurfaceHighest: Color(0xFF20202C),
+        darkBorder: Color(0xFF2A2A38),
+      ),
+      AppThemeVariant.midnightCobalt => const ThemeVariantPalette(
+        variant: AppThemeVariant.midnightCobalt,
+        darkAccent: Color(0xFF3B82F6),
+        onDarkAccent: Colors.white,
+        lightAccent: Color(0xFF2563EB),
+        onLightAccent: Colors.white,
+        darkBackground: Color(0xFF070C15),
+        darkSurface: Color(0xFF0F1726),
+        darkSurfaceElevated: Color(0xFF172236),
+        darkSurfaceHighest: Color(0xFF213049),
+        darkBorder: Color(0xFF293B59),
+      ),
+      AppThemeVariant.carbonVolt => const ThemeVariantPalette(
+        variant: AppThemeVariant.carbonVolt,
+        darkAccent: Color(0xFFA3E635),
+        onDarkAccent: Color(0xFF0E1702),
+        lightAccent: Color(0xFF4D7C0F),
+        onLightAccent: Colors.white,
+        darkBackground: Color(0xFF080A09),
+        darkSurface: Color(0xFF111513),
+        darkSurfaceElevated: Color(0xFF191F1C),
+        darkSurfaceHighest: Color(0xFF242D28),
+        darkBorder: Color(0xFF2E3833),
+      ),
+      AppThemeVariant.onyxGold => const ThemeVariantPalette(
+        variant: AppThemeVariant.onyxGold,
+        darkAccent: Color(0xFFF5B731),
+        onDarkAccent: Color(0xFF211600),
+        lightAccent: Color(0xFFB45309),
+        onLightAccent: Colors.white,
+        darkBackground: Color(0xFF0B0A08),
+        darkSurface: Color(0xFF14120E),
+        darkSurfaceElevated: Color(0xFF1E1A14),
+        darkSurfaceHighest: Color(0xFF2A241B),
+        darkBorder: Color(0xFF362F23),
+      ),
+      AppThemeVariant.slateCyan => const ThemeVariantPalette(
+        variant: AppThemeVariant.slateCyan,
+        darkAccent: Color(0xFF06B6D4),
+        onDarkAccent: Color(0xFF021A1F),
+        lightAccent: Color(0xFF0E7490),
+        onLightAccent: Colors.white,
+        darkBackground: Color(0xFF070F14),
+        darkSurface: Color(0xFF0F1B22),
+        darkSurfaceElevated: Color(0xFF162730),
+        darkSurfaceHighest: Color(0xFF1F3541),
+        darkBorder: Color(0xFF284250),
+      ),
+      AppThemeVariant.voidViolet => const ThemeVariantPalette(
+        variant: AppThemeVariant.voidViolet,
+        darkAccent: Color(0xFFA855F7),
+        onDarkAccent: Colors.white,
+        lightAccent: Color(0xFF7E22CE),
+        onLightAccent: Colors.white,
+        darkBackground: Color(0xFF0A0812),
+        darkSurface: Color(0xFF130F21),
+        darkSurfaceElevated: Color(0xFF1D1730),
+        darkSurfaceHighest: Color(0xFF292142),
+        darkBorder: Color(0xFF352C52),
+      ),
+      AppThemeVariant.monochromeSteel => const ThemeVariantPalette(
+        variant: AppThemeVariant.monochromeSteel,
+        darkAccent: Color(0xFFE2E8F0),
+        onDarkAccent: Color(0xFF0B0E14),
+        lightAccent: Color(0xFF111827),
+        onLightAccent: Colors.white,
+        darkBackground: Color(0xFF060608),
+        darkSurface: Color(0xFF101014),
+        darkSurfaceElevated: Color(0xFF1A1A20),
+        darkSurfaceHighest: Color(0xFF25252D),
+        darkBorder: Color(0xFF30303A),
+      ),
+    };
+  }
+}
 
 /// Semantic theme extension for surface tiers and workout status colors.
 @immutable
@@ -119,17 +249,38 @@ class IronLogThemeExtension extends ThemeExtension<IronLogThemeExtension> {
 }
 
 abstract final class AppTheme {
-  static ThemeData get darkTheme => _buildTheme(Brightness.dark);
-  static ThemeData get lightTheme => _buildTheme(Brightness.light);
+  static ThemeData get darkTheme =>
+      darkThemeFor(AppThemeVariant.obsidianOrange);
+  static ThemeData get lightTheme =>
+      lightThemeFor(AppThemeVariant.obsidianOrange);
 
-  static ThemeData _buildTheme(Brightness brightness) {
+  static ThemeData darkThemeFor(AppThemeVariant variant) =>
+      _buildTheme(Brightness.dark, ThemeVariantPalette.of(variant));
+
+  static ThemeData lightThemeFor(AppThemeVariant variant) =>
+      _buildTheme(Brightness.light, ThemeVariantPalette.of(variant));
+
+  static ThemeData _buildTheme(
+    Brightness brightness,
+    ThemeVariantPalette palette,
+  ) {
     final isDark = brightness == Brightness.dark;
-    final bg = isDark ? AppColors.darkBackground : AppColors.lightBackground;
-    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final accent = isDark ? palette.darkAccent : palette.lightAccent;
+    final onAccent = isDark ? palette.onDarkAccent : palette.onLightAccent;
+    final accentSoft = accent.withValues(alpha: isDark ? 0.16 : 0.12);
+    final accentContainerText = isDark
+        ? Color.lerp(accent, Colors.white, 0.35)!
+        : accent;
+
+    final bg = isDark ? palette.darkBackground : AppColors.lightBackground;
+    final surface = isDark ? palette.darkSurface : AppColors.lightSurface;
     final elevated = isDark
-        ? AppColors.darkSurfaceElevated
+        ? palette.darkSurfaceElevated
         : AppColors.lightSurfaceElevated;
-    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final highest = isDark
+        ? palette.darkSurfaceHighest
+        : AppColors.lightSurfaceHighest;
+    final border = isDark ? palette.darkBorder : AppColors.lightBorder;
     final textPrimary = isDark
         ? AppColors.darkTextPrimary
         : AppColors.lightTextPrimary;
@@ -139,16 +290,14 @@ abstract final class AppTheme {
 
     final colorScheme = ColorScheme(
       brightness: brightness,
-      primary: AppColors.ember,
-      onPrimary: Colors.white,
-      primaryContainer: AppColors.emberSoft,
-      onPrimaryContainer: isDark
-          ? const Color(0xFFFFB49E)
-          : AppColors.emberDark,
-      secondary: AppColors.cyan,
-      onSecondary: const Color(0xFF062024),
-      secondaryContainer: AppColors.cyanSoft,
-      onSecondaryContainer: isDark ? AppColors.cyan : const Color(0xFF0A6669),
+      primary: accent,
+      onPrimary: onAccent,
+      primaryContainer: accentSoft,
+      onPrimaryContainer: accentContainerText,
+      secondary: Color.lerp(accent, textPrimary, 0.25)!,
+      onSecondary: onAccent,
+      secondaryContainer: accentSoft,
+      onSecondaryContainer: accentContainerText,
       tertiary: AppColors.gold,
       onTertiary: const Color(0xFF281900),
       error: AppColors.danger,
@@ -158,8 +307,18 @@ abstract final class AppTheme {
       onSurfaceVariant: textSecondary,
       outline: border,
       outlineVariant: border.withValues(alpha: 0.6),
-      surfaceContainerHighest: elevated,
+      surfaceContainerHighest: highest,
     );
+
+    final ext =
+        (isDark ? IronLogThemeExtension.dark : IronLogThemeExtension.light)
+            .copyWith(
+              surfaceElevated: elevated,
+              surfaceHighest: highest,
+              border: border,
+              cyan: colorScheme.secondary,
+              cyanSoft: accentSoft,
+            );
 
     return ThemeData(
       useMaterial3: true,
@@ -167,9 +326,7 @@ abstract final class AppTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: bg,
       textTheme: AppTypography.buildTextTheme(brightness),
-      extensions: [
-        isDark ? IronLogThemeExtension.dark : IronLogThemeExtension.light,
-      ],
+      extensions: [ext],
       appBarTheme: AppBarTheme(
         backgroundColor: bg,
         foregroundColor: textPrimary,
@@ -188,21 +345,21 @@ abstract final class AppTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surface,
-        indicatorColor: AppColors.emberSoft,
+        indicatorColor: accentSoft,
         surfaceTintColor: Colors.transparent,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
             fontSize: 11,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? AppColors.ember : textSecondary,
+            color: selected ? accent : textSecondary,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
             size: 22,
-            color: selected ? AppColors.ember : textSecondary,
+            color: selected ? accent : textSecondary,
           );
         }),
       ),
@@ -233,7 +390,7 @@ abstract final class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.sm),
-          borderSide: const BorderSide(color: AppColors.ember, width: 1.5),
+          borderSide: BorderSide(color: accent, width: 1.5),
         ),
       ),
       snackBarTheme: SnackBarThemeData(

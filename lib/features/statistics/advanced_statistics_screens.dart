@@ -26,6 +26,8 @@ class _SetCountMuscleScreenState extends ConsumerState<SetCountMuscleScreen> {
   Widget build(BuildContext context) {
     final analytics = ref.watch(analyticsServiceProvider);
     final settings = ref.watch(userSettingsProvider).asData?.value;
+    ref.watch(completedWorkoutsProvider);
+    ref.watch(activeWorkoutProvider);
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
 
     return Scaffold(
@@ -129,6 +131,10 @@ class _MuscleDistributionChartScreenState
   @override
   Widget build(BuildContext context) {
     final analytics = ref.watch(analyticsServiceProvider);
+    final settings = ref.watch(userSettingsProvider).asData?.value;
+    ref.watch(completedWorkoutsProvider);
+    ref.watch(activeWorkoutProvider);
+    final theme = Theme.of(context);
     final days = _range.days ?? 30;
     final now = DateTime.now();
     final curStart = now
@@ -151,11 +157,13 @@ class _MuscleDistributionChartScreenState
               range: TimeFilterRange.custom,
               customStartMs: curStart,
               customEndMs: curEnd,
+              weekStartDay: settings?.weekStartDay ?? 1,
             ),
             analytics.getDashboardStats(
               range: TimeFilterRange.custom,
               customStartMs: prevStart,
               customEndMs: prevEnd,
+              weekStartDay: settings?.weekStartDay ?? 1,
             ),
           ]).then((list) => (list[0], list[1])),
           builder: (context, snapshot) {
@@ -164,11 +172,33 @@ class _MuscleDistributionChartScreenState
                   ? AppErrorView(message: snapshot.error.toString())
                   : const AppLoadingIndicator();
             }
-            final current = snapshot.data!.$1.muscleDistribution;
-            final previous = {
-              for (final m in snapshot.data!.$2.muscleDistribution)
-                m.muscleId: m.setCount,
-            };
+            final currentList = snapshot.data!.$1.muscleDistribution;
+            final prevList = snapshot.data!.$2.muscleDistribution;
+            final currentMap = {for (final m in currentList) m.muscleId: m};
+            final previousMap = {for (final m in prevList) m.muscleId: m};
+
+            final mergedIds = <String>{
+              ...currentMap.keys,
+              ...previousMap.keys,
+            }.toList();
+            mergedIds.sort((a, b) {
+              final ca = currentMap[a]?.setCount ?? 0;
+              final pa = previousMap[a]?.setCount ?? 0;
+              final cb = currentMap[b]?.setCount ?? 0;
+              final pb = previousMap[b]?.setCount ?? 0;
+              final cmp = (cb > pb ? cb : pb).compareTo(ca > pa ? ca : pa);
+              if (cmp != 0) return cmp;
+              return cb.compareTo(ca);
+            });
+            final compared = mergedIds.take(6).map((id) {
+              final c = currentMap[id];
+              final p = previousMap[id];
+              return (
+                name: c?.muscleName ?? p!.muscleName,
+                curSets: c?.setCount ?? 0,
+                prevSets: p?.setCount ?? 0,
+              );
+            }).toList();
 
             return ListView(
               padding: const EdgeInsets.all(AppSpacing.md),
@@ -179,7 +209,7 @@ class _MuscleDistributionChartScreenState
                   excludeAllCustom: true,
                 ),
                 const SizedBox(height: AppSpacing.md),
-                if (current.isEmpty)
+                if (compared.isEmpty)
                   const AppEmptyState(
                     icon: Icons.pie_chart_outline,
                     title: 'No Distribution Data',
@@ -205,10 +235,10 @@ class _MuscleDistributionChartScreenState
                                 showTitles: true,
                                 getTitlesWidget: (val, _) {
                                   final i = val.toInt();
-                                  if (i < 0 || i >= current.take(6).length) {
+                                  if (i < 0 || i >= compared.length) {
                                     return const SizedBox.shrink();
                                   }
-                                  final name = current[i].muscleName;
+                                  final name = compared[i].name;
                                   return Padding(
                                     padding: const EdgeInsets.only(top: 4),
                                     child: Text(
@@ -222,32 +252,26 @@ class _MuscleDistributionChartScreenState
                               ),
                             ),
                           ),
-                          barGroups: current
-                              .take(6)
-                              .toList()
-                              .asMap()
-                              .entries
-                              .map((e) {
-                                final prevSets =
-                                    (previous[e.value.muscleId] ?? 0)
-                                        .toDouble();
-                                return BarChartGroupData(
-                                  x: e.key,
-                                  barRods: [
-                                    BarChartRodData(
-                                      toY: e.value.setCount.toDouble(),
-                                      color: AppColors.ember,
-                                      width: 10,
-                                    ),
-                                    BarChartRodData(
-                                      toY: prevSets,
-                                      color: AppColors.cyan,
-                                      width: 10,
-                                    ),
-                                  ],
-                                );
-                              })
-                              .toList(),
+                          barGroups: compared.asMap().entries.map((e) {
+                            return BarChartGroupData(
+                              x: e.key,
+                              barRods: [
+                                BarChartRodData(
+                                  toY: e.value.curSets.toDouble(),
+                                  color: theme.colorScheme.primary,
+                                  width: 10,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                                BarChartRodData(
+                                  toY: e.value.prevSets.toDouble(),
+                                  color: theme.colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.45),
+                                  width: 10,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ],
+                            );
+                          }).toList(),
                         ),
                       ),
                     ),
@@ -256,23 +280,23 @@ class _MuscleDistributionChartScreenState
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.square,
                         size: 12,
-                        color: AppColors.ember,
+                        color: theme.colorScheme.primary,
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        'Current',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
+                      Text('Current', style: theme.textTheme.bodySmall),
                       const SizedBox(width: 16),
-                      const Icon(Icons.square, size: 12, color: AppColors.cyan),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Previous',
-                        style: Theme.of(context).textTheme.bodySmall,
+                      Icon(
+                        Icons.square,
+                        size: 12,
+                        color: theme.colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.45,
+                        ),
                       ),
+                      const SizedBox(width: 4),
+                      Text('Previous', style: theme.textTheme.bodySmall),
                     ],
                   ),
                 ],
@@ -285,19 +309,34 @@ class _MuscleDistributionChartScreenState
   }
 }
 
-/// 3. Muscle distribution (Body) weekly heat map screen.
-class MuscleDistributionBodyScreen extends ConsumerWidget {
+/// 3. Muscle distribution (Body) heat map screen with period switcher.
+class MuscleDistributionBodyScreen extends ConsumerStatefulWidget {
   const MuscleDistributionBodyScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MuscleDistributionBodyScreen> createState() =>
+      _MuscleDistributionBodyScreenState();
+}
+
+class _MuscleDistributionBodyScreenState
+    extends ConsumerState<MuscleDistributionBodyScreen> {
+  TimeFilterRange _range = TimeFilterRange.sevenDays;
+
+  @override
+  Widget build(BuildContext context) {
     final analytics = ref.watch(analyticsServiceProvider);
+    final settings = ref.watch(userSettingsProvider).asData?.value;
+    ref.watch(completedWorkoutsProvider);
+    ref.watch(activeWorkoutProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Muscle Distribution (Body)')),
       body: SafeArea(
         child: FutureBuilder<TrainingDashboardStats>(
-          future: analytics.getDashboardStats(range: TimeFilterRange.sevenDays),
+          future: analytics.getDashboardStats(
+            range: _range,
+            weekStartDay: settings?.weekStartDay ?? 1,
+          ),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
               return snapshot.hasError
@@ -317,11 +356,16 @@ class MuscleDistributionBodyScreen extends ConsumerWidget {
             return ListView(
               padding: const EdgeInsets.all(AppSpacing.md),
               children: [
+                _RangeFilterBar(
+                  selected: _range,
+                  onSelected: (r) => setState(() => _range = r),
+                ),
+                const SizedBox(height: AppSpacing.md),
                 AppCard(
                   child: Column(
                     children: [
                       Text(
-                        'Last 7 Days Muscle Heat Map',
+                        '${_range.label} Muscle Heat Map',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: AppSpacing.md),
@@ -329,6 +373,14 @@ class MuscleDistributionBodyScreen extends ConsumerWidget {
                         muscleIntensity: intensity,
                         height: 240,
                       ),
+                      if (dist.isEmpty) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'Complete workouts in this range to light up your muscle distribution.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -384,6 +436,8 @@ class _MainExercisesScreenState extends ConsumerState<MainExercisesScreen> {
   Widget build(BuildContext context) {
     final analytics = ref.watch(analyticsServiceProvider);
     final settings = ref.watch(userSettingsProvider).asData?.value;
+    ref.watch(completedWorkoutsProvider);
+    ref.watch(activeWorkoutProvider);
     final theme = Theme.of(context);
 
     return Scaffold(

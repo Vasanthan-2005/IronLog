@@ -343,4 +343,81 @@ void main() {
       await tester.runAsync(db.close);
     },
   );
+
+  testWidgets(
+    '2-color theme variants switch dynamically in Settings and Statistics Monthly/Yearly reports render cleanly',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      await tester.runAsync(() => db.select(db.muscleGroups).get());
+
+      final router = createIronLogRouter(initialLocation: '/settings');
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: IronLogApp(routerOverride: router),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('Theme Brightness'), findsOneWidget);
+      expect(find.text('2-Color Theme Style'), findsOneWidget);
+      expect(find.text('Black & Crimson'), findsOneWidget);
+
+      final beforeApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      final beforePrimary = beforeApp.darkTheme!.colorScheme.primary;
+
+      await tester.tap(find.text('Black & Crimson'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+
+      final afterApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(afterApp.darkTheme!.colorScheme.primary, isNot(beforePrimary));
+
+      router.go('/statistics');
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await tester.tap(find.text('Monthly'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 180)),
+      );
+      await tester.pump();
+      expect(find.text('Completed Sets'), findsOneWidget);
+      expect(find.text('Active Days'), findsOneWidget);
+
+      await tester.tap(find.text('Yearly'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 180)),
+      );
+      await tester.pump();
+      expect(find.text('Annual Workouts'), findsOneWidget);
+      expect(find.text('Total Reps'), findsOneWidget);
+      expect(find.text('Longest Streak'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(db.close);
+    },
+  );
 }

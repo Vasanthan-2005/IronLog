@@ -577,6 +577,18 @@ class $UserSettingsTable extends UserSettings
     requiredDuringInsert: false,
     defaultValue: const Constant('dark'),
   );
+  static const VerificationMeta _themeVariantMeta = const VerificationMeta(
+    'themeVariant',
+  );
+  @override
+  late final GeneratedColumn<String> themeVariant = GeneratedColumn<String>(
+    'theme_variant',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('obsidian_orange'),
+  );
   static const VerificationMeta _weightUnitMeta = const VerificationMeta(
     'weightUnit',
   );
@@ -807,6 +819,7 @@ class $UserSettingsTable extends UserSettings
   List<GeneratedColumn> get $columns => [
     id,
     themeMode,
+    themeVariant,
     weightUnit,
     distanceUnit,
     measurementUnit,
@@ -846,6 +859,15 @@ class $UserSettingsTable extends UserSettings
       context.handle(
         _themeModeMeta,
         themeMode.isAcceptableOrUnknown(data['theme_mode']!, _themeModeMeta),
+      );
+    }
+    if (data.containsKey('theme_variant')) {
+      context.handle(
+        _themeVariantMeta,
+        themeVariant.isAcceptableOrUnknown(
+          data['theme_variant']!,
+          _themeVariantMeta,
+        ),
       );
     }
     if (data.containsKey('weight_unit')) {
@@ -1014,6 +1036,10 @@ class $UserSettingsTable extends UserSettings
         DriftSqlType.string,
         data['${effectivePrefix}theme_mode'],
       )!,
+      themeVariant: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}theme_variant'],
+      )!,
       weightUnit: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}weight_unit'],
@@ -1094,6 +1120,7 @@ class $UserSettingsTable extends UserSettings
 class UserSetting extends DataClass implements Insertable<UserSetting> {
   final String id;
   final String themeMode;
+  final String themeVariant;
   final String weightUnit;
   final String distanceUnit;
   final String measurementUnit;
@@ -1114,6 +1141,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
   const UserSetting({
     required this.id,
     required this.themeMode,
+    required this.themeVariant,
     required this.weightUnit,
     required this.distanceUnit,
     required this.measurementUnit,
@@ -1137,6 +1165,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
     map['theme_mode'] = Variable<String>(themeMode);
+    map['theme_variant'] = Variable<String>(themeVariant);
     map['weight_unit'] = Variable<String>(weightUnit);
     map['distance_unit'] = Variable<String>(distanceUnit);
     map['measurement_unit'] = Variable<String>(measurementUnit);
@@ -1161,6 +1190,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     return UserSettingsCompanion(
       id: Value(id),
       themeMode: Value(themeMode),
+      themeVariant: Value(themeVariant),
       weightUnit: Value(weightUnit),
       distanceUnit: Value(distanceUnit),
       measurementUnit: Value(measurementUnit),
@@ -1189,6 +1219,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     return UserSetting(
       id: serializer.fromJson<String>(json['id']),
       themeMode: serializer.fromJson<String>(json['themeMode']),
+      themeVariant: serializer.fromJson<String>(json['themeVariant']),
       weightUnit: serializer.fromJson<String>(json['weightUnit']),
       distanceUnit: serializer.fromJson<String>(json['distanceUnit']),
       measurementUnit: serializer.fromJson<String>(json['measurementUnit']),
@@ -1216,6 +1247,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
       'themeMode': serializer.toJson<String>(themeMode),
+      'themeVariant': serializer.toJson<String>(themeVariant),
       'weightUnit': serializer.toJson<String>(weightUnit),
       'distanceUnit': serializer.toJson<String>(distanceUnit),
       'measurementUnit': serializer.toJson<String>(measurementUnit),
@@ -1239,6 +1271,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
   UserSetting copyWith({
     String? id,
     String? themeMode,
+    String? themeVariant,
     String? weightUnit,
     String? distanceUnit,
     String? measurementUnit,
@@ -1259,6 +1292,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
   }) => UserSetting(
     id: id ?? this.id,
     themeMode: themeMode ?? this.themeMode,
+    themeVariant: themeVariant ?? this.themeVariant,
     weightUnit: weightUnit ?? this.weightUnit,
     distanceUnit: distanceUnit ?? this.distanceUnit,
     measurementUnit: measurementUnit ?? this.measurementUnit,
@@ -1282,6 +1316,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     return UserSetting(
       id: data.id.present ? data.id.value : this.id,
       themeMode: data.themeMode.present ? data.themeMode.value : this.themeMode,
+      themeVariant: data.themeVariant.present
+          ? data.themeVariant.value
+          : this.themeVariant,
       weightUnit: data.weightUnit.present
           ? data.weightUnit.value
           : this.weightUnit,
@@ -1339,6 +1376,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     return (StringBuffer('UserSetting(')
           ..write('id: $id, ')
           ..write('themeMode: $themeMode, ')
+          ..write('themeVariant: $themeVariant, ')
           ..write('weightUnit: $weightUnit, ')
           ..write('distanceUnit: $distanceUnit, ')
           ..write('measurementUnit: $measurementUnit, ')
@@ -1364,6 +1402,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
   int get hashCode => Object.hash(
     id,
     themeMode,
+    themeVariant,
     weightUnit,
     distanceUnit,
     measurementUnit,
@@ -1388,6 +1427,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       (other is UserSetting &&
           other.id == this.id &&
           other.themeMode == this.themeMode &&
+          other.themeVariant == this.themeVariant &&
           other.weightUnit == this.weightUnit &&
           other.distanceUnit == this.distanceUnit &&
           other.measurementUnit == this.measurementUnit &&
@@ -1410,6 +1450,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
 class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
   final Value<String> id;
   final Value<String> themeMode;
+  final Value<String> themeVariant;
   final Value<String> weightUnit;
   final Value<String> distanceUnit;
   final Value<String> measurementUnit;
@@ -1431,6 +1472,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
   const UserSettingsCompanion({
     this.id = const Value.absent(),
     this.themeMode = const Value.absent(),
+    this.themeVariant = const Value.absent(),
     this.weightUnit = const Value.absent(),
     this.distanceUnit = const Value.absent(),
     this.measurementUnit = const Value.absent(),
@@ -1453,6 +1495,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
   UserSettingsCompanion.insert({
     required String id,
     this.themeMode = const Value.absent(),
+    this.themeVariant = const Value.absent(),
     this.weightUnit = const Value.absent(),
     this.distanceUnit = const Value.absent(),
     this.measurementUnit = const Value.absent(),
@@ -1476,6 +1519,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
   static Insertable<UserSetting> custom({
     Expression<String>? id,
     Expression<String>? themeMode,
+    Expression<String>? themeVariant,
     Expression<String>? weightUnit,
     Expression<String>? distanceUnit,
     Expression<String>? measurementUnit,
@@ -1498,6 +1542,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (themeMode != null) 'theme_mode': themeMode,
+      if (themeVariant != null) 'theme_variant': themeVariant,
       if (weightUnit != null) 'weight_unit': weightUnit,
       if (distanceUnit != null) 'distance_unit': distanceUnit,
       if (measurementUnit != null) 'measurement_unit': measurementUnit,
@@ -1525,6 +1570,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
   UserSettingsCompanion copyWith({
     Value<String>? id,
     Value<String>? themeMode,
+    Value<String>? themeVariant,
     Value<String>? weightUnit,
     Value<String>? distanceUnit,
     Value<String>? measurementUnit,
@@ -1547,6 +1593,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     return UserSettingsCompanion(
       id: id ?? this.id,
       themeMode: themeMode ?? this.themeMode,
+      themeVariant: themeVariant ?? this.themeVariant,
       weightUnit: weightUnit ?? this.weightUnit,
       distanceUnit: distanceUnit ?? this.distanceUnit,
       measurementUnit: measurementUnit ?? this.measurementUnit,
@@ -1577,6 +1624,9 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     }
     if (themeMode.present) {
       map['theme_mode'] = Variable<String>(themeMode.value);
+    }
+    if (themeVariant.present) {
+      map['theme_variant'] = Variable<String>(themeVariant.value);
     }
     if (weightUnit.present) {
       map['weight_unit'] = Variable<String>(weightUnit.value);
@@ -1642,6 +1692,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     return (StringBuffer('UserSettingsCompanion(')
           ..write('id: $id, ')
           ..write('themeMode: $themeMode, ')
+          ..write('themeVariant: $themeVariant, ')
           ..write('weightUnit: $weightUnit, ')
           ..write('distanceUnit: $distanceUnit, ')
           ..write('measurementUnit: $measurementUnit, ')
@@ -12988,6 +13039,7 @@ typedef $$UserSettingsTableCreateCompanionBuilder =
     UserSettingsCompanion Function({
       required String id,
       Value<String> themeMode,
+      Value<String> themeVariant,
       Value<String> weightUnit,
       Value<String> distanceUnit,
       Value<String> measurementUnit,
@@ -13011,6 +13063,7 @@ typedef $$UserSettingsTableUpdateCompanionBuilder =
     UserSettingsCompanion Function({
       Value<String> id,
       Value<String> themeMode,
+      Value<String> themeVariant,
       Value<String> weightUnit,
       Value<String> distanceUnit,
       Value<String> measurementUnit,
@@ -13047,6 +13100,11 @@ class $$UserSettingsTableFilterComposer
 
   ColumnFilters<String> get themeMode => $composableBuilder(
     column: $table.themeMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get themeVariant => $composableBuilder(
+    column: $table.themeVariant,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -13155,6 +13213,11 @@ class $$UserSettingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get themeVariant => $composableBuilder(
+    column: $table.themeVariant,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get weightUnit => $composableBuilder(
     column: $table.weightUnit,
     builder: (column) => ColumnOrderings(column),
@@ -13255,6 +13318,11 @@ class $$UserSettingsTableAnnotationComposer
 
   GeneratedColumn<String> get themeMode =>
       $composableBuilder(column: $table.themeMode, builder: (column) => column);
+
+  GeneratedColumn<String> get themeVariant => $composableBuilder(
+    column: $table.themeVariant,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get weightUnit => $composableBuilder(
     column: $table.weightUnit,
@@ -13373,6 +13441,7 @@ class $$UserSettingsTableTableManager
               ({
                 Value<String> id = const Value.absent(),
                 Value<String> themeMode = const Value.absent(),
+                Value<String> themeVariant = const Value.absent(),
                 Value<String> weightUnit = const Value.absent(),
                 Value<String> distanceUnit = const Value.absent(),
                 Value<String> measurementUnit = const Value.absent(),
@@ -13394,6 +13463,7 @@ class $$UserSettingsTableTableManager
               }) => UserSettingsCompanion(
                 id: id,
                 themeMode: themeMode,
+                themeVariant: themeVariant,
                 weightUnit: weightUnit,
                 distanceUnit: distanceUnit,
                 measurementUnit: measurementUnit,
@@ -13417,6 +13487,7 @@ class $$UserSettingsTableTableManager
               ({
                 required String id,
                 Value<String> themeMode = const Value.absent(),
+                Value<String> themeVariant = const Value.absent(),
                 Value<String> weightUnit = const Value.absent(),
                 Value<String> distanceUnit = const Value.absent(),
                 Value<String> measurementUnit = const Value.absent(),
@@ -13438,6 +13509,7 @@ class $$UserSettingsTableTableManager
               }) => UserSettingsCompanion.insert(
                 id: id,
                 themeMode: themeMode,
+                themeVariant: themeVariant,
                 weightUnit: weightUnit,
                 distanceUnit: distanceUnit,
                 measurementUnit: measurementUnit,
