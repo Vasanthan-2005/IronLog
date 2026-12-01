@@ -1,16 +1,25 @@
 # IRONLOG Implementation Log
 
 ## Phase 0 — Project Initialization and Requirements
+- Created `ironlog` on Flutter `3.47.1` / Dart `3.13.1`, configured `com.ironlog.app`, `minSdk 24`, `compileSdk 37`, core library desugaring, adaptive/legacy icons, and `kotlin.incremental=false` for Windows cross-drive builds.
 
-### Environment Discovery
-- **Flutter**: `3.47.1` (`stable`), Dart `3.13.1` (`windows_x64`).
-- **Java**: OpenJDK `17.0.20+8` (Eclipse Temurin).
-- **Android SDK**: Located at `C:\Users\VasanthanT\AppData\Local\Android\Sdk` with `platforms` (`android-33` through `android-37.0`), `build-tools` (`35.0.0`, `36.0.0`, `37.0.0`), `cmdline-tools\16.0`, `emulator 37.1.11.0`, `ndk\28.2.13676358`, and accepted licenses.
-- **Emulator / Device Status**: `adb devices` showed zero connected physical devices, `emulator -list-avds` returned zero AVDs, and no `system-images` directory exists under the Android SDK.
+## Phases 1 & 2 — Design System, Navigation & Drift Persistence
+- Built full Material 3 dark-first and light themes (`AppTheme`, `AppColors`, `AppTypography`, `AppSpacing`, `AppRadius`, `AppElevation`) and reusable components (`AppButton`, `AppIconButton`, `AppCard`, `AppTextField`, `AppBottomSheet`, `AppDialog`, `AppChip`, `AppSectionHeader`, `AppEmptyState`, `AppLoadingIndicator`, `AppErrorView`, `ExerciseIllustration`).
+- Implemented GoRouter `StatefulShellRoute.indexedStack` across 5 tabs (`Home`, `Workouts`, `History`, `Statistics`, `Profile`) plus modal/detail routes and onboarding (`SplashScreen`, `OnboardingScreen`, `ProfileSetupScreen`).
+- Built all 21 Drift tables in `ironlog_tables.dart`, `AppDatabase` with v1→v2 migrations, `ExerciseSeedCatalog` (12 muscle groups, 156 original exercises), and 7 repository implementations.
 
-### Key Decisions & Fixes
-1. **Android Application ID & Min SDK**: Configured `namespace` and `applicationId` to `com.ironlog.app` in `android/app/build.gradle.kts`, relocated `MainActivity.kt` to `package com.ironlog.app`, and set `minSdk = 24`, `compileSdk = 37` (required by `androidx.core:core:1.19.0` pulled by `flutter_local_notifications: 23.0.4`), `multiDexEnabled = true`, and `coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")`.
-2. **Dependency Evaluation**: Added all required packages (`flutter_riverpod`, `riverpod_annotation`, `go_router`, `drift`, `drift_flutter`, `freezed_annotation`, `json_annotation`, `fl_chart`, `flutter_svg`, `uuid`, `intl`, `path_provider`, `image_picker`, `camera`, `share_plus`, `file_picker`, `flutter_local_notifications`, `just_audio`, `wakelock_plus`, `flutter_timezone`, `collection`) plus codegen/test dev dependencies (`riverpod_generator`, `drift_dev`, `freezed`, `json_serializable`, `build_runner`, `mocktail`, `integration_test`). Omitted `sqlite3_flutter_libs` as a direct dependency because `drift_flutter 0.3.1` consumes `sqlite3 ^3.0.0` native assets/hooks directly and treats `sqlite3_flutter_libs 0.6.0+eol` as deprecated.
-3. **Cross-Drive Kotlin Build Fix**: On Windows with workspace on `D:\ironlog` and Pub cache on `C:\Users\...`, Kotlin incremental compilation failed with `IllegalArgumentException: this and base files have different roots`. Added `kotlin.incremental=false` in `android/gradle.properties`, resolving the build cleanly.
-4. **Original Branding**: Created original geometric octagon + barbell + ember PR bolt vector assets (`assets/branding/ironlog_logo.svg`, `ic_launcher_foreground.xml`) and rendered density PNGs (`mipmap-mdpi` through `mipmap-xxxhdpi`), plus dark launch background (`#0D1017`).
-5. **Material 3 Bootstrap**: Implemented `IronLogApp` (`lib/main.dart`) with `useMaterial3: true`, dark theme default, light theme toggle, and updated `test/widget_test.dart`.
+## Phases 3 & 4 — Exercise Library & Routine Builder
+- Implemented reactive search + multi-filter exercise library, custom exercise form with validation & archiving, and exercise detail tabs (`Overview`, `Charts`, `History`) with pinned notes.
+- Implemented routine folders, drag-and-drop routine builder (`SliverReorderableList` with `onReorderItem`), rep ranges, warm-up presets, duplication, and stable superset/giant-set grouping.
+
+## Phase 5 — Live Workout Engine
+- Implemented crash-safe SQLite autosave active workout logging (`WorkoutRepositoryImpl` + `ActiveWorkoutScreen`), timestamp-derived stopwatch & rest timer, offline WAV timer chimes (`WorkoutFeedbackService`), drop-set rest suppression, smart superset scrolling, and explicit post-finish routine update confirmation (`WorkoutSummaryScreen`).
+
+## Phases 6, 7 & 8 — History, PR Engine, Analytics & Body Tracking
+- Implemented workout list & interactive monthly calendar, detail/edit/duplicate/delete flows, and transactional `PersonalRecordRepositoryImpl` recalculation.
+- Implemented SQL-backed `AnalyticsService` powering `fl_chart` line/bar/pie charts, time filters (`7D`..`Custom`), weekly streaks, monthly reports, and yearly reports.
+- Implemented partial-entry 16-metric `MeasurementsScreen` and private local `ProgressPhotosScreen` with camera ghost-overlay capture and side-by-side/slider comparison.
+
+## Phases 9 & 10 — Utilities, Settings & Backup Portability
+- Implemented deterministic `TrainingCalculators` (exact/closest plate solver, configurable warm-up ramp, double-progression overload engine) and interactive utility screens.
+- Implemented persisted `SettingsScreen` and versioned JSON backup/restore + CSV exports (`BackupRepositoryImpl`) with strict validation, duplicate UUID checks, referential checks, path sanitization, and transactional rollback.

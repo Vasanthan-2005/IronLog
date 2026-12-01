@@ -1,0 +1,680 @@
+import 'package:drift/drift.dart';
+import 'package:ironlog/core/errors/app_failure.dart';
+import 'package:ironlog/core/utils/unit_converter.dart';
+import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/domain/entities/exercise_models.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/repositories/repositories.dart';
+import 'package:uuid/uuid.dart';
+
+class ExerciseRepositoryImpl implements ExerciseRepository {
+  ExerciseRepositoryImpl(this._db);
+
+  final AppDatabase _db;
+  static const _uuid = Uuid();
+
+  @override
+  Stream<List<MuscleGroupEntity>> watchMuscleGroups() {
+    return (_db.select(
+      _db.muscleGroups,
+    )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).watch().map(
+      (rows) => rows
+          .map(
+            (r) => MuscleGroupEntity(
+              id: r.id,
+              slug: r.slug,
+              name: r.name,
+              bodyRegion: r.bodyRegion,
+              sortOrder: r.sortOrder,
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  @override
+  Stream<List<ExerciseEntity>> watchExercises(ExerciseFilter filter) {
+    final query = _db.select(_db.exercises).join([
+      innerJoin(
+        _db.muscleGroups,
+        _db.muscleGroups.id.equalsExp(_db.exercises.primaryMuscleId),
+      ),
+    ]);
+
+    if (!filter.includeArchived) {
+      query.where(_db.exercises.archivedAtMs.isNull());
+    }
+    if (filter.muscleGroupId != null) {
+      query.where(_db.exercises.primaryMuscleId.equals(filter.muscleGroupId!));
+    }
+    if (filter.equipment != null) {
+      query.where(_db.exercises.equipment.equals(filter.equipment!.dbValue));
+    }
+    if (filter.exerciseType != null) {
+      query.where(
+        _db.exercises.exerciseType.equals(filter.exerciseType!.dbValue),
+      );
+    }
+    if (filter.favoritesOnly) {
+      query.where(_db.exercises.isFavorite.equals(true));
+    }
+    if (filter.customOnly) {
+      query.where(_db.exercises.isCustom.equals(true));
+    }
+    final q = filter.query.trim().toLowerCase();
+    if (q.isNotEmpty) {
+      query.where(
+        _db.exercises.name.lower().contains(q) |
+            _db.exercises.description.lower().contains(q) |
+            _db.muscleGroups.name.lower().contains(q),
+      );
+    }
+
+    query.orderBy([OrderingTerm.asc(_db.exercises.name)]);
+
+    return query.watch().map((rows) {
+      return rows.map((row) {
+        final ex = row.readTable(_db.exercises);
+        final mg = row.readTable(_db.muscleGroups);
+        return ExerciseEntity(
+          id: ex.id,
+          name: ex.name,
+          description: ex.description,
+          equipment: EquipmentType.fromDb(ex.equipment),
+          primaryMuscleId: ex.primaryMuscleId,
+          exerciseType: ExerciseType.fromDb(ex.exerciseType),
+          instructions: ex.instructions,
+          defaultIncrementGrams: ex.defaultIncrementGrams,
+          isCustom: ex.isCustom,
+          isFavorite: ex.isFavorite,
+          createdAtMs: ex.createdAtMs,
+          updatedAtMs: ex.updatedAtMs,
+          archivedAtMs: ex.archivedAtMs,
+          primaryMuscleName: mg.name,
+          primaryMuscleSlug: mg.slug,
+        );
+      }).toList();
+    });
+  }
+
+  @override
+  Future<List<ExerciseEntity>> getRecentExercises({int limit = 10}) async {
+    final rows = await _db
+        .customSelect(
+          '''
+      SELECT e.*, mg.name AS mg_name, mg.slug AS mg_slug, MAX(w.started_at_ms) AS last_used
+      FROM workout_exercises we
+      INNER JOIN workouts w ON w.id = we.workout_id
+      INNER JOIN exercises e ON e.id = we.exercise_id
+      INNER JOIN muscle_groups mg ON mg.id = e.primary_muscle_id
+      WHERE w.status = 'completed' AND e.archived_at_ms IS NULL
+      GROUP BY e.id
+      ORDER BY last_used DESC
+      LIMIT ?;
+      ''',
+          variables: [Variable.withInt(limit)],
+        )
+        .get();
+
+    return rows.map((r) {
+      return ExerciseEntity(
+        id: r.read<String>('id'),
+        name: r.read<String>('name'),
+        description: r.read<String>('description'),
+        equipment: EquipmentType.fromDb(r.read<String>('equipment')),
+        primaryMuscleId: r.read<String>('primary_muscle_id'),
+        exerciseType: ExerciseType.fromDb(r.read<String>('exercise_type')),
+        instructions: r.read<String>('instructions'),
+        defaultIncrementGrams: r.read<int>('default_increment_grams'),
+        isCustom: r.read<int>('is_custom') == 1,
+        isFavorite: r.read<int>('is_favorite') == 1,
+        createdAtMs: r.read<int>('created_at_ms'),
+        updatedAtMs: r.read<int>('updated_at_ms'),
+        archivedAtMs: r.readNullable<int>('archived_at_ms'),
+        primaryMuscleName: r.read<String>('mg_name'),
+        primaryMuscleSlug: r.read<String>('mg_slug'),
+      );
+    }).toList();
+  }
+
+  @override
+  Future<ExerciseDetailEntity> getExerciseDetail(String exerciseId) async {
+    final exRow = await (_db.select(
+      _db.exercises,
+    )..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
+    if (exRow == null) {
+      throw NotFoundFailure('Exercise not found: $exerciseId');
+    }
+
+    final primaryMg = await (_db.select(
+      _db.muscleGroups,
+    )..where((t) => t.id.equals(exRow.primaryMuscleId))).getSingle();
+
+    final secondaryJoin =
+        await (_db.select(_db.exerciseMuscles).join([
+              innerJoin(
+                _db.muscleGroups,
+                _db.muscleGroups.id.equalsExp(
+                  _db.exerciseMuscles.muscleGroupId,
+                ),
+              ),
+            ])..where(
+              _db.exerciseMuscles.exerciseId.equals(exerciseId) &
+                  _db.exerciseMuscles.role.equals('secondary'),
+            ))
+            .get();
+
+    final secondaryMuscles = secondaryJoin.map((row) {
+      final mg = row.readTable(_db.muscleGroups);
+      return MuscleGroupEntity(
+        id: mg.id,
+        slug: mg.slug,
+        name: mg.name,
+        bodyRegion: mg.bodyRegion,
+        sortOrder: mg.sortOrder,
+      );
+    }).toList();
+
+    final notesRows =
+        await (_db.select(_db.exerciseNotes)
+              ..where((t) => t.exerciseId.equals(exerciseId))
+              ..orderBy([
+                (t) => OrderingTerm.desc(t.isPinned),
+                (t) => OrderingTerm.desc(t.updatedAtMs),
+              ]))
+            .get();
+
+    final notes = notesRows
+        .map(
+          (n) => ExerciseNoteEntity(
+            id: n.id,
+            exerciseId: n.exerciseId,
+            note: n.note,
+            isPinned: n.isPinned,
+            createdAtMs: n.createdAtMs,
+            updatedAtMs: n.updatedAtMs,
+          ),
+        )
+        .toList();
+
+    final exerciseType = ExerciseType.fromDb(exRow.exerciseType);
+
+    final historyRows = await _db
+        .customSelect(
+          '''
+      SELECT
+        w.id AS workout_id,
+        w.name AS workout_name,
+        w.started_at_ms,
+        ws.sort_order,
+        ws.set_type,
+        ws.weight_grams,
+        ws.reps,
+        ws.duration_seconds,
+        ws.distance_mm,
+        ws.rpe_tenths
+      FROM workout_exercises we
+      INNER JOIN workouts w ON w.id = we.workout_id
+      INNER JOIN workout_sets ws ON ws.workout_exercise_id = we.id
+      WHERE we.exercise_id = ? AND w.status = 'completed' AND ws.is_completed = 1
+      ORDER BY w.started_at_ms DESC, ws.sort_order ASC;
+      ''',
+          variables: [Variable.withString(exerciseId)],
+        )
+        .get();
+
+    final grouped = <String, _MutableHistoryBucket>{};
+    var totalVolume = 0;
+    int? heaviestWeight;
+    int? best1Rm;
+    int? bestSetWeight;
+    int? bestSetReps;
+    int bestSetVolume = 0;
+    int? bestDuration;
+    int? bestDistance;
+
+    for (final row in historyRows) {
+      final workoutId = row.read<String>('workout_id');
+      final workoutName = row.read<String>('workout_name');
+      final startedAt = row.read<int>('started_at_ms');
+      final setType = SetType.fromDb(row.read<String>('set_type'));
+      final weight = row.readNullable<int>('weight_grams');
+      final reps = row.readNullable<int>('reps');
+      final dur = row.readNullable<int>('duration_seconds');
+      final dist = row.readNullable<int>('distance_mm');
+      final rpe = row.readNullable<int>('rpe_tenths');
+
+      final setVol = UnitConverter.calculateSetVolumeGramReps(
+        exerciseType: exerciseType,
+        weightGrams: weight,
+        reps: reps,
+      );
+      totalVolume += setVol;
+
+      if (setType != SetType.warmup) {
+        if (weight != null &&
+            weight > 0 &&
+            (heaviestWeight == null || weight > heaviestWeight)) {
+          heaviestWeight = weight;
+        }
+        final est = UnitConverter.calculateEstimated1RmGrams(
+          exerciseType: exerciseType,
+          weightGrams: weight,
+          reps: reps,
+        );
+        if (est != null && (best1Rm == null || est > best1Rm)) {
+          best1Rm = est;
+        }
+        if (setVol > bestSetVolume) {
+          bestSetVolume = setVol;
+          bestSetWeight = weight;
+          bestSetReps = reps;
+        } else if (bestSetWeight == null && weight != null && reps != null) {
+          bestSetWeight = weight;
+          bestSetReps = reps;
+        }
+        if (dur != null &&
+            dur > 0 &&
+            (bestDuration == null || dur > bestDuration)) {
+          bestDuration = dur;
+        }
+        if (dist != null &&
+            dist > 0 &&
+            (bestDistance == null || dist > bestDistance)) {
+          bestDistance = dist;
+        }
+      }
+
+      final bucket = grouped.putIfAbsent(
+        workoutId,
+        () => _MutableHistoryBucket(
+          workoutId: workoutId,
+          workoutName: workoutName,
+          performedAtMs: startedAt,
+        ),
+      );
+      bucket.totalVolume += setVol;
+      bucket.sets.add(
+        ExerciseHistorySetItem(
+          setOrder: row.read<int>('sort_order'),
+          setType: setType,
+          weightGrams: weight,
+          reps: reps,
+          durationSeconds: dur,
+          distanceMm: dist,
+          rpeTenths: rpe,
+        ),
+      );
+    }
+
+    final history = grouped.values
+        .map(
+          (b) => ExerciseHistoryEntry(
+            workoutId: b.workoutId,
+            workoutName: b.workoutName,
+            performedAtMs: b.performedAtMs,
+            totalVolumeGramReps: b.totalVolume,
+            sets: b.sets,
+          ),
+        )
+        .toList();
+
+    return ExerciseDetailEntity(
+      exercise: ExerciseEntity(
+        id: exRow.id,
+        name: exRow.name,
+        description: exRow.description,
+        equipment: EquipmentType.fromDb(exRow.equipment),
+        primaryMuscleId: exRow.primaryMuscleId,
+        exerciseType: exerciseType,
+        instructions: exRow.instructions,
+        defaultIncrementGrams: exRow.defaultIncrementGrams,
+        isCustom: exRow.isCustom,
+        isFavorite: exRow.isFavorite,
+        createdAtMs: exRow.createdAtMs,
+        updatedAtMs: exRow.updatedAtMs,
+        archivedAtMs: exRow.archivedAtMs,
+        primaryMuscleName: primaryMg.name,
+        primaryMuscleSlug: primaryMg.slug,
+        secondaryMuscleIds: secondaryMuscles.map((m) => m.id).toList(),
+      ),
+      secondaryMuscles: secondaryMuscles,
+      notes: notes,
+      totalWorkouts: history.length,
+      totalVolumeGramReps: totalVolume,
+      heaviestWeightGrams: heaviestWeight,
+      bestEstimated1RmGrams: best1Rm,
+      bestSetWeightGrams: bestSetWeight,
+      bestSetReps: bestSetReps,
+      bestDurationSeconds: bestDuration,
+      bestDistanceMm: bestDistance,
+      history: history,
+    );
+  }
+
+  @override
+  Future<ExerciseEntity> createCustomExercise({
+    required String name,
+    required String description,
+    required EquipmentType equipment,
+    required String primaryMuscleId,
+    required List<String> secondaryMuscleIds,
+    required ExerciseType exerciseType,
+    required String instructions,
+    int defaultIncrementGrams = 2500,
+    String? initialNote,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const ValidationFailure('Exercise name cannot be empty.');
+    }
+    if (defaultIncrementGrams <= 0) {
+      throw const ValidationFailure('Progression increment must be positive.');
+    }
+    final mg = await (_db.select(
+      _db.muscleGroups,
+    )..where((t) => t.id.equals(primaryMuscleId))).getSingleOrNull();
+    if (mg == null) {
+      throw const ValidationFailure('Invalid primary muscle group.');
+    }
+
+    final duplicate =
+        await (_db.select(_db.exercises)..where(
+              (t) =>
+                  t.name.lower().equals(trimmed.toLowerCase()) &
+                  t.archivedAtMs.isNull(),
+            ))
+            .getSingleOrNull();
+    if (duplicate != null) {
+      throw ValidationFailure('An exercise named "$trimmed" already exists.');
+    }
+
+    final id = _uuid.v4();
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+
+    await _db.transaction(() async {
+      await _db
+          .into(_db.exercises)
+          .insert(
+            ExercisesCompanion.insert(
+              id: id,
+              name: trimmed,
+              description: Value(description.trim()),
+              equipment: equipment.dbValue,
+              primaryMuscleId: primaryMuscleId,
+              exerciseType: exerciseType.dbValue,
+              instructions: Value(instructions.trim()),
+              defaultIncrementGrams: Value(defaultIncrementGrams),
+              isCustom: const Value(true),
+              isFavorite: const Value(false),
+              createdAtMs: now,
+              updatedAtMs: now,
+            ),
+          );
+
+      await _db
+          .into(_db.exerciseMuscles)
+          .insert(
+            ExerciseMusclesCompanion.insert(
+              exerciseId: id,
+              muscleGroupId: primaryMuscleId,
+              role: const Value('primary'),
+            ),
+          );
+
+      for (final sec in secondaryMuscleIds.toSet()) {
+        if (sec != primaryMuscleId) {
+          await _db
+              .into(_db.exerciseMuscles)
+              .insert(
+                ExerciseMusclesCompanion.insert(
+                  exerciseId: id,
+                  muscleGroupId: sec,
+                  role: const Value('secondary'),
+                ),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
+      }
+
+      if (initialNote != null && initialNote.trim().isNotEmpty) {
+        await _db
+            .into(_db.exerciseNotes)
+            .insert(
+              ExerciseNotesCompanion.insert(
+                id: _uuid.v4(),
+                exerciseId: id,
+                note: initialNote.trim(),
+                isPinned: const Value(true),
+                createdAtMs: now,
+                updatedAtMs: now,
+              ),
+            );
+      }
+    });
+
+    return ExerciseEntity(
+      id: id,
+      name: trimmed,
+      description: description.trim(),
+      equipment: equipment,
+      primaryMuscleId: primaryMuscleId,
+      exerciseType: exerciseType,
+      instructions: instructions.trim(),
+      defaultIncrementGrams: defaultIncrementGrams,
+      isCustom: true,
+      isFavorite: false,
+      createdAtMs: now,
+      updatedAtMs: now,
+      primaryMuscleName: mg.name,
+      primaryMuscleSlug: mg.slug,
+      secondaryMuscleIds: secondaryMuscleIds
+          .where((s) => s != primaryMuscleId)
+          .toList(),
+    );
+  }
+
+  @override
+  Future<ExerciseEntity> updateCustomExercise({
+    required String exerciseId,
+    required String name,
+    required String description,
+    required EquipmentType equipment,
+    required String primaryMuscleId,
+    required List<String> secondaryMuscleIds,
+    required ExerciseType exerciseType,
+    required String instructions,
+    int defaultIncrementGrams = 2500,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const ValidationFailure('Exercise name cannot be empty.');
+    }
+    final existing = await (_db.select(
+      _db.exercises,
+    )..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
+    if (existing == null) {
+      throw NotFoundFailure('Exercise not found: $exerciseId');
+    }
+    if (!existing.isCustom) {
+      throw const ValidationFailure(
+        'Built-in catalog exercises cannot be overwritten; create a custom exercise instead.',
+      );
+    }
+
+    final mg = await (_db.select(
+      _db.muscleGroups,
+    )..where((t) => t.id.equals(primaryMuscleId))).getSingleOrNull();
+    if (mg == null) {
+      throw const ValidationFailure('Invalid primary muscle group.');
+    }
+
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await _db.transaction(() async {
+      await (_db.update(
+        _db.exercises,
+      )..where((t) => t.id.equals(exerciseId))).write(
+        ExercisesCompanion(
+          name: Value(trimmed),
+          description: Value(description.trim()),
+          equipment: Value(equipment.dbValue),
+          primaryMuscleId: Value(primaryMuscleId),
+          exerciseType: Value(exerciseType.dbValue),
+          instructions: Value(instructions.trim()),
+          defaultIncrementGrams: Value(defaultIncrementGrams),
+          updatedAtMs: Value(now),
+        ),
+      );
+
+      await (_db.delete(
+        _db.exerciseMuscles,
+      )..where((t) => t.exerciseId.equals(exerciseId))).go();
+
+      await _db
+          .into(_db.exerciseMuscles)
+          .insert(
+            ExerciseMusclesCompanion.insert(
+              exerciseId: exerciseId,
+              muscleGroupId: primaryMuscleId,
+              role: const Value('primary'),
+            ),
+          );
+      for (final sec in secondaryMuscleIds.toSet()) {
+        if (sec != primaryMuscleId) {
+          await _db
+              .into(_db.exerciseMuscles)
+              .insert(
+                ExerciseMusclesCompanion.insert(
+                  exerciseId: exerciseId,
+                  muscleGroupId: sec,
+                  role: const Value('secondary'),
+                ),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
+      }
+    });
+
+    return ExerciseEntity(
+      id: exerciseId,
+      name: trimmed,
+      description: description.trim(),
+      equipment: equipment,
+      primaryMuscleId: primaryMuscleId,
+      exerciseType: exerciseType,
+      instructions: instructions.trim(),
+      defaultIncrementGrams: defaultIncrementGrams,
+      isCustom: true,
+      isFavorite: existing.isFavorite,
+      createdAtMs: existing.createdAtMs,
+      updatedAtMs: now,
+      archivedAtMs: existing.archivedAtMs,
+      primaryMuscleName: mg.name,
+      primaryMuscleSlug: mg.slug,
+      secondaryMuscleIds: secondaryMuscleIds
+          .where((s) => s != primaryMuscleId)
+          .toList(),
+    );
+  }
+
+  @override
+  Future<void> toggleFavorite(String exerciseId) async {
+    final row = await (_db.select(
+      _db.exercises,
+    )..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
+    if (row == null) return;
+    await (_db.update(
+      _db.exercises,
+    )..where((t) => t.id.equals(exerciseId))).write(
+      ExercisesCompanion(
+        isFavorite: Value(!row.isFavorite),
+        updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
+      ),
+    );
+  }
+
+  @override
+  Future<void> archiveExercise(String exerciseId) async {
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await (_db.update(
+      _db.exercises,
+    )..where((t) => t.id.equals(exerciseId))).write(
+      ExercisesCompanion(archivedAtMs: Value(now), updatedAtMs: Value(now)),
+    );
+  }
+
+  @override
+  Future<void> unarchiveExercise(String exerciseId) async {
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await (_db.update(
+      _db.exercises,
+    )..where((t) => t.id.equals(exerciseId))).write(
+      ExercisesCompanion(
+        archivedAtMs: const Value(null),
+        updatedAtMs: Value(now),
+      ),
+    );
+  }
+
+  @override
+  Future<void> addExerciseNote({
+    required String exerciseId,
+    required String note,
+    bool isPinned = false,
+  }) async {
+    final trimmed = note.trim();
+    if (trimmed.isEmpty) {
+      throw const ValidationFailure('Note cannot be empty.');
+    }
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await _db
+        .into(_db.exerciseNotes)
+        .insert(
+          ExerciseNotesCompanion.insert(
+            id: _uuid.v4(),
+            exerciseId: exerciseId,
+            note: trimmed,
+            isPinned: Value(isPinned),
+            createdAtMs: now,
+            updatedAtMs: now,
+          ),
+        );
+  }
+
+  @override
+  Future<void> togglePinExerciseNote(String noteId) async {
+    final row = await (_db.select(
+      _db.exerciseNotes,
+    )..where((t) => t.id.equals(noteId))).getSingleOrNull();
+    if (row == null) return;
+    await (_db.update(
+      _db.exerciseNotes,
+    )..where((t) => t.id.equals(noteId))).write(
+      ExerciseNotesCompanion(
+        isPinned: Value(!row.isPinned),
+        updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
+      ),
+    );
+  }
+
+  @override
+  Future<void> deleteExerciseNote(String noteId) async {
+    await (_db.delete(
+      _db.exerciseNotes,
+    )..where((t) => t.id.equals(noteId))).go();
+  }
+}
+
+class _MutableHistoryBucket {
+  _MutableHistoryBucket({
+    required this.workoutId,
+    required this.workoutName,
+    required this.performedAtMs,
+  });
+
+  final String workoutId;
+  final String workoutName;
+  final int performedAtMs;
+  int totalVolume = 0;
+  final List<ExerciseHistorySetItem> sets = [];
+}

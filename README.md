@@ -1,46 +1,41 @@
 # IRONLOG — Premium Offline Workout Tracker
 
-IRONLOG is a production-focused, offline-first Android strength and workout tracking application built with Flutter, Dart, Riverpod, GoRouter, and Drift (SQLite).
+IRONLOG is a completely offline-first, production-grade Android strength and workout tracking application built with Flutter, Dart, Riverpod, GoRouter, and Drift (SQLite).
 
 ## Environment & Versions
 
 - **Flutter SDK**: 3.47.1 (`stable`)
 - **Dart SDK**: 3.13.1
 - **Android Application ID**: `com.ironlog.app`
+- **App Label**: `IRONLOG`
 - **Android `minSdk`**: 24
 - **Android `compileSdk`**: 37 (`targetSdk`: 36)
 - **Java**: OpenJDK 17.0.20 (Temurin)
 
-## Dependency Evaluation (Phase 0)
+## Implemented Features (Phases 0–10)
 
-All core dependencies are pinned in `pubspec.lock`:
+- **Navigation & Design System**: Material 3 dark-first theme + light/system theme modes, `AppColors`, `AppTypography` (tabular numeric telemetry), reusable `App*` components, splash/onboarding/profile setup, and persistent 5-tab `StatefulShellRoute` navigation (`Home`, `Workouts`, `History`, `Statistics`, `Profile`) with a live active-workout resume banner.
+- **21-Table Drift Database**: UUID primary keys, UTC epoch-ms timestamps, fixed-precision integer units (grams, millimeters, basis points, tenths of RPE), foreign-key constraints (`PRAGMA foreign_keys = ON`), search/query indexes, transactions, v1→v2 migrations, and a 156-exercise original catalog across 12 muscle/modality groups.
+- **Exercise Library**: Reactive SQL-backed search, combined filters (muscle, equipment, exercise type, favorites, custom), recent exercises strip, alphabetical grouping, exercise detail overview/charts/history, pinned notes, and custom exercise creation/editing/archiving.
+- **Routine Builder & Supersets**: Routine folders, routine CRUD, duplication, drag-and-drop exercise reordering, rep ranges, target weights/durations, rest timers, warm-up sets, and stable superset / giant set groups (`supersetGroupId` + `supersetOrder`).
+- **Live Workout Engine**: Start from routine snapshot, empty workout, or previous workout; crash-safe SQLite autosave on every change; timestamp-based stopwatch & rest timer recovery; drop-set rest suppression; smart superset scrolling; offline WAV timer chimes (`assets/audio/`); wakelock; notification scheduling; and explicit post-workout routine update confirmation.
+- **Workout History & PR Engine**: List & monthly calendar views, multi-criteria filtering, full workout details, historical editing/deletion/duplication, Epley 1RM & multi-category PR engine with warm-up exclusion rules and full transactional recalculation.
+- **Analytics & Reports**: Time-filtered (`7D`, `30D`, `90D`, `1Y`, `All`, `Custom`) training metrics, weekly streaks, `fl_chart` charts (volume over time, weekly frequency, sets per muscle group, bodyweight progression), monthly reports, and yearly reports.
+- **Body Tracking**: 16 body measurement metrics with partial-entry support, unit conversions (`kg`/`lb`, `cm`/`in`), trend charts, private local progress photos via camera (with ghost overlay) or gallery, and side-by-side / slider overlay before-and-after comparison.
+- **Advanced Utilities**: Deterministic plate calculator (exact & closest load), configurable warm-up ramp calculator with barbell/dumbbell rounding, double-progression overload advisor, and pinned exercise notes.
+- **Settings & Data Portability**: Persisted preferences, versioned JSON backup (`backupVersion: 1`) with strict schema/UUID/referential/path validation and transactional restore, plus CSV exports (workouts, exercise history, measurements, monthly report).
 
-| Category | Packages | Notes |
-| --- | --- | --- |
-| State & DI | `flutter_riverpod`, `riverpod_annotation`, `riverpod_generator` | Reactive providers and code-generated DI |
-| Navigation | `go_router` | Declarative nested, shell, and modal routing |
-| Persistence | `drift`, `drift_flutter`, `drift_dev` | Type-safe SQLite with transactions and migrations |
-| Models & Codegen | `freezed_annotation`, `freezed`, `json_annotation`, `json_serializable`, `build_runner` | Immutable domain models and versioned JSON backup serialization |
-| Charts & Visuals | `fl_chart`, `flutter_svg` | Analytics charts and original vector assets |
-| Utilities | `uuid`, `intl`, `collection`, `path_provider` | UUID primary keys, formatting, canonical storage paths |
-| Media & Export | `image_picker`, `camera`, `share_plus`, `file_picker` | Progress photo capture/selection and local backup import/export |
-| Workout Timer & Lifecycle | `flutter_local_notifications`, `just_audio`, `wakelock_plus`, `flutter_timezone` | Rest timer notifications, audio cues, screen-awake control |
-| Testing & Linting | `flutter_test`, `integration_test`, `flutter_lints`, `mocktail` | Automated unit, widget, and integration tests |
-
-### Omitted Package Note
-
-- `sqlite3_flutter_libs` was evaluated and **omitted as a direct dependency** because `drift_flutter` (`^0.3.1`) depends on `sqlite3` `^3.0.0` (which uses Dart native assets/hooks directly) and pins `sqlite3_flutter_libs: ^0.6.0+eol` as a deprecated marker package.
-
-## Project Setup & Build
+## Setup & Build Commands
 
 ```bash
 flutter pub get
+dart run build_runner build --delete-conflicting-outputs
 dart format .
-flutter analyze
-flutter test
-flutter build apk --debug
+flutter analyze --no-pub
+flutter test --no-pub
+flutter build apk --release
 ```
 
 ### Windows Cross-Drive Note
 
-When the project directory (`D:\ironlog`) and Pub cache (`C:\Users\<user>\AppData\Local\Pub\Cache`) reside on different drives, `android/gradle.properties` sets `kotlin.incremental=false` to prevent Kotlin incremental cache relative-path failures across drive roots.
+When the project directory (`D:\ironlog`) and Pub cache (`C:\Users\<user>\AppData\Local\Pub\Cache`) reside on different drives, `android/gradle.properties` sets `kotlin.incremental=false` to avoid Kotlin incremental cache path-root exceptions.

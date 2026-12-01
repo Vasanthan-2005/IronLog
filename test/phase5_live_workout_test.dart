@@ -1,0 +1,167 @@
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ironlog/core/services/workout_feedback_service.dart';
+import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
+import 'package:ironlog/data/repositories/workout_repository_impl.dart';
+import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/workouts/active_workout_controller.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  group('Phase 5 Live Workout Engine & Recovery', () {
+    test('full workout lifecycle: 3 exercises, superset, warmup, drop set, RPE, timer & app restart recovery', () async {
+      final tempDir = await Directory.systemTemp.createTemp('ironlog_live_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final dbFile = File(p.join(tempDir.path, 'ironlog_live.sqlite'));
+
+      // 1. Start session with first DB instance.
+      var db = AppDatabase.forTesting(NativeDatabase(dbFile));
+      var prRepo = PersonalRecordRepositoryImpl(db);
+      var repo = WorkoutRepositoryImpl(db, prRepo);
+      final feedback = WorkoutFeedbackService();
+      final coordinator = WorkoutInteractionCoordinator(
+        workoutRepository: repo,
+        feedbackService: feedback,
+      );
+
+      final started = await repo.startEmptyWorkout(name: 'Full Gym Sim');
+      final ex1Id = ExerciseSeedCatalog.exercises[0].id; // Bench Press
+      final ex2Id = ExerciseSeedCatalog.exercises[16].id; // Barbell Row
+      final ex3Id = ExerciseSeedCatalog.exercises[34].id; // Lateral Raise
+
+      final we1 = await repo.addExerciseToWorkout(
+        workoutId: started.workout.id,
+        exerciseId: ex1Id,
+      );
+      final we2 = await repo.addExerciseToWorkout(
+        workoutId: started.workout.id,
+        exerciseId: ex2Id,
+      );
+      final we3 = await repo.addExerciseToWorkout(
+        workoutId: started.workout.id,
+        exerciseId: ex3Id,
+      );
+
+      // Group ex1 and ex2 into a superset.
+      await repo.setWorkoutExerciseSuperset(
+        workoutExerciseIds: [we1.id, we2.id],
+        supersetGroupId: 'ss-bench-row',
+      );
+
+      // Add warm-up + working set on ex1, drop set sequence on ex3.
+      final we1Set2 = await repo.addSet(we1.id);
+      await repo.updateSet(
+        we1.sets.first.copyWith(
+          setType: SetType.warmup,
+          weightGrams: () => 40000,
+          reps: () => 10,
+        ),
+      );
+      await repo.updateSet(
+        we1Set2.copyWith(
+          weightGrams: () => 80000,
+          reps: () => 8,
+          rpeTenths: () => 85,
+        ),
+      );
+
+      final we3Set2 = await repo.addSet(we3.id);
+      await repo.updateSet(
+        we3.sets.first.copyWith(
+          setType: SetType.dropSet,
+          weightGrams: () => 12000,
+          reps: () => 12,
+        ),
+      );
+      await repo.updateSet(
+        we3Set2.copyWith(
+          setType: SetType.dropSet,
+          weightGrams: () => 8000,
+          reps: () => 15,
+        ),
+      );
+
+      // Complete warm-up set of ex1 (inside superset with ex2) -> should suggest scrolling to ex2 and NOT start rest timer.
+      var detail = await repo.getWorkoutDetail(started.workout.id);
+      final scrollTarget = await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises[0],
+        set: detail.exercises[0].sets[0],
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        defaultRestSeconds: 90,
+      );
+      expect(scrollTarget, we2.id);
+
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      expect(detail.workout.activeTimerDurationSeconds, isNull);
+
+      // Complete first drop set of ex3 (next set is also drop set) -> must NOT auto-start rest timer.
+      await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises[2],
+        set: detail.exercises[2].sets[0],
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        defaultRestSeconds: 90,
+      );
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      expect(detail.workout.activeTimerDurationSeconds, isNull);
+
+      // Complete final drop set -> SHOULD start rest timer.
+      await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises[2],
+        set: detail.exercises[2].sets[1],
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        defaultRestSeconds: 90,
+      );
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      expect(detail.workout.activeTimerDurationSeconds, 90);
+
+      // Also complete working set on ex1 with RPE 8.5.
+      await repo.updateSet(
+        detail.exercises[0].sets[1].copyWith(
+          isCompleted: true,
+          completedAtMs: () => DateTime.now().toUtc().millisecondsSinceEpoch,
+        ),
+      );
+
+      // 2. Simulate full process termination and cold app restart!
+      await db.close();
+
+      db = AppDatabase.forTesting(NativeDatabase(dbFile));
+      prRepo = PersonalRecordRepositoryImpl(db);
+      repo = WorkoutRepositoryImpl(db, prRepo);
+
+      final recovered = await repo.getActiveWorkout();
+      expect(recovered, isNotNull);
+      expect(recovered!.workout.name, 'Full Gym Sim');
+      expect(recovered.exercises.length, 3);
+      expect(recovered.exercises[0].supersetGroupId, 'ss-bench-row');
+      expect(recovered.exercises[1].supersetGroupId, 'ss-bench-row');
+      expect(recovered.exercises[0].sets[0].setType, SetType.warmup);
+      expect(recovered.exercises[0].sets[1].rpeTenths, 85);
+      expect(recovered.exercises[2].sets[0].setType, SetType.dropSet);
+      expect(recovered.workout.activeTimerDurationSeconds, 90);
+      expect(recovered.completedSetCount, 4);
+
+      // 3. Finish workout and verify summary + PRs + cleared active state.
+      final summary = await repo.finishWorkout(recovered.workout.id);
+      expect(summary.completedSetCount, 4);
+      // Volume: warmup (40*10=400kg) + working (80*8=640kg) + drops (12*12=144kg + 8*15=120kg) = 1,304 kg = 1,304,000 gram-reps.
+      expect(summary.totalVolumeGramReps, 1304000);
+      expect(summary.newRecords, isNotEmpty);
+
+      final activeAfterFinish = await repo.getActiveWorkout();
+      expect(activeAfterFinish, isNull);
+
+      await db.close();
+    });
+  });
+}
