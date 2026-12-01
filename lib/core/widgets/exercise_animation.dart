@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/animations/anatomical_rig_painter.dart';
 import 'package:ironlog/core/animations/exercise_animation_models.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
+import 'package:ironlog/core/animations/exercise_sprite_atlas.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:lottie/lottie.dart';
@@ -68,6 +70,7 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
   @override
   void initState() {
     super.initState();
+    unawaited(ExerciseSpriteAtlas.preload());
     _resolution = _resolve();
     _playing = widget.autoPlay;
     _controller = AnimationController(
@@ -152,15 +155,18 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
         widget.borderRadius ??
         BorderRadius.circular(widget.compact ? 12.0 : AppRadius.md);
 
-    const stageBg = Colors.white;
-
     final content = _buildStageBody(isDark, scheme);
 
     final decorated = Container(
       width: widget.width,
       height: widget.compact ? widget.height : (widget.height ?? 216),
       decoration: BoxDecoration(
-        color: stageBg,
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFB4B9C0), Color(0xFFD2D6DC), Color(0xFFC6CCD3)],
+          stops: [0.0, 0.72, 1.0],
+        ),
         borderRadius: radius,
         border: Border.all(
           color: scheme.outline.withValues(alpha: widget.compact ? 0.45 : 1.0),
@@ -171,7 +177,7 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
         fit: StackFit.expand,
         children: [
           Padding(
-            padding: EdgeInsets.all(widget.compact ? 4 : AppSpacing.sm),
+            padding: EdgeInsets.all(widget.compact ? 2 : 0),
             child: content,
           ),
           if (!widget.compact && widget.showPlaybackControl)
@@ -190,6 +196,7 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
             ),
           if (!widget.compact && widget.showMuscleLegend)
             _MuscleLegendPill(
+              primaryColor: _accentColorFor(scheme),
               hasSecondary:
                   (_resolution.spec?.secondaryMuscleSlugs ??
                           widget.secondaryMuscleSlugs)
@@ -205,9 +212,17 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
     return decorated;
   }
 
+  Color _accentColorFor(ColorScheme scheme) {
+    final hsl = HSLColor.fromColor(scheme.primary);
+    if (hsl.saturation < 0.25) {
+      return const Color(0xFFE85D3F);
+    }
+    return scheme.primary;
+  }
+
   Widget _buildStageBody(bool isDark, ColorScheme scheme) {
     Widget rigFallback(BuildContext ctx, Object err, StackTrace? st) =>
-        _buildAnatomicalRig(isDark);
+        _buildAnatomicalRig(isDark, scheme);
 
     switch (_resolution.format) {
       case ExerciseAnimationFormat.lottieJson:
@@ -247,59 +262,78 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
         );
 
       case ExerciseAnimationFormat.anatomicalRig:
-        return _buildAnatomicalRig(isDark);
+        return _buildAnatomicalRig(isDark, scheme);
     }
   }
 
-  Widget _buildAnatomicalRig(bool isDark) {
+  Widget _buildAnatomicalRig(bool isDark, ColorScheme scheme) {
     final spec = _resolution.spec;
     if (spec == null) {
       return const SizedBox.shrink();
     }
+    final accent = _accentColorFor(scheme);
 
-    if (!widget.autoPlay && !_playing) {
-      return RepaintBoundary(
-        child: CustomPaint(
-          painter: AnatomicalRigPainter(
-            spec: spec,
-            progress: 0.45,
-            cyclePhase: 0.65,
-            isDark: isDark,
-            compact: widget.compact,
-          ),
-          size: Size.infinite,
-        ),
-      );
-    }
-
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (_, _) {
-          return CustomPaint(
-            painter: AnatomicalRigPainter(
-              spec: spec,
-              progress: _controller.value,
-              cyclePhase: _controller.value,
-              isDark: isDark,
-              compact: widget.compact,
+    return ValueListenableBuilder<int>(
+      valueListenable: ExerciseSpriteAtlas.readyVersion,
+      builder: (_, atlasVersion, _) {
+        if (!widget.autoPlay && !_playing) {
+          return RepaintBoundary(
+            child: CustomPaint(
+              painter: AnatomicalRigPainter(
+                spec: spec,
+                progress: 0.45,
+                cyclePhase: 0.65,
+                isDark: isDark,
+                compact: widget.compact,
+                accentColor: accent,
+                atlasVersion: atlasVersion,
+              ),
+              size: Size.infinite,
             ),
-            size: Size.infinite,
           );
-        },
-      ),
+        }
+
+        return RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (_, _) {
+              return CustomPaint(
+                painter: AnatomicalRigPainter(
+                  spec: spec,
+                  progress: _controller.value,
+                  cyclePhase: _controller.value,
+                  isDark: isDark,
+                  compact: widget.compact,
+                  accentColor: accent,
+                  atlasVersion: atlasVersion,
+                ),
+                size: Size.infinite,
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
 
 class _MuscleLegendPill extends StatelessWidget {
-  const _MuscleLegendPill({required this.hasSecondary});
+  const _MuscleLegendPill({
+    required this.hasSecondary,
+    required this.primaryColor,
+  });
 
   final bool hasSecondary;
+  final Color primaryColor;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final secondaryColor = Color.lerp(
+      primaryColor,
+      const Color(0xFFF59E0B),
+      0.5,
+    )!;
     return Positioned(
       bottom: 8,
       left: 10,
@@ -316,8 +350,8 @@ class _MuscleLegendPill extends StatelessWidget {
             Container(
               width: 7,
               height: 7,
-              decoration: const BoxDecoration(
-                color: Color(0xFFDC2626),
+              decoration: BoxDecoration(
+                color: primaryColor,
                 shape: BoxShape.circle,
               ),
             ),
@@ -333,8 +367,8 @@ class _MuscleLegendPill extends StatelessWidget {
               Container(
                 width: 7,
                 height: 7,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF59E0B),
+                decoration: BoxDecoration(
+                  color: secondaryColor,
                   shape: BoxShape.circle,
                 ),
               ),

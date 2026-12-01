@@ -790,21 +790,21 @@ class _RestTimerDock extends StatelessWidget {
         vertical: AppSpacing.sm,
       ),
       decoration: BoxDecoration(
-        color: AppColors.emberSoft,
+        color: theme.colorScheme.primaryContainer,
         border: Border(bottom: BorderSide(color: theme.colorScheme.primary)),
       ),
       child: Column(
         children: [
           Row(
             children: [
-              const Icon(Icons.timer, color: AppColors.ember, size: 20),
+              Icon(Icons.timer, color: theme.colorScheme.primary, size: 20),
               const SizedBox(width: AppSpacing.xs),
               Text(
                 UnitConverter.formatClockDuration(remainingSeconds),
                 style: AppTypography.metric(
                   context,
                   size: 20,
-                ).copyWith(color: AppColors.ember),
+                ).copyWith(color: theme.colorScheme.primary),
               ),
               const Spacer(),
               TextButton(
@@ -1174,7 +1174,7 @@ class _WorkoutExerciseCard extends ConsumerWidget {
               decoration: BoxDecoration(
                 color: overload.shouldIncrease
                     ? AppColors.successSoft
-                    : AppColors.cyanSoft,
+                    : theme.colorScheme.primaryContainer,
                 borderRadius: BorderRadius.circular(AppRadius.xs),
               ),
               child: Row(
@@ -1186,7 +1186,7 @@ class _WorkoutExerciseCard extends ConsumerWidget {
                     size: 16,
                     color: overload.shouldIncrease
                         ? AppColors.success
-                        : AppColors.cyan,
+                        : theme.colorScheme.primary,
                   ),
                   const SizedBox(width: 6),
                   Expanded(

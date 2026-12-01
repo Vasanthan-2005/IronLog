@@ -7,16 +7,16 @@ IRONLOG uses a **feature-first, layered architecture** enforcing clean separatio
 ```text
 lib/
 ├── core/
-│   ├── animations/      # ExerciseAnimationRegistry, per-muscle kinematic specs (230 built-ins), 3D-shaded white-studio AnatomicalRigPainter
+│   ├── animations/      # ExerciseSpriteAtlas (21 articulated 3D limb/torso PNG sprites + front/back atlas), ExerciseAnimationRegistry (230 specs), 3D matte-studio AnatomicalRigPainter
 │   ├── errors/          # Typed AppFailure hierarchy (Database, Validation, NotFound, Backup, Media)
-│   ├── providers/       # Riverpod DI graph & core streams (app_providers.dart)
+│   ├── providers/       # Riverpod DI graph & core streams (app_providers.dart, completedWorkoutsProvider)
 │   ├── router/          # GoRouter StatefulShellRoute + nested/modal routes (app_router.dart)
 │   ├── services/        # WorkoutFeedbackService (local notifications, WAV audio, wakelock, set & milestone haptics)
-│   ├── theme/           # AppColors, AppSpacing, AppRadius, AppElevation, AppTypography, AppTheme
+│   ├── theme/           # AppColors, ThemeVariantPalette (8 two-color palettes), AppSpacing, AppRadius, AppElevation, AppTypography, AppTheme
 │   ├── utils/           # UnitConverter (grams, mm, bps, tenths, Epley 1RM, volume)
-│   └── widgets/         # ExerciseAnimation, AppButton, AppIconButton, AppCard, AppTextField, AppChip, AppBottomSheet, AppDialog, AnatomicalBodyMap
+│   └── widgets/         # ExerciseAnimation, AppButton, AppIconButton, AppCard, AppTextField, AppChip, AppBottomSheet, AppDialog, AnatomicalBodyMap (3D front/back atlas)
 ├── data/
-│   ├── database/        # AppDatabase (21 Drift tables, v1->v2->v3->v4 migration, PRAGMA foreign_keys = ON)
+│   ├── database/        # AppDatabase (21 Drift tables, v1->v2->v3->v4->v5 migration, PRAGMA foreign_keys = ON)
 │   ├── repositories/    # Drift repository implementations & AnalyticsService
 │   └── seed/            # ExerciseSeedCatalog (12 muscle groups, 230 original exercises, tags) & RoutineSplitTemplates (1–7 day splits)
 ├── domain/

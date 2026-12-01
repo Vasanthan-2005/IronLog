@@ -33,22 +33,29 @@ class AnalyticsService {
     }
 
     final whereRange = <String>["w.status = 'completed'"];
+    final whereRangeW2 = <String>["w2.status = 'completed'"];
     final rangeVars = <Variable>[];
     if (startMs != null) {
       whereRange.add('w.started_at_ms >= ?');
+      whereRangeW2.add('w2.started_at_ms >= ?');
       rangeVars.add(Variable.withInt(startMs));
     }
     if (endMs != null) {
       whereRange.add('w.started_at_ms <= ?');
+      whereRangeW2.add('w2.started_at_ms <= ?');
       rangeVars.add(Variable.withInt(endMs));
     }
     final rangeWhereSql = whereRange.join(' AND ');
+    final rangeWhereSqlW2 = whereRangeW2.join(' AND ');
 
     // Overall aggregates within selected filter range.
-    final aggRows = await _db.customSelect('''
+    // Note: avg_dur averages over distinct workouts (not multiplied by set rows).
+    final aggRows = await _db
+        .customSelect(
+          '''
       SELECT
         COUNT(DISTINCT w.id) AS workout_count,
-        COALESCE(CAST(AVG(w.duration_seconds) AS REAL), 0.0) AS avg_dur,
+        COALESCE((SELECT CAST(AVG(w2.duration_seconds) AS REAL) FROM workouts w2 WHERE $rangeWhereSqlW2), 0.0) AS avg_dur,
         COALESCE(SUM(CASE WHEN ws.is_completed = 1 THEN 1 ELSE 0 END), 0) AS set_count,
         COALESCE(SUM(CASE WHEN ws.is_completed = 1 THEN COALESCE(ws.reps, 0) ELSE 0 END), 0) AS total_reps,
         COALESCE(SUM(CASE WHEN ws.is_completed = 1 AND we.exercise_type_snapshot = 'weighted_reps'
@@ -57,7 +64,10 @@ class AnalyticsService {
       LEFT JOIN workout_exercises we ON we.workout_id = w.id
       LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id
       WHERE $rangeWhereSql;
-      ''', variables: rangeVars).get();
+      ''',
+          variables: [...rangeVars, ...rangeVars],
+        )
+        .get();
 
     final agg = aggRows.first;
     final totalWorkouts = agg.read<int>('workout_count');
@@ -318,7 +328,10 @@ class AnalyticsService {
     );
   }
 
-  Future<YearlyReportSummary> getYearlyReport(int year) async {
+  Future<YearlyReportSummary> getYearlyReport(
+    int year, {
+    int weekStartDay = 1,
+  }) async {
     final startMs = DateTime(year, 1, 1).toUtc().millisecondsSinceEpoch;
     final endMs = DateTime(year + 1, 1, 1).toUtc().millisecondsSinceEpoch - 1;
 
@@ -382,7 +395,7 @@ class AnalyticsService {
 
     final (_, longestStreak) = _computeWeeklyStreaks(
       dateRows.map((r) => r.read<int>('started_at_ms')).toList(),
-      weekStartDay: 1,
+      weekStartDay: weekStartDay,
       now: DateTime.now(),
     );
 

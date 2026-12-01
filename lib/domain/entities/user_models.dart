@@ -49,6 +49,7 @@ class UserSettingsEntity {
   const UserSettingsEntity({
     required this.id,
     this.themeMode = AppThemePreference.dark,
+    this.themeVariant = AppThemeVariant.obsidianOrange,
     this.weightUnit = WeightUnit.kg,
     this.distanceUnit = DistanceUnit.km,
     this.measurementUnit = BodyMeasurementUnit.cm,
@@ -70,6 +71,7 @@ class UserSettingsEntity {
 
   final String id;
   final AppThemePreference themeMode;
+  final AppThemeVariant themeVariant;
   final WeightUnit weightUnit;
   final DistanceUnit distanceUnit;
   final BodyMeasurementUnit measurementUnit;
@@ -90,6 +92,7 @@ class UserSettingsEntity {
 
   UserSettingsEntity copyWith({
     AppThemePreference? themeMode,
+    AppThemeVariant? themeVariant,
     WeightUnit? weightUnit,
     DistanceUnit? distanceUnit,
     BodyMeasurementUnit? measurementUnit,
@@ -111,6 +114,7 @@ class UserSettingsEntity {
     return UserSettingsEntity(
       id: id,
       themeMode: themeMode ?? this.themeMode,
+      themeVariant: themeVariant ?? this.themeVariant,
       weightUnit: weightUnit ?? this.weightUnit,
       distanceUnit: distanceUnit ?? this.distanceUnit,
       measurementUnit: measurementUnit ?? this.measurementUnit,

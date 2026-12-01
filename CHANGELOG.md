@@ -2,6 +2,19 @@
 
 All notable changes to IRONLOG will be documented in this file.
 
+## [1.4.0] - 2026-12-01
+
+### Added
+- **Sculpted 3D ZBrush-Style Anatomy & Exercise Sprites**: Added `ExerciseSpriteAtlas` bundling high-detail front/back studio body renders (`assets/anatomy/body_front.png`, `body_back.png`) and 21 articulated sprite segments (`assets/anatomy/sprites/`). Upgraded `AnatomicalBodyMap` and `AnatomicalRigPainter` + `ExerciseAnimation` onto a matte grey studio wall/baseboard floor stage with tendon-preserving `BlendMode.color`/`srcATop`/`dstIn` worked-muscle glow across all 230 exercises.
+- **8 Selectable 2-Color Theme Variants**: Added Drift schema v5 (`user_settings.theme_variant`), `AppThemeVariant` & `ThemeVariantPalette` (dark and light palettes for `Obsidian & Orange`, `Black & Crimson`, `Midnight & Cobalt`, `Carbon & Volt Lime`, `Onyx & Gold`, `Slate & Cyan`, `Void & Violet`, `Monochrome Steel`), and interactive swatch chips in `SettingsScreen`, syncing `Theme.of(context).colorScheme` across charts, rest timer dock, overload banners, and muscle highlights.
+- **Reactive Statistics Stream & Report Enrichments**: Added `completedWorkoutsProvider`, time-range filtering in `MuscleDistributionBodyScreen`, date X-axis labels (`DateFormat.MMMd()`) and single-point padding on Overview & Measurement trend charts, plus `Completed Sets`, `Active Days`, `Muscle Breakdown`, and `Top Annual Exercises` sections on Monthly/Yearly reports.
+
+### Fixed
+- **Analytics Duration Bias**: Fixed `AnalyticsService.getDashboardStats` `AVG(w.duration_seconds)` to average per distinct workout rather than weighting by completed set row counts.
+- **Custom End-Date Inclusive Filter**: Extended `customEndMs` in `StatisticsScreen` to `23:59:59.999` so end-day workouts are included cleanly.
+- **Backup Media Preservation**: Fixed `BackupRepositoryImpl.exportFullJsonBackup` / `importFullJsonBackup` to export and restore `exercise_media` entries and normalize missing `themeVariant` / `restTimerEnabled` / `includeWarmupsInPr` fields from legacy backups.
+- **Narrow-Screen Overflows**: Fixed responsive flex/ellipsis wrapping in `SettingsScreen` palette chips and `StatisticsScreen` Monthly/Yearly headers and annual PR card on `360x740` viewports.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added

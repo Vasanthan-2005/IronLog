@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/data/database/app_database.dart';
@@ -26,6 +27,7 @@ class BackupRepositoryImpl implements BackupRepository {
     final muscleGroups = await _db.select(_db.muscleGroups).get();
     final exercises = await _db.select(_db.exercises).get();
     final exerciseMuscles = await _db.select(_db.exerciseMuscles).get();
+    final exerciseMedia = await _db.select(_db.exerciseMedia).get();
     final exerciseNotes = await _db.select(_db.exerciseNotes).get();
     final routineFolders = await _db.select(_db.routineFolders).get();
     final routines = await _db.select(_db.routines).get();
@@ -77,6 +79,7 @@ class BackupRepositoryImpl implements BackupRepository {
         'muscleGroups': muscleGroups.map((r) => r.toJson()).toList(),
         'exercises': exercises.map((r) => r.toJson()).toList(),
         'exerciseMuscles': exerciseMuscles.map((r) => r.toJson()).toList(),
+        'exerciseMedia': exerciseMedia.map((r) => r.toJson()).toList(),
         'exerciseNotes': exerciseNotes.map((r) => r.toJson()).toList(),
         'routineFolders': routineFolders.map((r) => r.toJson()).toList(),
         'routines': routines.map((r) => r.toJson()).toList(),
@@ -177,6 +180,7 @@ class BackupRepositoryImpl implements BackupRepository {
     final muscleGroups = readList('muscleGroups');
     final exercises = readList('exercises');
     final exerciseMuscles = readList('exerciseMuscles', required: false);
+    final exerciseMedia = readList('exerciseMedia', required: false);
     final exerciseNotes = readList('exerciseNotes', required: false);
     final routineFolders = readList('routineFolders', required: false);
     final routines = readList('routines');
@@ -194,6 +198,7 @@ class BackupRepositoryImpl implements BackupRepository {
     assertUniqueIds(settings, 'userSettings');
     assertUniqueIds(muscleGroups, 'muscleGroups');
     assertUniqueIds(exercises, 'exercises');
+    assertUniqueIds(exerciseMedia, 'exerciseMedia');
     assertUniqueIds(exerciseNotes, 'exerciseNotes');
     assertUniqueIds(routineFolders, 'routineFolders');
     assertUniqueIds(routines, 'routines');
@@ -221,6 +226,13 @@ class BackupRepositoryImpl implements BackupRepository {
       if (!mgIds.contains(ex['primaryMuscleId'])) {
         throw BackupFailure(
           'Broken exercise muscle reference on exercise "${ex['id']}".',
+        );
+      }
+    }
+    for (final media in exerciseMedia) {
+      if (!exIds.contains(media['exerciseId'])) {
+        throw BackupFailure(
+          'Broken exercise media reference on "${media['id']}".',
         );
       }
     }
@@ -291,7 +303,15 @@ class BackupRepositoryImpl implements BackupRepository {
           await _db.into(_db.userProfiles).insert(UserProfile.fromJson(row));
         }
         for (final row in settings) {
-          await _db.into(_db.userSettings).insert(UserSetting.fromJson(row));
+          final normalized = <String, dynamic>{
+            'includeWarmupsInPr': false,
+            'restTimerEnabled': true,
+            'themeVariant': 'obsidian_orange',
+            ...row,
+          };
+          await _db
+              .into(_db.userSettings)
+              .insert(UserSetting.fromJson(normalized));
         }
         for (final row in muscleGroups) {
           await _db.into(_db.muscleGroups).insert(MuscleGroup.fromJson(row));
@@ -303,6 +323,31 @@ class BackupRepositoryImpl implements BackupRepository {
           await _db
               .into(_db.exerciseMuscles)
               .insert(ExerciseMuscle.fromJson(row));
+        }
+        if (exerciseMedia.isNotEmpty) {
+          for (final row in exerciseMedia) {
+            await _db
+                .into(_db.exerciseMedia)
+                .insert(ExerciseMediaData.fromJson(row));
+          }
+        } else {
+          for (final ex in exercises) {
+            final exId = ex['id'] as String;
+            await _db
+                .into(_db.exerciseMedia)
+                .insert(
+                  ExerciseMediaCompanion.insert(
+                    id: 'media-$exId',
+                    exerciseId: exId,
+                    mediaType: 'anatomical_rig',
+                    assetPath: ExerciseAnimationRegistry.rigUriForExercise(
+                      exId,
+                    ),
+                    caption: Value('${ex['name'] ?? 'Exercise'} form guide'),
+                    sortOrder: const Value(0),
+                  ),
+                );
+          }
         }
         for (final row in exerciseNotes) {
           await _db.into(_db.exerciseNotes).insert(ExerciseNote.fromJson(row));

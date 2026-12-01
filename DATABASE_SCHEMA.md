@@ -1,7 +1,7 @@
 # IRONLOG Database Schema
 
 - **Engine**: SQLite via `drift` (`2.35.4`) + `drift_flutter` (`0.3.1`)
-- **Schema Version**: `4` (with `onUpgrade` migration from v1→v2→v3→v4 including `user_settings.rest_timer_enabled` and additive seed integrity upgrades)
+- **Schema Version**: `5` (with `onUpgrade` migration from v1→v2→v3→v4→v5 including `user_settings.rest_timer_enabled`, `user_settings.theme_variant`, and additive seed integrity upgrades)
 - **Foreign Keys**: Enforced via `PRAGMA foreign_keys = ON` in `beforeOpen`
 - **Keys & Timestamps**: UUID `TEXT PRIMARY KEY`, UTC epoch milliseconds `INTEGER`
 
@@ -10,7 +10,7 @@
 | # | Table | Purpose | Key Constraints / Indexes |
 | --- | --- | --- | --- |
 | 1 | `user_profiles` | Athlete display name, height (mm), target weight (g), weekly goal, onboarding flag | PK `id` |
-| 2 | `user_settings` | Theme, units, week start, rest duration, rest-timer between-sets toggle (`rest_timer_enabled`), timer audio/volume, RPE, superset/PR toggles | PK `id` |
+| 2 | `user_settings` | Theme mode, 2-color `theme_variant`, units, week start, rest duration, `rest_timer_enabled`, timer audio/volume, RPE, superset/PR toggles | PK `id` |
 | 3 | `muscle_groups` | 12 canonical muscle/modality categories | Unique index `idx_muscle_groups_slug` |
 | 4 | `exercises` | Built-in & custom exercises with type, equipment, increment (g), archive timestamp | Indexes on `name`, `primary_muscle_id`, `equipment`, `exercise_type`; FK `primary_muscle_id` (`restrict`) |
 | 5 | `exercise_muscles` | Primary & secondary muscle links per exercise | Composite PK `(exercise_id, muscle_group_id)`, cascade delete |

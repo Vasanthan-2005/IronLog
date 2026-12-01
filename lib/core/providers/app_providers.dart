@@ -86,6 +86,12 @@ final activeWorkoutProvider = StreamProvider<WorkoutDetailEntity?>((ref) {
   return ref.watch(workoutRepositoryProvider).watchActiveWorkout();
 });
 
+final completedWorkoutsProvider = StreamProvider<List<WorkoutEntity>>((ref) {
+  return ref
+      .watch(workoutRepositoryProvider)
+      .watchCompletedWorkouts(const WorkoutHistoryFilter());
+});
+
 final routineFoldersProvider = StreamProvider<List<RoutineFolderEntity>>((ref) {
   return ref.watch(routineRepositoryProvider).watchFolders();
 });

@@ -43,12 +43,9 @@ class ExerciseIllustration extends StatelessWidget {
 
     final scheme = Theme.of(context).colorScheme;
     final accent = switch (muscleSlug) {
-      'chest' => AppColors.ember,
-      'back' => AppColors.cyan,
-      'shoulders' => AppColors.gold,
+      'chest' || 'back' || 'shoulders' => scheme.primary,
       'quadriceps' || 'hamstrings' || 'glutes' || 'calves' => AppColors.success,
-      'cardio' => const Color(0xFFF472B6),
-      _ => scheme.primary,
+      _ => scheme.secondary,
     };
 
     final icon = switch (exerciseType) {

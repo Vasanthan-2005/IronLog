@@ -400,18 +400,47 @@ class _MeasurementsScreenState extends ConsumerState<MeasurementsScreen> {
                         LineChartData(
                           gridData: const FlGridData(show: true),
                           borderData: FlBorderData(show: false),
-                          titlesData: const FlTitlesData(
-                            topTitles: AxisTitles(
+                          titlesData: FlTitlesData(
+                            topTitles: const AxisTitles(
                               sideTitles: SideTitles(showTitles: false),
                             ),
-                            rightTitles: AxisTitles(
+                            rightTitles: const AxisTitles(
                               sideTitles: SideTitles(showTitles: false),
+                            ),
+                            bottomTitles: AxisTitles(
+                              sideTitles: SideTitles(
+                                showTitles: true,
+                                reservedSize: 22,
+                                getTitlesWidget: (x, _) {
+                                  final idx = x.toInt();
+                                  if (idx < 0 ||
+                                      idx >= chron.length ||
+                                      x != idx.toDouble()) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  if (chron.length > 5 &&
+                                      idx != 0 &&
+                                      idx != chron.length - 1 &&
+                                      idx != chron.length ~/ 2) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final dt =
+                                      DateTime.fromMillisecondsSinceEpoch(
+                                        chron[idx].measuredAtMs,
+                                        isUtc: true,
+                                      ).toLocal();
+                                  return Text(
+                                    DateFormat.MMMd().format(dt),
+                                    style: theme.textTheme.labelSmall,
+                                  );
+                                },
+                              ),
                             ),
                           ),
                           lineBarsData: [
                             LineChartBarData(
                               isCurved: true,
-                              color: AppColors.cyan,
+                              color: theme.colorScheme.primary,
                               barWidth: 3,
                               spots: spots,
                             ),

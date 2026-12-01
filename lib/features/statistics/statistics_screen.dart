@@ -51,6 +51,8 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
     final weekStartDay = settings?.weekStartDay ?? 1;
     ref.watch(activeWorkoutProvider);
+    ref.watch(completedWorkoutsProvider);
+    ref.watch(recentPersonalRecordsProvider);
     final measurements =
         ref.watch(bodyMeasurementsProvider).asData?.value ?? const [];
 
@@ -79,7 +81,14 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                     .toUtc()
                     .millisecondsSinceEpoch,
                 customEndMs: _customRange?.end
-                    .add(const Duration(hours: 23, minutes: 59))
+                    .add(
+                      const Duration(
+                        hours: 23,
+                        minutes: 59,
+                        seconds: 59,
+                        milliseconds: 999,
+                      ),
+                    )
                     .toUtc()
                     .millisecondsSinceEpoch,
                 weekStartDay: weekStartDay,
@@ -271,21 +280,60 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                       emptyText: 'Complete weighted workouts to chart volume.',
                       chart: LineChart(
                         LineChartData(
+                          minX: stats.volumeSeries.length == 1 ? -0.5 : 0,
+                          maxX: stats.volumeSeries.length == 1
+                              ? 0.5
+                              : (stats.volumeSeries.length - 1).toDouble(),
                           gridData: const FlGridData(show: true),
                           borderData: FlBorderData(show: false),
-                          titlesData: const FlTitlesData(
-                            topTitles: AxisTitles(
+                          titlesData: FlTitlesData(
+                            topTitles: const AxisTitles(
                               sideTitles: SideTitles(showTitles: false),
                             ),
-                            rightTitles: AxisTitles(
+                            rightTitles: const AxisTitles(
                               sideTitles: SideTitles(showTitles: false),
+                            ),
+                            bottomTitles: AxisTitles(
+                              sideTitles: SideTitles(
+                                showTitles: true,
+                                reservedSize: 22,
+                                getTitlesWidget: (x, _) {
+                                  final idx = x.toInt();
+                                  if (idx < 0 ||
+                                      idx >= stats.volumeSeries.length ||
+                                      x != idx.toDouble()) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  if (stats.volumeSeries.length > 5 &&
+                                      idx != 0 &&
+                                      idx != stats.volumeSeries.length - 1 &&
+                                      idx != stats.volumeSeries.length ~/ 2) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final dt =
+                                      DateTime.fromMillisecondsSinceEpoch(
+                                        stats.volumeSeries[idx].timestampMs,
+                                        isUtc: true,
+                                      ).toLocal();
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      DateFormat.MMMd().format(dt),
+                                      style: theme.textTheme.labelSmall,
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
                           ),
                           lineBarsData: [
                             LineChartBarData(
-                              isCurved: true,
-                              color: AppColors.ember,
+                              isCurved: stats.volumeSeries.length > 2,
+                              color: theme.colorScheme.primary,
                               barWidth: 3,
+                              dotData: FlDotData(
+                                show: stats.volumeSeries.length <= 12,
+                              ),
                               spots: stats.volumeSeries
                                   .asMap()
                                   .entries
@@ -314,12 +362,43 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                         BarChartData(
                           gridData: const FlGridData(show: true),
                           borderData: FlBorderData(show: false),
-                          titlesData: const FlTitlesData(
-                            topTitles: AxisTitles(
+                          titlesData: FlTitlesData(
+                            topTitles: const AxisTitles(
                               sideTitles: SideTitles(showTitles: false),
                             ),
-                            rightTitles: AxisTitles(
+                            rightTitles: const AxisTitles(
                               sideTitles: SideTitles(showTitles: false),
+                            ),
+                            bottomTitles: AxisTitles(
+                              sideTitles: SideTitles(
+                                showTitles: true,
+                                reservedSize: 22,
+                                getTitlesWidget: (x, _) {
+                                  final idx = x.toInt();
+                                  if (idx < 0 ||
+                                      idx >= stats.frequencySeries.length) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  if (stats.frequencySeries.length > 5 &&
+                                      idx != 0 &&
+                                      idx != stats.frequencySeries.length - 1 &&
+                                      idx !=
+                                          stats.frequencySeries.length ~/ 2) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final dt =
+                                      DateTime.fromMillisecondsSinceEpoch(
+                                        stats.frequencySeries[idx].timestampMs,
+                                      );
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      DateFormat.MMMd().format(dt),
+                                      style: theme.textTheme.labelSmall,
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
                           ),
                           barGroups: stats.frequencySeries
@@ -331,7 +410,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                                   barRods: [
                                     BarChartRodData(
                                       toY: e.value.value.toDouble(),
-                                      color: AppColors.cyan,
+                                      color: theme.colorScheme.primary,
                                       width: 14,
                                       borderRadius: BorderRadius.circular(4),
                                     ),
@@ -349,21 +428,60 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                       emptyText: 'Add bodyweight measurements to view trend.',
                       chart: LineChart(
                         LineChartData(
+                          minX: weightPoints.length == 1 ? -0.5 : 0,
+                          maxX: weightPoints.length == 1
+                              ? 0.5
+                              : (weightPoints.length - 1).toDouble(),
                           gridData: const FlGridData(show: true),
                           borderData: FlBorderData(show: false),
-                          titlesData: const FlTitlesData(
-                            topTitles: AxisTitles(
+                          titlesData: FlTitlesData(
+                            topTitles: const AxisTitles(
                               sideTitles: SideTitles(showTitles: false),
                             ),
-                            rightTitles: AxisTitles(
+                            rightTitles: const AxisTitles(
                               sideTitles: SideTitles(showTitles: false),
+                            ),
+                            bottomTitles: AxisTitles(
+                              sideTitles: SideTitles(
+                                showTitles: true,
+                                reservedSize: 22,
+                                getTitlesWidget: (x, _) {
+                                  final idx = x.toInt();
+                                  if (idx < 0 ||
+                                      idx >= weightPoints.length ||
+                                      x != idx.toDouble()) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  if (weightPoints.length > 5 &&
+                                      idx != 0 &&
+                                      idx != weightPoints.length - 1 &&
+                                      idx != weightPoints.length ~/ 2) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final dt =
+                                      DateTime.fromMillisecondsSinceEpoch(
+                                        weightPoints[idx].measuredAtMs,
+                                        isUtc: true,
+                                      ).toLocal();
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      DateFormat.MMMd().format(dt),
+                                      style: theme.textTheme.labelSmall,
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
                           ),
                           lineBarsData: [
                             LineChartBarData(
-                              isCurved: true,
+                              isCurved: weightPoints.length > 2,
                               color: AppColors.success,
                               barWidth: 3,
+                              dotData: FlDotData(
+                                show: weightPoints.length <= 12,
+                              ),
                               spots: weightPoints
                                   .asMap()
                                   .entries
@@ -404,6 +522,15 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                 );
                 final deltaWorkouts =
                     report.workoutsCompleted - report.previousMonthWorkouts;
+                final volRounded = UnitConverter.gramsToWeight(
+                  report.totalVolumeGramReps,
+                  weightUnit,
+                ).round();
+                final prevVolRounded = UnitConverter.gramsToWeight(
+                  report.previousMonthVolumeGramReps,
+                  weightUnit,
+                ).round();
+                final deltaVol = volRounded - prevVolRounded;
 
                 return ListView(
                   padding: const EdgeInsets.all(AppSpacing.md),
@@ -422,7 +549,15 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                             _selectedReportMonth = prev.month;
                           }),
                         ),
-                        Text(monthLabel, style: theme.textTheme.titleLarge),
+                        Expanded(
+                          child: Text(
+                            monthLabel,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleLarge,
+                          ),
+                        ),
                         IconButton(
                           icon: const Icon(Icons.chevron_right),
                           onPressed: () => setState(() {
@@ -457,9 +592,17 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                           ),
                         ),
                         _StatTile(
-                          label: 'Volume',
-                          value:
-                              '${UnitConverter.gramsToWeight(report.totalVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
+                          label:
+                              'Volume (${deltaVol >= 0 ? '+$deltaVol' : '$deltaVol'} vs prev)',
+                          value: '$volRounded ${weightUnit.label}',
+                        ),
+                        _StatTile(
+                          label: 'Completed Sets',
+                          value: '${report.completedSets}',
+                        ),
+                        _StatTile(
+                          label: 'Active Days',
+                          value: '${report.activeDays.length}',
                         ),
                         _StatTile(
                           label: 'PRs Achieved',
@@ -467,6 +610,52 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                         ),
                       ],
                     ),
+                    if (report.muscleDistribution.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      const AppSectionHeader(title: 'Muscle Breakdown'),
+                      const SizedBox(height: AppSpacing.xs),
+                      ...report.muscleDistribution.take(5).map((m) {
+                        final maxS = report.muscleDistribution.first.setCount
+                            .clamp(1, 99999);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                          child: AppCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      m.muscleName,
+                                      style: theme.textTheme.titleSmall,
+                                    ),
+                                    Text(
+                                      '${m.setCount} sets',
+                                      style: AppTypography.metric(
+                                        context,
+                                        size: 13,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                  child: LinearProgressIndicator(
+                                    value: (m.setCount / maxS).clamp(0.0, 1.0),
+                                    minHeight: 7,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
                     const SizedBox(height: AppSpacing.md),
                     const AppSectionHeader(title: 'Top Exercises'),
                     const SizedBox(height: AppSpacing.xs),
@@ -483,6 +672,8 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                           padding: const EdgeInsets.only(bottom: AppSpacing.xs),
                           child: AppCard(
                             onTap: () =>
+                                context.push('/exercises/${ex.exerciseId}'),
+                            onLongPress: () =>
                                 context.push('/exercises/${ex.exerciseId}'),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -503,7 +694,10 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
             ),
             // Yearly Report Tab
             FutureBuilder<YearlyReportSummary>(
-              future: analytics.getYearlyReport(_selectedReportYear),
+              future: analytics.getYearlyReport(
+                _selectedReportYear,
+                weekStartDay: weekStartDay,
+              ),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {
                   return snapshot.hasError
@@ -528,9 +722,14 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                           onPressed: () =>
                               setState(() => _selectedReportYear--),
                         ),
-                        Text(
-                          '${yearly.year} Annual Report',
-                          style: theme.textTheme.titleLarge,
+                        Expanded(
+                          child: Text(
+                            '${yearly.year} Annual Report',
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleLarge,
+                          ),
                         ),
                         IconButton(
                           icon: const Icon(Icons.chevron_right),
@@ -580,13 +779,92 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                         children: [
                           const Icon(Icons.emoji_events, color: AppColors.gold),
                           const SizedBox(width: AppSpacing.sm),
-                          Text(
-                            'Annual PRs Achieved: ${yearly.prCount}',
-                            style: theme.textTheme.titleMedium,
+                          Expanded(
+                            child: Text(
+                              'Annual PRs Achieved: ${yearly.prCount}',
+                              style: theme.textTheme.titleMedium,
+                            ),
                           ),
                         ],
                       ),
                     ),
+                    if (yearly.muscleDistribution.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      const AppSectionHeader(title: 'Muscle Distribution'),
+                      const SizedBox(height: AppSpacing.xs),
+                      ...yearly.muscleDistribution.take(5).map((m) {
+                        final maxS = yearly.muscleDistribution.first.setCount
+                            .clamp(1, 99999);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                          child: AppCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      m.muscleName,
+                                      style: theme.textTheme.titleSmall,
+                                    ),
+                                    Text(
+                                      '${m.setCount} sets',
+                                      style: AppTypography.metric(
+                                        context,
+                                        size: 13,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                  child: LinearProgressIndicator(
+                                    value: (m.setCount / maxS).clamp(0.0, 1.0),
+                                    minHeight: 7,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                    if (yearly.topExercises.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      const AppSectionHeader(title: 'Top Annual Exercises'),
+                      const SizedBox(height: AppSpacing.xs),
+                      ...yearly.topExercises
+                          .take(8)
+                          .map(
+                            (ex) => Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.xs,
+                              ),
+                              child: AppCard(
+                                onTap: () =>
+                                    context.push('/exercises/${ex.exerciseId}'),
+                                onLongPress: () =>
+                                    context.push('/exercises/${ex.exerciseId}'),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(child: Text(ex.exerciseName)),
+                                    Text(
+                                      '${ex.workoutCount} sessions • ${ex.setCount} sets',
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                    ],
                   ],
                 );
               },
@@ -612,7 +890,12 @@ class _StatTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           const SizedBox(height: 2),
           Text(
             value,

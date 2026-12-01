@@ -42,7 +42,7 @@ class AppDatabase extends _$AppDatabase {
   static const String defaultSettingsId = 'local-user-settings';
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -67,6 +67,9 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 4) {
           await _migrateToV4(m);
+        }
+        if (from < 5) {
+          await _migrateToV5(m);
         }
       },
       beforeOpen: (OpeningDetails details) async {
@@ -112,6 +115,17 @@ class AppDatabase extends _$AppDatabase {
     );
     if (!hasRestEnabled) {
       await m.addColumn(userSettings, userSettings.restTimerEnabled);
+    }
+  }
+
+  Future<void> _migrateToV5(Migrator m) async {
+    final settingsCols = await customSelect('PRAGMA table_info(user_settings);')
+        .get();
+    final hasThemeVariant = settingsCols.any(
+      (row) => row.read<String>('name') == 'theme_variant',
+    );
+    if (!hasThemeVariant) {
+      await m.addColumn(userSettings, userSettings.themeVariant);
     }
   }
 
