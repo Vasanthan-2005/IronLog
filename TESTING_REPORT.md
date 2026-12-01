@@ -4,16 +4,17 @@
 
 | Check | Command | Result | Details |
 | --- | --- | --- | --- |
-| Code formatting | `dart format .` | Passed | 68 files formatted cleanly (`0 changed` on clean check) |
-| Static analysis | `flutter analyze --no-pub` | Passed | `No issues found! (ran in 17.1s)` |
-| Unit & Widget test suite | `flutter test --no-pub -r expanded` | Passed | **18/18 tests passed** in 13s across 6 test files (`widget_test.dart`, `phase2_database_test.dart`, `phase3_4_exercises_routines_test.dart`, `phase5_live_workout_test.dart`, `phase6_7_8_pr_analytics_body_test.dart`, `phase9_10_utilities_backup_test.dart`) |
+| Code formatting | `dart format .` | Passed | 80 files formatted cleanly (`0 changed` on clean check) |
+| Static analysis | `flutter analyze --no-pub` | Passed | `No issues found! (ran in 291.6s)` |
+| Unit & Widget test suite | `flutter test --no-pub -r expanded` | Passed | **24/24 tests passed** in 19s across 7 test files (`exercise_animation_test.dart`, `widget_test.dart`, `phase2_database_test.dart`, `phase3_4_exercises_routines_test.dart`, `phase5_live_workout_test.dart`, `phase6_7_8_pr_analytics_body_test.dart`, `phase9_10_utilities_backup_test.dart`) |
 | Integration test (`integration_test`) | `flutter test --no-pub integration_test/app_test.dart` | Not Run (Blocked) | Previously exited with code `1` (`No supported devices connected`); `adb devices` & `emulator -list-avds` remain empty |
-| Release Android APK | `flutter build apk --release` | Passed | Built `build\app\outputs\flutter-apk\app-release.apk` (`70.5MB`) in `384.0s` |
-| Split-per-ABI Android APKs | `flutter build apk --split-per-abi` | Passed | Built `app-armeabi-v7a-release.apk` (`22.8MB`), `app-arm64-v8a-release.apk` (`24.9MB`), and `app-x86_64-release.apk` (`26.4MB`) in `281.2s` |
-| Release APK manifest check | `aapt2 dump badging` | Passed | `package: name='com.ironlog.app'`, `versionCode='1'`, `versionName='1.0.0'`, `minSdkVersion:'24'`, `targetSdkVersion:'36'`, `compileSdkVersion='37'`, `application-label:'IRONLOG'` |
+| Split-per-ABI Android APKs | `flutter build apk --split-per-abi` | Passed | Built `app-armeabi-v7a-release.apk` (`23.9MB`), `app-arm64-v8a-release.apk` (`25.8MB`), and `app-x86_64-release.apk` (`27.3MB`) in `308.0s` |
+| Release APK manifest check | `aapt2 dump badging` | Passed | `package: name='com.ironlog.app'`, `versionCode='2001'` (`arm64-v8a`), `versionName='1.0.0'`, `minSdkVersion:'24'`, `targetSdkVersion:'36'`, `compileSdkVersion='37'` |
 | Live Android emulator / device QA | `adb devices` / `emulator -list-avds` | Not Run (Blocked) | No AVDs or Android `system-images` installed and no physical device connected |
 
 ## Automated Test Coverage Breakdown
+
+- **`test/exercise_animation_test.dart`**: Verifies all 230 seeded exercises map explicitly in `ExerciseAnimationRegistry` with unique `motionKey`s (zero generic reuse), authentic equipment/stance mapping (Bench Press, Dumbbell Bicep Curl, Pull-Up, Back Squat, Lat Pulldown, Shoulder Press, Dumbbell Row), format detection & asset overrides (`.json`, `.gif`, `.webp`, `rig://`), custom exercise pose synthesis, Play/Pause widget controls on `320x640` screen, compact list thumbnail rendering, and bundled `Lottie.asset` playback.
 
 - **`test/widget_test.dart`**: Narrow `360x740` responsive layout check (zero overflows), 5-tab `NavigationBar` switching, dark-to-light dynamic theme switching, `ExerciseDetailScreen` (`Summary`/`History`/`How to` tabs + metric pills), `StatisticsScreen` -> `MainExercisesScreen` navigation, and 5-day split creation via `WorkoutsRoutinesScreen` modal sheet.
 - **`test/phase2_database_test.dart`**: 21-table creation, 230 seeded exercises across 12 muscle groups (including `Dumbbell Row`, `Bent Over Row (Dumbbell)`, `Shrug (Dumbbell)`, `Floor Press (Dumbbell)`, `Upright Row (Dumbbell)`, `Triceps Pushdown`, `Bicep Curl (Dumbbell)`, `Lateral Raise (Dumbbell)`, `Chin Up`, `Warm Up`), foreign-key enforcement, transaction rollback, schema migration, historical workout immutability across routine edits/deletions.

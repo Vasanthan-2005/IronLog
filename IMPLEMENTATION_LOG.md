@@ -9,7 +9,7 @@
 - Built all 21 Drift tables in `ironlog_tables.dart`, `AppDatabase` (schema v3 with v1→v2→v3 migrations and `_ensureSeedIntegrity()`), `ExerciseSeedCatalog` (12 muscle groups, 230 original exercises), `RoutineSplitTemplates` (1–7 day split presets including 5-day PPL+UL and classic body-part split), and 7 repository implementations.
 
 ## Phases 3 & 4 — Exercise Library & Routine Builder
-- Implemented reactive search + multi-filter exercise library, custom exercise form with validation & archiving, and Hevy-inspired `ExerciseDetailScreen` (`Summary`, `History`, `How to` tabs) with original `ExerciseDemoCard` anatomical/pose painter, logging guide dialog, timeframe dropdown, interactive metric selector pills + `fl_chart`, Personal Records grid, and pinned notes.
+- Implemented reactive search + multi-filter exercise library, custom exercise form with validation & archiving, reusable `ExerciseAnimation` widget (supporting articulated 2D anatomical rigs, Lottie `.json`, `.gif`, `.webp`, `.png`), scalable `ExerciseAnimationRegistry` mapping all 230 built-in exercise IDs to distinct biomechanical movement specs + custom exercise synthesis, `ExerciseMedia` canonical URI wiring, and Hevy-inspired `ExerciseDetailScreen` (`Summary`, `History`, `How to` tabs) with logging guide dialog, timeframe dropdown, interactive metric selector pills + `fl_chart`, Personal Records grid, and pinned notes.
 - Implemented routine folders, drag-and-drop routine builder (`SliverReorderableList` with `onReorderItem`), rep ranges, warm-up presets, duplication, stable superset/giant-set grouping, and atomic N-day split generation (`RoutineRepository.createSplitProgram`) wired into both `ProfileSetupScreen` and `WorkoutsRoutinesScreen`.
 
 ## Phase 5 — Live Workout Engine

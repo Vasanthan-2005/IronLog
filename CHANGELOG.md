@@ -2,6 +2,13 @@
 
 All notable changes to IRONLOG will be documented in this file.
 
+## [1.2.0] - 2026-12-01
+
+### Added
+- Created reusable `ExerciseAnimation` component (`lib/core/widgets/exercise_animation.dart`) supporting smooth looping `AnatomicalRigPainter` human demonstrations, Lottie JSON (`lottie: ^3.8.2`), GIF, WebP, and local/bundled image assets, with responsive layout and Play/Pause toggle.
+- Added scalable `ExerciseAnimationRegistry` and modular kinematic specifications under `lib/core/animations/specs/` providing a dedicated, distinct movement animation for every one of the 230 seeded gym exercises (plus dynamic synthesis for user-created custom exercises and runtime asset overrides).
+- Integrated `ExerciseAnimation` into `ExerciseDetailScreen`, updated `ExerciseMedia` seed & custom exercise creation URIs, and added lightweight static anatomical pose thumbnails via `ExerciseIllustration` across `ExerciseLibraryScreen`, `MainExercisesScreen`, and `RoutineDetailScreen`.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added

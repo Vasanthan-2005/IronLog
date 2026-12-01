@@ -459,6 +459,7 @@ class _MainExercisesScreenState extends ConsumerState<MainExercisesScreen> {
                               equipment: ex.equipment,
                               exerciseType: ex.exerciseType,
                               muscleSlug: ex.muscleSlug,
+                              exerciseId: ex.exerciseId,
                               size: 44,
                             ),
                             const SizedBox(width: AppSpacing.sm),

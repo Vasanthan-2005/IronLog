@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
+import 'package:ironlog/core/widgets/exercise_animation.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
 /// Original front & back anatomical muscle map rendered via Flutter CustomPainter.
@@ -223,9 +224,9 @@ class _AnatomyFigurePainter extends CustomPainter {
   }
 }
 
-/// Interactive anatomical & movement demonstration card styled after modern
-/// strength-tracking exercise summaries (with Play/Pause motion toggle).
-class ExerciseDemoCard extends StatefulWidget {
+/// Compatibility wrapper delegating anatomical & movement demonstrations
+/// to the reusable [ExerciseAnimation] component.
+class ExerciseDemoCard extends StatelessWidget {
   const ExerciseDemoCard({
     super.key,
     required this.exerciseName,
@@ -233,6 +234,7 @@ class ExerciseDemoCard extends StatefulWidget {
     required this.exerciseType,
     required this.primaryMuscleSlug,
     this.secondaryMuscleSlugs = const [],
+    this.exerciseId,
   });
 
   final String exerciseName;
@@ -240,292 +242,15 @@ class ExerciseDemoCard extends StatefulWidget {
   final ExerciseType exerciseType;
   final String primaryMuscleSlug;
   final List<String> secondaryMuscleSlugs;
-
-  @override
-  State<ExerciseDemoCard> createState() => _ExerciseDemoCardState();
-}
-
-class _ExerciseDemoCardState extends State<ExerciseDemoCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  bool _playing = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1800),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _togglePlayback() {
-    setState(() {
-      _playing = !_playing;
-      if (_playing) {
-        _controller.repeat(reverse: true);
-      } else {
-        _controller.stop();
-      }
-    });
-  }
+  final String? exerciseId;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      height: 205,
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: scheme.outline),
-      ),
-      child: Stack(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: AnimatedBuilder(
-                    animation: _controller,
-                    builder: (_, _) {
-                      return CustomPaint(
-                        painter: _MovementPosePainter(
-                          progress: _controller.value,
-                          equipment: widget.equipment,
-                          exerciseType: widget.exerciseType,
-                          primaryMuscleSlug: widget.primaryMuscleSlug,
-                          outlineColor: scheme.onSurface,
-                        ),
-                        size: Size.infinite,
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  flex: 2,
-                  child: AnatomicalBodyMap(
-                    primaryMuscleSlug: widget.primaryMuscleSlug,
-                    secondaryMuscleSlugs: widget.secondaryMuscleSlugs,
-                    height: 155,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Positioned(
-            top: 8,
-            right: 8,
-            child: IconButton.filledTonal(
-              tooltip: _playing ? 'Pause form guide' : 'Play form guide',
-              onPressed: _togglePlayback,
-              icon: Icon(_playing ? Icons.pause : Icons.play_arrow, size: 18),
-            ),
-          ),
-          Positioned(
-            bottom: 8,
-            left: 12,
-            child: Row(
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: const BoxDecoration(
-                    color: AppColors.ember,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text('Primary', style: Theme.of(context).textTheme.labelSmall),
-                if (widget.secondaryMuscleSlugs.isNotEmpty) ...[
-                  const SizedBox(width: 10),
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: const BoxDecoration(
-                      color: AppColors.gold,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Secondary',
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
+    return ExerciseAnimation(
+      exerciseId: exerciseId ?? 'custom-$exerciseName',
+      secondaryMuscleSlugs: secondaryMuscleSlugs,
+      height: 224,
+      showMuscleLegend: true,
     );
-  }
-}
-
-class _MovementPosePainter extends CustomPainter {
-  const _MovementPosePainter({
-    required this.progress,
-    required this.equipment,
-    required this.exerciseType,
-    required this.primaryMuscleSlug,
-    required this.outlineColor,
-  });
-
-  final double progress;
-  final EquipmentType equipment;
-  final ExerciseType exerciseType;
-  final String primaryMuscleSlug;
-  final Color outlineColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final cx = w / 2;
-    final cy = h / 2;
-
-    final bodyPaint = Paint()
-      ..color = outlineColor.withValues(alpha: 0.78)
-      ..strokeWidth = 5
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-
-    final activePaint = Paint()
-      ..color = AppColors.ember
-      ..strokeWidth = 6.5
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-
-    final equipmentPaint = Paint()
-      ..color = AppColors.cyan
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-
-    final headPaint = Paint()
-      ..color = outlineColor.withValues(alpha: 0.85)
-      ..style = PaintingStyle.fill;
-
-    final travel = (progress - 0.5) * 26.0;
-
-    if (primaryMuscleSlug == 'chest' || primaryMuscleSlug == 'triceps') {
-      // Bench / Horizontal press silhouette
-      canvas.drawLine(
-        Offset(cx - 48, cy + 28),
-        Offset(cx + 48, cy + 28),
-        bodyPaint,
-      );
-      canvas.drawCircle(Offset(cx - 32, cy + 16), 8, headPaint);
-      canvas.drawLine(
-        Offset(cx - 22, cy + 20),
-        Offset(cx + 22, cy + 22),
-        activePaint,
-      );
-      final barY = cy - 18 - travel * 0.6;
-      canvas.drawLine(
-        Offset(cx - 10, cy + 20),
-        Offset(cx - 10, barY),
-        activePaint,
-      );
-      canvas.drawLine(
-        Offset(cx - 34, barY),
-        Offset(cx + 20, barY),
-        equipmentPaint,
-      );
-      return;
-    }
-
-    if (primaryMuscleSlug == 'back' || primaryMuscleSlug == 'biceps') {
-      // Pull / Row silhouette
-      canvas.drawCircle(Offset(cx, cy - 36 + travel * 0.35), 8, headPaint);
-      canvas.drawLine(
-        Offset(cx, cy - 26 + travel * 0.35),
-        Offset(cx, cy + 14 + travel * 0.25),
-        activePaint,
-      );
-      canvas.drawLine(
-        Offset(cx - 22, cy - 42),
-        Offset(cx + 22, cy - 42),
-        equipmentPaint,
-      );
-      canvas.drawLine(
-        Offset(cx - 16, cy - 42),
-        Offset(cx - 8, cy - 16 + travel * 0.35),
-        bodyPaint,
-      );
-      canvas.drawLine(
-        Offset(cx + 16, cy - 42),
-        Offset(cx + 8, cy - 16 + travel * 0.35),
-        bodyPaint,
-      );
-      canvas.drawLine(
-        Offset(cx, cy + 14 + travel * 0.25),
-        Offset(cx - 10, cy + 46),
-        bodyPaint,
-      );
-      canvas.drawLine(
-        Offset(cx, cy + 14 + travel * 0.25),
-        Offset(cx + 10, cy + 46),
-        bodyPaint,
-      );
-      return;
-    }
-
-    if (primaryMuscleSlug == 'quadriceps' ||
-        primaryMuscleSlug == 'hamstrings' ||
-        primaryMuscleSlug == 'glutes' ||
-        primaryMuscleSlug == 'calves') {
-      // Squat / Hinge lower-body silhouette
-      final hipDrop = (progress) * 20.0;
-      canvas.drawCircle(Offset(cx, cy - 40 + hipDrop), 8, headPaint);
-      canvas.drawLine(
-        Offset(cx - 28, cy - 28 + hipDrop),
-        Offset(cx + 28, cy - 28 + hipDrop),
-        equipmentPaint,
-      );
-      canvas.drawLine(
-        Offset(cx, cy - 30 + hipDrop),
-        Offset(cx - 8, cy + 4 + hipDrop * 0.8),
-        bodyPaint,
-      );
-      canvas.drawLine(
-        Offset(cx - 8, cy + 4 + hipDrop * 0.8),
-        Offset(cx + 14, cy + 26 + hipDrop * 0.3),
-        activePaint,
-      );
-      canvas.drawLine(
-        Offset(cx + 14, cy + 26 + hipDrop * 0.3),
-        Offset(cx, cy + 50),
-        activePaint,
-      );
-      return;
-    }
-
-    // Shoulders / Core / Cardio / General athletic silhouette
-    canvas.drawCircle(Offset(cx, cy - 38), 8, headPaint);
-    canvas.drawLine(Offset(cx, cy - 28), Offset(cx, cy + 14), activePaint);
-    final armLift = cy - 16 - travel * 0.7;
-    canvas.drawLine(Offset(cx, cy - 20), Offset(cx - 24, armLift), activePaint);
-    canvas.drawLine(Offset(cx, cy - 20), Offset(cx + 24, armLift), activePaint);
-    canvas.drawCircle(Offset(cx - 26, armLift), 5, equipmentPaint);
-    canvas.drawCircle(Offset(cx + 26, armLift), 5, equipmentPaint);
-    canvas.drawLine(Offset(cx, cy + 14), Offset(cx - 12, cy + 48), bodyPaint);
-    canvas.drawLine(Offset(cx, cy + 14), Offset(cx + 12, cy + 48), bodyPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _MovementPosePainter oldDelegate) {
-    return oldDelegate.progress != progress ||
-        oldDelegate.primaryMuscleSlug != primaryMuscleSlug ||
-        oldDelegate.equipment != equipment;
   }
 }

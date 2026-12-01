@@ -385,14 +385,18 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
-        ExerciseDemoCard(
-          exerciseName: ex.name,
-          equipment: ex.equipment,
-          exerciseType: ex.exerciseType,
-          primaryMuscleSlug: ex.primaryMuscleSlug ?? 'chest',
+        ExerciseAnimation(
+          exerciseId: ex.id,
+          assetPath: detail.mediaAssetPath,
+          exercise: ex,
           secondaryMuscleSlugs: detail.secondaryMuscles
               .map((m) => m.slug)
               .toList(),
+          height: 224,
+          autoPlay: true,
+          loop: true,
+          showPlaybackControl: true,
+          showMuscleLegend: true,
         ),
         const SizedBox(height: AppSpacing.md),
         Text(ex.name, style: theme.textTheme.headlineSmall),
@@ -753,6 +757,14 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
                     AppChip(label: ex.primaryMuscleName!, selected: true),
                   ...detail.secondaryMuscles.map((m) => AppChip(label: m.name)),
                 ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AnatomicalBodyMap(
+                primaryMuscleSlug: ex.primaryMuscleSlug ?? 'chest',
+                secondaryMuscleSlugs: detail.secondaryMuscles
+                    .map((m) => m.slug)
+                    .toList(),
+                height: 165,
               ),
             ],
           ),

@@ -210,6 +210,7 @@ class ExerciseDetailEntity {
     required this.exercise,
     required this.secondaryMuscles,
     required this.notes,
+    this.mediaAssetPath,
     required this.totalWorkouts,
     required this.totalVolumeGramReps,
     this.heaviestWeightGrams,
@@ -224,6 +225,7 @@ class ExerciseDetailEntity {
   final ExerciseEntity exercise;
   final List<MuscleGroupEntity> secondaryMuscles;
   final List<ExerciseNoteEntity> notes;
+  final String? mediaAssetPath;
   final int totalWorkouts;
   final int totalVolumeGramReps;
   final int? heaviestWeightGrams;
