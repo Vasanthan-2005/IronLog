@@ -1,0 +1,602 @@
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/core/theme/app_tokens.dart';
+import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/core/utils/unit_converter.dart';
+import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/domain/entities/analytics_models.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
+
+class StatisticsScreen extends ConsumerStatefulWidget {
+  const StatisticsScreen({super.key});
+
+  @override
+  ConsumerState<StatisticsScreen> createState() => _StatisticsScreenState();
+}
+
+class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
+  TimeFilterRange _range = TimeFilterRange.thirtyDays;
+  DateTimeRange? _customRange;
+  int _selectedReportYear = DateTime.now().year;
+  int _selectedReportMonth = DateTime.now().month;
+
+  Future<void> _pickCustomRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2015),
+      lastDate: now,
+      initialDateRange:
+          _customRange ??
+          DateTimeRange(
+            start: now.subtract(const Duration(days: 30)),
+            end: now,
+          ),
+    );
+    if (picked != null) {
+      setState(() {
+        _customRange = picked;
+        _range = TimeFilterRange.custom;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = ref.watch(userSettingsProvider).asData?.value;
+    final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
+    final weekStartDay = settings?.weekStartDay ?? 1;
+    // Watch active workout & measurements to auto-refresh on completion or weight log.
+    ref.watch(activeWorkoutProvider);
+    final measurements =
+        ref.watch(bodyMeasurementsProvider).asData?.value ?? const [];
+
+    final analytics = ref.watch(analyticsServiceProvider);
+    final theme = Theme.of(context);
+
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Statistics & Reports'),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Overview'),
+              Tab(text: 'Monthly'),
+              Tab(text: 'Yearly'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            FutureBuilder<TrainingDashboardStats>(
+              future: analytics.getDashboardStats(
+                range: _range,
+                customStartMs: _customRange?.start
+                    .toUtc()
+                    .millisecondsSinceEpoch,
+                customEndMs: _customRange?.end
+                    .add(const Duration(hours: 23, minutes: 59))
+                    .toUtc()
+                    .millisecondsSinceEpoch,
+                weekStartDay: weekStartDay,
+              ),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return snapshot.hasError
+                      ? AppErrorView(message: snapshot.error.toString())
+                      : const AppLoadingIndicator();
+                }
+                final stats = snapshot.data!;
+                final weightPoints = measurements
+                    .where((m) => m.bodyWeightGrams != null)
+                    .toList()
+                    .reversed
+                    .toList();
+
+                return ListView(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  children: [
+                    SizedBox(
+                      height: 40,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: TimeFilterRange.values.map((r) {
+                          return Padding(
+                            padding: const EdgeInsets.only(
+                              right: AppSpacing.xs,
+                            ),
+                            child: AppChip(
+                              label: r.label,
+                              selected: _range == r,
+                              onTap: () {
+                                if (r == TimeFilterRange.custom) {
+                                  _pickCustomRange();
+                                } else {
+                                  setState(() => _range = r);
+                                }
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: AppSpacing.xs,
+                      crossAxisSpacing: AppSpacing.xs,
+                      childAspectRatio: 1.7,
+                      children: [
+                        _StatTile(
+                          label: 'Workouts',
+                          value: '${stats.totalWorkouts}',
+                        ),
+                        _StatTile(
+                          label: 'Total Volume',
+                          value:
+                              '${UnitConverter.gramsToWeight(stats.totalVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
+                        ),
+                        _StatTile(
+                          label: 'Completed Sets',
+                          value: '${stats.totalCompletedSets}',
+                        ),
+                        _StatTile(
+                          label: 'Avg Duration',
+                          value: UnitConverter.formatDuration(
+                            stats.averageWorkoutDurationSeconds,
+                          ),
+                        ),
+                        _StatTile(
+                          label: 'Current Streak',
+                          value: '${stats.currentWeeklyStreak} weeks',
+                        ),
+                        _StatTile(
+                          label: 'Longest Streak',
+                          value: '${stats.longestWeeklyStreak} weeks',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    _ChartCard(
+                      title: 'Volume Over Time (${weightUnit.label})',
+                      isEmpty: stats.volumeSeries.isEmpty,
+                      emptyText: 'Complete weighted workouts to chart volume.',
+                      chart: LineChart(
+                        LineChartData(
+                          gridData: const FlGridData(show: true),
+                          borderData: FlBorderData(show: false),
+                          titlesData: const FlTitlesData(
+                            topTitles: AxisTitles(
+                              sideTitles: SideTitles(showTitles: false),
+                            ),
+                            rightTitles: AxisTitles(
+                              sideTitles: SideTitles(showTitles: false),
+                            ),
+                          ),
+                          lineBarsData: [
+                            LineChartBarData(
+                              isCurved: true,
+                              color: AppColors.ember,
+                              barWidth: 3,
+                              spots: stats.volumeSeries
+                                  .asMap()
+                                  .entries
+                                  .map(
+                                    (e) => FlSpot(
+                                      e.key.toDouble(),
+                                      UnitConverter.gramsToWeight(
+                                        e.value.value,
+                                        weightUnit,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _ChartCard(
+                      title: 'Weekly Workout Frequency',
+                      isEmpty: stats.frequencySeries.isEmpty,
+                      emptyText:
+                          'Log workouts across weeks to track frequency.',
+                      chart: BarChart(
+                        BarChartData(
+                          gridData: const FlGridData(show: true),
+                          borderData: FlBorderData(show: false),
+                          titlesData: const FlTitlesData(
+                            topTitles: AxisTitles(
+                              sideTitles: SideTitles(showTitles: false),
+                            ),
+                            rightTitles: AxisTitles(
+                              sideTitles: SideTitles(showTitles: false),
+                            ),
+                          ),
+                          barGroups: stats.frequencySeries
+                              .asMap()
+                              .entries
+                              .map(
+                                (e) => BarChartGroupData(
+                                  x: e.key,
+                                  barRods: [
+                                    BarChartRodData(
+                                      toY: e.value.value.toDouble(),
+                                      color: AppColors.cyan,
+                                      width: 14,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ],
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _ChartCard(
+                      title: 'Sets Per Muscle Group',
+                      isEmpty: stats.muscleDistribution.isEmpty,
+                      emptyText: 'No muscle distribution data in this period.',
+                      chart: PieChart(
+                        PieChartData(
+                          sectionsSpace: 2,
+                          centerSpaceRadius: 36,
+                          sections: stats.muscleDistribution
+                              .take(6)
+                              .toList()
+                              .asMap()
+                              .entries
+                              .map((entry) {
+                                final colors = [
+                                  AppColors.ember,
+                                  AppColors.cyan,
+                                  AppColors.gold,
+                                  AppColors.success,
+                                  const Color(0xFFA78BFA),
+                                  const Color(0xFFF472B6),
+                                ];
+                                return PieChartSectionData(
+                                  value: entry.value.setCount.toDouble(),
+                                  title:
+                                      '${entry.value.muscleName}\n${entry.value.setCount}',
+                                  radius: 62,
+                                  color: colors[entry.key % colors.length],
+                                  titleStyle: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                );
+                              })
+                              .toList(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _ChartCard(
+                      title: 'Bodyweight Progression (${weightUnit.label})',
+                      isEmpty: weightPoints.isEmpty,
+                      emptyText: 'Add bodyweight measurements to view trend.',
+                      chart: LineChart(
+                        LineChartData(
+                          gridData: const FlGridData(show: true),
+                          borderData: FlBorderData(show: false),
+                          titlesData: const FlTitlesData(
+                            topTitles: AxisTitles(
+                              sideTitles: SideTitles(showTitles: false),
+                            ),
+                            rightTitles: AxisTitles(
+                              sideTitles: SideTitles(showTitles: false),
+                            ),
+                          ),
+                          lineBarsData: [
+                            LineChartBarData(
+                              isCurved: true,
+                              color: AppColors.success,
+                              barWidth: 3,
+                              spots: weightPoints
+                                  .asMap()
+                                  .entries
+                                  .map(
+                                    (e) => FlSpot(
+                                      e.key.toDouble(),
+                                      UnitConverter.gramsToWeight(
+                                        e.value.bodyWeightGrams!,
+                                        weightUnit,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            // Monthly Report Tab
+            FutureBuilder<MonthlyReportSummary>(
+              future: analytics.getMonthlyReport(
+                year: _selectedReportYear,
+                month: _selectedReportMonth,
+              ),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return snapshot.hasError
+                      ? AppErrorView(message: snapshot.error.toString())
+                      : const AppLoadingIndicator();
+                }
+                final report = snapshot.data!;
+                final monthLabel = DateFormat.yMMMM().format(
+                  DateTime(report.year, report.month),
+                );
+                final deltaWorkouts =
+                    report.workoutsCompleted - report.previousMonthWorkouts;
+
+                return ListView(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.chevron_left),
+                          onPressed: () => setState(() {
+                            final prev = DateTime(
+                              _selectedReportYear,
+                              _selectedReportMonth - 1,
+                            );
+                            _selectedReportYear = prev.year;
+                            _selectedReportMonth = prev.month;
+                          }),
+                        ),
+                        Text(monthLabel, style: theme.textTheme.titleLarge),
+                        IconButton(
+                          icon: const Icon(Icons.chevron_right),
+                          onPressed: () => setState(() {
+                            final next = DateTime(
+                              _selectedReportYear,
+                              _selectedReportMonth + 1,
+                            );
+                            _selectedReportYear = next.year;
+                            _selectedReportMonth = next.month;
+                          }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: AppSpacing.xs,
+                      crossAxisSpacing: AppSpacing.xs,
+                      childAspectRatio: 1.7,
+                      children: [
+                        _StatTile(
+                          label: 'Workouts',
+                          value:
+                              '${report.workoutsCompleted} (${deltaWorkouts >= 0 ? '+$deltaWorkouts' : '$deltaWorkouts'} vs prev)',
+                        ),
+                        _StatTile(
+                          label: 'Duration',
+                          value: UnitConverter.formatDuration(
+                            report.totalDurationSeconds,
+                          ),
+                        ),
+                        _StatTile(
+                          label: 'Volume',
+                          value:
+                              '${UnitConverter.gramsToWeight(report.totalVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
+                        ),
+                        _StatTile(
+                          label: 'PRs Achieved',
+                          value: '${report.prCount}',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    const AppSectionHeader(title: 'Top Exercises'),
+                    const SizedBox(height: AppSpacing.xs),
+                    if (report.topExercises.isEmpty)
+                      AppCard(
+                        child: Text(
+                          'No exercises logged in $monthLabel.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      )
+                    else
+                      ...report.topExercises.map(
+                        (ex) => Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                          child: AppCard(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(child: Text(ex.exerciseName)),
+                                Text(
+                                  '${ex.workoutCount} sessions • ${ex.setCount} sets',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+            // Yearly Report Tab
+            FutureBuilder<YearlyReportSummary>(
+              future: analytics.getYearlyReport(_selectedReportYear),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return snapshot.hasError
+                      ? AppErrorView(message: snapshot.error.toString())
+                      : const AppLoadingIndicator();
+                }
+                final yearly = snapshot.data!;
+                final topMonthName = yearly.mostProductiveMonth == null
+                    ? '—'
+                    : DateFormat.MMMM().format(
+                        DateTime(yearly.year, yearly.mostProductiveMonth!),
+                      );
+
+                return ListView(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.chevron_left),
+                          onPressed: () =>
+                              setState(() => _selectedReportYear--),
+                        ),
+                        Text(
+                          '${yearly.year} Annual Report',
+                          style: theme.textTheme.titleLarge,
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.chevron_right),
+                          onPressed: () =>
+                              setState(() => _selectedReportYear++),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: AppSpacing.xs,
+                      crossAxisSpacing: AppSpacing.xs,
+                      childAspectRatio: 1.7,
+                      children: [
+                        _StatTile(
+                          label: 'Annual Workouts',
+                          value: '${yearly.totalWorkouts}',
+                        ),
+                        _StatTile(
+                          label: 'Total Volume',
+                          value:
+                              '${UnitConverter.gramsToWeight(yearly.totalVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
+                        ),
+                        _StatTile(
+                          label: 'Total Reps',
+                          value: '${yearly.totalReps}',
+                        ),
+                        _StatTile(
+                          label: 'Total Duration',
+                          value: UnitConverter.formatDuration(
+                            yearly.totalDurationSeconds,
+                          ),
+                        ),
+                        _StatTile(label: 'Top Month', value: topMonthName),
+                        _StatTile(
+                          label: 'Longest Streak',
+                          value: '${yearly.longestWeeklyStreak} weeks',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    AppCard(
+                      child: Row(
+                        children: [
+                          const Icon(Icons.emoji_events, color: AppColors.gold),
+                          const SizedBox(width: AppSpacing.sm),
+                          Text(
+                            'Annual PRs Achieved: ${yearly.prCount}',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.metric(context, size: 15),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChartCard extends StatelessWidget {
+  const _ChartCard({
+    required this.title,
+    required this.isEmpty,
+    required this.emptyText,
+    required this.chart,
+  });
+
+  final String title;
+  final bool isEmpty;
+  final String emptyText;
+  final Widget chart;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: AppSpacing.md),
+          if (isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
+              child: Center(
+                child: Text(
+                  emptyText,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            )
+          else
+            SizedBox(height: 210, child: chart),
+        ],
+      ),
+    );
+  }
+}

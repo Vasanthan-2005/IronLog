@@ -1,0 +1,110 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ironlog/core/services/workout_feedback_service.dart';
+import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/repositories/analytics_service.dart';
+import 'package:ironlog/data/repositories/backup_repository_impl.dart';
+import 'package:ironlog/data/repositories/exercise_repository_impl.dart';
+import 'package:ironlog/data/repositories/measurement_repository_impl.dart';
+import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
+import 'package:ironlog/data/repositories/routine_repository_impl.dart';
+import 'package:ironlog/data/repositories/settings_repository_impl.dart';
+import 'package:ironlog/data/repositories/workout_repository_impl.dart';
+import 'package:ironlog/domain/entities/exercise_models.dart';
+import 'package:ironlog/domain/entities/measurement_models.dart';
+import 'package:ironlog/domain/entities/routine_models.dart';
+import 'package:ironlog/domain/entities/user_models.dart';
+import 'package:ironlog/domain/entities/workout_models.dart';
+import 'package:ironlog/domain/repositories/repositories.dart';
+
+final appDatabaseProvider = Provider<AppDatabase>((ref) {
+  final db = AppDatabase();
+  ref.onDispose(db.close);
+  return db;
+});
+
+final feedbackServiceProvider = Provider<WorkoutFeedbackService>((ref) {
+  final service = WorkoutFeedbackService();
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+final settingsRepositoryProvider = Provider<SettingsRepository>((ref) {
+  return SettingsRepositoryImpl(ref.watch(appDatabaseProvider));
+});
+
+final exerciseRepositoryProvider = Provider<ExerciseRepository>((ref) {
+  return ExerciseRepositoryImpl(ref.watch(appDatabaseProvider));
+});
+
+final routineRepositoryProvider = Provider<RoutineRepository>((ref) {
+  return RoutineRepositoryImpl(ref.watch(appDatabaseProvider));
+});
+
+final personalRecordRepositoryProvider = Provider<PersonalRecordRepository>((
+  ref,
+) {
+  return PersonalRecordRepositoryImpl(ref.watch(appDatabaseProvider));
+});
+
+final workoutRepositoryProvider = Provider<WorkoutRepository>((ref) {
+  return WorkoutRepositoryImpl(
+    ref.watch(appDatabaseProvider),
+    ref.watch(personalRecordRepositoryProvider),
+  );
+});
+
+final measurementRepositoryProvider = Provider<MeasurementRepository>((ref) {
+  return MeasurementRepositoryImpl(ref.watch(appDatabaseProvider));
+});
+
+final analyticsServiceProvider = Provider<AnalyticsService>((ref) {
+  return AnalyticsService(ref.watch(appDatabaseProvider));
+});
+
+final backupRepositoryProvider = Provider<BackupRepository>((ref) {
+  return BackupRepositoryImpl(
+    ref.watch(appDatabaseProvider),
+    ref.watch(personalRecordRepositoryProvider),
+    ref.watch(analyticsServiceProvider),
+  );
+});
+
+// Core reactive streams
+final userSettingsProvider = StreamProvider<UserSettingsEntity>((ref) {
+  return ref.watch(settingsRepositoryProvider).watchSettings();
+});
+
+final userProfileProvider = StreamProvider<UserProfileEntity?>((ref) {
+  return ref.watch(settingsRepositoryProvider).watchProfile();
+});
+
+final muscleGroupsProvider = StreamProvider<List<MuscleGroupEntity>>((ref) {
+  return ref.watch(exerciseRepositoryProvider).watchMuscleGroups();
+});
+
+final activeWorkoutProvider = StreamProvider<WorkoutDetailEntity?>((ref) {
+  return ref.watch(workoutRepositoryProvider).watchActiveWorkout();
+});
+
+final routineFoldersProvider = StreamProvider<List<RoutineFolderEntity>>((ref) {
+  return ref.watch(routineRepositoryProvider).watchFolders();
+});
+
+final routinesProvider = StreamProvider<List<RoutineEntity>>((ref) {
+  return ref.watch(routineRepositoryProvider).watchRoutines();
+});
+
+final recentPersonalRecordsProvider =
+    StreamProvider<List<PersonalRecordEntity>>((ref) {
+      return ref.watch(personalRecordRepositoryProvider).watchRecentRecords();
+    });
+
+final bodyMeasurementsProvider = StreamProvider<List<BodyMeasurementEntity>>((
+  ref,
+) {
+  return ref.watch(measurementRepositoryProvider).watchMeasurements();
+});
+
+final progressPhotosProvider = StreamProvider<List<ProgressPhotoEntity>>((ref) {
+  return ref.watch(measurementRepositoryProvider).watchPhotos();
+});

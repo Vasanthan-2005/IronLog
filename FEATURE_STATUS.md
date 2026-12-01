@@ -1,34 +1,28 @@
-# IRONLOG Feature Status
+# IRONLOG Feature Status & Completion Matrix
 
-> Updated after **Phase 0 — Project Initialization and Requirements**.
-> Features are only marked **Completed** once implemented and verified by acceptance tests.
+> Updated after **Phase 11 — Production QA & Release Build**.
+> Features are marked **Completed** only when implemented and verified by automated checks/builds; runtime behaviors requiring a live Android device/emulator are marked **Partially Completed** until verified on-device.
 
-## Phase Overview
+## Phase Completion Matrix
 
-| Phase | Scope | Status | Notes |
+| Phase | Feature Area | Status | Evidence & Notes |
 | --- | --- | --- | --- |
-| Phase 0 | Project Initialization & Requirements | Partial (Emulator Pending) | Project created, `com.ironlog.app` configured, dependencies pinned, docs created, `flutter analyze` / `flutter test` / `assembleDebug` pass. Live Android emulator launch blocked by missing AVD/system-image (no physical device attached). |
-| Phase 1 | Architecture, Design System & Navigation | Not Started | Awaiting Phase 0 sign-off / Phase 1 prompt |
-| Phase 2 | Database, Drift & Repository Foundation | Not Started | Planned 21 Drift tables & seed catalog |
-| Phase 3 | Exercise Library | Not Started | — |
-| Phase 4 | Routine Builder & Workout Programming | Not Started | — |
-| Phase 5 | Live Workout Engine | Not Started | — |
-| Phase 6 | Workout History & Personal Records | Not Started | — |
-| Phase 7 | Analytics & Statistics | Not Started | — |
-| Phase 8 | Body Measurements & Progress Photos | Not Started | — |
-| Phase 9 | Advanced Workout Utilities | Not Started | — |
-| Phase 10 | Settings, Backup & Data Portability | Not Started | — |
-| Phase 11 | Production QA, Performance & Release | Not Started | — |
+| Phase 0 | Project Initialization & Requirements | Partially Completed | Flutter 3.47.1 / Dart 3.13.1 configured, `com.ironlog.app`, `minSdk 24`, `compileSdk 37`, adaptive & density launcher icons, pinned `pubspec.lock`, Git repo. Emulator launch pending AVD/device. |
+| Phase 1 | Architecture, Design System & Navigation | Completed | Material 3 dark-first & light themes, reusable `App*` components, GoRouter 5-tab shell, splash, onboarding, profile setup. Verified on narrow `360x740` screen in `test/widget_test.dart`. |
+| Phase 2 | Database, Drift & Repository Foundation | Completed | All 21 Drift tables, foreign keys, indexes, transactions, v1→v2 migration, 7 repository implementations, 156-exercise seed catalog across 12 muscle groups. Verified in `test/phase2_database_test.dart`. |
+| Phase 3 | Exercise Library | Completed | Reactive SQL-backed search & combined filters, recent exercises, exercise detail + charts + history, pinned notes, custom exercise validation/edit/archive. Verified in `test/phase3_4_exercises_routines_test.dart`. |
+| Phase 4 | Routine Builder & Programming | Completed | Folders, routine CRUD, duplication, drag-and-drop reordering, rep ranges, warm-ups, stable superset/giant-set grouping. Verified in `test/phase3_4_exercises_routines_test.dart`. |
+| Phase 5 | Live Workout Engine | Partially Completed | SQLite autosave, timestamp stopwatch & rest timer recovery, drop-set suppression, smart superset scrolling, summary & optional routine update verified in `test/phase5_live_workout_test.dart`. Live Android background notification/wakelock/audio behavior awaiting physical device/emulator QA. |
+| Phase 6 | Workout History & Personal Records | Completed | List & monthly calendar views, detail/edit/duplicate/delete, Epley 1RM & multi-type PR engine with warm-up rules and transactional recalculation. Verified in `test/phase6_7_8_pr_analytics_body_test.dart`. |
+| Phase 7 | Analytics & Statistics | Completed | SQL-backed aggregates, `7D`..`Custom` filters, weekly streaks, `fl_chart` line/bar/pie charts, monthly & yearly reports. Verified against manual calculations in `test/phase6_7_8_pr_analytics_body_test.dart`. |
+| Phase 8 | Body Measurements & Progress Photos | Partially Completed | 16-metric partial measurement persistence, unit conversion, trend charts, and photo-isolation DB behavior verified in `test/phase6_7_8_pr_analytics_body_test.dart`. Live `camera` hardware capture and `image_picker` gallery flows awaiting device/emulator QA. |
+| Phase 9 | Advanced Workout Utilities | Completed | Deterministic plate calculator, configurable warm-up calculator, progressive overload advisor, and exercise notes. Verified in `test/phase9_10_utilities_backup_test.dart`. |
+| Phase 10 | Settings, Backup & Data Portability | Partially Completed | Persisted settings, versioned JSON backup/restore validation, and CSV generators verified in `test/phase9_10_utilities_backup_test.dart`. Android `file_picker` / `share_plus` native chooser intents awaiting device/emulator QA. |
+| Phase 11 | Production QA & Release Build | Partially Completed | `dart format`, `flutter analyze --no-pub`, 16/16 unit/widget tests, and `flutter build apk --release` (`70.2 MB`) passed. On-device `integration_test` and live emulator visual QA blocked by missing Android AVD/device. |
 
-## Phase 0 Checklist
+## Known Limitations
 
-- [x] Flutter (3.47.1) and Dart (3.13.1) versions verified
-- [x] Android SDK (`compileSdk 37`, `build-tools 37.0.0`, `ndk 28.2.13676358`, Java 17) verified
-- [x] `ironlog` Flutter project created
-- [x] Android `applicationId` and `namespace` configured as `com.ironlog.app`
-- [x] `minSdk` configured as `24` with core library desugaring enabled
-- [x] Material 3 enabled (dark-first with light theme toggle)
-- [x] App name (`IRONLOG`) and original launcher icons (adaptive + legacy PNG densities) configured
-- [x] Compatible dependencies evaluated and pinned via `pubspec.lock`
-- [x] Initial documentation suite (`README.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `FEATURE_STATUS.md`, `IMPLEMENTATION_LOG.md`, `TESTING_REPORT.md`, `CHANGELOG.md`) created
-- [ ] Android emulator visual launch verified (blocked: no AVDs or Android system images installed, and no physical ADB device connected)
+1. **No Connected Android Device or Emulator AVD**: `emulator.exe -list-avds` and `adb devices` returned zero devices, and no Android `system-images` directory is installed in the local SDK. Consequently:
+   - `flutter test --no-pub integration_test/app_test.dart` exited with code `1` (`No supported devices connected`).
+   - Live on-device verification of Android notifications, audio playback, `wakelock_plus`, `camera`, `image_picker`, `file_picker`, `share_plus`, and release APK installation has not yet been executed.
+2. **Release Signing**: `android/app/build.gradle.kts` currently uses the debug signing config for local release APK generation until a production upload keystore is provisioned.

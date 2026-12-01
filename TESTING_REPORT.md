@@ -1,17 +1,31 @@
 # IRONLOG Testing Report
 
-## Phase 0 — Project Initialization Verification
+## Final Automated & Build Verification (Phases 0–11)
 
 | Check | Command | Result | Details |
 | --- | --- | --- | --- |
-| Code formatting | `dart format --output=none --set-exit-if-changed .` | Passed | 2 files checked, 0 changes required |
-| Static analysis | `flutter analyze` | Passed | `No issues found! (ran in 66.5s)` |
-| Automated tests | `flutter test` | Passed | 1/1 passed (`IRONLOG boots with Material 3 dark theme and supports theme toggle`) |
-| Android debug build | `flutter build apk --debug` | Passed | Built `build\app\outputs\flutter-apk\app-debug.apk` in `229.2s` |
-| APK manifest check | `aapt2 dump badging build\app\outputs\flutter-apk\app-debug.apk` | Passed | `package: name='com.ironlog.app'`, `minSdkVersion:'24'`, `targetSdkVersion:'36'`, `compileSdkVersion='37'`, `application-label:'IRONLOG'` |
-| Android emulator launch | `emulator.exe -list-avds` / `adb.exe devices` | Not Run (Blocked) | No Android Virtual Devices (AVDs) or SDK `system-images` installed, and no physical Android device attached |
+| Code formatting | `dart format .` | Passed | 65 files formatted cleanly (`0 changed` on clean check) |
+| Static analysis | `flutter analyze --no-pub` | Passed | `No issues found! (ran in 26.3s)` |
+| Unit & Widget test suite | `flutter test --no-pub -r expanded` | Passed | **16/16 tests passed** in 6s across 6 test files (`widget_test.dart`, `phase2_database_test.dart`, `phase3_4_exercises_routines_test.dart`, `phase5_live_workout_test.dart`, `phase6_7_8_pr_analytics_body_test.dart`, `phase9_10_utilities_backup_test.dart`) |
+| Integration test (`integration_test`) | `flutter test --no-pub integration_test/app_test.dart` | Not Run (Blocked) | Exited with code `1`: `No supported devices connected` |
+| Release Android APK | `flutter build apk --release` | Passed | Built `build\app\outputs\flutter-apk\app-release.apk` (`70.2MB`) in `460.1s` |
+| Release APK manifest check | `aapt2 dump badging build\app\outputs\flutter-apk\app-release.apk` | Passed | `package: name='com.ironlog.app'`, `versionCode='1'`, `versionName='1.0.0'`, `minSdkVersion:'24'`, `targetSdkVersion:'36'`, `compileSdkVersion='37'`, `application-label:'IRONLOG'` |
+| Live Android emulator / device QA | `adb devices` / `emulator -list-avds` | Not Run (Blocked) | No AVDs or Android `system-images` installed and no physical device connected |
 
-## Environment Limitation
+## Automated Test Coverage Breakdown
 
-- Live visual inspection on an Android emulator could not execute in Phase 0 because `C:\Users\VasanthanT\.android\avd` has no AVDs, `C:\Users\VasanthanT\AppData\Local\Android\Sdk\system-images` is absent, and `adb devices` reported zero connected devices.
-- To unblock visual emulator inspection before Phase 1+ UI reviews, an Android system image and AVD can be created via `sdkmanager` / `avdmanager`, or a physical Android device can be connected over ADB.
+- **`test/widget_test.dart`**: Narrow `360x740` responsive layout check, 5-tab `NavigationBar` switching, dark-to-light dynamic theme switching.
+- **`test/phase2_database_test.dart`**: 21-table creation, 156 seeded exercises across 12 muscle groups, foreign-key enforcement, transaction rollback, v1→v2 schema migration, historical workout immutability across routine edits/deletions.
+- **`test/phase3_4_exercises_routines_test.dart`**: Combined SQL search & filters, custom exercise validation/favorites/pinned notes, folder reordering, routine duplication, superset group invariants.
+- **`test/phase5_live_workout_test.dart`**: 3-exercise workout lifecycle with superset smart scrolling, warm-up set, drop-set rest suppression, RPE, persisted rest timer, simulated cold restart recovery via SQLite file reopen, and completion/PR summary.
+- **`test/phase6_7_8_pr_analytics_body_test.dart`**: Warm-up PR exclusion, duplicate workout PR idempotency, transactional PR recalculation on workout deletion, manual-checked SQL analytics & empty DB safety, partial body measurements & photo preservation.
+- **`test/phase9_10_utilities_backup_test.dart`**: Exact/closest plate breakdown, rounded warm-up ramp, deterministic double-progression overload rules, Epley 1RM bounds, full JSON backup/restore round-trip, and corrupted/unsupported/duplicate-UUID rejection.
+
+## Recommended Next Step for On-Device QA
+
+Connect a physical Android device (USB debugging enabled) or create an Android emulator AVD (`sdkmanager` system image + `avdmanager create avd`), then run:
+
+```bash
+flutter install --release
+flutter test integration_test/app_test.dart
+```

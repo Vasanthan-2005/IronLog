@@ -1,118 +1,67 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
+import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/core/router/app_router.dart';
+import 'package:ironlog/core/services/workout_feedback_service.dart';
+import 'package:ironlog/core/theme/app_theme.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const ProviderScope(child: IronLogApp()));
 }
 
-/// Root Material 3 application shell for Phase 0 initialization verification.
-class IronLogApp extends StatefulWidget {
-  const IronLogApp({super.key});
+class IronLogApp extends ConsumerStatefulWidget {
+  const IronLogApp({super.key, this.routerOverride});
+
+  final GoRouter? routerOverride;
 
   @override
-  State<IronLogApp> createState() => _IronLogAppState();
+  ConsumerState<IronLogApp> createState() => _IronLogAppState();
 }
 
-class _IronLogAppState extends State<IronLogApp> {
-  ThemeMode _themeMode = ThemeMode.dark;
-
-  void _toggleTheme() {
-    setState(() {
-      _themeMode = _themeMode == ThemeMode.dark
-          ? ThemeMode.light
-          : ThemeMode.dark;
+class _IronLogAppState extends ConsumerState<IronLogApp> {
+  @override
+  void initState() {
+    super.initState();
+    // Notification tap deep-link initialization when running inside full app.
+    Future.microtask(() async {
+      final GoRouter router =
+          widget.routerOverride ?? ref.read(appRouterProvider);
+      final service = WorkoutFeedbackService(
+        onNotificationTap: (payload) {
+          if (payload == WorkoutFeedbackService.openActiveWorkoutPayload) {
+            unawaited(router.push('/workout/active'));
+          }
+        },
+      );
+      await service.initialize();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    final router = widget.routerOverride ?? ref.watch(appRouterProvider);
+    final settingsAsync = ref.watch(userSettingsProvider);
+    final pref =
+        settingsAsync.asData?.value.themeMode ?? AppThemePreference.dark;
+
+    final themeMode = switch (pref) {
+      AppThemePreference.dark => ThemeMode.dark,
+      AppThemePreference.light => ThemeMode.light,
+      AppThemePreference.system => ThemeMode.system,
+    };
+
+    return MaterialApp.router(
       title: 'IRONLOG',
       debugShowCheckedModeBanner: false,
-      themeMode: _themeMode,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.light,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFFF5A2C),
-          brightness: Brightness.light,
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF6F7FA),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFFF5A2C),
-          brightness: Brightness.dark,
-          surface: const Color(0xFF141821),
-        ),
-        scaffoldBackgroundColor: const Color(0xFF0D1017),
-      ),
-      home: _BootstrapScreen(
-        isDark: _themeMode == ThemeMode.dark,
-        onToggleTheme: _toggleTheme,
-      ),
-    );
-  }
-}
-
-class _BootstrapScreen extends StatelessWidget {
-  const _BootstrapScreen({required this.isDark, required this.onToggleTheme});
-
-  final bool isDark;
-  final VoidCallback onToggleTheme;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('IRONLOG'),
-        actions: [
-          IconButton(
-            tooltip: isDark ? 'Switch to light theme' : 'Switch to dark theme',
-            onPressed: onToggleTheme,
-            icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SvgPicture.asset(
-                  'assets/branding/ironlog_logo.svg',
-                  width: 96,
-                  height: 96,
-                  semanticsLabel: 'IRONLOG emblem',
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'IRONLOG',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Offline-first strength & workout tracker foundation initialized.',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      themeMode: themeMode,
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      routerConfig: router,
     );
   }
 }

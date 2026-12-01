@@ -1,38 +1,32 @@
 # IRONLOG Database Schema
 
-> **Current Phase**: Phase 0 (Project Initialization). Drift tables and migrations will be implemented in Phase 2.
+- **Engine**: SQLite via `drift` (`2.35.4`) + `drift_flutter` (`0.3.1`)
+- **Schema Version**: `2` (with `onUpgrade` migration from v1 to v2)
+- **Foreign Keys**: Enforced via `PRAGMA foreign_keys = ON` in `beforeOpen`
+- **Keys & Timestamps**: UUID `TEXT PRIMARY KEY`, UTC epoch milliseconds `INTEGER`
 
-## Planned Persistence Architecture
+## Implemented Tables (21 / 21)
 
-- **Engine**: SQLite via `drift` + `drift_flutter` (`sqlite3` native assets)
-- **Primary Keys**: UUID strings (`TEXT PRIMARY KEY`)
-- **Timestamps**: UTC epoch milliseconds (`INTEGER`)
-- **Canonical Units**:
-  - Mass: grams (`INTEGER`, e.g., `1 kg = 1000 g`) — avoids floating-point equality issues
-  - Distance: millimeters (`INTEGER`, e.g., `1 m = 1000 mm`)
-  - Duration: seconds or milliseconds (`INTEGER`)
-- **Integrity Rules**: Foreign keys enforced (`PRAGMA foreign_keys = ON`), explicit indexes for search/history queries, transactions for all multi-record mutations and PR recalculations.
-
-## Planned Tables (Phase 2)
-
-1. `UserProfiles`
-2. `UserSettings`
-3. `MuscleGroups`
-4. `Exercises`
-5. `ExerciseMuscles`
-6. `ExerciseMedia`
-7. `ExerciseNotes`
-8. `RoutineFolders`
-9. `Routines`
-10. `RoutineExercises`
-11. `RoutineSets`
-12. `Workouts`
-13. `WorkoutExercises`
-14. `WorkoutSets`
-15. `PersonalRecords`
-16. `BodyMeasurements`
-17. `ProgressPhotos`
-18. `WorkoutTags`
-19. `WorkoutTagLinks`
-20. `WorkoutEvents`
-21. `BackupMetadata`
+| # | Table | Purpose | Key Constraints / Indexes |
+| --- | --- | --- | --- |
+| 1 | `user_profiles` | Athlete display name, height (mm), target weight (g), weekly goal, onboarding flag | PK `id` |
+| 2 | `user_settings` | Theme, units, week start, rest duration, timer audio/volume, RPE, superset/PR toggles | PK `id` |
+| 3 | `muscle_groups` | 12 canonical muscle/modality categories | Unique index `idx_muscle_groups_slug` |
+| 4 | `exercises` | Built-in & custom exercises with type, equipment, increment (g), archive timestamp | Indexes on `name`, `primary_muscle_id`, `equipment`, `exercise_type`; FK `primary_muscle_id` (`restrict`) |
+| 5 | `exercise_muscles` | Primary & secondary muscle links per exercise | Composite PK `(exercise_id, muscle_group_id)`, cascade delete |
+| 6 | `exercise_media` | Original vector badge / form media references | Index on `exercise_id`, cascade delete |
+| 7 | `exercise_notes` | Personal cues and pinned exercise notes | Index on `exercise_id`, cascade delete |
+| 8 | `routine_folders` | Ordered routine grouping folders | PK `id` |
+| 9 | `routines` | Reusable workout templates with folder reference and stable `sort_order` | Index on `folder_id`; FK `folder_id` (`setNull`) |
+| 10 | `routine_exercises` | Ordered template exercises with `superset_group_id` and `superset_order` | Index on `routine_id`; FK `routine_id` (`cascade`), `exercise_id` (`restrict`) |
+| 11 | `routine_sets` | Planned target weight (g), reps, rep range (`min_reps`–`max_reps`), duration, distance, rest | Index on `routine_exercise_id`, cascade delete |
+| 12 | `workouts` | Active, completed, or discarded sessions plus persisted stopwatch & rest timer timestamps | Indexes on `status`, `started_at_ms`, `routine_id`; FK `routine_id` (`setNull`) |
+| 13 | `workout_exercises` | Independent exercise snapshots preserving historical names, types, and supersets | Indexes on `workout_id`, `exercise_id`; FK `workout_id` (`cascade`), `exercise_id` (`restrict`) |
+| 14 | `workout_sets` | Logged sets: weight (g), reps, duration (s), distance (mm), RPE (tenths), type, completion | Indexes on `workout_exercise_id`, `is_completed`, cascade delete |
+| 15 | `personal_records` | Computed PRs (`heaviest_weight`, `estimated_1rm`, `best_reps`, set/workout volume, duration, distance) | Indexes on `(exercise_id, record_type)`, `workout_id` |
+| 16 | `body_measurements` | Partial-entry body weight (g), body fat (bps), and 14 circumference metrics (mm) | Index on `measured_at_ms` |
+| 17 | `progress_photos` | Private local file references + pose metadata; `measurement_id` uses `setNull` | Index on `taken_at_ms`; FK `measurement_id` (`setNull`) |
+| 18 | `workout_tags` | Seeded & custom workout tags | Unique index `idx_workout_tags_name` |
+| 19 | `workout_tag_links` | Many-to-many workout tag links | Composite PK `(workout_id, tag_id)`, cascade delete |
+| 20 | `workout_events` | Audit trail of workout start/edit/complete/discard events | Index on `workout_id`, cascade delete |
+| 21 | `backup_metadata` | Export audit history (version, timestamp, record counts) | PK `id` |
