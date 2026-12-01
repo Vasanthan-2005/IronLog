@@ -34,6 +34,7 @@ dart format .
 flutter analyze --no-pub
 flutter test --no-pub
 flutter build apk --release
+flutter build apk --split-per-abi
 ```
 
 ### Windows Cross-Drive Note
