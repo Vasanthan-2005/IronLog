@@ -1,9 +1,11 @@
 import 'package:drift/drift.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
+import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 import 'package:uuid/uuid.dart';
 
 class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
@@ -100,6 +102,31 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
 
     for (final we in weRows) {
       final exType = ExerciseType.fromDb(we.exerciseTypeSnapshot);
+      final resolvedProfile = ExerciseCalculationEngine.resolveProfile(
+        exerciseId: we.exerciseId,
+        exerciseName: we.exerciseNameSnapshot,
+        equipment: EquipmentType.fromDb(we.equipmentSnapshot),
+        exerciseType: exType,
+        primaryMuscleId: we.primaryMuscleIdSnapshot,
+        resistanceModeOverride: ResistanceCalculationMode.fromDbOrNull(
+          we.resistanceModeSnapshot,
+        ),
+        bodyweightFactorOverride: we.bodyweightFactorBpsSnapshot != null
+            ? we.bodyweightFactorBpsSnapshot! / 10000.0
+            : null,
+        resistanceRatioOverride: we.resistanceRatioBpsSnapshot != null
+            ? we.resistanceRatioBpsSnapshot! / 10000.0
+            : null,
+        machineBaseWeightGramsOverride: we.machineBaseWeightGramsSnapshot,
+        isUnilateralOverride: we.isUnilateralSnapshot,
+      );
+      final exMode = resolvedProfile.resistanceMode;
+      final pairMult =
+          (LoadInputMode.fromDb(we.loadInputMode) == LoadInputMode.perHand &&
+                  resolvedProfile.supportsPerHandPairInput &&
+                  !resolvedProfile.isUnilateral)
+              ? 2
+              : 1;
       final sets =
           await (_db.select(_db.workoutSets)
                 ..where(
@@ -189,35 +216,50 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
 
       var workoutVolume = 0;
       WorkoutSet? heaviestSet;
+      var heaviestSetLoad = 0;
       WorkoutSet? best1RmSet;
       var best1RmVal = 0;
+      var best1RmLoad = 0;
       WorkoutSet? bestRepsSet;
       WorkoutSet? bestSetVolSet;
       var bestSetVol = 0;
+      var bestSetVolLoad = 0;
       WorkoutSet? longestDurSet;
       WorkoutSet? greatestDistSet;
 
       for (final s in eligible) {
-        final w = s.weightGrams ?? 0;
-        final r = s.reps ?? 0;
-        final d = s.durationSeconds ?? 0;
-        final dist = s.distanceMm ?? 0;
+        final rawW = (s.weightGrams ?? 0) < 0 ? 0 : (s.weightGrams ?? 0);
+        final w = rawW * pairMult;
+        final r = (s.reps ?? 0) < 0 ? 0 : (s.reps ?? 0);
+        final d = (s.durationSeconds ?? 0) < 0 ? 0 : (s.durationSeconds ?? 0);
+        final dist = (s.distanceMm ?? 0) < 0 ? 0 : (s.distanceMm ?? 0);
 
-        if (exType == ExerciseType.weightedReps && w > 0) {
-          if (heaviestSet == null || w > (heaviestSet.weightGrams ?? 0)) {
+        final isWeightedOrLoadedBw =
+            exType == ExerciseType.weightedReps ||
+            (exMode == ResistanceCalculationMode.bodyweightPlusExternal &&
+                w > 0) ||
+            (exMode == ResistanceCalculationMode.bodyweightPercent && w > 0);
+
+        if (isWeightedOrLoadedBw &&
+            exMode != ResistanceCalculationMode.isometricDuration &&
+            exMode != ResistanceCalculationMode.cardioOrDistance &&
+            w > 0) {
+          if (heaviestSet == null || w > heaviestSetLoad) {
             heaviestSet = s;
+            heaviestSetLoad = w;
           }
           final est = UnitConverter.calculateEstimated1RmGrams(
-            exerciseType: exType,
+            exerciseType: ExerciseType.weightedReps,
             weightGrams: w,
             reps: r,
           );
           if (est != null && est > best1RmVal) {
             best1RmVal = est;
             best1RmSet = s;
+            best1RmLoad = w;
           }
           final setVol = UnitConverter.calculateSetVolumeGramReps(
-            exerciseType: exType,
+            exerciseType: ExerciseType.weightedReps,
             weightGrams: w,
             reps: r,
           );
@@ -225,6 +267,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
           if (setVol > bestSetVol) {
             bestSetVol = setVol;
             bestSetVolSet = s;
+            bestSetVolLoad = w;
           }
         }
 
@@ -234,14 +277,12 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
           }
         }
         if (exType.tracksDuration && d > 0) {
-          if (longestDurSet == null ||
-              d > (longestDurSet.durationSeconds ?? 0)) {
+          if (longestDurSet == null || d > (longestDurSet.durationSeconds ?? 0)) {
             longestDurSet = s;
           }
         }
         if (exType.tracksDistance && dist > 0) {
-          if (greatestDistSet == null ||
-              dist > (greatestDistSet.distanceMm ?? 0)) {
+          if (greatestDistSet == null || dist > (greatestDistSet.distanceMm ?? 0)) {
             greatestDistSet = s;
           }
         }
@@ -250,7 +291,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
       if (heaviestSet != null) {
         await tryRecord(
           type: PersonalRecordType.heaviestWeight,
-          value: heaviestSet.weightGrams ?? 0,
+          value: heaviestSetLoad,
           secondary: heaviestSet.reps,
           setId: heaviestSet.id,
         );
@@ -259,7 +300,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
         await tryRecord(
           type: PersonalRecordType.estimated1Rm,
           value: best1RmVal,
-          secondary: best1RmSet.weightGrams,
+          secondary: best1RmLoad,
           setId: best1RmSet.id,
         );
       }
@@ -275,7 +316,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
         await tryRecord(
           type: PersonalRecordType.bestSetVolume,
           value: bestSetVol,
-          secondary: bestSetVolSet.weightGrams,
+          secondary: bestSetVolLoad,
           setId: bestSetVolSet.id,
         );
       }

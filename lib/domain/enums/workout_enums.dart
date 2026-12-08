@@ -78,13 +78,22 @@ enum SetType {
   normal('normal', 'Normal', ''),
   warmup('warmup', 'Warm-up', 'W'),
   failure('failure', 'Failure', 'F'),
-  dropSet('drop_set', 'Drop Set', 'D');
+  dropSet('drop_set', 'Drop Set', 'D'),
+  partial('partial', 'Partial', 'P');
 
   const SetType(this.dbValue, this.label, this.shortBadge);
 
   final String dbValue;
   final String label;
   final String shortBadge;
+
+  bool get isWorkingSet => this != SetType.warmup;
+
+  double get workingSetCredit => switch (this) {
+    SetType.warmup => 0.0,
+    SetType.partial => 0.5,
+    SetType.normal || SetType.failure || SetType.dropSet => 1.0,
+  };
 
   static SetType fromDb(String value) {
     return SetType.values.firstWhere(
@@ -248,9 +257,10 @@ enum PreviousValueMode {
 }
 
 enum TimeFilterRange {
-  sevenDays('7D', 7),
-  thirtyDays('30D', 30),
-  ninetyDays('90D', 90),
+  sevenDays('1W', 7),
+  thirtyDays('1M', 30),
+  ninetyDays('3M', 90),
+  sixMonths('6M', 180),
   oneYear('1Y', 365),
   allTime('All', null),
   custom('Custom', null);
@@ -259,4 +269,77 @@ enum TimeFilterRange {
 
   final String label;
   final int? days;
+}
+
+enum RestTimerMode {
+  auto('auto', 'Auto'),
+  manual('manual', 'Manual');
+
+  const RestTimerMode(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  static RestTimerMode fromDb(String value) {
+    return RestTimerMode.values.firstWhere(
+      (e) => e.dbValue == value,
+      orElse: () => RestTimerMode.auto,
+    );
+  }
+}
+
+enum BodyModelPreference {
+  male('male', 'Male'),
+  female('female', 'Female');
+
+  const BodyModelPreference(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  static BodyModelPreference fromDb(String value) {
+    return BodyModelPreference.values.firstWhere(
+      (e) => e.dbValue == value,
+      orElse: () => BodyModelPreference.male,
+    );
+  }
+}
+
+enum RestVibrationPattern {
+  short('short', 'Short Pulse'),
+  pulse('pulse', 'Double Pulse'),
+  strong('strong', 'Strong Alert');
+
+  const RestVibrationPattern(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  static RestVibrationPattern fromDb(String value) {
+    return RestVibrationPattern.values.firstWhere(
+      (e) => e.dbValue == value,
+      orElse: () => RestVibrationPattern.pulse,
+    );
+  }
+}
+
+enum RestExerciseCategory {
+  heavyCompound('Heavy Compound', 180, 300, 210),
+  compoundHypertrophy('Compound Hypertrophy', 120, 180, 150),
+  machineCompound('Machine Compound', 90, 150, 120),
+  isolation('Isolation', 60, 120, 90),
+  abdominal('Abdominal / Core', 45, 90, 60),
+  superset('Superset Transition', 15, 60, 30);
+
+  const RestExerciseCategory(
+    this.label,
+    this.minSeconds,
+    this.maxSeconds,
+    this.recommendedSeconds,
+  );
+
+  final String label;
+  final int minSeconds;
+  final int maxSeconds;
+  final int recommendedSeconds;
 }

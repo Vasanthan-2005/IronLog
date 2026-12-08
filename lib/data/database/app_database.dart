@@ -1,8 +1,13 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/data/database/tables/ironlog_tables.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 
 part 'app_database.g.dart';
 
@@ -29,20 +34,22 @@ part 'app_database.g.dart';
     WorkoutTagLinks,
     WorkoutEvents,
     BackupMetadata,
+    WorkoutSplits,
+    NutritionTargets,
+    CustomFoods,
+    FoodEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(executor ?? _openDefaultConnection());
 
-  /// Named constructor for unit and migration tests.
-  AppDatabase.forTesting(super.executor);
-
   static const String defaultProfileId = 'local-user-profile';
   static const String defaultSettingsId = 'local-user-settings';
+  static const String defaultNutritionTargetsId = 'local-nutrition-targets';
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 10;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -71,11 +78,53 @@ class AppDatabase extends _$AppDatabase {
         if (from < 5) {
           await _migrateToV5(m);
         }
+        if (from < 6) {
+          await _migrateToV6(m);
+        }
+        if (from < 7) {
+          await _migrateToV7(m);
+        }
+        if (from < 8) {
+          await _migrateToV8(m);
+        }
+        if (from < 9) {
+          await _migrateToV9(m);
+        }
+        if (from < 10) {
+          await _migrateToV10(m);
+        }
       },
       beforeOpen: (OpeningDetails details) async {
         await customStatement('PRAGMA foreign_keys = ON;');
+        await customStatement('PRAGMA journal_mode = WAL;');
+        await customStatement('PRAGMA synchronous = NORMAL;');
+        await customStatement('PRAGMA temp_store = MEMORY;');
         if (!details.wasCreated) {
-          await _ensureSeedIntegrity();
+          if (details.hadUpgrade) {
+            await _ensureSeedIntegrity();
+          } else {
+            final countRow = await customSelect(
+              'SELECT COUNT(*) AS c FROM exercises WHERE is_custom = 0;',
+            ).getSingle();
+            if (countRow.read<int>('c') !=
+                ExerciseSeedCatalog.exercises.length) {
+              await _ensureSeedIntegrity();
+            }
+          }
+          final weCols = await customSelect(
+            'PRAGMA table_info(workout_exercises);',
+          ).get();
+          final hasResistanceCol = weCols.any(
+            (r) => r.read<String>('name') == 'resistance_mode_snapshot',
+          );
+          if (hasResistanceCol) {
+            final missingSnapshots = await customSelect(
+              'SELECT 1 FROM workout_exercises WHERE resistance_mode_snapshot IS NULL LIMIT 1;',
+            ).get();
+            if (missingSnapshots.isNotEmpty) {
+              await backfillHistoricalCalculationData();
+            }
+          }
         }
       },
     );
@@ -129,7 +178,375 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
-  /// Idempotent seeding for muscle groups, 230 original exercises, tags, and defaults.
+  Future<void> _migrateToV6(Migrator m) async {
+    final settingsCols = await customSelect('PRAGMA table_info(user_settings);')
+        .get();
+    final hasBetweenRest = settingsCols.any(
+      (row) => row.read<String>('name') == 'between_exercises_rest_seconds',
+    );
+    if (!hasBetweenRest) {
+      await m.addColumn(userSettings, userSettings.betweenExercisesRestSeconds);
+    }
+  }
+
+  Future<void> _migrateToV7(Migrator m) async {
+    final settingsCols = await customSelect('PRAGMA table_info(user_settings);')
+        .get();
+    final existingSettings = settingsCols
+        .map((row) => row.read<String>('name'))
+        .toSet();
+
+    if (!existingSettings.contains('rest_timer_mode')) {
+      await m.addColumn(userSettings, userSettings.restTimerMode);
+    }
+    if (!existingSettings.contains('body_model')) {
+      await m.addColumn(userSettings, userSettings.bodyModel);
+    }
+    if (!existingSettings.contains('rest_completion_notification')) {
+      await m.addColumn(userSettings, userSettings.restCompletionNotification);
+    }
+    if (!existingSettings.contains('vibration_pattern')) {
+      await m.addColumn(userSettings, userSettings.vibrationPattern);
+    }
+    if (!existingSettings.contains('active_split_id')) {
+      await m.addColumn(userSettings, userSettings.activeSplitId);
+    }
+    if (!existingSettings.contains('active_split_folder_id')) {
+      await m.addColumn(userSettings, userSettings.activeSplitFolderId);
+    }
+
+    final workoutCols = await customSelect('PRAGMA table_info(workouts);').get();
+    final hasTargetAt = workoutCols.any(
+      (row) => row.read<String>('name') == 'active_timer_target_at_ms',
+    );
+    if (!hasTargetAt) {
+      await m.addColumn(workouts, workouts.activeTimerTargetAtMs);
+    }
+
+    final tables = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='workout_splits';",
+    ).get();
+    if (tables.isEmpty) {
+      await m.createTable(workoutSplits);
+    }
+  }
+
+  Future<void> _migrateToV8(Migrator m) async {
+    final profileCols =
+        await customSelect('PRAGMA table_info(user_profiles);').get();
+    final hasGender = profileCols.any(
+      (row) => row.read<String>('name') == 'gender',
+    );
+    final hasDob = profileCols.any(
+      (row) => row.read<String>('name') == 'dob_ms',
+    );
+    final hasCurrentWeight = profileCols.any(
+      (row) => row.read<String>('name') == 'current_weight_grams',
+    );
+    if (!hasGender) {
+      await m.addColumn(userProfiles, userProfiles.gender);
+    }
+    if (!hasDob) {
+      await m.addColumn(userProfiles, userProfiles.dobMs);
+    }
+    if (!hasCurrentWeight) {
+      await m.addColumn(userProfiles, userProfiles.currentWeightGrams);
+    }
+
+    // Carry over any previously chosen anatomical body_model into general profile gender.
+    final settingsRow =
+        await (select(userSettings)
+              ..where((t) => t.id.equals(defaultSettingsId)))
+            .getSingleOrNull();
+    if (settingsRow != null && settingsRow.bodyModel == 'female') {
+      await (update(userProfiles)
+            ..where((t) => t.id.equals(defaultProfileId)))
+          .write(const UserProfilesCompanion(gender: Value('female')));
+    }
+  }
+
+  Future<void> _migrateToV9(Migrator m) async {
+    Future<void> addIfMissing(
+      String tableName,
+      TableInfo table,
+      GeneratedColumn column,
+    ) async {
+      final tableCheck = await customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '$tableName';",
+      ).get();
+      if (tableCheck.isEmpty) return;
+      final cols = await customSelect('PRAGMA table_info($tableName);').get();
+      final exists = cols.any((r) => r.read<String>('name') == column.name);
+      if (!exists) {
+        await m.addColumn(table, column);
+      }
+    }
+
+    await addIfMissing('exercises', exercises, exercises.resistanceMode);
+    await addIfMissing('exercises', exercises, exercises.bodyweightFactorBps);
+    await addIfMissing('exercises', exercises, exercises.resistanceRatioBps);
+    await addIfMissing(
+      'exercises',
+      exercises,
+      exercises.machineBaseWeightGrams,
+    );
+    await addIfMissing('exercises', exercises, exercises.isUnilateral);
+    await addIfMissing('exercises', exercises, exercises.supportsPerHandPair);
+    await addIfMissing(
+      'exercises',
+      exercises,
+      exercises.stabilizerMuscleIdsJson,
+    );
+
+    await addIfMissing('workouts', workouts, workouts.bodyweightGramsSnapshot);
+
+    await addIfMissing(
+      'workout_exercises',
+      workoutExercises,
+      workoutExercises.resistanceModeSnapshot,
+    );
+    await addIfMissing(
+      'workout_exercises',
+      workoutExercises,
+      workoutExercises.bodyweightFactorBpsSnapshot,
+    );
+    await addIfMissing(
+      'workout_exercises',
+      workoutExercises,
+      workoutExercises.resistanceRatioBpsSnapshot,
+    );
+    await addIfMissing(
+      'workout_exercises',
+      workoutExercises,
+      workoutExercises.machineBaseWeightGramsSnapshot,
+    );
+    await addIfMissing(
+      'workout_exercises',
+      workoutExercises,
+      workoutExercises.isUnilateralSnapshot,
+    );
+    await addIfMissing(
+      'workout_exercises',
+      workoutExercises,
+      workoutExercises.loadInputMode,
+    );
+
+    await addIfMissing(
+      'workout_sets',
+      workoutSets,
+      workoutSets.assistanceGrams,
+    );
+    await addIfMissing(
+      'workout_sets',
+      workoutSets,
+      workoutSets.manualEffectiveLoadGrams,
+    );
+
+    await backfillHistoricalCalculationData();
+  }
+
+  Future<void> _migrateToV10(Migrator m) async {
+    Future<void> createTableIfMissing(String name, TableInfo table) async {
+      final check = await customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '$name';",
+      ).get();
+      if (check.isEmpty) {
+        await m.createTable(table);
+      }
+    }
+
+    await createTableIfMissing('nutrition_targets', nutritionTargets);
+    await createTableIfMissing('custom_foods', customFoods);
+    await createTableIfMissing('food_entries', foodEntries);
+
+    final ntCheck = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'nutrition_targets';",
+    ).get();
+    if (ntCheck.isNotEmpty) {
+      await into(nutritionTargets).insert(
+        NutritionTargetsCompanion.insert(
+          id: defaultNutritionTargetsId,
+          updatedAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+    }
+
+    await backfillHistoricalCalculationData();
+  }
+
+  /// Idempotently backfills calculation metadata onto built-in exercises and
+  /// historical pre-v9 workout records without overwriting any existing user
+  /// snapshots or changing historical dates/set inputs.
+  Future<int> backfillHistoricalCalculationData() async {
+    await _backfillBuiltInCalculationMetadata();
+
+    final weCols = await customSelect(
+      'PRAGMA table_info(workout_exercises);',
+    ).get();
+    final hasWeSnapshotCol = weCols.any(
+      (r) => r.read<String>('name') == 'resistance_mode_snapshot',
+    );
+    if (!hasWeSnapshotCol) return 0;
+
+    var updatedCount = 0;
+    await transaction(() async {
+      final exRows = await select(exercises).get();
+      final exById = {for (final e in exRows) e.id: e};
+
+      final missingWeRows = await customSelect(
+        'SELECT id, exercise_id, exercise_name_snapshot, equipment_snapshot, exercise_type_snapshot, primary_muscle_id_snapshot FROM workout_exercises WHERE resistance_mode_snapshot IS NULL;',
+      ).get();
+
+      for (final row in missingWeRows) {
+        final weId = row.read<String>('id');
+        final exId = row.read<String>('exercise_id');
+        final meta = exById[exId];
+        final profile = ExerciseCalculationEngine.resolveProfile(
+          exerciseId: exId,
+          exerciseName: meta?.name ?? row.read<String>('exercise_name_snapshot'),
+          equipment: EquipmentType.fromDb(
+            meta?.equipment ?? row.read<String>('equipment_snapshot'),
+          ),
+          exerciseType: ExerciseType.fromDb(
+            meta?.exerciseType ?? row.read<String>('exercise_type_snapshot'),
+          ),
+          primaryMuscleId:
+              meta?.primaryMuscleId ??
+              row.read<String>('primary_muscle_id_snapshot'),
+          resistanceModeOverride:
+              meta?.resistanceMode != null
+                  ? ResistanceCalculationMode.fromDbOrNull(meta!.resistanceMode)
+                  : null,
+          bodyweightFactorOverride: meta?.bodyweightFactorBps != null
+              ? meta!.bodyweightFactorBps! / 10000.0
+              : null,
+          resistanceRatioOverride: meta?.resistanceRatioBps != null
+              ? meta!.resistanceRatioBps! / 10000.0
+              : null,
+          machineBaseWeightGramsOverride: meta?.machineBaseWeightGrams,
+          isUnilateralOverride: meta?.isUnilateral,
+          supportsPerHandPairInputOverride: meta?.supportsPerHandPair,
+        );
+
+        await (update(workoutExercises)..where((t) => t.id.equals(weId))).write(
+          WorkoutExercisesCompanion(
+            resistanceModeSnapshot: Value(profile.resistanceMode.dbValue),
+            bodyweightFactorBpsSnapshot: Value(
+              profile.bodyweightFactor != null
+                  ? (profile.bodyweightFactor! * 10000).round()
+                  : null,
+            ),
+            resistanceRatioBpsSnapshot: Value(
+              profile.resistanceRatio != null
+                  ? (profile.resistanceRatio! * 10000).round()
+                  : null,
+            ),
+            machineBaseWeightGramsSnapshot: Value(
+              profile.machineBaseWeightGrams,
+            ),
+            isUnilateralSnapshot: Value(profile.isUnilateral),
+          ),
+        );
+        updatedCount++;
+      }
+
+      // Safely reconstruct null bodyweight_grams_snapshot for legacy workouts
+      // ONLY from body measurements recorded on or before the workout date.
+      final bmTable = await customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'body_measurements';",
+      ).get();
+      if (bmTable.isNotEmpty) {
+        final missingBwWorkouts = await customSelect(
+          'SELECT id, started_at_ms FROM workouts WHERE bodyweight_grams_snapshot IS NULL;',
+        ).get();
+        if (missingBwWorkouts.isNotEmpty) {
+          final measurements =
+              await (select(bodyMeasurements)
+                    ..where(
+                      (t) =>
+                          t.bodyWeightGrams.isNotNull() &
+                          t.bodyWeightGrams.isBiggerThanValue(0),
+                    )
+                    ..orderBy([(t) => OrderingTerm.asc(t.measuredAtMs)]))
+                  .get();
+          if (measurements.isNotEmpty) {
+            for (final wRow in missingBwWorkouts) {
+              final wId = wRow.read<String>('id');
+              final startedAtMs = wRow.read<int>('started_at_ms');
+              int? historicalBw;
+              for (final m in measurements) {
+                if (m.measuredAtMs <= startedAtMs) {
+                  historicalBw = m.bodyWeightGrams;
+                } else {
+                  break;
+                }
+              }
+              if (historicalBw != null) {
+                await (update(workouts)..where((t) => t.id.equals(wId))).write(
+                  WorkoutsCompanion(
+                    bodyweightGramsSnapshot: Value(historicalBw),
+                  ),
+                );
+                updatedCount++;
+              }
+            }
+          }
+        }
+      }
+    });
+
+    return updatedCount;
+  }
+
+  Future<void> _backfillBuiltInCalculationMetadata() async {
+    final tableCheck = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'exercises';",
+    ).get();
+    if (tableCheck.isEmpty) return;
+
+    await transaction(() async {
+      for (final ex in ExerciseSeedCatalog.exercises) {
+        final profile = ExerciseCalculationEngine.resolveProfile(
+          exerciseId: ex.id,
+          exerciseName: ex.name,
+          equipment: ex.equipment,
+          exerciseType: ex.exerciseType,
+          primaryMuscleId: ex.primaryMuscleId,
+          secondaryMuscleIds: ex.secondaryMuscleIds,
+        );
+        await (update(exercises)
+              ..where((t) => t.id.equals(ex.id) & t.isCustom.equals(false)))
+            .write(
+              ExercisesCompanion(
+                resistanceMode: Value(profile.resistanceMode.dbValue),
+                bodyweightFactorBps: Value(
+                  profile.bodyweightFactor != null
+                      ? (profile.bodyweightFactor! * 10000).round()
+                      : null,
+                ),
+                isUnilateral: Value(profile.isUnilateral),
+                supportsPerHandPair: Value(profile.supportsPerHandPairInput),
+                stabilizerMuscleIdsJson: Value(
+                  jsonEncode(profile.stabilizerMuscleIds),
+                ),
+              ),
+            );
+        for (final stabId in profile.stabilizerMuscleIds) {
+          await into(exerciseMuscles).insert(
+            ExerciseMusclesCompanion.insert(
+              exerciseId: ex.id,
+              muscleGroupId: stabId,
+              role: const Value('stabilizer'),
+            ),
+            mode: InsertMode.insertOrIgnore,
+          );
+        }
+      }
+    });
+  }
+
+  /// Idempotent seeding for muscle groups, curated built-in exercises, tags, and defaults.
   Future<void> seedInitialData() async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
 
@@ -150,8 +567,16 @@ class AppDatabase extends _$AppDatabase {
 
         b.insertAll(
           exercises,
-          ExerciseSeedCatalog.exercises.map(
-            (ex) => ExercisesCompanion.insert(
+          ExerciseSeedCatalog.exercises.map((ex) {
+            final profile = ExerciseCalculationEngine.resolveProfile(
+              exerciseId: ex.id,
+              exerciseName: ex.name,
+              equipment: ex.equipment,
+              exerciseType: ex.exerciseType,
+              primaryMuscleId: ex.primaryMuscleId,
+              secondaryMuscleIds: ex.secondaryMuscleIds,
+            );
+            return ExercisesCompanion.insert(
               id: ex.id,
               name: ex.name,
               description: Value(ex.description),
@@ -164,14 +589,33 @@ class AppDatabase extends _$AppDatabase {
               isFavorite: const Value(false),
               createdAtMs: now,
               updatedAtMs: now,
-            ),
-          ),
+              resistanceMode: Value(profile.resistanceMode.dbValue),
+              bodyweightFactorBps: Value(
+                profile.bodyweightFactor != null
+                    ? (profile.bodyweightFactor! * 10000).round()
+                    : null,
+              ),
+              isUnilateral: Value(profile.isUnilateral),
+              supportsPerHandPair: Value(profile.supportsPerHandPairInput),
+              stabilizerMuscleIdsJson: Value(
+                jsonEncode(profile.stabilizerMuscleIds),
+              ),
+            );
+          }),
           mode: InsertMode.insertOrIgnore,
         );
 
         final muscleLinks = <ExerciseMusclesCompanion>[];
         final mediaRows = <ExerciseMediaCompanion>[];
         for (final ex in ExerciseSeedCatalog.exercises) {
+          final profile = ExerciseCalculationEngine.resolveProfile(
+            exerciseId: ex.id,
+            exerciseName: ex.name,
+            equipment: ex.equipment,
+            exerciseType: ex.exerciseType,
+            primaryMuscleId: ex.primaryMuscleId,
+            secondaryMuscleIds: ex.secondaryMuscleIds,
+          );
           muscleLinks.add(
             ExerciseMusclesCompanion.insert(
               exerciseId: ex.id,
@@ -189,6 +633,15 @@ class AppDatabase extends _$AppDatabase {
                 ),
               );
             }
+          }
+          for (final stabId in profile.stabilizerMuscleIds) {
+            muscleLinks.add(
+              ExerciseMusclesCompanion.insert(
+                exerciseId: ex.id,
+                muscleGroupId: stabId,
+                role: const Value('stabilizer'),
+              ),
+            );
           }
           mediaRows.add(
             ExerciseMediaCompanion.insert(
@@ -237,6 +690,14 @@ class AppDatabase extends _$AppDatabase {
         ),
         mode: InsertMode.insertOrIgnore,
       );
+
+      await into(nutritionTargets).insert(
+        NutritionTargetsCompanion.insert(
+          id: defaultNutritionTargetsId,
+          updatedAtMs: now,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
     });
   }
 
@@ -246,11 +707,53 @@ class AppDatabase extends _$AppDatabase {
     ).get();
     if (tableCheck.isEmpty) return;
 
-    final countRow = await customSelect(
-      'SELECT COUNT(*) AS cnt FROM exercises WHERE is_custom = 0;',
-    ).getSingle();
-    if (countRow.read<int>('cnt') < ExerciseSeedCatalog.exercises.length) {
+    final curatedIds = ExerciseSeedCatalog.exercises.map((e) => e.id).toSet();
+    final existingBuiltInRows = await customSelect(
+      'SELECT id FROM exercises WHERE is_custom = 0;',
+    ).get();
+    final existingBuiltInIds = existingBuiltInRows
+        .map((r) => r.read<String>('id'))
+        .toSet();
+
+    if (curatedIds.difference(existingBuiltInIds).isNotEmpty) {
       await seedInitialData();
+    }
+
+    final obsoleteIds = existingBuiltInIds.difference(curatedIds).toList();
+    if (obsoleteIds.isNotEmpty) {
+      await transaction(() async {
+        for (final id in obsoleteIds) {
+          final inUseRow = await customSelect(
+            '''
+            SELECT (
+              (SELECT COUNT(*) FROM workout_exercises WHERE exercise_id = ?) +
+              (SELECT COUNT(*) FROM routine_exercises WHERE exercise_id = ?) +
+              (SELECT COUNT(*) FROM personal_records WHERE exercise_id = ?)
+            ) AS refs;
+            ''',
+            variables: [
+              Variable.withString(id),
+              Variable.withString(id),
+              Variable.withString(id),
+            ],
+          ).getSingle();
+          if (inUseRow.read<int>('refs') == 0) {
+            await customStatement(
+              'DELETE FROM exercise_muscles WHERE exercise_id = ?;',
+              [id],
+            );
+            await customStatement(
+              'DELETE FROM exercise_media WHERE exercise_id = ?;',
+              [id],
+            );
+            await customStatement(
+              'DELETE FROM exercise_notes WHERE exercise_id = ?;',
+              [id],
+            );
+            await customStatement('DELETE FROM exercises WHERE id = ?;', [id]);
+          }
+        }
+      });
     }
   }
 }

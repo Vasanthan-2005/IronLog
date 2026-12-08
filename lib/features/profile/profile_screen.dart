@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
+import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -11,12 +13,42 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(userProfileProvider).asData?.value;
+    final settings = ref.watch(userSettingsProvider).asData?.value;
     final theme = Theme.of(context);
+    final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
+    final lengthUnit = settings?.measurementUnit ?? BodyMeasurementUnit.cm;
+
+    final statsParts = <String>[
+      if (profile != null) profile.gender.label,
+      if (profile?.dobMs != null)
+        () {
+          final dob = DateTime.fromMillisecondsSinceEpoch(
+            profile!.dobMs!,
+            isUtc: true,
+          ).toLocal();
+          final now = DateTime.now();
+          var age = now.year - dob.year;
+          if (now.month < dob.month ||
+              (now.month == dob.month && now.day < dob.day)) {
+            age--;
+          }
+          return '$age yrs';
+        }(),
+      if (profile?.heightMm != null)
+        UnitConverter.formatBodyLength(profile!.heightMm!, lengthUnit),
+      if (profile?.currentWeightGrams != null)
+        UnitConverter.formatWeight(profile!.currentWeightGrams!, weightUnit),
+    ];
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profile & Tools'),
         actions: [
+          IconButton(
+            tooltip: 'Gym Calendar',
+            icon: const Icon(Icons.calendar_month_rounded),
+            onPressed: () => openGymCalendarPage(context),
+          ),
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
@@ -50,9 +82,16 @@ class ProfileScreen extends ConsumerWidget {
                           profile?.displayName ?? 'Athlete',
                           style: theme.textTheme.titleLarge,
                         ),
+                        if (statsParts.isNotEmpty)
+                          Text(
+                            statsParts.join(' · '),
+                            style: theme.textTheme.bodySmall,
+                          ),
                         Text(
                           'Goal: ${profile?.weeklyWorkoutGoal ?? 4} workouts/week',
-                          style: theme.textTheme.bodySmall,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -61,6 +100,15 @@ class ProfileScreen extends ConsumerWidget {
                 ],
               ),
             ),
+            const SizedBox(height: AppSpacing.lg),
+            AppSectionHeader(
+              title: 'Gym Calendar',
+              subtitle: 'Green circles highlight completed gym days',
+              actionLabel: 'Full View',
+              onAction: () => openGymCalendarPage(context),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            const GymAttendanceCalendarSection(futuristic: true),
             const SizedBox(height: AppSpacing.lg),
             const AppSectionHeader(title: 'Body Tracking'),
             const SizedBox(height: AppSpacing.xs),
@@ -88,17 +136,17 @@ class ProfileScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.lg),
-            const AppSectionHeader(title: 'Training Utilities'),
+            const AppSectionHeader(title: 'Training & Nutrition'),
             const SizedBox(height: AppSpacing.xs),
             AppCard(
               child: Column(
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.calculate_outlined),
-                    title: const Text('Plate Calculator'),
-                    subtitle: const Text('Barbell loading per side'),
+                    leading: const Icon(Icons.restaurant_menu_rounded),
+                    title: const Text('Nutrition & Macros Calculator'),
+                    subtitle: const Text('Indian & fitness food DB, AI photo scan'),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/utilities/plates'),
+                    onTap: () => context.push('/nutrition'),
                   ),
                   const Divider(),
                   ListTile(
@@ -112,7 +160,7 @@ class ProfileScreen extends ConsumerWidget {
                   ListTile(
                     leading: const Icon(Icons.menu_book_outlined),
                     title: const Text('Exercise Library'),
-                    subtitle: const Text('156+ built-in & custom exercises'),
+                    subtitle: const Text('Curated popular & custom exercises'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.push('/exercises'),
                   ),

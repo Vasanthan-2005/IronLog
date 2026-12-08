@@ -45,24 +45,64 @@ class SettingsRepositoryImpl implements SettingsRepository {
   @override
   Future<void> saveProfile(UserProfileEntity profile) async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-    await _db
-        .into(_db.userProfiles)
-        .insertOnConflictUpdate(
-          UserProfilesCompanion(
-            id: Value(profile.id),
-            displayName: Value(
-              profile.displayName.trim().isEmpty
-                  ? 'Athlete'
-                  : profile.displayName.trim(),
+    await _db.transaction(() async {
+      await _db
+          .into(_db.userProfiles)
+          .insertOnConflictUpdate(
+            UserProfilesCompanion(
+              id: Value(profile.id),
+              displayName: Value(
+                profile.displayName.trim().isEmpty
+                    ? 'Athlete'
+                    : profile.displayName.trim(),
+              ),
+              gender: Value(profile.gender.dbValue),
+              dobMs: Value(profile.dobMs),
+              heightMm: Value(profile.heightMm),
+              currentWeightGrams: Value(profile.currentWeightGrams),
+              targetWeightGrams: Value(profile.targetWeightGrams),
+              weeklyWorkoutGoal: Value(profile.weeklyWorkoutGoal.clamp(1, 14)),
+              onboardingCompleted: Value(profile.onboardingCompleted),
+              createdAtMs: Value(profile.createdAtMs),
+              updatedAtMs: Value(now),
             ),
-            heightMm: Value(profile.heightMm),
-            targetWeightGrams: Value(profile.targetWeightGrams),
-            weeklyWorkoutGoal: Value(profile.weeklyWorkoutGoal.clamp(1, 14)),
-            onboardingCompleted: Value(profile.onboardingCompleted),
-            createdAtMs: Value(profile.createdAtMs),
-            updatedAtMs: Value(now),
-          ),
-        );
+          );
+      // Keep anatomical model setting synchronized with general user gender.
+      await (_db.update(
+        _db.userSettings,
+      )..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).write(
+        UserSettingsCompanion(
+          bodyModel: Value(profile.gender.dbValue),
+          updatedAtMs: Value(now),
+        ),
+      );
+
+      // Synchronize bodyweight changes from Profile Setup / Edit Profile into BodyMeasurements history,
+      // while leaving historical completed workouts' snapshots untouched.
+      if (profile.currentWeightGrams != null && profile.currentWeightGrams! > 0) {
+        final latestBw =
+            await (_db.select(_db.bodyMeasurements)
+                  ..where((t) => t.bodyWeightGrams.isNotNull())
+                  ..orderBy([(t) => OrderingTerm.desc(t.measuredAtMs)])
+                  ..limit(1))
+                .getSingleOrNull();
+        if (latestBw == null ||
+            latestBw.bodyWeightGrams != profile.currentWeightGrams) {
+          await _db
+              .into(_db.bodyMeasurements)
+              .insert(
+                BodyMeasurementsCompanion.insert(
+                  id: 'bw-sync-$now',
+                  measuredAtMs: now,
+                  bodyWeightGrams: Value(profile.currentWeightGrams),
+                  notes: const Value('Synced from profile'),
+                  createdAtMs: now,
+                  updatedAtMs: now,
+                ),
+              );
+        }
+      }
+    });
   }
 
   @override
@@ -103,41 +143,64 @@ class SettingsRepositoryImpl implements SettingsRepository {
   @override
   Future<void> saveSettings(UserSettingsEntity settings) async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-    await _db
-        .into(_db.userSettings)
-        .insertOnConflictUpdate(
-          UserSettingsCompanion(
-            id: Value(settings.id),
-            themeMode: Value(settings.themeMode.dbValue),
-            themeVariant: Value(settings.themeVariant.dbValue),
-            weightUnit: Value(settings.weightUnit.dbValue),
-            distanceUnit: Value(settings.distanceUnit.dbValue),
-            measurementUnit: Value(settings.measurementUnit.dbValue),
-            weekStartDay: Value(settings.weekStartDay.clamp(1, 7)),
-            defaultRestSeconds: Value(
-              settings.defaultRestSeconds.clamp(5, 600),
+    await _db.transaction(() async {
+      await _db
+          .into(_db.userSettings)
+          .insertOnConflictUpdate(
+            UserSettingsCompanion(
+              id: Value(settings.id),
+              themeMode: Value(settings.themeMode.dbValue),
+              themeVariant: Value(settings.themeVariant.dbValue),
+              weightUnit: Value(settings.weightUnit.dbValue),
+              distanceUnit: Value(settings.distanceUnit.dbValue),
+              measurementUnit: Value(settings.measurementUnit.dbValue),
+              weekStartDay: Value(settings.weekStartDay.clamp(1, 7)),
+              defaultRestSeconds: Value(
+                settings.defaultRestSeconds.clamp(15, 600),
+              ),
+              betweenExercisesRestSeconds: Value(
+                settings.betweenExercisesRestSeconds.clamp(15, 600),
+              ),
+              timerSoundEnabled: Value(settings.timerSoundEnabled),
+              timerSoundKey: Value(settings.timerSoundKey),
+              timerVolume: Value(settings.timerVolume.clamp(0, 100)),
+              showRpe: Value(settings.showRpe),
+              previousValueMode: Value(settings.previousValueMode.dbValue),
+              keepScreenAwake: Value(settings.keepScreenAwake),
+              smartSupersetScrolling: Value(settings.smartSupersetScrolling),
+              hapticFeedback: Value(settings.hapticFeedback),
+              prNotifications: Value(settings.prNotifications),
+              includeWarmupsInPr: Value(settings.includeWarmupsInPr),
+              restTimerEnabled: Value(settings.restTimerEnabled),
+              restTimerMode: Value(settings.restTimerMode.dbValue),
+              bodyModel: Value(settings.bodyModel.dbValue),
+              restCompletionNotification:
+                  Value(settings.restCompletionNotification),
+              vibrationPattern: Value(settings.vibrationPattern.dbValue),
+              activeSplitId: Value(settings.activeSplitId),
+              activeSplitFolderId: Value(settings.activeSplitFolderId),
+              updatedAtMs: Value(now),
             ),
-            timerSoundEnabled: Value(settings.timerSoundEnabled),
-            timerSoundKey: Value(settings.timerSoundKey),
-            timerVolume: Value(settings.timerVolume.clamp(0, 100)),
-            showRpe: Value(settings.showRpe),
-            previousValueMode: Value(settings.previousValueMode.dbValue),
-            keepScreenAwake: Value(settings.keepScreenAwake),
-            smartSupersetScrolling: Value(settings.smartSupersetScrolling),
-            hapticFeedback: Value(settings.hapticFeedback),
-            prNotifications: Value(settings.prNotifications),
-            includeWarmupsInPr: Value(settings.includeWarmupsInPr),
-            restTimerEnabled: Value(settings.restTimerEnabled),
-            updatedAtMs: Value(now),
-          ),
-        );
+          );
+      await (_db.update(
+        _db.userProfiles,
+      )..where((t) => t.id.equals(AppDatabase.defaultProfileId))).write(
+        UserProfilesCompanion(
+          gender: Value(settings.bodyModel.dbValue),
+          updatedAtMs: Value(now),
+        ),
+      );
+    });
   }
 
   UserProfileEntity _mapProfile(UserProfile row) {
     return UserProfileEntity(
       id: row.id,
       displayName: row.displayName,
+      gender: BodyModelPreference.fromDb(row.gender),
+      dobMs: row.dobMs,
       heightMm: row.heightMm,
+      currentWeightGrams: row.currentWeightGrams,
       targetWeightGrams: row.targetWeightGrams,
       weeklyWorkoutGoal: row.weeklyWorkoutGoal,
       onboardingCompleted: row.onboardingCompleted,
@@ -156,6 +219,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
       measurementUnit: BodyMeasurementUnit.fromDb(row.measurementUnit),
       weekStartDay: row.weekStartDay,
       defaultRestSeconds: row.defaultRestSeconds,
+      betweenExercisesRestSeconds: row.betweenExercisesRestSeconds,
       timerSoundEnabled: row.timerSoundEnabled,
       timerSoundKey: row.timerSoundKey,
       timerVolume: row.timerVolume,
@@ -167,6 +231,12 @@ class SettingsRepositoryImpl implements SettingsRepository {
       prNotifications: row.prNotifications,
       includeWarmupsInPr: row.includeWarmupsInPr,
       restTimerEnabled: row.restTimerEnabled,
+      restTimerMode: RestTimerMode.fromDb(row.restTimerMode),
+      bodyModel: BodyModelPreference.fromDb(row.bodyModel),
+      restCompletionNotification: row.restCompletionNotification,
+      vibrationPattern: RestVibrationPattern.fromDb(row.vibrationPattern),
+      activeSplitId: row.activeSplitId,
+      activeSplitFolderId: row.activeSplitFolderId,
       updatedAtMs: row.updatedAtMs,
     );
   }

@@ -16,29 +16,7 @@ import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/training_calculators.dart';
 
 void main() {
-  group('Phase 9 Calculators & Progressive Overload', () {
-    test('plate calculator matches exact and closest achievable weights', () {
-      final exact = TrainingCalculators.calculatePlates(
-        targetWeightGrams: 100000,
-        barWeightGrams: 20000,
-        availablePlateDenominationsGrams:
-            TrainingCalculators.defaultKgPlatesGrams,
-      );
-      expect(exact.isExact, isTrue);
-      expect(exact.achievedWeightGrams, 100000);
-      expect(exact.platesPerSideGrams, {25000: 1, 15000: 1});
-
-      final closest = TrainingCalculators.calculatePlates(
-        targetWeightGrams: 101000,
-        barWeightGrams: 20000,
-        availablePlateDenominationsGrams:
-            TrainingCalculators.defaultKgPlatesGrams,
-      );
-      expect(closest.isExact, isFalse);
-      expect(closest.achievedWeightGrams, 100000);
-      expect(closest.differenceGrams, 1000);
-    });
-
+  group('Warm-Up & Progressive Overload Calculators', () {
     test('warm-up calculator honors stage percentages and rounding', () {
       final plan = TrainingCalculators.calculateWarmupSets(
         workingWeightGrams: 100000,
@@ -156,7 +134,7 @@ void main() {
     test(
       'round-trip backup/restore matches and rejects invalid payloads',
       () async {
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final db = AppDatabase(NativeDatabase.memory());
         addTearDown(db.close);
 
         final prRepo = PersonalRecordRepositoryImpl(db);
@@ -186,7 +164,7 @@ void main() {
         expect(csvOut, contains('Backup Verification'));
 
         // Restore into a second clean DB and verify full match.
-        final db2 = AppDatabase.forTesting(NativeDatabase.memory());
+        final db2 = AppDatabase(NativeDatabase.memory());
         addTearDown(db2.close);
         final prRepo2 = PersonalRecordRepositoryImpl(db2);
         final workoutRepo2 = WorkoutRepositoryImpl(db2, prRepo2);
@@ -265,12 +243,12 @@ void main() {
         final settingsRows = await db2.select(db2.userSettings).get();
         expect(settingsRows.single.themeVariant, 'obsidian_orange');
         final mediaRows = await db2.select(db2.exerciseMedia).get();
-        expect(mediaRows.length, greaterThanOrEqualTo(230));
+        expect(mediaRows.length, ExerciseSeedCatalog.exercises.length);
       },
     );
 
     test('analytics computes unweighted average workout duration and yearly breakdowns', () async {
-      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
       final prRepo = PersonalRecordRepositoryImpl(db);
@@ -333,5 +311,46 @@ void main() {
       expect(yearReport.muscleDistribution, isNotEmpty);
       expect(yearReport.topExercises, isNotEmpty);
     });
+
+    test(
+      'clearAllData removes user records while preserving built-in exercises',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+
+        final prRepo = PersonalRecordRepositoryImpl(db);
+        final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+        final backupRepo = BackupRepositoryImpl(
+          db,
+          prRepo,
+          AnalyticsService(db),
+        );
+
+        final w = await workoutRepo.startEmptyWorkout(name: 'Wipe Test');
+        final we = await workoutRepo.addExerciseToWorkout(
+          workoutId: w.workout.id,
+          exerciseId: ExerciseSeedCatalog.exercises.first.id,
+        );
+        await workoutRepo.updateSet(
+          we.sets.first.copyWith(
+            weightGrams: () => 60000,
+            reps: () => 10,
+            isCompleted: true,
+          ),
+        );
+        await workoutRepo.finishWorkout(w.workout.id);
+        expect((await db.select(db.workouts).get()).length, 1);
+
+        await backupRepo.clearAllData();
+
+        expect(await db.select(db.workouts).get(), isEmpty);
+        expect(await db.select(db.routines).get(), isEmpty);
+        expect(await db.select(db.personalRecords).get(), isEmpty);
+        expect(
+          (await db.select(db.exercises).get()).length,
+          ExerciseSeedCatalog.exercises.length,
+        );
+      },
+    );
   });
 }

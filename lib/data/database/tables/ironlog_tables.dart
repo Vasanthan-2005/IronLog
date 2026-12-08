@@ -4,7 +4,10 @@ import 'package:drift/drift.dart';
 class UserProfiles extends Table {
   TextColumn get id => text()();
   TextColumn get displayName => text()();
+  TextColumn get gender => text().withDefault(const Constant('male'))();
+  IntColumn get dobMs => integer().nullable()();
   IntColumn get heightMm => integer().nullable()();
+  IntColumn get currentWeightGrams => integer().nullable()();
   IntColumn get targetWeightGrams => integer().nullable()();
   IntColumn get weeklyWorkoutGoal => integer().withDefault(const Constant(4))();
   BoolColumn get onboardingCompleted =>
@@ -15,6 +18,7 @@ class UserProfiles extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 2. UserSettings
 class UserSettings extends Table {
@@ -28,6 +32,8 @@ class UserSettings extends Table {
   IntColumn get weekStartDay => integer().withDefault(const Constant(1))();
   IntColumn get defaultRestSeconds =>
       integer().withDefault(const Constant(90))();
+  IntColumn get betweenExercisesRestSeconds =>
+      integer().withDefault(const Constant(150))();
   BoolColumn get timerSoundEnabled =>
       boolean().withDefault(const Constant(true))();
   TextColumn get timerSoundKey => text().withDefault(const Constant('chime'))();
@@ -47,11 +53,22 @@ class UserSettings extends Table {
       boolean().withDefault(const Constant(false))();
   BoolColumn get restTimerEnabled =>
       boolean().withDefault(const Constant(true))();
+  TextColumn get restTimerMode =>
+      text().withDefault(const Constant('auto'))();
+  TextColumn get bodyModel =>
+      text().withDefault(const Constant('male'))();
+  BoolColumn get restCompletionNotification =>
+      boolean().withDefault(const Constant(true))();
+  TextColumn get vibrationPattern =>
+      text().withDefault(const Constant('pulse'))();
+  TextColumn get activeSplitId => text().nullable()();
+  TextColumn get activeSplitFolderId => text().nullable()();
   IntColumn get updatedAtMs => integer()();
 
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 3. MuscleGroups
 @TableIndex(name: 'idx_muscle_groups_slug', columns: {#slug}, unique: true)
@@ -65,6 +82,7 @@ class MuscleGroups extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 4. Exercises
 @TableIndex(name: 'idx_exercises_name', columns: {#name})
@@ -87,10 +105,19 @@ class Exercises extends Table {
   IntColumn get createdAtMs => integer()();
   IntColumn get updatedAtMs => integer()();
   IntColumn get archivedAtMs => integer().nullable()();
+  TextColumn get resistanceMode => text().nullable()();
+  IntColumn get bodyweightFactorBps => integer().nullable()();
+  IntColumn get resistanceRatioBps => integer().nullable()();
+  IntColumn get machineBaseWeightGrams => integer().nullable()();
+  BoolColumn get isUnilateral => boolean().nullable()();
+  BoolColumn get supportsPerHandPair => boolean().nullable()();
+  TextColumn get stabilizerMuscleIdsJson =>
+      text().withDefault(const Constant('[]'))();
 
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 5. ExerciseMuscles
 class ExerciseMuscles extends Table {
@@ -119,6 +146,7 @@ class ExerciseMedia extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+
 /// 7. ExerciseNotes
 @TableIndex(name: 'idx_exercise_notes_exercise', columns: {#exerciseId})
 class ExerciseNotes extends Table {
@@ -134,6 +162,7 @@ class ExerciseNotes extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+
 /// 8. RoutineFolders
 class RoutineFolders extends Table {
   TextColumn get id => text()();
@@ -145,6 +174,7 @@ class RoutineFolders extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 9. Routines
 @TableIndex(name: 'idx_routines_folder', columns: {#folderId})
@@ -166,6 +196,7 @@ class Routines extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+
 /// 10. RoutineExercises
 @TableIndex(name: 'idx_routine_exercises_routine', columns: {#routineId})
 class RoutineExercises extends Table {
@@ -184,6 +215,7 @@ class RoutineExercises extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 11. RoutineSets
 @TableIndex(name: 'idx_routine_sets_exercise', columns: {#routineExerciseId})
@@ -204,6 +236,7 @@ class RoutineSets extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 12. Workouts
 @TableIndex(name: 'idx_workouts_status', columns: {#status})
@@ -226,17 +259,20 @@ class Workouts extends Table {
   TextColumn get status => text().withDefault(const Constant('in_progress'))();
   TextColumn get notes => text().withDefault(const Constant(''))();
   IntColumn get activeTimerStartedAtMs => integer().nullable()();
+  IntColumn get activeTimerTargetAtMs => integer().nullable()();
   IntColumn get activeTimerDurationSeconds => integer().nullable()();
   IntColumn get activeTimerRemainingSeconds => integer().nullable()();
   BoolColumn get activeTimerPaused =>
       boolean().withDefault(const Constant(false))();
   TextColumn get activeTimerExerciseId => text().nullable()();
+  IntColumn get bodyweightGramsSnapshot => integer().nullable()();
   IntColumn get createdAtMs => integer()();
   IntColumn get updatedAtMs => integer()();
 
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 13. WorkoutExercises
 @TableIndex(name: 'idx_workout_exercises_workout', columns: {#workoutId})
@@ -256,10 +292,18 @@ class WorkoutExercises extends Table {
   IntColumn get supersetOrder => integer().nullable()();
   IntColumn get restSeconds => integer().withDefault(const Constant(90))();
   TextColumn get notes => text().withDefault(const Constant(''))();
+  TextColumn get resistanceModeSnapshot => text().nullable()();
+  IntColumn get bodyweightFactorBpsSnapshot => integer().nullable()();
+  IntColumn get resistanceRatioBpsSnapshot => integer().nullable()();
+  IntColumn get machineBaseWeightGramsSnapshot => integer().nullable()();
+  BoolColumn get isUnilateralSnapshot => boolean().nullable()();
+  TextColumn get loadInputMode =>
+      text().withDefault(const Constant('combined_total'))();
 
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 14. WorkoutSets
 @TableIndex(name: 'idx_workout_sets_exercise', columns: {#workoutExerciseId})
@@ -278,10 +322,13 @@ class WorkoutSets extends Table {
   BoolColumn get isCompleted => boolean().withDefault(const Constant(false))();
   IntColumn get completedAtMs => integer().nullable()();
   TextColumn get notes => text().withDefault(const Constant(''))();
+  IntColumn get assistanceGrams => integer().nullable()();
+  IntColumn get manualEffectiveLoadGrams => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 15. PersonalRecords
 @TableIndex(name: 'idx_pr_exercise_type', columns: {#exerciseId, #recordType})
@@ -306,6 +353,7 @@ class PersonalRecords extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 16. BodyMeasurements
 @TableIndex(name: 'idx_measurements_date', columns: {#measuredAtMs})
@@ -336,6 +384,7 @@ class BodyMeasurements extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+
 /// 17. ProgressPhotos
 @TableIndex(name: 'idx_progress_photos_date', columns: {#takenAtMs})
 class ProgressPhotos extends Table {
@@ -356,6 +405,7 @@ class ProgressPhotos extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+
 /// 18. WorkoutTags
 @TableIndex(name: 'idx_workout_tags_name', columns: {#name}, unique: true)
 class WorkoutTags extends Table {
@@ -367,6 +417,7 @@ class WorkoutTags extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
 
 /// 19. WorkoutTagLinks
 class WorkoutTagLinks extends Table {
@@ -393,6 +444,7 @@ class WorkoutEvents extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+
 /// 21. BackupMetadata
 class BackupMetadata extends Table {
   TextColumn get id => text()();
@@ -403,6 +455,97 @@ class BackupMetadata extends Table {
   TextColumn get recordCountsJson => text().withDefault(const Constant('{}'))();
   TextColumn get checksum => text().withDefault(const Constant(''))();
   TextColumn get notes => text().withDefault(const Constant(''))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+
+
+
+/// 22. WorkoutSplits
+class WorkoutSplits extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get description => text().withDefault(const Constant(''))();
+  TextColumn get goal => text().withDefault(const Constant('Hypertrophy & Strength'))();
+  TextColumn get frequencyLabel => text().withDefault(const Constant('4 days / week'))();
+  TextColumn get daysJson => text().withDefault(const Constant('[]'))();
+  TextColumn get folderId => text().nullable().references(
+    RoutineFolders,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  BoolColumn get isBuiltIn => boolean().withDefault(const Constant(false))();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+  IntColumn get createdAtMs => integer()();
+  IntColumn get updatedAtMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 23. NutritionTargets
+class NutritionTargets extends Table {
+  TextColumn get id => text()();
+  IntColumn get caloriesKcal => integer().withDefault(const Constant(2200))();
+  RealColumn get proteinGrams => real().withDefault(const Constant(140.0))();
+  RealColumn get carbsGrams => real().withDefault(const Constant(240.0))();
+  RealColumn get fatGrams => real().withDefault(const Constant(70.0))();
+  RealColumn get fiberGrams => real().withDefault(const Constant(30.0))();
+  TextColumn get nutritionApiBaseUrl => text().nullable()();
+  IntColumn get updatedAtMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 24. CustomFoods
+@TableIndex(name: 'idx_custom_foods_name', columns: {#name})
+class CustomFoods extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get category => text().withDefault(const Constant('Custom'))();
+  TextColumn get defaultUnit => text().withDefault(const Constant('serving'))();
+  TextColumn get gramsPerUnitJson => text().withDefault(const Constant('{}'))();
+  RealColumn get caloriesPer100 => real()();
+  RealColumn get proteinPer100 => real()();
+  RealColumn get carbsPer100 => real()();
+  RealColumn get fatPer100 => real()();
+  RealColumn get fiberPer100 => real().nullable()();
+  BoolColumn get isLiquid => boolean().withDefault(const Constant(false))();
+  IntColumn get createdAtMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 25. FoodEntries
+@TableIndex(name: 'idx_food_entries_date_meal', columns: {#loggedDateKey, #mealType})
+@TableIndex(name: 'idx_food_entries_request_key', columns: {#aiRequestKey})
+class FoodEntries extends Table {
+  TextColumn get id => text()();
+  TextColumn get loggedDateKey => text()();
+  IntColumn get loggedAtMs => integer()();
+  TextColumn get mealType => text()();
+  TextColumn get foodId => text().nullable()();
+  TextColumn get foodName => text()();
+  RealColumn get quantity => real()();
+  TextColumn get unit => text()();
+  RealColumn get estimatedGrams => real().nullable()();
+  RealColumn get caloriesKcal => real()();
+  RealColumn get proteinGrams => real()();
+  RealColumn get carbsGrams => real()();
+  RealColumn get fatGrams => real()();
+  RealColumn get fiberGrams => real().nullable()();
+  TextColumn get source => text().withDefault(const Constant('manual_catalog'))();
+  BoolColumn get isEstimated => boolean().withDefault(const Constant(false))();
+  TextColumn get confidenceLevel => text().nullable()();
+  TextColumn get uncertaintyNote => text().nullable()();
+  TextColumn get aiRequestKey => text().nullable()();
+  TextColumn get notes => text().withDefault(const Constant(''))();
+  IntColumn get createdAtMs => integer()();
+  IntColumn get updatedAtMs => integer()();
 
   @override
   Set<Column> get primaryKey => {id};

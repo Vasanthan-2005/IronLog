@@ -15,7 +15,7 @@ void main() {
     test(
       'search, combined filters, and custom exercise validation work',
       () async {
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final db = AppDatabase(NativeDatabase.memory());
         addTearDown(db.close);
         final exRepo = ExerciseRepositoryImpl(db);
 
@@ -75,7 +75,7 @@ void main() {
     test(
       'routine folders, reordering, and superset group invariants persist',
       () async {
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final db = AppDatabase(NativeDatabase.memory());
         addTearDown(db.close);
         final exRepo = ExerciseRepositoryImpl(db);
         final routineRepo = RoutineRepositoryImpl(db);
@@ -172,12 +172,14 @@ void main() {
     test(
       'createSplitProgram creates a complete 5-day routine split atomically',
       () async {
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final db = AppDatabase(NativeDatabase.memory());
         addTearDown(db.close);
         final routineRepo = RoutineRepositoryImpl(db);
 
         final template = RoutineSplitTemplates.forDaysCount(5);
-        expect(template.days.length, 5);
+        final trainingDays = template.days.where((d) => !d.isRestDay).toList();
+        expect(template.days.length, 7);
+        expect(trainingDays.length, 5);
 
         final folder = await routineRepo.createSplitProgram(
           folderName: template.title,
@@ -191,9 +193,9 @@ void main() {
             .toList();
         expect(createdDays.length, 5);
         for (var i = 0; i < 5; i++) {
-          expect(createdDays[i].name, template.days[i].dayName);
+          expect(createdDays[i].name, trainingDays[i].dayName);
           final detail = await routineRepo.getRoutineDetail(createdDays[i].id);
-          expect(detail.exercises.length, template.days[i].exercises.length);
+          expect(detail.exercises.length, trainingDays[i].exercises.length);
           expect(detail.exercises.first.sets, isNotEmpty);
         }
       },

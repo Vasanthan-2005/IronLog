@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
+import 'package:ironlog/domain/services/training_calculators.dart';
 
 @immutable
 class SetToggleResult {
@@ -15,8 +17,8 @@ class SetToggleResult {
   final String? encouragementMessage;
 }
 
-/// Encapsulates rest timer transitions, drop-set suppression, superset routing,
-/// and live progressive-overload encouragement detection.
+/// Encapsulates intelligent rest timer transitions (Auto & Manual modes),
+/// drop-set suppression, superset routing, wall-clock alarm sync, and live encouragement.
 class WorkoutInteractionCoordinator {
   WorkoutInteractionCoordinator({
     required WorkoutRepository workoutRepository,
@@ -28,7 +30,7 @@ class WorkoutInteractionCoordinator {
   final WorkoutFeedbackService _feedback;
 
   /// Persists set completion/uncompletion, cancels active rest timers on untick,
-  /// checks weight/set/volume breakthroughs, and returns navigation & celebration info.
+  /// assigns research-backed rest when Auto mode is active, and returns superset/PR info.
   Future<SetToggleResult> toggleSetCompletion({
     required WorkoutDetailEntity detail,
     required WorkoutExerciseEntity exercise,
@@ -37,6 +39,13 @@ class WorkoutInteractionCoordinator {
     required bool hapticEnabled,
     required bool restTimerEnabled,
     required int defaultRestSeconds,
+    int betweenExercisesRestSeconds = 150,
+    RestTimerMode restTimerMode = RestTimerMode.auto,
+    bool soundEnabled = true,
+    bool notificationEnabled = true,
+    String soundKey = 'cling',
+    RestVibrationPattern vibrationPattern = RestVibrationPattern.pulse,
+    int timerVolume = 85,
     WeightUnit weightUnit = WeightUnit.kg,
   }) async {
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -48,7 +57,7 @@ class WorkoutInteractionCoordinator {
 
     await _repo.updateSet(updated);
 
-    // Unticking a completed set clears any running rest timer cleanly.
+    // Unticking a completed set clears any running rest timer and pending alarm cleanly.
     if (!nextCompleted) {
       unawaited(_feedback.triggerLightHaptic(hapticEnabled));
       await skipRestTimer(detail.workout.id);
@@ -64,11 +73,10 @@ class WorkoutInteractionCoordinator {
     if (milestone != null) {
       unawaited(_feedback.triggerMilestoneHaptic(hapticEnabled));
     } else {
-      unawaited(_feedback.triggerLightHaptic(hapticEnabled));
+      unawaited(_feedback.triggerSetCheckedHaptic(hapticEnabled));
     }
 
-    // Check drop-set rule: do NOT auto-start rest when current set is a drop set
-    // and the immediately following set is also a drop set.
+    // Drop-set rule: suppress rest between consecutive drop sets.
     final setIndex = exercise.sets.indexWhere((s) => s.id == set.id);
     if (set.setType == SetType.dropSet &&
         setIndex >= 0 &&
@@ -77,7 +85,7 @@ class WorkoutInteractionCoordinator {
       return SetToggleResult(encouragementMessage: milestone);
     }
 
-    // Check superset progression.
+    // Superset progression: move straight to paired incomplete exercise within round.
     if (exercise.supersetGroupId != null) {
       final group =
           detail.exercises
@@ -104,17 +112,60 @@ class WorkoutInteractionCoordinator {
       }
     }
 
-    // Start persisted rest timer only if rest timer between sets is enabled.
+    // Start persisted wall-clock rest timer when enabled.
     if (restTimerEnabled) {
-      final restDur = exercise.restSeconds > 0
-          ? exercise.restSeconds
-          : defaultRestSeconds;
+      final hasMoreSetsInExercise = exercise.sets.any(
+        (s) => s.id != updated.id && !s.isCompleted,
+      );
+      WorkoutExerciseEntity? nextIncompleteExercise;
+      for (final candidate in detail.exercises) {
+        if (candidate.id != exercise.id &&
+            candidate.sets.any((s) => !s.isCompleted)) {
+          nextIncompleteExercise = candidate;
+          break;
+        }
+      }
+      final isTransition =
+          !hasMoreSetsInExercise && nextIncompleteExercise != null;
+
+      final autoRecommendedSetRest = TrainingCalculators.recommendRestSeconds(
+        exerciseName: exercise.exerciseName,
+        equipment: exercise.equipment,
+        exerciseType: exercise.exerciseType,
+        primaryMuscleSlug: exercise.primaryMuscleSlug,
+        reps: updated.reps,
+        rpeTenths: updated.rpeTenths,
+      );
+
+      final int restDur;
+      if (isTransition) {
+        restDur = restTimerMode == RestTimerMode.auto
+            ? (autoRecommendedSetRest > betweenExercisesRestSeconds
+                  ? autoRecommendedSetRest
+                  : betweenExercisesRestSeconds)
+            : betweenExercisesRestSeconds;
+      } else if (restTimerMode == RestTimerMode.auto) {
+        restDur = autoRecommendedSetRest;
+      } else {
+        restDur = exercise.restSeconds > 0
+            ? exercise.restSeconds
+            : defaultRestSeconds;
+      }
+
       if (restDur > 0) {
         await startRestTimer(
           workoutId: detail.workout.id,
           durationSeconds: restDur,
-          exerciseName: exercise.exerciseName,
-          exerciseId: exercise.id,
+          exerciseName: isTransition
+              ? 'Next: ${nextIncompleteExercise.exerciseName}'
+              : exercise.exerciseName,
+          exerciseId: isTransition ? '__muscle_transition__' : exercise.id,
+          soundEnabled: soundEnabled,
+          hapticEnabled: hapticEnabled,
+          notificationEnabled: notificationEnabled,
+          soundKey: soundKey,
+          vibrationPattern: vibrationPattern,
+          timerVolume: timerVolume,
         );
       }
     }
@@ -129,24 +180,31 @@ class WorkoutInteractionCoordinator {
   }) {
     if (completedSet.setType == SetType.warmup) return null;
 
+    final profile = exercise.calculationProfile;
+    final pairMult = (exercise.loadInputMode == LoadInputMode.perHand &&
+            profile.supportsPerHandPairInput &&
+            !profile.isUnilateral)
+        ? 2
+        : 1;
+
     var prevRunningVol = 0;
     var prevCompletedCount = 0;
     for (final s in exercise.sets) {
       if (s.id != completedSet.id && s.isCompleted) {
         prevCompletedCount++;
-        prevRunningVol += (s.weightGrams ?? 0) * (s.reps ?? 0);
+        prevRunningVol += (s.weightGrams ?? 0) * pairMult * (s.reps ?? 0);
       }
     }
 
-    final thisSetVol =
-        (completedSet.weightGrams ?? 0) * (completedSet.reps ?? 0);
+    final effWeight = (completedSet.weightGrams ?? 0) * pairMult;
+    final thisSetVol = effWeight * (completedSet.reps ?? 0);
     final newRunningVol = prevRunningVol + thisSetVol;
     final newCompletedCount = prevCompletedCount + 1;
 
     if (exercise.previousBestWeightGrams > 0 &&
-        (completedSet.weightGrams ?? 0) > exercise.previousBestWeightGrams) {
+        effWeight > exercise.previousBestWeightGrams) {
       final gain = UnitConverter.formatWeight(
-        completedSet.weightGrams! - exercise.previousBestWeightGrams,
+        effWeight - exercise.previousBestWeightGrams,
         weightUnit,
       );
       return 'Heavier Weight! +$gain over previous best on ${exercise.exerciseName}';
@@ -176,12 +234,20 @@ class WorkoutInteractionCoordinator {
     required int durationSeconds,
     required String exerciseName,
     String? exerciseId,
+    bool soundEnabled = true,
+    bool hapticEnabled = true,
+    bool notificationEnabled = true,
+    String soundKey = 'cling',
+    RestVibrationPattern vibrationPattern = RestVibrationPattern.pulse,
+    int timerVolume = 85,
   }) async {
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
     final clamped = durationSeconds.clamp(5, 3600);
+    final targetAtMs = nowMs + clamped * 1000;
     await _repo.setRestTimer(
       workoutId: workoutId,
       startedAtMs: nowMs,
+      targetAtMs: targetAtMs,
       durationSeconds: clamped,
       remainingSeconds: clamped,
       isPaused: false,
@@ -190,13 +256,26 @@ class WorkoutInteractionCoordinator {
     await _feedback.scheduleRestFinished(
       remainingSeconds: clamped,
       exerciseName: exerciseName,
+      targetAtMs: targetAtMs,
+      soundEnabled: soundEnabled,
+      vibrateEnabled: hapticEnabled,
+      notificationEnabled: notificationEnabled,
+      soundKey: soundKey,
+      vibratePattern: vibrationPattern.dbValue,
+      volumePercent: timerVolume,
     );
   }
 
   Future<void> togglePauseRestTimer(
     WorkoutEntity workout,
-    String exerciseName,
-  ) async {
+    String exerciseName, {
+    bool soundEnabled = true,
+    bool hapticEnabled = true,
+    bool notificationEnabled = true,
+    String soundKey = 'cling',
+    RestVibrationPattern vibrationPattern = RestVibrationPattern.pulse,
+    int timerVolume = 85,
+  }) async {
     if (workout.activeTimerDurationSeconds == null) return;
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
     if (workout.activeTimerPaused) {
@@ -205,9 +284,11 @@ class WorkoutInteractionCoordinator {
         await skipRestTimer(workout.id);
         return;
       }
+      final targetAtMs = nowMs + rem * 1000;
       await _repo.setRestTimer(
         workoutId: workout.id,
         startedAtMs: nowMs,
+        targetAtMs: targetAtMs,
         durationSeconds: rem,
         remainingSeconds: rem,
         isPaused: false,
@@ -216,12 +297,20 @@ class WorkoutInteractionCoordinator {
       await _feedback.scheduleRestFinished(
         remainingSeconds: rem,
         exerciseName: exerciseName,
+        targetAtMs: targetAtMs,
+        soundEnabled: soundEnabled,
+        vibrateEnabled: hapticEnabled,
+        notificationEnabled: notificationEnabled,
+        soundKey: soundKey,
+        vibratePattern: vibrationPattern.dbValue,
+        volumePercent: timerVolume,
       );
     } else {
       final rem = workout.computeRestRemainingSeconds(nowMs);
       await _repo.setRestTimer(
         workoutId: workout.id,
         startedAtMs: null,
+        targetAtMs: null,
         durationSeconds: workout.activeTimerDurationSeconds,
         remainingSeconds: rem,
         isPaused: true,
@@ -235,6 +324,12 @@ class WorkoutInteractionCoordinator {
     required WorkoutEntity workout,
     required int deltaSeconds,
     required String exerciseName,
+    bool soundEnabled = true,
+    bool hapticEnabled = true,
+    bool notificationEnabled = true,
+    String soundKey = 'cling',
+    RestVibrationPattern vibrationPattern = RestVibrationPattern.pulse,
+    int timerVolume = 85,
   }) async {
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
     final currentRem = workout.computeRestRemainingSeconds(nowMs);
@@ -243,18 +338,27 @@ class WorkoutInteractionCoordinator {
       await skipRestTimer(workout.id);
       return;
     }
+    final targetAtMs = workout.activeTimerPaused ? null : nowMs + nextRem * 1000;
     await _repo.setRestTimer(
       workoutId: workout.id,
       startedAtMs: workout.activeTimerPaused ? null : nowMs,
+      targetAtMs: targetAtMs,
       durationSeconds: nextRem,
       remainingSeconds: nextRem,
       isPaused: workout.activeTimerPaused,
       exerciseId: workout.activeTimerExerciseId,
     );
-    if (!workout.activeTimerPaused) {
+    if (!workout.activeTimerPaused && targetAtMs != null) {
       await _feedback.scheduleRestFinished(
         remainingSeconds: nextRem,
         exerciseName: exerciseName,
+        targetAtMs: targetAtMs,
+        soundEnabled: soundEnabled,
+        vibrateEnabled: hapticEnabled,
+        notificationEnabled: notificationEnabled,
+        soundKey: soundKey,
+        vibratePattern: vibrationPattern.dbValue,
+        volumePercent: timerVolume,
       );
     }
   }
@@ -263,6 +367,7 @@ class WorkoutInteractionCoordinator {
     await _repo.setRestTimer(
       workoutId: workoutId,
       startedAtMs: null,
+      targetAtMs: null,
       durationSeconds: null,
       remainingSeconds: null,
       isPaused: false,

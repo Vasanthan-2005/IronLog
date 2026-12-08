@@ -1,12 +1,28 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
+import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
+import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 import 'package:uuid/uuid.dart';
+
+List<String> _decodeStringListJson(String? raw) {
+  if (raw == null || raw.isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is List) {
+      return decoded.whereType<String>().toList();
+    }
+  } catch (_) {}
+  return const [];
+}
 
 class ExerciseRepositoryImpl implements ExerciseRepository {
   ExerciseRepositoryImpl(this._db);
@@ -100,6 +116,15 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           primaryMuscleName: mg.name,
           primaryMuscleSlug: mg.slug,
           mediaAssetPath: media?.assetPath,
+          resistanceMode: ResistanceCalculationMode.fromDbOrNull(
+            ex.resistanceMode,
+          ),
+          bodyweightFactorBps: ex.bodyweightFactorBps,
+          resistanceRatioBps: ex.resistanceRatioBps,
+          machineBaseWeightGrams: ex.machineBaseWeightGrams,
+          isUnilateral: ex.isUnilateral,
+          supportsPerHandPair: ex.supportsPerHandPair,
+          stabilizerMuscleIds: _decodeStringListJson(ex.stabilizerMuscleIdsJson),
         );
       }).toList();
     });
@@ -141,6 +166,24 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         archivedAtMs: r.readNullable<int>('archived_at_ms'),
         primaryMuscleName: r.read<String>('mg_name'),
         primaryMuscleSlug: r.read<String>('mg_slug'),
+        resistanceMode: ResistanceCalculationMode.fromDbOrNull(
+          r.readNullable<String>('resistance_mode'),
+        ),
+        bodyweightFactorBps: r.readNullable<int>('bodyweight_factor_bps'),
+        resistanceRatioBps: r.readNullable<int>('resistance_ratio_bps'),
+        machineBaseWeightGrams: r.readNullable<int>(
+          'machine_base_weight_grams',
+        ),
+        isUnilateral: r.readNullable<int>('is_unilateral') == null
+            ? null
+            : r.read<int>('is_unilateral') == 1,
+        supportsPerHandPair:
+            r.readNullable<int>('supports_per_hand_pair') == null
+            ? null
+            : r.read<int>('supports_per_hand_pair') == 1,
+        stabilizerMuscleIds: _decodeStringListJson(
+          r.readNullable<String>('stabilizer_muscle_ids_json'),
+        ),
       );
     }).toList();
   }
@@ -213,6 +256,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
             .getSingleOrNull();
 
     final exerciseType = ExerciseType.fromDb(exRow.exerciseType);
+    final equipmentType = EquipmentType.fromDb(exRow.equipment);
 
     final historyRows = await _db
         .customSelect(
@@ -221,13 +265,24 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         w.id AS workout_id,
         w.name AS workout_name,
         w.started_at_ms,
+        w.bodyweight_grams_snapshot,
+        we.id AS we_id,
+        we.resistance_mode_snapshot,
+        we.bodyweight_factor_bps_snapshot,
+        we.resistance_ratio_bps_snapshot,
+        we.machine_base_weight_grams_snapshot,
+        we.is_unilateral_snapshot,
+        we.load_input_mode,
+        ws.id AS set_id,
         ws.sort_order,
         ws.set_type,
         ws.weight_grams,
         ws.reps,
         ws.duration_seconds,
         ws.distance_mm,
-        ws.rpe_tenths
+        ws.rpe_tenths,
+        ws.assistance_grams,
+        ws.manual_effective_load_grams
       FROM workout_exercises we
       INNER JOIN workouts w ON w.id = we.workout_id
       INNER JOIN workout_sets ws ON ws.workout_exercise_id = we.id
@@ -240,6 +295,10 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
 
     final grouped = <String, _MutableHistoryBucket>{};
     var totalVolume = 0;
+    var extWorkingVolume = 0;
+    var estEffectiveVolume = 0;
+    var bodyweightVolume = 0;
+    var totalIsoDuration = 0;
     int? heaviestWeight;
     int? best1Rm;
     int? bestSetWeight;
@@ -248,44 +307,127 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     int? bestDuration;
     int? bestDistance;
 
+    final stabIds = _decodeStringListJson(exRow.stabilizerMuscleIdsJson);
+    final secIds = secondaryMuscles.map((m) => m.id).toList();
+
     for (final row in historyRows) {
       final workoutId = row.read<String>('workout_id');
       final workoutName = row.read<String>('workout_name');
       final startedAt = row.read<int>('started_at_ms');
+      final bwSnapshot = row.readNullable<int>('bodyweight_grams_snapshot');
+      final weId = row.read<String>('we_id');
+      final setId = row.read<String>('set_id');
+      final resModeSnap = row.readNullable<String>('resistance_mode_snapshot');
+      final bwBpsSnap = row.readNullable<int>('bodyweight_factor_bps_snapshot');
+      final ratioBpsSnap = row.readNullable<int>('resistance_ratio_bps_snapshot');
+      final baseGramsSnap =
+          row.readNullable<int>('machine_base_weight_grams_snapshot');
+      final uniSnapInt = row.readNullable<int>('is_unilateral_snapshot');
+      final loadMode = LoadInputMode.fromDb(
+        row.readNullable<String>('load_input_mode') ?? 'combined_total',
+      );
+
+      final profile = ExerciseCalculationEngine.resolveProfile(
+        exerciseId: exRow.id,
+        exerciseName: exRow.name,
+        equipment: equipmentType,
+        exerciseType: exerciseType,
+        primaryMuscleId: exRow.primaryMuscleId,
+        secondaryMuscleIds: secIds,
+        stabilizerMuscleIds: stabIds,
+        resistanceModeOverride:
+            ResistanceCalculationMode.fromDbOrNull(resModeSnap) ??
+            ResistanceCalculationMode.fromDbOrNull(exRow.resistanceMode),
+        bodyweightFactorOverride: bwBpsSnap != null
+            ? bwBpsSnap / 10000.0
+            : (exRow.bodyweightFactorBps != null
+                  ? exRow.bodyweightFactorBps! / 10000.0
+                  : null),
+        resistanceRatioOverride: ratioBpsSnap != null
+            ? ratioBpsSnap / 10000.0
+            : (exRow.resistanceRatioBps != null
+                  ? exRow.resistanceRatioBps! / 10000.0
+                  : null),
+        machineBaseWeightGramsOverride:
+            baseGramsSnap ?? exRow.machineBaseWeightGrams,
+        isUnilateralOverride: uniSnapInt == null
+            ? exRow.isUnilateral
+            : uniSnapInt == 1,
+        supportsPerHandPairInputOverride: exRow.supportsPerHandPair,
+      );
+
+      final pairMult =
+          (loadMode == LoadInputMode.perHand &&
+                  profile.supportsPerHandPairInput &&
+                  !profile.isUnilateral)
+              ? 2
+              : 1;
+
+      final sortOrder = row.read<int>('sort_order');
       final setType = SetType.fromDb(row.read<String>('set_type'));
       final weight = row.readNullable<int>('weight_grams');
       final reps = row.readNullable<int>('reps');
       final dur = row.readNullable<int>('duration_seconds');
       final dist = row.readNullable<int>('distance_mm');
       final rpe = row.readNullable<int>('rpe_tenths');
+      final assist = row.readNullable<int>('assistance_grams');
+      final manualEff = row.readNullable<int>('manual_effective_load_grams');
 
-      final setVol = UnitConverter.calculateSetVolumeGramReps(
-        exerciseType: exerciseType,
-        weightGrams: weight,
-        reps: reps,
+      final calc = ExerciseCalculationEngine.calculateSet(
+        profile: profile,
+        bodyweightGrams: bwSnapshot,
+        loadInputMode: loadMode,
+        set: WorkoutSetEntity(
+          id: setId,
+          workoutExerciseId: weId,
+          sortOrder: sortOrder,
+          setType: setType,
+          weightGrams: weight,
+          reps: reps,
+          durationSeconds: dur,
+          distanceMm: dist,
+          rpeTenths: rpe,
+          isCompleted: true,
+          assistanceGrams: assist,
+          manualEffectiveLoadGrams: manualEff,
+        ),
+        excludeWarmupsFromWorking: true,
       );
-      totalVolume += setVol;
 
+      final isWeightedVolType =
+          exerciseType == ExerciseType.weightedReps ||
+          profile.resistanceMode ==
+              ResistanceCalculationMode.bodyweightPlusExternal;
+      final legacySetVol = isWeightedVolType
+          ? (calc.externalLoadGrams * calc.reps)
+          : 0;
+      totalVolume += legacySetVol;
+      extWorkingVolume += calc.externalVolumeGramReps;
+      estEffectiveVolume += calc.estimatedEffectiveVolumeGramReps;
+      bodyweightVolume += calc.bodyweightVolumeGramReps;
+      totalIsoDuration += calc.isometricDurationSeconds;
+
+      final effWeight = weight == null ? null : weight * pairMult;
       if (setType != SetType.warmup) {
-        if (weight != null &&
-            weight > 0 &&
-            (heaviestWeight == null || weight > heaviestWeight)) {
-          heaviestWeight = weight;
+        if (effWeight != null &&
+            effWeight > 0 &&
+            (heaviestWeight == null || effWeight > heaviestWeight)) {
+          heaviestWeight = effWeight;
         }
         final est = UnitConverter.calculateEstimated1RmGrams(
           exerciseType: exerciseType,
-          weightGrams: weight,
+          weightGrams: effWeight,
           reps: reps,
         );
         if (est != null && (best1Rm == null || est > best1Rm)) {
           best1Rm = est;
         }
-        if (setVol > bestSetVolume) {
-          bestSetVolume = setVol;
-          bestSetWeight = weight;
+        if (legacySetVol > bestSetVolume) {
+          bestSetVolume = legacySetVol;
+          bestSetWeight = effWeight;
           bestSetReps = reps;
-        } else if (bestSetWeight == null && weight != null && reps != null) {
-          bestSetWeight = weight;
+        } else if (bestSetWeight == null && effWeight != null && reps != null) {
+          bestSetWeight = effWeight;
           bestSetReps = reps;
         }
         if (dur != null &&
@@ -308,12 +450,16 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           performedAtMs: startedAt,
         ),
       );
-      bucket.totalVolume += setVol;
+      bucket.totalVolume += legacySetVol;
+      bucket.extWorkingVolume += calc.externalVolumeGramReps;
+      bucket.estEffVolume += calc.estimatedEffectiveVolumeGramReps;
+      bucket.bwVolume += calc.bodyweightVolumeGramReps;
+      bucket.isoDuration += calc.isometricDurationSeconds;
       bucket.sets.add(
         ExerciseHistorySetItem(
-          setOrder: row.read<int>('sort_order'),
+          setOrder: sortOrder,
           setType: setType,
-          weightGrams: weight,
+          weightGrams: effWeight,
           reps: reps,
           durationSeconds: dur,
           distanceMm: dist,
@@ -329,6 +475,10 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
             workoutName: b.workoutName,
             performedAtMs: b.performedAtMs,
             totalVolumeGramReps: b.totalVolume,
+            externalWorkingVolumeGramReps: b.extWorkingVolume,
+            estimatedEffectiveVolumeGramReps: b.estEffVolume,
+            bodyweightVolumeGramReps: b.bwVolume,
+            isometricDurationSeconds: b.isoDuration,
             sets: b.sets,
           ),
         )
@@ -339,7 +489,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         id: exRow.id,
         name: exRow.name,
         description: exRow.description,
-        equipment: EquipmentType.fromDb(exRow.equipment),
+        equipment: equipmentType,
         primaryMuscleId: exRow.primaryMuscleId,
         exerciseType: exerciseType,
         instructions: exRow.instructions,
@@ -351,14 +501,27 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         archivedAtMs: exRow.archivedAtMs,
         primaryMuscleName: primaryMg.name,
         primaryMuscleSlug: primaryMg.slug,
-        secondaryMuscleIds: secondaryMuscles.map((m) => m.id).toList(),
+        secondaryMuscleIds: secIds,
         mediaAssetPath: mediaRow?.assetPath,
+        resistanceMode: ResistanceCalculationMode.fromDbOrNull(
+          exRow.resistanceMode,
+        ),
+        bodyweightFactorBps: exRow.bodyweightFactorBps,
+        resistanceRatioBps: exRow.resistanceRatioBps,
+        machineBaseWeightGrams: exRow.machineBaseWeightGrams,
+        isUnilateral: exRow.isUnilateral,
+        supportsPerHandPair: exRow.supportsPerHandPair,
+        stabilizerMuscleIds: stabIds,
       ),
       secondaryMuscles: secondaryMuscles,
       notes: notes,
       mediaAssetPath: mediaRow?.assetPath,
       totalWorkouts: history.length,
       totalVolumeGramReps: totalVolume,
+      externalWorkingVolumeGramReps: extWorkingVolume,
+      estimatedEffectiveVolumeGramReps: estEffectiveVolume,
+      bodyweightVolumeGramReps: bodyweightVolume,
+      isometricDurationSeconds: totalIsoDuration,
       heaviestWeightGrams: heaviestWeight,
       bestEstimated1RmGrams: best1Rm,
       bestSetWeightGrams: bestSetWeight,
@@ -381,6 +544,13 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     int defaultIncrementGrams = 2500,
     String? initialNote,
     String? imagePath,
+    ResistanceCalculationMode? resistanceMode,
+    int? bodyweightFactorBps,
+    int? resistanceRatioBps,
+    int? machineBaseWeightGrams,
+    bool? isUnilateral,
+    bool? supportsPerHandPair,
+    List<String> stabilizerMuscleIds = const [],
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
@@ -432,6 +602,24 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
               isFavorite: const Value(false),
               createdAtMs: now,
               updatedAtMs: now,
+              resistanceMode: Value(resistanceMode?.dbValue),
+              bodyweightFactorBps: Value(bodyweightFactorBps),
+              resistanceRatioBps: Value(resistanceRatioBps),
+              machineBaseWeightGrams: Value(machineBaseWeightGrams),
+              isUnilateral: Value(isUnilateral),
+              supportsPerHandPair: Value(supportsPerHandPair),
+              stabilizerMuscleIdsJson: Value(
+                jsonEncode(
+                  stabilizerMuscleIds
+                      .where(
+                        (s) =>
+                            s != primaryMuscleId &&
+                            !secondaryMuscleIds.contains(s),
+                      )
+                      .toSet()
+                      .toList(),
+                ),
+              ),
             ),
           );
 
@@ -508,6 +696,13 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           .where((s) => s != primaryMuscleId)
           .toList(),
       mediaAssetPath: storedAsset,
+      resistanceMode: resistanceMode,
+      bodyweightFactorBps: bodyweightFactorBps,
+      resistanceRatioBps: resistanceRatioBps,
+      machineBaseWeightGrams: machineBaseWeightGrams,
+      isUnilateral: isUnilateral,
+      supportsPerHandPair: supportsPerHandPair,
+      stabilizerMuscleIds: stabilizerMuscleIds,
     );
   }
 
@@ -524,6 +719,13 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     int defaultIncrementGrams = 2500,
     String? imagePath,
     bool clearImage = false,
+    ResistanceCalculationMode? resistanceMode,
+    int? bodyweightFactorBps,
+    int? resistanceRatioBps,
+    int? machineBaseWeightGrams,
+    bool? isUnilateral,
+    bool? supportsPerHandPair,
+    List<String> stabilizerMuscleIds = const [],
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
@@ -561,6 +763,23 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           exerciseType: Value(exerciseType.dbValue),
           instructions: Value(instructions.trim()),
           defaultIncrementGrams: Value(defaultIncrementGrams),
+          resistanceMode: Value(resistanceMode?.dbValue),
+          bodyweightFactorBps: Value(bodyweightFactorBps),
+          resistanceRatioBps: Value(resistanceRatioBps),
+          machineBaseWeightGrams: Value(machineBaseWeightGrams),
+          isUnilateral: Value(isUnilateral),
+          supportsPerHandPair: Value(supportsPerHandPair),
+          stabilizerMuscleIdsJson: Value(
+            jsonEncode(
+              stabilizerMuscleIds
+                  .where(
+                    (s) =>
+                        s != primaryMuscleId && !secondaryMuscleIds.contains(s),
+                  )
+                  .toSet()
+                  .toList(),
+            ),
+          ),
           updatedAtMs: Value(now),
         ),
       );
@@ -651,6 +870,51 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           .where((s) => s != primaryMuscleId)
           .toList(),
       mediaAssetPath: mediaRow?.assetPath,
+      resistanceMode: resistanceMode,
+      bodyweightFactorBps: bodyweightFactorBps,
+      resistanceRatioBps: resistanceRatioBps,
+      machineBaseWeightGrams: machineBaseWeightGrams,
+      isUnilateral: isUnilateral,
+      supportsPerHandPair: supportsPerHandPair,
+      stabilizerMuscleIds: stabilizerMuscleIds,
+    );
+  }
+
+  @override
+  Future<void> updateExerciseCalculationConfig({
+    required String exerciseId,
+    ResistanceCalculationMode? resistanceMode,
+    int? bodyweightFactorBps,
+    int? resistanceRatioBps,
+    int? machineBaseWeightGrams,
+    bool? isUnilateral,
+    bool? supportsPerHandPair,
+  }) async {
+    final existing = await (_db.select(
+      _db.exercises,
+    )..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
+    if (existing == null) {
+      throw NotFoundFailure('Exercise not found: $exerciseId');
+    }
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await (_db.update(
+      _db.exercises,
+    )..where((t) => t.id.equals(exerciseId))).write(
+      ExercisesCompanion(
+        resistanceMode: resistanceMode != null
+            ? Value(resistanceMode.dbValue)
+            : const Value.absent(),
+        bodyweightFactorBps: Value(bodyweightFactorBps),
+        resistanceRatioBps: Value(resistanceRatioBps),
+        machineBaseWeightGrams: Value(machineBaseWeightGrams),
+        isUnilateral: isUnilateral != null
+            ? Value(isUnilateral)
+            : const Value.absent(),
+        supportsPerHandPair: supportsPerHandPair != null
+            ? Value(supportsPerHandPair)
+            : const Value.absent(),
+        updatedAtMs: Value(now),
+      ),
     );
   }
 
@@ -753,5 +1017,9 @@ class _MutableHistoryBucket {
   final String workoutName;
   final int performedAtMs;
   int totalVolume = 0;
+  int extWorkingVolume = 0;
+  int estEffVolume = 0;
+  int bwVolume = 0;
+  int isoDuration = 0;
   final List<ExerciseHistorySetItem> sets = [];
 }

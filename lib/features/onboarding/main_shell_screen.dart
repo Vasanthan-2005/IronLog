@@ -22,45 +22,61 @@ class MainShellScreen extends ConsumerWidget {
       body: Column(
         children: [
           Expanded(child: navigationShell),
-          if (activeWorkout != null)
-            _ActiveWorkoutMiniBanner(detail: activeWorkout),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: activeWorkout != null
+                ? _ActiveWorkoutMiniBanner(detail: activeWorkout)
+                : const SizedBox.shrink(),
+          ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: navigationShell.currentIndex,
-        onDestinationSelected: (index) {
-          navigationShell.goBranch(
-            index,
-            initialLocation: index == navigationShell.currentIndex,
-          );
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.65),
+              width: 0.8,
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.fitness_center_outlined),
-            selectedIcon: Icon(Icons.fitness_center),
-            label: 'Workouts',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.history_outlined),
-            selectedIcon: Icon(Icons.history),
-            label: 'History',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.bar_chart_outlined),
-            selectedIcon: Icon(Icons.bar_chart),
-            label: 'Statistics',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Profile',
-          ),
-        ],
+        ),
+        child: NavigationBar(
+          selectedIndex: navigationShell.currentIndex,
+          onDestinationSelected: (index) {
+            navigationShell.goBranch(
+              index,
+              initialLocation: index == navigationShell.currentIndex,
+            );
+          },
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home_rounded),
+              label: 'Home',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.fitness_center_outlined),
+              selectedIcon: Icon(Icons.fitness_center_rounded),
+              label: 'Workouts',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.history_outlined),
+              selectedIcon: Icon(Icons.history_rounded),
+              label: 'History',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.bar_chart_outlined),
+              selectedIcon: Icon(Icons.bar_chart_rounded),
+              label: 'Statistics',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person_rounded),
+              label: 'Profile',
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -114,18 +130,29 @@ class _ActiveWorkoutMiniBannerState extends State<_ActiveWorkoutMiniBanner> {
             vertical: AppSpacing.sm,
           ),
           decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                scheme.primary.withValues(alpha: 0.16),
+                scheme.surfaceContainerHighest,
+              ],
+            ),
             border: Border(top: BorderSide(color: scheme.primary, width: 2)),
           ),
           child: Row(
             children: [
               Container(
-                width: 10,
-                height: 10,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
-                  color: widget.detail.workout.isPaused
-                      ? AppColors.warning
-                      : AppColors.success,
+                  color: scheme.primary.withValues(alpha: 0.2),
                   shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  widget.detail.workout.isPaused
+                      ? Icons.pause_rounded
+                      : Icons.bolt_rounded,
+                  color: scheme.primary,
+                  size: 18,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -150,7 +177,8 @@ class _ActiveWorkoutMiniBannerState extends State<_ActiveWorkoutMiniBanner> {
                   ],
                 ),
               ),
-              FilledButton.tonal(
+              const SizedBox(width: AppSpacing.xs),
+              FilledButton(
                 onPressed: () => context.push('/workout/active'),
                 child: const Text('Resume'),
               ),

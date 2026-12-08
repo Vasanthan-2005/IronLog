@@ -190,7 +190,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             if (_showCalendar) ...[
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.md),
-                child: _MonthlyWorkoutCalendar(
+                child: GymMonthlyCalendarView(
                   month: _visibleMonth,
                   selectedDay: _selectedDay,
                   activeDateKeys: activeDateKeys,
@@ -290,9 +290,22 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                 ],
                               ),
                             ),
-                            Text(
-                              UnitConverter.formatDuration(w.durationSeconds),
-                              style: AppTypography.metric(context, size: 14),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    theme.colorScheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.sm,
+                                ),
+                              ),
+                              child: Text(
+                                UnitConverter.formatDuration(w.durationSeconds),
+                                style: AppTypography.metric(context, size: 13),
+                              ),
                             ),
                             const SizedBox(width: 4),
                             const Icon(Icons.chevron_right),
@@ -306,129 +319,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _MonthlyWorkoutCalendar extends StatelessWidget {
-  const _MonthlyWorkoutCalendar({
-    required this.month,
-    required this.selectedDay,
-    required this.activeDateKeys,
-    required this.onPrevMonth,
-    required this.onNextMonth,
-    required this.onSelectDay,
-  });
-
-  final DateTime month;
-  final DateTime? selectedDay;
-  final Set<String> activeDateKeys;
-  final VoidCallback onPrevMonth;
-  final VoidCallback onNextMonth;
-  final ValueChanged<DateTime> onSelectDay;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
-    final firstWeekdayOffset =
-        (DateTime(month.year, month.month, 1).weekday - 1) % 7;
-
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.chevron_left),
-                onPressed: onPrevMonth,
-              ),
-              Text(
-                DateFormat.yMMMM().format(month),
-                style: theme.textTheme.titleMedium,
-              ),
-              IconButton(
-                icon: const Icon(Icons.chevron_right),
-                onPressed: onNextMonth,
-              ),
-            ],
-          ),
-          const Row(
-            children: [
-              Expanded(child: Center(child: Text('M'))),
-              Expanded(child: Center(child: Text('T'))),
-              Expanded(child: Center(child: Text('W'))),
-              Expanded(child: Center(child: Text('T'))),
-              Expanded(child: Center(child: Text('F'))),
-              Expanded(child: Center(child: Text('S'))),
-              Expanded(child: Center(child: Text('S'))),
-            ],
-          ),
-          const SizedBox(height: 6),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 7,
-              mainAxisSpacing: 4,
-              crossAxisSpacing: 4,
-            ),
-            itemCount: firstWeekdayOffset + daysInMonth,
-            itemBuilder: (ctx, i) {
-              if (i < firstWeekdayOffset) return const SizedBox.shrink();
-              final day = i - firstWeekdayOffset + 1;
-              final date = DateTime(month.year, month.month, day);
-              final key = '${date.year}-${date.month}-${date.day}';
-              final hasWorkout = activeDateKeys.contains(key);
-              final isSelected =
-                  selectedDay != null &&
-                  selectedDay!.year == date.year &&
-                  selectedDay!.month == date.month &&
-                  selectedDay!.day == date.day;
-
-              return InkWell(
-                onTap: () => onSelectDay(date),
-                borderRadius: BorderRadius.circular(AppRadius.xs),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? theme.colorScheme.primary
-                        : hasWorkout
-                        ? theme.colorScheme.primaryContainer
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(AppRadius.xs),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        '$day',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: isSelected ? Colors.white : null,
-                        ),
-                      ),
-                      if (hasWorkout)
-                        Container(
-                          width: 5,
-                          height: 5,
-                          margin: const EdgeInsets.only(top: 2),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? Colors.white
-                                : theme.colorScheme.primary,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
       ),
     );
   }

@@ -29,12 +29,41 @@ class $UserProfilesTable extends UserProfiles
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _genderMeta = const VerificationMeta('gender');
+  @override
+  late final GeneratedColumn<String> gender = GeneratedColumn<String>(
+    'gender',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('male'),
+  );
+  static const VerificationMeta _dobMsMeta = const VerificationMeta('dobMs');
+  @override
+  late final GeneratedColumn<int> dobMs = GeneratedColumn<int>(
+    'dob_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _heightMmMeta = const VerificationMeta(
     'heightMm',
   );
   @override
   late final GeneratedColumn<int> heightMm = GeneratedColumn<int>(
     'height_mm',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _currentWeightGramsMeta =
+      const VerificationMeta('currentWeightGrams');
+  @override
+  late final GeneratedColumn<int> currentWeightGrams = GeneratedColumn<int>(
+    'current_weight_grams',
     aliasedName,
     true,
     type: DriftSqlType.int,
@@ -103,7 +132,10 @@ class $UserProfilesTable extends UserProfiles
   List<GeneratedColumn> get $columns => [
     id,
     displayName,
+    gender,
+    dobMs,
     heightMm,
+    currentWeightGrams,
     targetWeightGrams,
     weeklyWorkoutGoal,
     onboardingCompleted,
@@ -138,10 +170,31 @@ class $UserProfilesTable extends UserProfiles
     } else if (isInserting) {
       context.missing(_displayNameMeta);
     }
+    if (data.containsKey('gender')) {
+      context.handle(
+        _genderMeta,
+        gender.isAcceptableOrUnknown(data['gender']!, _genderMeta),
+      );
+    }
+    if (data.containsKey('dob_ms')) {
+      context.handle(
+        _dobMsMeta,
+        dobMs.isAcceptableOrUnknown(data['dob_ms']!, _dobMsMeta),
+      );
+    }
     if (data.containsKey('height_mm')) {
       context.handle(
         _heightMmMeta,
         heightMm.isAcceptableOrUnknown(data['height_mm']!, _heightMmMeta),
+      );
+    }
+    if (data.containsKey('current_weight_grams')) {
+      context.handle(
+        _currentWeightGramsMeta,
+        currentWeightGrams.isAcceptableOrUnknown(
+          data['current_weight_grams']!,
+          _currentWeightGramsMeta,
+        ),
       );
     }
     if (data.containsKey('target_weight_grams')) {
@@ -210,9 +263,21 @@ class $UserProfilesTable extends UserProfiles
         DriftSqlType.string,
         data['${effectivePrefix}display_name'],
       )!,
+      gender: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}gender'],
+      )!,
+      dobMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}dob_ms'],
+      ),
       heightMm: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}height_mm'],
+      ),
+      currentWeightGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}current_weight_grams'],
       ),
       targetWeightGrams: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -246,7 +311,10 @@ class $UserProfilesTable extends UserProfiles
 class UserProfile extends DataClass implements Insertable<UserProfile> {
   final String id;
   final String displayName;
+  final String gender;
+  final int? dobMs;
   final int? heightMm;
+  final int? currentWeightGrams;
   final int? targetWeightGrams;
   final int weeklyWorkoutGoal;
   final bool onboardingCompleted;
@@ -255,7 +323,10 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
   const UserProfile({
     required this.id,
     required this.displayName,
+    required this.gender,
+    this.dobMs,
     this.heightMm,
+    this.currentWeightGrams,
     this.targetWeightGrams,
     required this.weeklyWorkoutGoal,
     required this.onboardingCompleted,
@@ -267,8 +338,15 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
     map['display_name'] = Variable<String>(displayName);
+    map['gender'] = Variable<String>(gender);
+    if (!nullToAbsent || dobMs != null) {
+      map['dob_ms'] = Variable<int>(dobMs);
+    }
     if (!nullToAbsent || heightMm != null) {
       map['height_mm'] = Variable<int>(heightMm);
+    }
+    if (!nullToAbsent || currentWeightGrams != null) {
+      map['current_weight_grams'] = Variable<int>(currentWeightGrams);
     }
     if (!nullToAbsent || targetWeightGrams != null) {
       map['target_weight_grams'] = Variable<int>(targetWeightGrams);
@@ -284,9 +362,16 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
     return UserProfilesCompanion(
       id: Value(id),
       displayName: Value(displayName),
+      gender: Value(gender),
+      dobMs: dobMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dobMs),
       heightMm: heightMm == null && nullToAbsent
           ? const Value.absent()
           : Value(heightMm),
+      currentWeightGrams: currentWeightGrams == null && nullToAbsent
+          ? const Value.absent()
+          : Value(currentWeightGrams),
       targetWeightGrams: targetWeightGrams == null && nullToAbsent
           ? const Value.absent()
           : Value(targetWeightGrams),
@@ -305,7 +390,10 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
     return UserProfile(
       id: serializer.fromJson<String>(json['id']),
       displayName: serializer.fromJson<String>(json['displayName']),
+      gender: serializer.fromJson<String>(json['gender']),
+      dobMs: serializer.fromJson<int?>(json['dobMs']),
       heightMm: serializer.fromJson<int?>(json['heightMm']),
+      currentWeightGrams: serializer.fromJson<int?>(json['currentWeightGrams']),
       targetWeightGrams: serializer.fromJson<int?>(json['targetWeightGrams']),
       weeklyWorkoutGoal: serializer.fromJson<int>(json['weeklyWorkoutGoal']),
       onboardingCompleted: serializer.fromJson<bool>(
@@ -321,7 +409,10 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
       'displayName': serializer.toJson<String>(displayName),
+      'gender': serializer.toJson<String>(gender),
+      'dobMs': serializer.toJson<int?>(dobMs),
       'heightMm': serializer.toJson<int?>(heightMm),
+      'currentWeightGrams': serializer.toJson<int?>(currentWeightGrams),
       'targetWeightGrams': serializer.toJson<int?>(targetWeightGrams),
       'weeklyWorkoutGoal': serializer.toJson<int>(weeklyWorkoutGoal),
       'onboardingCompleted': serializer.toJson<bool>(onboardingCompleted),
@@ -333,7 +424,10 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
   UserProfile copyWith({
     String? id,
     String? displayName,
+    String? gender,
+    Value<int?> dobMs = const Value.absent(),
     Value<int?> heightMm = const Value.absent(),
+    Value<int?> currentWeightGrams = const Value.absent(),
     Value<int?> targetWeightGrams = const Value.absent(),
     int? weeklyWorkoutGoal,
     bool? onboardingCompleted,
@@ -342,7 +436,12 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
   }) => UserProfile(
     id: id ?? this.id,
     displayName: displayName ?? this.displayName,
+    gender: gender ?? this.gender,
+    dobMs: dobMs.present ? dobMs.value : this.dobMs,
     heightMm: heightMm.present ? heightMm.value : this.heightMm,
+    currentWeightGrams: currentWeightGrams.present
+        ? currentWeightGrams.value
+        : this.currentWeightGrams,
     targetWeightGrams: targetWeightGrams.present
         ? targetWeightGrams.value
         : this.targetWeightGrams,
@@ -357,7 +456,12 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
       displayName: data.displayName.present
           ? data.displayName.value
           : this.displayName,
+      gender: data.gender.present ? data.gender.value : this.gender,
+      dobMs: data.dobMs.present ? data.dobMs.value : this.dobMs,
       heightMm: data.heightMm.present ? data.heightMm.value : this.heightMm,
+      currentWeightGrams: data.currentWeightGrams.present
+          ? data.currentWeightGrams.value
+          : this.currentWeightGrams,
       targetWeightGrams: data.targetWeightGrams.present
           ? data.targetWeightGrams.value
           : this.targetWeightGrams,
@@ -381,7 +485,10 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
     return (StringBuffer('UserProfile(')
           ..write('id: $id, ')
           ..write('displayName: $displayName, ')
+          ..write('gender: $gender, ')
+          ..write('dobMs: $dobMs, ')
           ..write('heightMm: $heightMm, ')
+          ..write('currentWeightGrams: $currentWeightGrams, ')
           ..write('targetWeightGrams: $targetWeightGrams, ')
           ..write('weeklyWorkoutGoal: $weeklyWorkoutGoal, ')
           ..write('onboardingCompleted: $onboardingCompleted, ')
@@ -395,7 +502,10 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
   int get hashCode => Object.hash(
     id,
     displayName,
+    gender,
+    dobMs,
     heightMm,
+    currentWeightGrams,
     targetWeightGrams,
     weeklyWorkoutGoal,
     onboardingCompleted,
@@ -408,7 +518,10 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
       (other is UserProfile &&
           other.id == this.id &&
           other.displayName == this.displayName &&
+          other.gender == this.gender &&
+          other.dobMs == this.dobMs &&
           other.heightMm == this.heightMm &&
+          other.currentWeightGrams == this.currentWeightGrams &&
           other.targetWeightGrams == this.targetWeightGrams &&
           other.weeklyWorkoutGoal == this.weeklyWorkoutGoal &&
           other.onboardingCompleted == this.onboardingCompleted &&
@@ -419,7 +532,10 @@ class UserProfile extends DataClass implements Insertable<UserProfile> {
 class UserProfilesCompanion extends UpdateCompanion<UserProfile> {
   final Value<String> id;
   final Value<String> displayName;
+  final Value<String> gender;
+  final Value<int?> dobMs;
   final Value<int?> heightMm;
+  final Value<int?> currentWeightGrams;
   final Value<int?> targetWeightGrams;
   final Value<int> weeklyWorkoutGoal;
   final Value<bool> onboardingCompleted;
@@ -429,7 +545,10 @@ class UserProfilesCompanion extends UpdateCompanion<UserProfile> {
   const UserProfilesCompanion({
     this.id = const Value.absent(),
     this.displayName = const Value.absent(),
+    this.gender = const Value.absent(),
+    this.dobMs = const Value.absent(),
     this.heightMm = const Value.absent(),
+    this.currentWeightGrams = const Value.absent(),
     this.targetWeightGrams = const Value.absent(),
     this.weeklyWorkoutGoal = const Value.absent(),
     this.onboardingCompleted = const Value.absent(),
@@ -440,7 +559,10 @@ class UserProfilesCompanion extends UpdateCompanion<UserProfile> {
   UserProfilesCompanion.insert({
     required String id,
     required String displayName,
+    this.gender = const Value.absent(),
+    this.dobMs = const Value.absent(),
     this.heightMm = const Value.absent(),
+    this.currentWeightGrams = const Value.absent(),
     this.targetWeightGrams = const Value.absent(),
     this.weeklyWorkoutGoal = const Value.absent(),
     this.onboardingCompleted = const Value.absent(),
@@ -454,7 +576,10 @@ class UserProfilesCompanion extends UpdateCompanion<UserProfile> {
   static Insertable<UserProfile> custom({
     Expression<String>? id,
     Expression<String>? displayName,
+    Expression<String>? gender,
+    Expression<int>? dobMs,
     Expression<int>? heightMm,
+    Expression<int>? currentWeightGrams,
     Expression<int>? targetWeightGrams,
     Expression<int>? weeklyWorkoutGoal,
     Expression<bool>? onboardingCompleted,
@@ -465,7 +590,11 @@ class UserProfilesCompanion extends UpdateCompanion<UserProfile> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (displayName != null) 'display_name': displayName,
+      if (gender != null) 'gender': gender,
+      if (dobMs != null) 'dob_ms': dobMs,
       if (heightMm != null) 'height_mm': heightMm,
+      if (currentWeightGrams != null)
+        'current_weight_grams': currentWeightGrams,
       if (targetWeightGrams != null) 'target_weight_grams': targetWeightGrams,
       if (weeklyWorkoutGoal != null) 'weekly_workout_goal': weeklyWorkoutGoal,
       if (onboardingCompleted != null)
@@ -479,7 +608,10 @@ class UserProfilesCompanion extends UpdateCompanion<UserProfile> {
   UserProfilesCompanion copyWith({
     Value<String>? id,
     Value<String>? displayName,
+    Value<String>? gender,
+    Value<int?>? dobMs,
     Value<int?>? heightMm,
+    Value<int?>? currentWeightGrams,
     Value<int?>? targetWeightGrams,
     Value<int>? weeklyWorkoutGoal,
     Value<bool>? onboardingCompleted,
@@ -490,7 +622,10 @@ class UserProfilesCompanion extends UpdateCompanion<UserProfile> {
     return UserProfilesCompanion(
       id: id ?? this.id,
       displayName: displayName ?? this.displayName,
+      gender: gender ?? this.gender,
+      dobMs: dobMs ?? this.dobMs,
       heightMm: heightMm ?? this.heightMm,
+      currentWeightGrams: currentWeightGrams ?? this.currentWeightGrams,
       targetWeightGrams: targetWeightGrams ?? this.targetWeightGrams,
       weeklyWorkoutGoal: weeklyWorkoutGoal ?? this.weeklyWorkoutGoal,
       onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
@@ -509,8 +644,17 @@ class UserProfilesCompanion extends UpdateCompanion<UserProfile> {
     if (displayName.present) {
       map['display_name'] = Variable<String>(displayName.value);
     }
+    if (gender.present) {
+      map['gender'] = Variable<String>(gender.value);
+    }
+    if (dobMs.present) {
+      map['dob_ms'] = Variable<int>(dobMs.value);
+    }
     if (heightMm.present) {
       map['height_mm'] = Variable<int>(heightMm.value);
+    }
+    if (currentWeightGrams.present) {
+      map['current_weight_grams'] = Variable<int>(currentWeightGrams.value);
     }
     if (targetWeightGrams.present) {
       map['target_weight_grams'] = Variable<int>(targetWeightGrams.value);
@@ -538,7 +682,10 @@ class UserProfilesCompanion extends UpdateCompanion<UserProfile> {
     return (StringBuffer('UserProfilesCompanion(')
           ..write('id: $id, ')
           ..write('displayName: $displayName, ')
+          ..write('gender: $gender, ')
+          ..write('dobMs: $dobMs, ')
           ..write('heightMm: $heightMm, ')
+          ..write('currentWeightGrams: $currentWeightGrams, ')
           ..write('targetWeightGrams: $targetWeightGrams, ')
           ..write('weeklyWorkoutGoal: $weeklyWorkoutGoal, ')
           ..write('onboardingCompleted: $onboardingCompleted, ')
@@ -648,6 +795,18 @@ class $UserSettingsTable extends UserSettings
     requiredDuringInsert: false,
     defaultValue: const Constant(90),
   );
+  static const VerificationMeta _betweenExercisesRestSecondsMeta =
+      const VerificationMeta('betweenExercisesRestSeconds');
+  @override
+  late final GeneratedColumn<int> betweenExercisesRestSeconds =
+      GeneratedColumn<int>(
+        'between_exercises_rest_seconds',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(150),
+      );
   static const VerificationMeta _timerSoundEnabledMeta = const VerificationMeta(
     'timerSoundEnabled',
   );
@@ -804,6 +963,79 @@ class $UserSettingsTable extends UserSettings
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _restTimerModeMeta = const VerificationMeta(
+    'restTimerMode',
+  );
+  @override
+  late final GeneratedColumn<String> restTimerMode = GeneratedColumn<String>(
+    'rest_timer_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('auto'),
+  );
+  static const VerificationMeta _bodyModelMeta = const VerificationMeta(
+    'bodyModel',
+  );
+  @override
+  late final GeneratedColumn<String> bodyModel = GeneratedColumn<String>(
+    'body_model',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('male'),
+  );
+  static const VerificationMeta _restCompletionNotificationMeta =
+      const VerificationMeta('restCompletionNotification');
+  @override
+  late final GeneratedColumn<bool> restCompletionNotification =
+      GeneratedColumn<bool>(
+        'rest_completion_notification',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("rest_completion_notification" IN (0, 1))',
+        ),
+        defaultValue: const Constant(true),
+      );
+  static const VerificationMeta _vibrationPatternMeta = const VerificationMeta(
+    'vibrationPattern',
+  );
+  @override
+  late final GeneratedColumn<String> vibrationPattern = GeneratedColumn<String>(
+    'vibration_pattern',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pulse'),
+  );
+  static const VerificationMeta _activeSplitIdMeta = const VerificationMeta(
+    'activeSplitId',
+  );
+  @override
+  late final GeneratedColumn<String> activeSplitId = GeneratedColumn<String>(
+    'active_split_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _activeSplitFolderIdMeta =
+      const VerificationMeta('activeSplitFolderId');
+  @override
+  late final GeneratedColumn<String> activeSplitFolderId =
+      GeneratedColumn<String>(
+        'active_split_folder_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
     'updatedAtMs',
   );
@@ -825,6 +1057,7 @@ class $UserSettingsTable extends UserSettings
     measurementUnit,
     weekStartDay,
     defaultRestSeconds,
+    betweenExercisesRestSeconds,
     timerSoundEnabled,
     timerSoundKey,
     timerVolume,
@@ -836,6 +1069,12 @@ class $UserSettingsTable extends UserSettings
     prNotifications,
     includeWarmupsInPr,
     restTimerEnabled,
+    restTimerMode,
+    bodyModel,
+    restCompletionNotification,
+    vibrationPattern,
+    activeSplitId,
+    activeSplitFolderId,
     updatedAtMs,
   ];
   @override
@@ -909,6 +1148,15 @@ class $UserSettingsTable extends UserSettings
         defaultRestSeconds.isAcceptableOrUnknown(
           data['default_rest_seconds']!,
           _defaultRestSecondsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('between_exercises_rest_seconds')) {
+      context.handle(
+        _betweenExercisesRestSecondsMeta,
+        betweenExercisesRestSeconds.isAcceptableOrUnknown(
+          data['between_exercises_rest_seconds']!,
+          _betweenExercisesRestSecondsMeta,
         ),
       );
     }
@@ -1008,6 +1256,57 @@ class $UserSettingsTable extends UserSettings
         ),
       );
     }
+    if (data.containsKey('rest_timer_mode')) {
+      context.handle(
+        _restTimerModeMeta,
+        restTimerMode.isAcceptableOrUnknown(
+          data['rest_timer_mode']!,
+          _restTimerModeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('body_model')) {
+      context.handle(
+        _bodyModelMeta,
+        bodyModel.isAcceptableOrUnknown(data['body_model']!, _bodyModelMeta),
+      );
+    }
+    if (data.containsKey('rest_completion_notification')) {
+      context.handle(
+        _restCompletionNotificationMeta,
+        restCompletionNotification.isAcceptableOrUnknown(
+          data['rest_completion_notification']!,
+          _restCompletionNotificationMeta,
+        ),
+      );
+    }
+    if (data.containsKey('vibration_pattern')) {
+      context.handle(
+        _vibrationPatternMeta,
+        vibrationPattern.isAcceptableOrUnknown(
+          data['vibration_pattern']!,
+          _vibrationPatternMeta,
+        ),
+      );
+    }
+    if (data.containsKey('active_split_id')) {
+      context.handle(
+        _activeSplitIdMeta,
+        activeSplitId.isAcceptableOrUnknown(
+          data['active_split_id']!,
+          _activeSplitIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('active_split_folder_id')) {
+      context.handle(
+        _activeSplitFolderIdMeta,
+        activeSplitFolderId.isAcceptableOrUnknown(
+          data['active_split_folder_id']!,
+          _activeSplitFolderIdMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at_ms')) {
       context.handle(
         _updatedAtMsMeta,
@@ -1060,6 +1359,10 @@ class $UserSettingsTable extends UserSettings
         DriftSqlType.int,
         data['${effectivePrefix}default_rest_seconds'],
       )!,
+      betweenExercisesRestSeconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}between_exercises_rest_seconds'],
+      )!,
       timerSoundEnabled: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}timer_sound_enabled'],
@@ -1104,6 +1407,30 @@ class $UserSettingsTable extends UserSettings
         DriftSqlType.bool,
         data['${effectivePrefix}rest_timer_enabled'],
       )!,
+      restTimerMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}rest_timer_mode'],
+      )!,
+      bodyModel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body_model'],
+      )!,
+      restCompletionNotification: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}rest_completion_notification'],
+      )!,
+      vibrationPattern: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}vibration_pattern'],
+      )!,
+      activeSplitId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}active_split_id'],
+      ),
+      activeSplitFolderId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}active_split_folder_id'],
+      ),
       updatedAtMs: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}updated_at_ms'],
@@ -1126,6 +1453,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
   final String measurementUnit;
   final int weekStartDay;
   final int defaultRestSeconds;
+  final int betweenExercisesRestSeconds;
   final bool timerSoundEnabled;
   final String timerSoundKey;
   final int timerVolume;
@@ -1137,6 +1465,12 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
   final bool prNotifications;
   final bool includeWarmupsInPr;
   final bool restTimerEnabled;
+  final String restTimerMode;
+  final String bodyModel;
+  final bool restCompletionNotification;
+  final String vibrationPattern;
+  final String? activeSplitId;
+  final String? activeSplitFolderId;
   final int updatedAtMs;
   const UserSetting({
     required this.id,
@@ -1147,6 +1481,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     required this.measurementUnit,
     required this.weekStartDay,
     required this.defaultRestSeconds,
+    required this.betweenExercisesRestSeconds,
     required this.timerSoundEnabled,
     required this.timerSoundKey,
     required this.timerVolume,
@@ -1158,6 +1493,12 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     required this.prNotifications,
     required this.includeWarmupsInPr,
     required this.restTimerEnabled,
+    required this.restTimerMode,
+    required this.bodyModel,
+    required this.restCompletionNotification,
+    required this.vibrationPattern,
+    this.activeSplitId,
+    this.activeSplitFolderId,
     required this.updatedAtMs,
   });
   @override
@@ -1171,6 +1512,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     map['measurement_unit'] = Variable<String>(measurementUnit);
     map['week_start_day'] = Variable<int>(weekStartDay);
     map['default_rest_seconds'] = Variable<int>(defaultRestSeconds);
+    map['between_exercises_rest_seconds'] = Variable<int>(
+      betweenExercisesRestSeconds,
+    );
     map['timer_sound_enabled'] = Variable<bool>(timerSoundEnabled);
     map['timer_sound_key'] = Variable<String>(timerSoundKey);
     map['timer_volume'] = Variable<int>(timerVolume);
@@ -1182,6 +1526,18 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     map['pr_notifications'] = Variable<bool>(prNotifications);
     map['include_warmups_in_pr'] = Variable<bool>(includeWarmupsInPr);
     map['rest_timer_enabled'] = Variable<bool>(restTimerEnabled);
+    map['rest_timer_mode'] = Variable<String>(restTimerMode);
+    map['body_model'] = Variable<String>(bodyModel);
+    map['rest_completion_notification'] = Variable<bool>(
+      restCompletionNotification,
+    );
+    map['vibration_pattern'] = Variable<String>(vibrationPattern);
+    if (!nullToAbsent || activeSplitId != null) {
+      map['active_split_id'] = Variable<String>(activeSplitId);
+    }
+    if (!nullToAbsent || activeSplitFolderId != null) {
+      map['active_split_folder_id'] = Variable<String>(activeSplitFolderId);
+    }
     map['updated_at_ms'] = Variable<int>(updatedAtMs);
     return map;
   }
@@ -1196,6 +1552,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       measurementUnit: Value(measurementUnit),
       weekStartDay: Value(weekStartDay),
       defaultRestSeconds: Value(defaultRestSeconds),
+      betweenExercisesRestSeconds: Value(betweenExercisesRestSeconds),
       timerSoundEnabled: Value(timerSoundEnabled),
       timerSoundKey: Value(timerSoundKey),
       timerVolume: Value(timerVolume),
@@ -1207,6 +1564,16 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       prNotifications: Value(prNotifications),
       includeWarmupsInPr: Value(includeWarmupsInPr),
       restTimerEnabled: Value(restTimerEnabled),
+      restTimerMode: Value(restTimerMode),
+      bodyModel: Value(bodyModel),
+      restCompletionNotification: Value(restCompletionNotification),
+      vibrationPattern: Value(vibrationPattern),
+      activeSplitId: activeSplitId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(activeSplitId),
+      activeSplitFolderId: activeSplitFolderId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(activeSplitFolderId),
       updatedAtMs: Value(updatedAtMs),
     );
   }
@@ -1225,6 +1592,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       measurementUnit: serializer.fromJson<String>(json['measurementUnit']),
       weekStartDay: serializer.fromJson<int>(json['weekStartDay']),
       defaultRestSeconds: serializer.fromJson<int>(json['defaultRestSeconds']),
+      betweenExercisesRestSeconds: serializer.fromJson<int>(
+        json['betweenExercisesRestSeconds'],
+      ),
       timerSoundEnabled: serializer.fromJson<bool>(json['timerSoundEnabled']),
       timerSoundKey: serializer.fromJson<String>(json['timerSoundKey']),
       timerVolume: serializer.fromJson<int>(json['timerVolume']),
@@ -1238,6 +1608,16 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       prNotifications: serializer.fromJson<bool>(json['prNotifications']),
       includeWarmupsInPr: serializer.fromJson<bool>(json['includeWarmupsInPr']),
       restTimerEnabled: serializer.fromJson<bool>(json['restTimerEnabled']),
+      restTimerMode: serializer.fromJson<String>(json['restTimerMode']),
+      bodyModel: serializer.fromJson<String>(json['bodyModel']),
+      restCompletionNotification: serializer.fromJson<bool>(
+        json['restCompletionNotification'],
+      ),
+      vibrationPattern: serializer.fromJson<String>(json['vibrationPattern']),
+      activeSplitId: serializer.fromJson<String?>(json['activeSplitId']),
+      activeSplitFolderId: serializer.fromJson<String?>(
+        json['activeSplitFolderId'],
+      ),
       updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
     );
   }
@@ -1253,6 +1633,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       'measurementUnit': serializer.toJson<String>(measurementUnit),
       'weekStartDay': serializer.toJson<int>(weekStartDay),
       'defaultRestSeconds': serializer.toJson<int>(defaultRestSeconds),
+      'betweenExercisesRestSeconds': serializer.toJson<int>(
+        betweenExercisesRestSeconds,
+      ),
       'timerSoundEnabled': serializer.toJson<bool>(timerSoundEnabled),
       'timerSoundKey': serializer.toJson<String>(timerSoundKey),
       'timerVolume': serializer.toJson<int>(timerVolume),
@@ -1264,6 +1647,14 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       'prNotifications': serializer.toJson<bool>(prNotifications),
       'includeWarmupsInPr': serializer.toJson<bool>(includeWarmupsInPr),
       'restTimerEnabled': serializer.toJson<bool>(restTimerEnabled),
+      'restTimerMode': serializer.toJson<String>(restTimerMode),
+      'bodyModel': serializer.toJson<String>(bodyModel),
+      'restCompletionNotification': serializer.toJson<bool>(
+        restCompletionNotification,
+      ),
+      'vibrationPattern': serializer.toJson<String>(vibrationPattern),
+      'activeSplitId': serializer.toJson<String?>(activeSplitId),
+      'activeSplitFolderId': serializer.toJson<String?>(activeSplitFolderId),
       'updatedAtMs': serializer.toJson<int>(updatedAtMs),
     };
   }
@@ -1277,6 +1668,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     String? measurementUnit,
     int? weekStartDay,
     int? defaultRestSeconds,
+    int? betweenExercisesRestSeconds,
     bool? timerSoundEnabled,
     String? timerSoundKey,
     int? timerVolume,
@@ -1288,6 +1680,12 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     bool? prNotifications,
     bool? includeWarmupsInPr,
     bool? restTimerEnabled,
+    String? restTimerMode,
+    String? bodyModel,
+    bool? restCompletionNotification,
+    String? vibrationPattern,
+    Value<String?> activeSplitId = const Value.absent(),
+    Value<String?> activeSplitFolderId = const Value.absent(),
     int? updatedAtMs,
   }) => UserSetting(
     id: id ?? this.id,
@@ -1298,6 +1696,8 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     measurementUnit: measurementUnit ?? this.measurementUnit,
     weekStartDay: weekStartDay ?? this.weekStartDay,
     defaultRestSeconds: defaultRestSeconds ?? this.defaultRestSeconds,
+    betweenExercisesRestSeconds:
+        betweenExercisesRestSeconds ?? this.betweenExercisesRestSeconds,
     timerSoundEnabled: timerSoundEnabled ?? this.timerSoundEnabled,
     timerSoundKey: timerSoundKey ?? this.timerSoundKey,
     timerVolume: timerVolume ?? this.timerVolume,
@@ -1310,6 +1710,17 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     prNotifications: prNotifications ?? this.prNotifications,
     includeWarmupsInPr: includeWarmupsInPr ?? this.includeWarmupsInPr,
     restTimerEnabled: restTimerEnabled ?? this.restTimerEnabled,
+    restTimerMode: restTimerMode ?? this.restTimerMode,
+    bodyModel: bodyModel ?? this.bodyModel,
+    restCompletionNotification:
+        restCompletionNotification ?? this.restCompletionNotification,
+    vibrationPattern: vibrationPattern ?? this.vibrationPattern,
+    activeSplitId: activeSplitId.present
+        ? activeSplitId.value
+        : this.activeSplitId,
+    activeSplitFolderId: activeSplitFolderId.present
+        ? activeSplitFolderId.value
+        : this.activeSplitFolderId,
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
   );
   UserSetting copyWithCompanion(UserSettingsCompanion data) {
@@ -1334,6 +1745,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       defaultRestSeconds: data.defaultRestSeconds.present
           ? data.defaultRestSeconds.value
           : this.defaultRestSeconds,
+      betweenExercisesRestSeconds: data.betweenExercisesRestSeconds.present
+          ? data.betweenExercisesRestSeconds.value
+          : this.betweenExercisesRestSeconds,
       timerSoundEnabled: data.timerSoundEnabled.present
           ? data.timerSoundEnabled.value
           : this.timerSoundEnabled,
@@ -1365,6 +1779,22 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       restTimerEnabled: data.restTimerEnabled.present
           ? data.restTimerEnabled.value
           : this.restTimerEnabled,
+      restTimerMode: data.restTimerMode.present
+          ? data.restTimerMode.value
+          : this.restTimerMode,
+      bodyModel: data.bodyModel.present ? data.bodyModel.value : this.bodyModel,
+      restCompletionNotification: data.restCompletionNotification.present
+          ? data.restCompletionNotification.value
+          : this.restCompletionNotification,
+      vibrationPattern: data.vibrationPattern.present
+          ? data.vibrationPattern.value
+          : this.vibrationPattern,
+      activeSplitId: data.activeSplitId.present
+          ? data.activeSplitId.value
+          : this.activeSplitId,
+      activeSplitFolderId: data.activeSplitFolderId.present
+          ? data.activeSplitFolderId.value
+          : this.activeSplitFolderId,
       updatedAtMs: data.updatedAtMs.present
           ? data.updatedAtMs.value
           : this.updatedAtMs,
@@ -1382,6 +1812,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
           ..write('measurementUnit: $measurementUnit, ')
           ..write('weekStartDay: $weekStartDay, ')
           ..write('defaultRestSeconds: $defaultRestSeconds, ')
+          ..write('betweenExercisesRestSeconds: $betweenExercisesRestSeconds, ')
           ..write('timerSoundEnabled: $timerSoundEnabled, ')
           ..write('timerSoundKey: $timerSoundKey, ')
           ..write('timerVolume: $timerVolume, ')
@@ -1393,13 +1824,19 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
           ..write('prNotifications: $prNotifications, ')
           ..write('includeWarmupsInPr: $includeWarmupsInPr, ')
           ..write('restTimerEnabled: $restTimerEnabled, ')
+          ..write('restTimerMode: $restTimerMode, ')
+          ..write('bodyModel: $bodyModel, ')
+          ..write('restCompletionNotification: $restCompletionNotification, ')
+          ..write('vibrationPattern: $vibrationPattern, ')
+          ..write('activeSplitId: $activeSplitId, ')
+          ..write('activeSplitFolderId: $activeSplitFolderId, ')
           ..write('updatedAtMs: $updatedAtMs')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     themeMode,
     themeVariant,
@@ -1408,6 +1845,7 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     measurementUnit,
     weekStartDay,
     defaultRestSeconds,
+    betweenExercisesRestSeconds,
     timerSoundEnabled,
     timerSoundKey,
     timerVolume,
@@ -1419,8 +1857,14 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     prNotifications,
     includeWarmupsInPr,
     restTimerEnabled,
+    restTimerMode,
+    bodyModel,
+    restCompletionNotification,
+    vibrationPattern,
+    activeSplitId,
+    activeSplitFolderId,
     updatedAtMs,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1433,6 +1877,8 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
           other.measurementUnit == this.measurementUnit &&
           other.weekStartDay == this.weekStartDay &&
           other.defaultRestSeconds == this.defaultRestSeconds &&
+          other.betweenExercisesRestSeconds ==
+              this.betweenExercisesRestSeconds &&
           other.timerSoundEnabled == this.timerSoundEnabled &&
           other.timerSoundKey == this.timerSoundKey &&
           other.timerVolume == this.timerVolume &&
@@ -1444,6 +1890,12 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
           other.prNotifications == this.prNotifications &&
           other.includeWarmupsInPr == this.includeWarmupsInPr &&
           other.restTimerEnabled == this.restTimerEnabled &&
+          other.restTimerMode == this.restTimerMode &&
+          other.bodyModel == this.bodyModel &&
+          other.restCompletionNotification == this.restCompletionNotification &&
+          other.vibrationPattern == this.vibrationPattern &&
+          other.activeSplitId == this.activeSplitId &&
+          other.activeSplitFolderId == this.activeSplitFolderId &&
           other.updatedAtMs == this.updatedAtMs);
 }
 
@@ -1456,6 +1908,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
   final Value<String> measurementUnit;
   final Value<int> weekStartDay;
   final Value<int> defaultRestSeconds;
+  final Value<int> betweenExercisesRestSeconds;
   final Value<bool> timerSoundEnabled;
   final Value<String> timerSoundKey;
   final Value<int> timerVolume;
@@ -1467,6 +1920,12 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
   final Value<bool> prNotifications;
   final Value<bool> includeWarmupsInPr;
   final Value<bool> restTimerEnabled;
+  final Value<String> restTimerMode;
+  final Value<String> bodyModel;
+  final Value<bool> restCompletionNotification;
+  final Value<String> vibrationPattern;
+  final Value<String?> activeSplitId;
+  final Value<String?> activeSplitFolderId;
   final Value<int> updatedAtMs;
   final Value<int> rowid;
   const UserSettingsCompanion({
@@ -1478,6 +1937,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     this.measurementUnit = const Value.absent(),
     this.weekStartDay = const Value.absent(),
     this.defaultRestSeconds = const Value.absent(),
+    this.betweenExercisesRestSeconds = const Value.absent(),
     this.timerSoundEnabled = const Value.absent(),
     this.timerSoundKey = const Value.absent(),
     this.timerVolume = const Value.absent(),
@@ -1489,6 +1949,12 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     this.prNotifications = const Value.absent(),
     this.includeWarmupsInPr = const Value.absent(),
     this.restTimerEnabled = const Value.absent(),
+    this.restTimerMode = const Value.absent(),
+    this.bodyModel = const Value.absent(),
+    this.restCompletionNotification = const Value.absent(),
+    this.vibrationPattern = const Value.absent(),
+    this.activeSplitId = const Value.absent(),
+    this.activeSplitFolderId = const Value.absent(),
     this.updatedAtMs = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -1501,6 +1967,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     this.measurementUnit = const Value.absent(),
     this.weekStartDay = const Value.absent(),
     this.defaultRestSeconds = const Value.absent(),
+    this.betweenExercisesRestSeconds = const Value.absent(),
     this.timerSoundEnabled = const Value.absent(),
     this.timerSoundKey = const Value.absent(),
     this.timerVolume = const Value.absent(),
@@ -1512,6 +1979,12 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     this.prNotifications = const Value.absent(),
     this.includeWarmupsInPr = const Value.absent(),
     this.restTimerEnabled = const Value.absent(),
+    this.restTimerMode = const Value.absent(),
+    this.bodyModel = const Value.absent(),
+    this.restCompletionNotification = const Value.absent(),
+    this.vibrationPattern = const Value.absent(),
+    this.activeSplitId = const Value.absent(),
+    this.activeSplitFolderId = const Value.absent(),
     required int updatedAtMs,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -1525,6 +1998,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     Expression<String>? measurementUnit,
     Expression<int>? weekStartDay,
     Expression<int>? defaultRestSeconds,
+    Expression<int>? betweenExercisesRestSeconds,
     Expression<bool>? timerSoundEnabled,
     Expression<String>? timerSoundKey,
     Expression<int>? timerVolume,
@@ -1536,6 +2010,12 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     Expression<bool>? prNotifications,
     Expression<bool>? includeWarmupsInPr,
     Expression<bool>? restTimerEnabled,
+    Expression<String>? restTimerMode,
+    Expression<String>? bodyModel,
+    Expression<bool>? restCompletionNotification,
+    Expression<String>? vibrationPattern,
+    Expression<String>? activeSplitId,
+    Expression<String>? activeSplitFolderId,
     Expression<int>? updatedAtMs,
     Expression<int>? rowid,
   }) {
@@ -1549,6 +2029,8 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
       if (weekStartDay != null) 'week_start_day': weekStartDay,
       if (defaultRestSeconds != null)
         'default_rest_seconds': defaultRestSeconds,
+      if (betweenExercisesRestSeconds != null)
+        'between_exercises_rest_seconds': betweenExercisesRestSeconds,
       if (timerSoundEnabled != null) 'timer_sound_enabled': timerSoundEnabled,
       if (timerSoundKey != null) 'timer_sound_key': timerSoundKey,
       if (timerVolume != null) 'timer_volume': timerVolume,
@@ -1562,6 +2044,14 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
       if (includeWarmupsInPr != null)
         'include_warmups_in_pr': includeWarmupsInPr,
       if (restTimerEnabled != null) 'rest_timer_enabled': restTimerEnabled,
+      if (restTimerMode != null) 'rest_timer_mode': restTimerMode,
+      if (bodyModel != null) 'body_model': bodyModel,
+      if (restCompletionNotification != null)
+        'rest_completion_notification': restCompletionNotification,
+      if (vibrationPattern != null) 'vibration_pattern': vibrationPattern,
+      if (activeSplitId != null) 'active_split_id': activeSplitId,
+      if (activeSplitFolderId != null)
+        'active_split_folder_id': activeSplitFolderId,
       if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
       if (rowid != null) 'rowid': rowid,
     });
@@ -1576,6 +2066,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     Value<String>? measurementUnit,
     Value<int>? weekStartDay,
     Value<int>? defaultRestSeconds,
+    Value<int>? betweenExercisesRestSeconds,
     Value<bool>? timerSoundEnabled,
     Value<String>? timerSoundKey,
     Value<int>? timerVolume,
@@ -1587,6 +2078,12 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     Value<bool>? prNotifications,
     Value<bool>? includeWarmupsInPr,
     Value<bool>? restTimerEnabled,
+    Value<String>? restTimerMode,
+    Value<String>? bodyModel,
+    Value<bool>? restCompletionNotification,
+    Value<String>? vibrationPattern,
+    Value<String?>? activeSplitId,
+    Value<String?>? activeSplitFolderId,
     Value<int>? updatedAtMs,
     Value<int>? rowid,
   }) {
@@ -1599,6 +2096,8 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
       measurementUnit: measurementUnit ?? this.measurementUnit,
       weekStartDay: weekStartDay ?? this.weekStartDay,
       defaultRestSeconds: defaultRestSeconds ?? this.defaultRestSeconds,
+      betweenExercisesRestSeconds:
+          betweenExercisesRestSeconds ?? this.betweenExercisesRestSeconds,
       timerSoundEnabled: timerSoundEnabled ?? this.timerSoundEnabled,
       timerSoundKey: timerSoundKey ?? this.timerSoundKey,
       timerVolume: timerVolume ?? this.timerVolume,
@@ -1611,6 +2110,13 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
       prNotifications: prNotifications ?? this.prNotifications,
       includeWarmupsInPr: includeWarmupsInPr ?? this.includeWarmupsInPr,
       restTimerEnabled: restTimerEnabled ?? this.restTimerEnabled,
+      restTimerMode: restTimerMode ?? this.restTimerMode,
+      bodyModel: bodyModel ?? this.bodyModel,
+      restCompletionNotification:
+          restCompletionNotification ?? this.restCompletionNotification,
+      vibrationPattern: vibrationPattern ?? this.vibrationPattern,
+      activeSplitId: activeSplitId ?? this.activeSplitId,
+      activeSplitFolderId: activeSplitFolderId ?? this.activeSplitFolderId,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       rowid: rowid ?? this.rowid,
     );
@@ -1642,6 +2148,11 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     }
     if (defaultRestSeconds.present) {
       map['default_rest_seconds'] = Variable<int>(defaultRestSeconds.value);
+    }
+    if (betweenExercisesRestSeconds.present) {
+      map['between_exercises_rest_seconds'] = Variable<int>(
+        betweenExercisesRestSeconds.value,
+      );
     }
     if (timerSoundEnabled.present) {
       map['timer_sound_enabled'] = Variable<bool>(timerSoundEnabled.value);
@@ -1678,6 +2189,28 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     if (restTimerEnabled.present) {
       map['rest_timer_enabled'] = Variable<bool>(restTimerEnabled.value);
     }
+    if (restTimerMode.present) {
+      map['rest_timer_mode'] = Variable<String>(restTimerMode.value);
+    }
+    if (bodyModel.present) {
+      map['body_model'] = Variable<String>(bodyModel.value);
+    }
+    if (restCompletionNotification.present) {
+      map['rest_completion_notification'] = Variable<bool>(
+        restCompletionNotification.value,
+      );
+    }
+    if (vibrationPattern.present) {
+      map['vibration_pattern'] = Variable<String>(vibrationPattern.value);
+    }
+    if (activeSplitId.present) {
+      map['active_split_id'] = Variable<String>(activeSplitId.value);
+    }
+    if (activeSplitFolderId.present) {
+      map['active_split_folder_id'] = Variable<String>(
+        activeSplitFolderId.value,
+      );
+    }
     if (updatedAtMs.present) {
       map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
     }
@@ -1698,6 +2231,7 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
           ..write('measurementUnit: $measurementUnit, ')
           ..write('weekStartDay: $weekStartDay, ')
           ..write('defaultRestSeconds: $defaultRestSeconds, ')
+          ..write('betweenExercisesRestSeconds: $betweenExercisesRestSeconds, ')
           ..write('timerSoundEnabled: $timerSoundEnabled, ')
           ..write('timerSoundKey: $timerSoundKey, ')
           ..write('timerVolume: $timerVolume, ')
@@ -1709,6 +2243,12 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
           ..write('prNotifications: $prNotifications, ')
           ..write('includeWarmupsInPr: $includeWarmupsInPr, ')
           ..write('restTimerEnabled: $restTimerEnabled, ')
+          ..write('restTimerMode: $restTimerMode, ')
+          ..write('bodyModel: $bodyModel, ')
+          ..write('restCompletionNotification: $restCompletionNotification, ')
+          ..write('vibrationPattern: $vibrationPattern, ')
+          ..write('activeSplitId: $activeSplitId, ')
+          ..write('activeSplitFolderId: $activeSplitFolderId, ')
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -2228,6 +2768,86 @@ class $ExercisesTable extends Exercises
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _resistanceModeMeta = const VerificationMeta(
+    'resistanceMode',
+  );
+  @override
+  late final GeneratedColumn<String> resistanceMode = GeneratedColumn<String>(
+    'resistance_mode',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _bodyweightFactorBpsMeta =
+      const VerificationMeta('bodyweightFactorBps');
+  @override
+  late final GeneratedColumn<int> bodyweightFactorBps = GeneratedColumn<int>(
+    'bodyweight_factor_bps',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _resistanceRatioBpsMeta =
+      const VerificationMeta('resistanceRatioBps');
+  @override
+  late final GeneratedColumn<int> resistanceRatioBps = GeneratedColumn<int>(
+    'resistance_ratio_bps',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _machineBaseWeightGramsMeta =
+      const VerificationMeta('machineBaseWeightGrams');
+  @override
+  late final GeneratedColumn<int> machineBaseWeightGrams = GeneratedColumn<int>(
+    'machine_base_weight_grams',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _isUnilateralMeta = const VerificationMeta(
+    'isUnilateral',
+  );
+  @override
+  late final GeneratedColumn<bool> isUnilateral = GeneratedColumn<bool>(
+    'is_unilateral',
+    aliasedName,
+    true,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_unilateral" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _supportsPerHandPairMeta =
+      const VerificationMeta('supportsPerHandPair');
+  @override
+  late final GeneratedColumn<bool> supportsPerHandPair = GeneratedColumn<bool>(
+    'supports_per_hand_pair',
+    aliasedName,
+    true,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("supports_per_hand_pair" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _stabilizerMuscleIdsJsonMeta =
+      const VerificationMeta('stabilizerMuscleIdsJson');
+  @override
+  late final GeneratedColumn<String> stabilizerMuscleIdsJson =
+      GeneratedColumn<String>(
+        'stabilizer_muscle_ids_json',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('[]'),
+      );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2243,6 +2863,13 @@ class $ExercisesTable extends Exercises
     createdAtMs,
     updatedAtMs,
     archivedAtMs,
+    resistanceMode,
+    bodyweightFactorBps,
+    resistanceRatioBps,
+    machineBaseWeightGrams,
+    isUnilateral,
+    supportsPerHandPair,
+    stabilizerMuscleIdsJson,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2369,6 +2996,69 @@ class $ExercisesTable extends Exercises
         ),
       );
     }
+    if (data.containsKey('resistance_mode')) {
+      context.handle(
+        _resistanceModeMeta,
+        resistanceMode.isAcceptableOrUnknown(
+          data['resistance_mode']!,
+          _resistanceModeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('bodyweight_factor_bps')) {
+      context.handle(
+        _bodyweightFactorBpsMeta,
+        bodyweightFactorBps.isAcceptableOrUnknown(
+          data['bodyweight_factor_bps']!,
+          _bodyweightFactorBpsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('resistance_ratio_bps')) {
+      context.handle(
+        _resistanceRatioBpsMeta,
+        resistanceRatioBps.isAcceptableOrUnknown(
+          data['resistance_ratio_bps']!,
+          _resistanceRatioBpsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('machine_base_weight_grams')) {
+      context.handle(
+        _machineBaseWeightGramsMeta,
+        machineBaseWeightGrams.isAcceptableOrUnknown(
+          data['machine_base_weight_grams']!,
+          _machineBaseWeightGramsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('is_unilateral')) {
+      context.handle(
+        _isUnilateralMeta,
+        isUnilateral.isAcceptableOrUnknown(
+          data['is_unilateral']!,
+          _isUnilateralMeta,
+        ),
+      );
+    }
+    if (data.containsKey('supports_per_hand_pair')) {
+      context.handle(
+        _supportsPerHandPairMeta,
+        supportsPerHandPair.isAcceptableOrUnknown(
+          data['supports_per_hand_pair']!,
+          _supportsPerHandPairMeta,
+        ),
+      );
+    }
+    if (data.containsKey('stabilizer_muscle_ids_json')) {
+      context.handle(
+        _stabilizerMuscleIdsJsonMeta,
+        stabilizerMuscleIdsJson.isAcceptableOrUnknown(
+          data['stabilizer_muscle_ids_json']!,
+          _stabilizerMuscleIdsJsonMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2430,6 +3120,34 @@ class $ExercisesTable extends Exercises
         DriftSqlType.int,
         data['${effectivePrefix}archived_at_ms'],
       ),
+      resistanceMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}resistance_mode'],
+      ),
+      bodyweightFactorBps: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bodyweight_factor_bps'],
+      ),
+      resistanceRatioBps: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}resistance_ratio_bps'],
+      ),
+      machineBaseWeightGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}machine_base_weight_grams'],
+      ),
+      isUnilateral: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_unilateral'],
+      ),
+      supportsPerHandPair: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}supports_per_hand_pair'],
+      ),
+      stabilizerMuscleIdsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}stabilizer_muscle_ids_json'],
+      )!,
     );
   }
 
@@ -2453,6 +3171,13 @@ class Exercise extends DataClass implements Insertable<Exercise> {
   final int createdAtMs;
   final int updatedAtMs;
   final int? archivedAtMs;
+  final String? resistanceMode;
+  final int? bodyweightFactorBps;
+  final int? resistanceRatioBps;
+  final int? machineBaseWeightGrams;
+  final bool? isUnilateral;
+  final bool? supportsPerHandPair;
+  final String stabilizerMuscleIdsJson;
   const Exercise({
     required this.id,
     required this.name,
@@ -2467,6 +3192,13 @@ class Exercise extends DataClass implements Insertable<Exercise> {
     required this.createdAtMs,
     required this.updatedAtMs,
     this.archivedAtMs,
+    this.resistanceMode,
+    this.bodyweightFactorBps,
+    this.resistanceRatioBps,
+    this.machineBaseWeightGrams,
+    this.isUnilateral,
+    this.supportsPerHandPair,
+    required this.stabilizerMuscleIdsJson,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2486,6 +3218,27 @@ class Exercise extends DataClass implements Insertable<Exercise> {
     if (!nullToAbsent || archivedAtMs != null) {
       map['archived_at_ms'] = Variable<int>(archivedAtMs);
     }
+    if (!nullToAbsent || resistanceMode != null) {
+      map['resistance_mode'] = Variable<String>(resistanceMode);
+    }
+    if (!nullToAbsent || bodyweightFactorBps != null) {
+      map['bodyweight_factor_bps'] = Variable<int>(bodyweightFactorBps);
+    }
+    if (!nullToAbsent || resistanceRatioBps != null) {
+      map['resistance_ratio_bps'] = Variable<int>(resistanceRatioBps);
+    }
+    if (!nullToAbsent || machineBaseWeightGrams != null) {
+      map['machine_base_weight_grams'] = Variable<int>(machineBaseWeightGrams);
+    }
+    if (!nullToAbsent || isUnilateral != null) {
+      map['is_unilateral'] = Variable<bool>(isUnilateral);
+    }
+    if (!nullToAbsent || supportsPerHandPair != null) {
+      map['supports_per_hand_pair'] = Variable<bool>(supportsPerHandPair);
+    }
+    map['stabilizer_muscle_ids_json'] = Variable<String>(
+      stabilizerMuscleIdsJson,
+    );
     return map;
   }
 
@@ -2506,6 +3259,25 @@ class Exercise extends DataClass implements Insertable<Exercise> {
       archivedAtMs: archivedAtMs == null && nullToAbsent
           ? const Value.absent()
           : Value(archivedAtMs),
+      resistanceMode: resistanceMode == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resistanceMode),
+      bodyweightFactorBps: bodyweightFactorBps == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bodyweightFactorBps),
+      resistanceRatioBps: resistanceRatioBps == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resistanceRatioBps),
+      machineBaseWeightGrams: machineBaseWeightGrams == null && nullToAbsent
+          ? const Value.absent()
+          : Value(machineBaseWeightGrams),
+      isUnilateral: isUnilateral == null && nullToAbsent
+          ? const Value.absent()
+          : Value(isUnilateral),
+      supportsPerHandPair: supportsPerHandPair == null && nullToAbsent
+          ? const Value.absent()
+          : Value(supportsPerHandPair),
+      stabilizerMuscleIdsJson: Value(stabilizerMuscleIdsJson),
     );
   }
 
@@ -2530,6 +3302,21 @@ class Exercise extends DataClass implements Insertable<Exercise> {
       createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
       updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
       archivedAtMs: serializer.fromJson<int?>(json['archivedAtMs']),
+      resistanceMode: serializer.fromJson<String?>(json['resistanceMode']),
+      bodyweightFactorBps: serializer.fromJson<int?>(
+        json['bodyweightFactorBps'],
+      ),
+      resistanceRatioBps: serializer.fromJson<int?>(json['resistanceRatioBps']),
+      machineBaseWeightGrams: serializer.fromJson<int?>(
+        json['machineBaseWeightGrams'],
+      ),
+      isUnilateral: serializer.fromJson<bool?>(json['isUnilateral']),
+      supportsPerHandPair: serializer.fromJson<bool?>(
+        json['supportsPerHandPair'],
+      ),
+      stabilizerMuscleIdsJson: serializer.fromJson<String>(
+        json['stabilizerMuscleIdsJson'],
+      ),
     );
   }
   @override
@@ -2549,6 +3336,15 @@ class Exercise extends DataClass implements Insertable<Exercise> {
       'createdAtMs': serializer.toJson<int>(createdAtMs),
       'updatedAtMs': serializer.toJson<int>(updatedAtMs),
       'archivedAtMs': serializer.toJson<int?>(archivedAtMs),
+      'resistanceMode': serializer.toJson<String?>(resistanceMode),
+      'bodyweightFactorBps': serializer.toJson<int?>(bodyweightFactorBps),
+      'resistanceRatioBps': serializer.toJson<int?>(resistanceRatioBps),
+      'machineBaseWeightGrams': serializer.toJson<int?>(machineBaseWeightGrams),
+      'isUnilateral': serializer.toJson<bool?>(isUnilateral),
+      'supportsPerHandPair': serializer.toJson<bool?>(supportsPerHandPair),
+      'stabilizerMuscleIdsJson': serializer.toJson<String>(
+        stabilizerMuscleIdsJson,
+      ),
     };
   }
 
@@ -2566,6 +3362,13 @@ class Exercise extends DataClass implements Insertable<Exercise> {
     int? createdAtMs,
     int? updatedAtMs,
     Value<int?> archivedAtMs = const Value.absent(),
+    Value<String?> resistanceMode = const Value.absent(),
+    Value<int?> bodyweightFactorBps = const Value.absent(),
+    Value<int?> resistanceRatioBps = const Value.absent(),
+    Value<int?> machineBaseWeightGrams = const Value.absent(),
+    Value<bool?> isUnilateral = const Value.absent(),
+    Value<bool?> supportsPerHandPair = const Value.absent(),
+    String? stabilizerMuscleIdsJson,
   }) => Exercise(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -2580,6 +3383,24 @@ class Exercise extends DataClass implements Insertable<Exercise> {
     createdAtMs: createdAtMs ?? this.createdAtMs,
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     archivedAtMs: archivedAtMs.present ? archivedAtMs.value : this.archivedAtMs,
+    resistanceMode: resistanceMode.present
+        ? resistanceMode.value
+        : this.resistanceMode,
+    bodyweightFactorBps: bodyweightFactorBps.present
+        ? bodyweightFactorBps.value
+        : this.bodyweightFactorBps,
+    resistanceRatioBps: resistanceRatioBps.present
+        ? resistanceRatioBps.value
+        : this.resistanceRatioBps,
+    machineBaseWeightGrams: machineBaseWeightGrams.present
+        ? machineBaseWeightGrams.value
+        : this.machineBaseWeightGrams,
+    isUnilateral: isUnilateral.present ? isUnilateral.value : this.isUnilateral,
+    supportsPerHandPair: supportsPerHandPair.present
+        ? supportsPerHandPair.value
+        : this.supportsPerHandPair,
+    stabilizerMuscleIdsJson:
+        stabilizerMuscleIdsJson ?? this.stabilizerMuscleIdsJson,
   );
   Exercise copyWithCompanion(ExercisesCompanion data) {
     return Exercise(
@@ -2614,6 +3435,27 @@ class Exercise extends DataClass implements Insertable<Exercise> {
       archivedAtMs: data.archivedAtMs.present
           ? data.archivedAtMs.value
           : this.archivedAtMs,
+      resistanceMode: data.resistanceMode.present
+          ? data.resistanceMode.value
+          : this.resistanceMode,
+      bodyweightFactorBps: data.bodyweightFactorBps.present
+          ? data.bodyweightFactorBps.value
+          : this.bodyweightFactorBps,
+      resistanceRatioBps: data.resistanceRatioBps.present
+          ? data.resistanceRatioBps.value
+          : this.resistanceRatioBps,
+      machineBaseWeightGrams: data.machineBaseWeightGrams.present
+          ? data.machineBaseWeightGrams.value
+          : this.machineBaseWeightGrams,
+      isUnilateral: data.isUnilateral.present
+          ? data.isUnilateral.value
+          : this.isUnilateral,
+      supportsPerHandPair: data.supportsPerHandPair.present
+          ? data.supportsPerHandPair.value
+          : this.supportsPerHandPair,
+      stabilizerMuscleIdsJson: data.stabilizerMuscleIdsJson.present
+          ? data.stabilizerMuscleIdsJson.value
+          : this.stabilizerMuscleIdsJson,
     );
   }
 
@@ -2632,7 +3474,14 @@ class Exercise extends DataClass implements Insertable<Exercise> {
           ..write('isFavorite: $isFavorite, ')
           ..write('createdAtMs: $createdAtMs, ')
           ..write('updatedAtMs: $updatedAtMs, ')
-          ..write('archivedAtMs: $archivedAtMs')
+          ..write('archivedAtMs: $archivedAtMs, ')
+          ..write('resistanceMode: $resistanceMode, ')
+          ..write('bodyweightFactorBps: $bodyweightFactorBps, ')
+          ..write('resistanceRatioBps: $resistanceRatioBps, ')
+          ..write('machineBaseWeightGrams: $machineBaseWeightGrams, ')
+          ..write('isUnilateral: $isUnilateral, ')
+          ..write('supportsPerHandPair: $supportsPerHandPair, ')
+          ..write('stabilizerMuscleIdsJson: $stabilizerMuscleIdsJson')
           ..write(')'))
         .toString();
   }
@@ -2652,6 +3501,13 @@ class Exercise extends DataClass implements Insertable<Exercise> {
     createdAtMs,
     updatedAtMs,
     archivedAtMs,
+    resistanceMode,
+    bodyweightFactorBps,
+    resistanceRatioBps,
+    machineBaseWeightGrams,
+    isUnilateral,
+    supportsPerHandPair,
+    stabilizerMuscleIdsJson,
   );
   @override
   bool operator ==(Object other) =>
@@ -2669,7 +3525,14 @@ class Exercise extends DataClass implements Insertable<Exercise> {
           other.isFavorite == this.isFavorite &&
           other.createdAtMs == this.createdAtMs &&
           other.updatedAtMs == this.updatedAtMs &&
-          other.archivedAtMs == this.archivedAtMs);
+          other.archivedAtMs == this.archivedAtMs &&
+          other.resistanceMode == this.resistanceMode &&
+          other.bodyweightFactorBps == this.bodyweightFactorBps &&
+          other.resistanceRatioBps == this.resistanceRatioBps &&
+          other.machineBaseWeightGrams == this.machineBaseWeightGrams &&
+          other.isUnilateral == this.isUnilateral &&
+          other.supportsPerHandPair == this.supportsPerHandPair &&
+          other.stabilizerMuscleIdsJson == this.stabilizerMuscleIdsJson);
 }
 
 class ExercisesCompanion extends UpdateCompanion<Exercise> {
@@ -2686,6 +3549,13 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
   final Value<int> createdAtMs;
   final Value<int> updatedAtMs;
   final Value<int?> archivedAtMs;
+  final Value<String?> resistanceMode;
+  final Value<int?> bodyweightFactorBps;
+  final Value<int?> resistanceRatioBps;
+  final Value<int?> machineBaseWeightGrams;
+  final Value<bool?> isUnilateral;
+  final Value<bool?> supportsPerHandPair;
+  final Value<String> stabilizerMuscleIdsJson;
   final Value<int> rowid;
   const ExercisesCompanion({
     this.id = const Value.absent(),
@@ -2701,6 +3571,13 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
     this.createdAtMs = const Value.absent(),
     this.updatedAtMs = const Value.absent(),
     this.archivedAtMs = const Value.absent(),
+    this.resistanceMode = const Value.absent(),
+    this.bodyweightFactorBps = const Value.absent(),
+    this.resistanceRatioBps = const Value.absent(),
+    this.machineBaseWeightGrams = const Value.absent(),
+    this.isUnilateral = const Value.absent(),
+    this.supportsPerHandPair = const Value.absent(),
+    this.stabilizerMuscleIdsJson = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ExercisesCompanion.insert({
@@ -2717,6 +3594,13 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
     required int createdAtMs,
     required int updatedAtMs,
     this.archivedAtMs = const Value.absent(),
+    this.resistanceMode = const Value.absent(),
+    this.bodyweightFactorBps = const Value.absent(),
+    this.resistanceRatioBps = const Value.absent(),
+    this.machineBaseWeightGrams = const Value.absent(),
+    this.isUnilateral = const Value.absent(),
+    this.supportsPerHandPair = const Value.absent(),
+    this.stabilizerMuscleIdsJson = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -2739,6 +3623,13 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
     Expression<int>? createdAtMs,
     Expression<int>? updatedAtMs,
     Expression<int>? archivedAtMs,
+    Expression<String>? resistanceMode,
+    Expression<int>? bodyweightFactorBps,
+    Expression<int>? resistanceRatioBps,
+    Expression<int>? machineBaseWeightGrams,
+    Expression<bool>? isUnilateral,
+    Expression<bool>? supportsPerHandPair,
+    Expression<String>? stabilizerMuscleIdsJson,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2756,6 +3647,18 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
       if (createdAtMs != null) 'created_at_ms': createdAtMs,
       if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
       if (archivedAtMs != null) 'archived_at_ms': archivedAtMs,
+      if (resistanceMode != null) 'resistance_mode': resistanceMode,
+      if (bodyweightFactorBps != null)
+        'bodyweight_factor_bps': bodyweightFactorBps,
+      if (resistanceRatioBps != null)
+        'resistance_ratio_bps': resistanceRatioBps,
+      if (machineBaseWeightGrams != null)
+        'machine_base_weight_grams': machineBaseWeightGrams,
+      if (isUnilateral != null) 'is_unilateral': isUnilateral,
+      if (supportsPerHandPair != null)
+        'supports_per_hand_pair': supportsPerHandPair,
+      if (stabilizerMuscleIdsJson != null)
+        'stabilizer_muscle_ids_json': stabilizerMuscleIdsJson,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2774,6 +3677,13 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
     Value<int>? createdAtMs,
     Value<int>? updatedAtMs,
     Value<int?>? archivedAtMs,
+    Value<String?>? resistanceMode,
+    Value<int?>? bodyweightFactorBps,
+    Value<int?>? resistanceRatioBps,
+    Value<int?>? machineBaseWeightGrams,
+    Value<bool?>? isUnilateral,
+    Value<bool?>? supportsPerHandPair,
+    Value<String>? stabilizerMuscleIdsJson,
     Value<int>? rowid,
   }) {
     return ExercisesCompanion(
@@ -2791,6 +3701,15 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
       createdAtMs: createdAtMs ?? this.createdAtMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       archivedAtMs: archivedAtMs ?? this.archivedAtMs,
+      resistanceMode: resistanceMode ?? this.resistanceMode,
+      bodyweightFactorBps: bodyweightFactorBps ?? this.bodyweightFactorBps,
+      resistanceRatioBps: resistanceRatioBps ?? this.resistanceRatioBps,
+      machineBaseWeightGrams:
+          machineBaseWeightGrams ?? this.machineBaseWeightGrams,
+      isUnilateral: isUnilateral ?? this.isUnilateral,
+      supportsPerHandPair: supportsPerHandPair ?? this.supportsPerHandPair,
+      stabilizerMuscleIdsJson:
+          stabilizerMuscleIdsJson ?? this.stabilizerMuscleIdsJson,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2839,6 +3758,31 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
     if (archivedAtMs.present) {
       map['archived_at_ms'] = Variable<int>(archivedAtMs.value);
     }
+    if (resistanceMode.present) {
+      map['resistance_mode'] = Variable<String>(resistanceMode.value);
+    }
+    if (bodyweightFactorBps.present) {
+      map['bodyweight_factor_bps'] = Variable<int>(bodyweightFactorBps.value);
+    }
+    if (resistanceRatioBps.present) {
+      map['resistance_ratio_bps'] = Variable<int>(resistanceRatioBps.value);
+    }
+    if (machineBaseWeightGrams.present) {
+      map['machine_base_weight_grams'] = Variable<int>(
+        machineBaseWeightGrams.value,
+      );
+    }
+    if (isUnilateral.present) {
+      map['is_unilateral'] = Variable<bool>(isUnilateral.value);
+    }
+    if (supportsPerHandPair.present) {
+      map['supports_per_hand_pair'] = Variable<bool>(supportsPerHandPair.value);
+    }
+    if (stabilizerMuscleIdsJson.present) {
+      map['stabilizer_muscle_ids_json'] = Variable<String>(
+        stabilizerMuscleIdsJson.value,
+      );
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2861,6 +3805,13 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
           ..write('createdAtMs: $createdAtMs, ')
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('archivedAtMs: $archivedAtMs, ')
+          ..write('resistanceMode: $resistanceMode, ')
+          ..write('bodyweightFactorBps: $bodyweightFactorBps, ')
+          ..write('resistanceRatioBps: $resistanceRatioBps, ')
+          ..write('machineBaseWeightGrams: $machineBaseWeightGrams, ')
+          ..write('isUnilateral: $isUnilateral, ')
+          ..write('supportsPerHandPair: $supportsPerHandPair, ')
+          ..write('stabilizerMuscleIdsJson: $stabilizerMuscleIdsJson, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -6293,6 +7244,16 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _activeTimerTargetAtMsMeta =
+      const VerificationMeta('activeTimerTargetAtMs');
+  @override
+  late final GeneratedColumn<int> activeTimerTargetAtMs = GeneratedColumn<int>(
+    'active_timer_target_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _activeTimerDurationSecondsMeta =
       const VerificationMeta('activeTimerDurationSeconds');
   @override
@@ -6341,6 +7302,17 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _bodyweightGramsSnapshotMeta =
+      const VerificationMeta('bodyweightGramsSnapshot');
+  @override
+  late final GeneratedColumn<int> bodyweightGramsSnapshot =
+      GeneratedColumn<int>(
+        'bodyweight_grams_snapshot',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
     'createdAtMs',
   );
@@ -6376,10 +7348,12 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
     status,
     notes,
     activeTimerStartedAtMs,
+    activeTimerTargetAtMs,
     activeTimerDurationSeconds,
     activeTimerRemainingSeconds,
     activeTimerPaused,
     activeTimerExerciseId,
+    bodyweightGramsSnapshot,
     createdAtMs,
     updatedAtMs,
   ];
@@ -6479,6 +7453,15 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
         ),
       );
     }
+    if (data.containsKey('active_timer_target_at_ms')) {
+      context.handle(
+        _activeTimerTargetAtMsMeta,
+        activeTimerTargetAtMs.isAcceptableOrUnknown(
+          data['active_timer_target_at_ms']!,
+          _activeTimerTargetAtMsMeta,
+        ),
+      );
+    }
     if (data.containsKey('active_timer_duration_seconds')) {
       context.handle(
         _activeTimerDurationSecondsMeta,
@@ -6512,6 +7495,15 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
         activeTimerExerciseId.isAcceptableOrUnknown(
           data['active_timer_exercise_id']!,
           _activeTimerExerciseIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('bodyweight_grams_snapshot')) {
+      context.handle(
+        _bodyweightGramsSnapshotMeta,
+        bodyweightGramsSnapshot.isAcceptableOrUnknown(
+          data['bodyweight_grams_snapshot']!,
+          _bodyweightGramsSnapshotMeta,
         ),
       );
     }
@@ -6590,6 +7582,10 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
         DriftSqlType.int,
         data['${effectivePrefix}active_timer_started_at_ms'],
       ),
+      activeTimerTargetAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}active_timer_target_at_ms'],
+      ),
       activeTimerDurationSeconds: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}active_timer_duration_seconds'],
@@ -6605,6 +7601,10 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
       activeTimerExerciseId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}active_timer_exercise_id'],
+      ),
+      bodyweightGramsSnapshot: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bodyweight_grams_snapshot'],
       ),
       createdAtMs: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -6635,10 +7635,12 @@ class Workout extends DataClass implements Insertable<Workout> {
   final String status;
   final String notes;
   final int? activeTimerStartedAtMs;
+  final int? activeTimerTargetAtMs;
   final int? activeTimerDurationSeconds;
   final int? activeTimerRemainingSeconds;
   final bool activeTimerPaused;
   final String? activeTimerExerciseId;
+  final int? bodyweightGramsSnapshot;
   final int createdAtMs;
   final int updatedAtMs;
   const Workout({
@@ -6653,10 +7655,12 @@ class Workout extends DataClass implements Insertable<Workout> {
     required this.status,
     required this.notes,
     this.activeTimerStartedAtMs,
+    this.activeTimerTargetAtMs,
     this.activeTimerDurationSeconds,
     this.activeTimerRemainingSeconds,
     required this.activeTimerPaused,
     this.activeTimerExerciseId,
+    this.bodyweightGramsSnapshot,
     required this.createdAtMs,
     required this.updatedAtMs,
   });
@@ -6682,6 +7686,9 @@ class Workout extends DataClass implements Insertable<Workout> {
     if (!nullToAbsent || activeTimerStartedAtMs != null) {
       map['active_timer_started_at_ms'] = Variable<int>(activeTimerStartedAtMs);
     }
+    if (!nullToAbsent || activeTimerTargetAtMs != null) {
+      map['active_timer_target_at_ms'] = Variable<int>(activeTimerTargetAtMs);
+    }
     if (!nullToAbsent || activeTimerDurationSeconds != null) {
       map['active_timer_duration_seconds'] = Variable<int>(
         activeTimerDurationSeconds,
@@ -6695,6 +7702,9 @@ class Workout extends DataClass implements Insertable<Workout> {
     map['active_timer_paused'] = Variable<bool>(activeTimerPaused);
     if (!nullToAbsent || activeTimerExerciseId != null) {
       map['active_timer_exercise_id'] = Variable<String>(activeTimerExerciseId);
+    }
+    if (!nullToAbsent || bodyweightGramsSnapshot != null) {
+      map['bodyweight_grams_snapshot'] = Variable<int>(bodyweightGramsSnapshot);
     }
     map['created_at_ms'] = Variable<int>(createdAtMs);
     map['updated_at_ms'] = Variable<int>(updatedAtMs);
@@ -6722,6 +7732,9 @@ class Workout extends DataClass implements Insertable<Workout> {
       activeTimerStartedAtMs: activeTimerStartedAtMs == null && nullToAbsent
           ? const Value.absent()
           : Value(activeTimerStartedAtMs),
+      activeTimerTargetAtMs: activeTimerTargetAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(activeTimerTargetAtMs),
       activeTimerDurationSeconds:
           activeTimerDurationSeconds == null && nullToAbsent
           ? const Value.absent()
@@ -6734,6 +7747,9 @@ class Workout extends DataClass implements Insertable<Workout> {
       activeTimerExerciseId: activeTimerExerciseId == null && nullToAbsent
           ? const Value.absent()
           : Value(activeTimerExerciseId),
+      bodyweightGramsSnapshot: bodyweightGramsSnapshot == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bodyweightGramsSnapshot),
       createdAtMs: Value(createdAtMs),
       updatedAtMs: Value(updatedAtMs),
     );
@@ -6760,6 +7776,9 @@ class Workout extends DataClass implements Insertable<Workout> {
       activeTimerStartedAtMs: serializer.fromJson<int?>(
         json['activeTimerStartedAtMs'],
       ),
+      activeTimerTargetAtMs: serializer.fromJson<int?>(
+        json['activeTimerTargetAtMs'],
+      ),
       activeTimerDurationSeconds: serializer.fromJson<int?>(
         json['activeTimerDurationSeconds'],
       ),
@@ -6769,6 +7788,9 @@ class Workout extends DataClass implements Insertable<Workout> {
       activeTimerPaused: serializer.fromJson<bool>(json['activeTimerPaused']),
       activeTimerExerciseId: serializer.fromJson<String?>(
         json['activeTimerExerciseId'],
+      ),
+      bodyweightGramsSnapshot: serializer.fromJson<int?>(
+        json['bodyweightGramsSnapshot'],
       ),
       createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
       updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
@@ -6789,6 +7811,7 @@ class Workout extends DataClass implements Insertable<Workout> {
       'status': serializer.toJson<String>(status),
       'notes': serializer.toJson<String>(notes),
       'activeTimerStartedAtMs': serializer.toJson<int?>(activeTimerStartedAtMs),
+      'activeTimerTargetAtMs': serializer.toJson<int?>(activeTimerTargetAtMs),
       'activeTimerDurationSeconds': serializer.toJson<int?>(
         activeTimerDurationSeconds,
       ),
@@ -6798,6 +7821,9 @@ class Workout extends DataClass implements Insertable<Workout> {
       'activeTimerPaused': serializer.toJson<bool>(activeTimerPaused),
       'activeTimerExerciseId': serializer.toJson<String?>(
         activeTimerExerciseId,
+      ),
+      'bodyweightGramsSnapshot': serializer.toJson<int?>(
+        bodyweightGramsSnapshot,
       ),
       'createdAtMs': serializer.toJson<int>(createdAtMs),
       'updatedAtMs': serializer.toJson<int>(updatedAtMs),
@@ -6816,10 +7842,12 @@ class Workout extends DataClass implements Insertable<Workout> {
     String? status,
     String? notes,
     Value<int?> activeTimerStartedAtMs = const Value.absent(),
+    Value<int?> activeTimerTargetAtMs = const Value.absent(),
     Value<int?> activeTimerDurationSeconds = const Value.absent(),
     Value<int?> activeTimerRemainingSeconds = const Value.absent(),
     bool? activeTimerPaused,
     Value<String?> activeTimerExerciseId = const Value.absent(),
+    Value<int?> bodyweightGramsSnapshot = const Value.absent(),
     int? createdAtMs,
     int? updatedAtMs,
   }) => Workout(
@@ -6836,6 +7864,9 @@ class Workout extends DataClass implements Insertable<Workout> {
     activeTimerStartedAtMs: activeTimerStartedAtMs.present
         ? activeTimerStartedAtMs.value
         : this.activeTimerStartedAtMs,
+    activeTimerTargetAtMs: activeTimerTargetAtMs.present
+        ? activeTimerTargetAtMs.value
+        : this.activeTimerTargetAtMs,
     activeTimerDurationSeconds: activeTimerDurationSeconds.present
         ? activeTimerDurationSeconds.value
         : this.activeTimerDurationSeconds,
@@ -6846,6 +7877,9 @@ class Workout extends DataClass implements Insertable<Workout> {
     activeTimerExerciseId: activeTimerExerciseId.present
         ? activeTimerExerciseId.value
         : this.activeTimerExerciseId,
+    bodyweightGramsSnapshot: bodyweightGramsSnapshot.present
+        ? bodyweightGramsSnapshot.value
+        : this.bodyweightGramsSnapshot,
     createdAtMs: createdAtMs ?? this.createdAtMs,
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
   );
@@ -6872,6 +7906,9 @@ class Workout extends DataClass implements Insertable<Workout> {
       activeTimerStartedAtMs: data.activeTimerStartedAtMs.present
           ? data.activeTimerStartedAtMs.value
           : this.activeTimerStartedAtMs,
+      activeTimerTargetAtMs: data.activeTimerTargetAtMs.present
+          ? data.activeTimerTargetAtMs.value
+          : this.activeTimerTargetAtMs,
       activeTimerDurationSeconds: data.activeTimerDurationSeconds.present
           ? data.activeTimerDurationSeconds.value
           : this.activeTimerDurationSeconds,
@@ -6884,6 +7921,9 @@ class Workout extends DataClass implements Insertable<Workout> {
       activeTimerExerciseId: data.activeTimerExerciseId.present
           ? data.activeTimerExerciseId.value
           : this.activeTimerExerciseId,
+      bodyweightGramsSnapshot: data.bodyweightGramsSnapshot.present
+          ? data.bodyweightGramsSnapshot.value
+          : this.bodyweightGramsSnapshot,
       createdAtMs: data.createdAtMs.present
           ? data.createdAtMs.value
           : this.createdAtMs,
@@ -6907,10 +7947,12 @@ class Workout extends DataClass implements Insertable<Workout> {
           ..write('status: $status, ')
           ..write('notes: $notes, ')
           ..write('activeTimerStartedAtMs: $activeTimerStartedAtMs, ')
+          ..write('activeTimerTargetAtMs: $activeTimerTargetAtMs, ')
           ..write('activeTimerDurationSeconds: $activeTimerDurationSeconds, ')
           ..write('activeTimerRemainingSeconds: $activeTimerRemainingSeconds, ')
           ..write('activeTimerPaused: $activeTimerPaused, ')
           ..write('activeTimerExerciseId: $activeTimerExerciseId, ')
+          ..write('bodyweightGramsSnapshot: $bodyweightGramsSnapshot, ')
           ..write('createdAtMs: $createdAtMs, ')
           ..write('updatedAtMs: $updatedAtMs')
           ..write(')'))
@@ -6930,10 +7972,12 @@ class Workout extends DataClass implements Insertable<Workout> {
     status,
     notes,
     activeTimerStartedAtMs,
+    activeTimerTargetAtMs,
     activeTimerDurationSeconds,
     activeTimerRemainingSeconds,
     activeTimerPaused,
     activeTimerExerciseId,
+    bodyweightGramsSnapshot,
     createdAtMs,
     updatedAtMs,
   );
@@ -6952,11 +7996,13 @@ class Workout extends DataClass implements Insertable<Workout> {
           other.status == this.status &&
           other.notes == this.notes &&
           other.activeTimerStartedAtMs == this.activeTimerStartedAtMs &&
+          other.activeTimerTargetAtMs == this.activeTimerTargetAtMs &&
           other.activeTimerDurationSeconds == this.activeTimerDurationSeconds &&
           other.activeTimerRemainingSeconds ==
               this.activeTimerRemainingSeconds &&
           other.activeTimerPaused == this.activeTimerPaused &&
           other.activeTimerExerciseId == this.activeTimerExerciseId &&
+          other.bodyweightGramsSnapshot == this.bodyweightGramsSnapshot &&
           other.createdAtMs == this.createdAtMs &&
           other.updatedAtMs == this.updatedAtMs);
 }
@@ -6973,10 +8019,12 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
   final Value<String> status;
   final Value<String> notes;
   final Value<int?> activeTimerStartedAtMs;
+  final Value<int?> activeTimerTargetAtMs;
   final Value<int?> activeTimerDurationSeconds;
   final Value<int?> activeTimerRemainingSeconds;
   final Value<bool> activeTimerPaused;
   final Value<String?> activeTimerExerciseId;
+  final Value<int?> bodyweightGramsSnapshot;
   final Value<int> createdAtMs;
   final Value<int> updatedAtMs;
   final Value<int> rowid;
@@ -6992,10 +8040,12 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     this.status = const Value.absent(),
     this.notes = const Value.absent(),
     this.activeTimerStartedAtMs = const Value.absent(),
+    this.activeTimerTargetAtMs = const Value.absent(),
     this.activeTimerDurationSeconds = const Value.absent(),
     this.activeTimerRemainingSeconds = const Value.absent(),
     this.activeTimerPaused = const Value.absent(),
     this.activeTimerExerciseId = const Value.absent(),
+    this.bodyweightGramsSnapshot = const Value.absent(),
     this.createdAtMs = const Value.absent(),
     this.updatedAtMs = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -7012,10 +8062,12 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     this.status = const Value.absent(),
     this.notes = const Value.absent(),
     this.activeTimerStartedAtMs = const Value.absent(),
+    this.activeTimerTargetAtMs = const Value.absent(),
     this.activeTimerDurationSeconds = const Value.absent(),
     this.activeTimerRemainingSeconds = const Value.absent(),
     this.activeTimerPaused = const Value.absent(),
     this.activeTimerExerciseId = const Value.absent(),
+    this.bodyweightGramsSnapshot = const Value.absent(),
     required int createdAtMs,
     required int updatedAtMs,
     this.rowid = const Value.absent(),
@@ -7036,10 +8088,12 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     Expression<String>? status,
     Expression<String>? notes,
     Expression<int>? activeTimerStartedAtMs,
+    Expression<int>? activeTimerTargetAtMs,
     Expression<int>? activeTimerDurationSeconds,
     Expression<int>? activeTimerRemainingSeconds,
     Expression<bool>? activeTimerPaused,
     Expression<String>? activeTimerExerciseId,
+    Expression<int>? bodyweightGramsSnapshot,
     Expression<int>? createdAtMs,
     Expression<int>? updatedAtMs,
     Expression<int>? rowid,
@@ -7058,6 +8112,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
       if (notes != null) 'notes': notes,
       if (activeTimerStartedAtMs != null)
         'active_timer_started_at_ms': activeTimerStartedAtMs,
+      if (activeTimerTargetAtMs != null)
+        'active_timer_target_at_ms': activeTimerTargetAtMs,
       if (activeTimerDurationSeconds != null)
         'active_timer_duration_seconds': activeTimerDurationSeconds,
       if (activeTimerRemainingSeconds != null)
@@ -7065,6 +8121,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
       if (activeTimerPaused != null) 'active_timer_paused': activeTimerPaused,
       if (activeTimerExerciseId != null)
         'active_timer_exercise_id': activeTimerExerciseId,
+      if (bodyweightGramsSnapshot != null)
+        'bodyweight_grams_snapshot': bodyweightGramsSnapshot,
       if (createdAtMs != null) 'created_at_ms': createdAtMs,
       if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
       if (rowid != null) 'rowid': rowid,
@@ -7083,10 +8141,12 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     Value<String>? status,
     Value<String>? notes,
     Value<int?>? activeTimerStartedAtMs,
+    Value<int?>? activeTimerTargetAtMs,
     Value<int?>? activeTimerDurationSeconds,
     Value<int?>? activeTimerRemainingSeconds,
     Value<bool>? activeTimerPaused,
     Value<String?>? activeTimerExerciseId,
+    Value<int?>? bodyweightGramsSnapshot,
     Value<int>? createdAtMs,
     Value<int>? updatedAtMs,
     Value<int>? rowid,
@@ -7104,6 +8164,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
       notes: notes ?? this.notes,
       activeTimerStartedAtMs:
           activeTimerStartedAtMs ?? this.activeTimerStartedAtMs,
+      activeTimerTargetAtMs:
+          activeTimerTargetAtMs ?? this.activeTimerTargetAtMs,
       activeTimerDurationSeconds:
           activeTimerDurationSeconds ?? this.activeTimerDurationSeconds,
       activeTimerRemainingSeconds:
@@ -7111,6 +8173,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
       activeTimerPaused: activeTimerPaused ?? this.activeTimerPaused,
       activeTimerExerciseId:
           activeTimerExerciseId ?? this.activeTimerExerciseId,
+      bodyweightGramsSnapshot:
+          bodyweightGramsSnapshot ?? this.bodyweightGramsSnapshot,
       createdAtMs: createdAtMs ?? this.createdAtMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       rowid: rowid ?? this.rowid,
@@ -7155,6 +8219,11 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
         activeTimerStartedAtMs.value,
       );
     }
+    if (activeTimerTargetAtMs.present) {
+      map['active_timer_target_at_ms'] = Variable<int>(
+        activeTimerTargetAtMs.value,
+      );
+    }
     if (activeTimerDurationSeconds.present) {
       map['active_timer_duration_seconds'] = Variable<int>(
         activeTimerDurationSeconds.value,
@@ -7171,6 +8240,11 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     if (activeTimerExerciseId.present) {
       map['active_timer_exercise_id'] = Variable<String>(
         activeTimerExerciseId.value,
+      );
+    }
+    if (bodyweightGramsSnapshot.present) {
+      map['bodyweight_grams_snapshot'] = Variable<int>(
+        bodyweightGramsSnapshot.value,
       );
     }
     if (createdAtMs.present) {
@@ -7199,10 +8273,12 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
           ..write('status: $status, ')
           ..write('notes: $notes, ')
           ..write('activeTimerStartedAtMs: $activeTimerStartedAtMs, ')
+          ..write('activeTimerTargetAtMs: $activeTimerTargetAtMs, ')
           ..write('activeTimerDurationSeconds: $activeTimerDurationSeconds, ')
           ..write('activeTimerRemainingSeconds: $activeTimerRemainingSeconds, ')
           ..write('activeTimerPaused: $activeTimerPaused, ')
           ..write('activeTimerExerciseId: $activeTimerExerciseId, ')
+          ..write('bodyweightGramsSnapshot: $bodyweightGramsSnapshot, ')
           ..write('createdAtMs: $createdAtMs, ')
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('rowid: $rowid')
@@ -7354,6 +8430,75 @@ class $WorkoutExercisesTable extends WorkoutExercises
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _resistanceModeSnapshotMeta =
+      const VerificationMeta('resistanceModeSnapshot');
+  @override
+  late final GeneratedColumn<String> resistanceModeSnapshot =
+      GeneratedColumn<String>(
+        'resistance_mode_snapshot',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _bodyweightFactorBpsSnapshotMeta =
+      const VerificationMeta('bodyweightFactorBpsSnapshot');
+  @override
+  late final GeneratedColumn<int> bodyweightFactorBpsSnapshot =
+      GeneratedColumn<int>(
+        'bodyweight_factor_bps_snapshot',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _resistanceRatioBpsSnapshotMeta =
+      const VerificationMeta('resistanceRatioBpsSnapshot');
+  @override
+  late final GeneratedColumn<int> resistanceRatioBpsSnapshot =
+      GeneratedColumn<int>(
+        'resistance_ratio_bps_snapshot',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _machineBaseWeightGramsSnapshotMeta =
+      const VerificationMeta('machineBaseWeightGramsSnapshot');
+  @override
+  late final GeneratedColumn<int> machineBaseWeightGramsSnapshot =
+      GeneratedColumn<int>(
+        'machine_base_weight_grams_snapshot',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _isUnilateralSnapshotMeta =
+      const VerificationMeta('isUnilateralSnapshot');
+  @override
+  late final GeneratedColumn<bool> isUnilateralSnapshot = GeneratedColumn<bool>(
+    'is_unilateral_snapshot',
+    aliasedName,
+    true,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_unilateral_snapshot" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _loadInputModeMeta = const VerificationMeta(
+    'loadInputMode',
+  );
+  @override
+  late final GeneratedColumn<String> loadInputMode = GeneratedColumn<String>(
+    'load_input_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('combined_total'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -7368,6 +8513,12 @@ class $WorkoutExercisesTable extends WorkoutExercises
     supersetOrder,
     restSeconds,
     notes,
+    resistanceModeSnapshot,
+    bodyweightFactorBpsSnapshot,
+    resistanceRatioBpsSnapshot,
+    machineBaseWeightGramsSnapshot,
+    isUnilateralSnapshot,
+    loadInputMode,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -7487,6 +8638,60 @@ class $WorkoutExercisesTable extends WorkoutExercises
         notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
       );
     }
+    if (data.containsKey('resistance_mode_snapshot')) {
+      context.handle(
+        _resistanceModeSnapshotMeta,
+        resistanceModeSnapshot.isAcceptableOrUnknown(
+          data['resistance_mode_snapshot']!,
+          _resistanceModeSnapshotMeta,
+        ),
+      );
+    }
+    if (data.containsKey('bodyweight_factor_bps_snapshot')) {
+      context.handle(
+        _bodyweightFactorBpsSnapshotMeta,
+        bodyweightFactorBpsSnapshot.isAcceptableOrUnknown(
+          data['bodyweight_factor_bps_snapshot']!,
+          _bodyweightFactorBpsSnapshotMeta,
+        ),
+      );
+    }
+    if (data.containsKey('resistance_ratio_bps_snapshot')) {
+      context.handle(
+        _resistanceRatioBpsSnapshotMeta,
+        resistanceRatioBpsSnapshot.isAcceptableOrUnknown(
+          data['resistance_ratio_bps_snapshot']!,
+          _resistanceRatioBpsSnapshotMeta,
+        ),
+      );
+    }
+    if (data.containsKey('machine_base_weight_grams_snapshot')) {
+      context.handle(
+        _machineBaseWeightGramsSnapshotMeta,
+        machineBaseWeightGramsSnapshot.isAcceptableOrUnknown(
+          data['machine_base_weight_grams_snapshot']!,
+          _machineBaseWeightGramsSnapshotMeta,
+        ),
+      );
+    }
+    if (data.containsKey('is_unilateral_snapshot')) {
+      context.handle(
+        _isUnilateralSnapshotMeta,
+        isUnilateralSnapshot.isAcceptableOrUnknown(
+          data['is_unilateral_snapshot']!,
+          _isUnilateralSnapshotMeta,
+        ),
+      );
+    }
+    if (data.containsKey('load_input_mode')) {
+      context.handle(
+        _loadInputModeMeta,
+        loadInputMode.isAcceptableOrUnknown(
+          data['load_input_mode']!,
+          _loadInputModeMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -7544,6 +8749,30 @@ class $WorkoutExercisesTable extends WorkoutExercises
         DriftSqlType.string,
         data['${effectivePrefix}notes'],
       )!,
+      resistanceModeSnapshot: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}resistance_mode_snapshot'],
+      ),
+      bodyweightFactorBpsSnapshot: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bodyweight_factor_bps_snapshot'],
+      ),
+      resistanceRatioBpsSnapshot: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}resistance_ratio_bps_snapshot'],
+      ),
+      machineBaseWeightGramsSnapshot: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}machine_base_weight_grams_snapshot'],
+      ),
+      isUnilateralSnapshot: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_unilateral_snapshot'],
+      ),
+      loadInputMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}load_input_mode'],
+      )!,
     );
   }
 
@@ -7566,6 +8795,12 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
   final int? supersetOrder;
   final int restSeconds;
   final String notes;
+  final String? resistanceModeSnapshot;
+  final int? bodyweightFactorBpsSnapshot;
+  final int? resistanceRatioBpsSnapshot;
+  final int? machineBaseWeightGramsSnapshot;
+  final bool? isUnilateralSnapshot;
+  final String loadInputMode;
   const WorkoutExercise({
     required this.id,
     required this.workoutId,
@@ -7579,6 +8814,12 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
     this.supersetOrder,
     required this.restSeconds,
     required this.notes,
+    this.resistanceModeSnapshot,
+    this.bodyweightFactorBpsSnapshot,
+    this.resistanceRatioBpsSnapshot,
+    this.machineBaseWeightGramsSnapshot,
+    this.isUnilateralSnapshot,
+    required this.loadInputMode,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -7601,6 +8842,30 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
     }
     map['rest_seconds'] = Variable<int>(restSeconds);
     map['notes'] = Variable<String>(notes);
+    if (!nullToAbsent || resistanceModeSnapshot != null) {
+      map['resistance_mode_snapshot'] = Variable<String>(
+        resistanceModeSnapshot,
+      );
+    }
+    if (!nullToAbsent || bodyweightFactorBpsSnapshot != null) {
+      map['bodyweight_factor_bps_snapshot'] = Variable<int>(
+        bodyweightFactorBpsSnapshot,
+      );
+    }
+    if (!nullToAbsent || resistanceRatioBpsSnapshot != null) {
+      map['resistance_ratio_bps_snapshot'] = Variable<int>(
+        resistanceRatioBpsSnapshot,
+      );
+    }
+    if (!nullToAbsent || machineBaseWeightGramsSnapshot != null) {
+      map['machine_base_weight_grams_snapshot'] = Variable<int>(
+        machineBaseWeightGramsSnapshot,
+      );
+    }
+    if (!nullToAbsent || isUnilateralSnapshot != null) {
+      map['is_unilateral_snapshot'] = Variable<bool>(isUnilateralSnapshot);
+    }
+    map['load_input_mode'] = Variable<String>(loadInputMode);
     return map;
   }
 
@@ -7622,6 +8887,25 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
           : Value(supersetOrder),
       restSeconds: Value(restSeconds),
       notes: Value(notes),
+      resistanceModeSnapshot: resistanceModeSnapshot == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resistanceModeSnapshot),
+      bodyweightFactorBpsSnapshot:
+          bodyweightFactorBpsSnapshot == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bodyweightFactorBpsSnapshot),
+      resistanceRatioBpsSnapshot:
+          resistanceRatioBpsSnapshot == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resistanceRatioBpsSnapshot),
+      machineBaseWeightGramsSnapshot:
+          machineBaseWeightGramsSnapshot == null && nullToAbsent
+          ? const Value.absent()
+          : Value(machineBaseWeightGramsSnapshot),
+      isUnilateralSnapshot: isUnilateralSnapshot == null && nullToAbsent
+          ? const Value.absent()
+          : Value(isUnilateralSnapshot),
+      loadInputMode: Value(loadInputMode),
     );
   }
 
@@ -7649,6 +8933,22 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
       supersetOrder: serializer.fromJson<int?>(json['supersetOrder']),
       restSeconds: serializer.fromJson<int>(json['restSeconds']),
       notes: serializer.fromJson<String>(json['notes']),
+      resistanceModeSnapshot: serializer.fromJson<String?>(
+        json['resistanceModeSnapshot'],
+      ),
+      bodyweightFactorBpsSnapshot: serializer.fromJson<int?>(
+        json['bodyweightFactorBpsSnapshot'],
+      ),
+      resistanceRatioBpsSnapshot: serializer.fromJson<int?>(
+        json['resistanceRatioBpsSnapshot'],
+      ),
+      machineBaseWeightGramsSnapshot: serializer.fromJson<int?>(
+        json['machineBaseWeightGramsSnapshot'],
+      ),
+      isUnilateralSnapshot: serializer.fromJson<bool?>(
+        json['isUnilateralSnapshot'],
+      ),
+      loadInputMode: serializer.fromJson<String>(json['loadInputMode']),
     );
   }
   @override
@@ -7669,6 +8969,20 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
       'supersetOrder': serializer.toJson<int?>(supersetOrder),
       'restSeconds': serializer.toJson<int>(restSeconds),
       'notes': serializer.toJson<String>(notes),
+      'resistanceModeSnapshot': serializer.toJson<String?>(
+        resistanceModeSnapshot,
+      ),
+      'bodyweightFactorBpsSnapshot': serializer.toJson<int?>(
+        bodyweightFactorBpsSnapshot,
+      ),
+      'resistanceRatioBpsSnapshot': serializer.toJson<int?>(
+        resistanceRatioBpsSnapshot,
+      ),
+      'machineBaseWeightGramsSnapshot': serializer.toJson<int?>(
+        machineBaseWeightGramsSnapshot,
+      ),
+      'isUnilateralSnapshot': serializer.toJson<bool?>(isUnilateralSnapshot),
+      'loadInputMode': serializer.toJson<String>(loadInputMode),
     };
   }
 
@@ -7685,6 +8999,12 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
     Value<int?> supersetOrder = const Value.absent(),
     int? restSeconds,
     String? notes,
+    Value<String?> resistanceModeSnapshot = const Value.absent(),
+    Value<int?> bodyweightFactorBpsSnapshot = const Value.absent(),
+    Value<int?> resistanceRatioBpsSnapshot = const Value.absent(),
+    Value<int?> machineBaseWeightGramsSnapshot = const Value.absent(),
+    Value<bool?> isUnilateralSnapshot = const Value.absent(),
+    String? loadInputMode,
   }) => WorkoutExercise(
     id: id ?? this.id,
     workoutId: workoutId ?? this.workoutId,
@@ -7703,6 +9023,22 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
         : this.supersetOrder,
     restSeconds: restSeconds ?? this.restSeconds,
     notes: notes ?? this.notes,
+    resistanceModeSnapshot: resistanceModeSnapshot.present
+        ? resistanceModeSnapshot.value
+        : this.resistanceModeSnapshot,
+    bodyweightFactorBpsSnapshot: bodyweightFactorBpsSnapshot.present
+        ? bodyweightFactorBpsSnapshot.value
+        : this.bodyweightFactorBpsSnapshot,
+    resistanceRatioBpsSnapshot: resistanceRatioBpsSnapshot.present
+        ? resistanceRatioBpsSnapshot.value
+        : this.resistanceRatioBpsSnapshot,
+    machineBaseWeightGramsSnapshot: machineBaseWeightGramsSnapshot.present
+        ? machineBaseWeightGramsSnapshot.value
+        : this.machineBaseWeightGramsSnapshot,
+    isUnilateralSnapshot: isUnilateralSnapshot.present
+        ? isUnilateralSnapshot.value
+        : this.isUnilateralSnapshot,
+    loadInputMode: loadInputMode ?? this.loadInputMode,
   );
   WorkoutExercise copyWithCompanion(WorkoutExercisesCompanion data) {
     return WorkoutExercise(
@@ -7734,6 +9070,25 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
           ? data.restSeconds.value
           : this.restSeconds,
       notes: data.notes.present ? data.notes.value : this.notes,
+      resistanceModeSnapshot: data.resistanceModeSnapshot.present
+          ? data.resistanceModeSnapshot.value
+          : this.resistanceModeSnapshot,
+      bodyweightFactorBpsSnapshot: data.bodyweightFactorBpsSnapshot.present
+          ? data.bodyweightFactorBpsSnapshot.value
+          : this.bodyweightFactorBpsSnapshot,
+      resistanceRatioBpsSnapshot: data.resistanceRatioBpsSnapshot.present
+          ? data.resistanceRatioBpsSnapshot.value
+          : this.resistanceRatioBpsSnapshot,
+      machineBaseWeightGramsSnapshot:
+          data.machineBaseWeightGramsSnapshot.present
+          ? data.machineBaseWeightGramsSnapshot.value
+          : this.machineBaseWeightGramsSnapshot,
+      isUnilateralSnapshot: data.isUnilateralSnapshot.present
+          ? data.isUnilateralSnapshot.value
+          : this.isUnilateralSnapshot,
+      loadInputMode: data.loadInputMode.present
+          ? data.loadInputMode.value
+          : this.loadInputMode,
     );
   }
 
@@ -7751,7 +9106,15 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
           ..write('supersetGroupId: $supersetGroupId, ')
           ..write('supersetOrder: $supersetOrder, ')
           ..write('restSeconds: $restSeconds, ')
-          ..write('notes: $notes')
+          ..write('notes: $notes, ')
+          ..write('resistanceModeSnapshot: $resistanceModeSnapshot, ')
+          ..write('bodyweightFactorBpsSnapshot: $bodyweightFactorBpsSnapshot, ')
+          ..write('resistanceRatioBpsSnapshot: $resistanceRatioBpsSnapshot, ')
+          ..write(
+            'machineBaseWeightGramsSnapshot: $machineBaseWeightGramsSnapshot, ',
+          )
+          ..write('isUnilateralSnapshot: $isUnilateralSnapshot, ')
+          ..write('loadInputMode: $loadInputMode')
           ..write(')'))
         .toString();
   }
@@ -7770,6 +9133,12 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
     supersetOrder,
     restSeconds,
     notes,
+    resistanceModeSnapshot,
+    bodyweightFactorBpsSnapshot,
+    resistanceRatioBpsSnapshot,
+    machineBaseWeightGramsSnapshot,
+    isUnilateralSnapshot,
+    loadInputMode,
   );
   @override
   bool operator ==(Object other) =>
@@ -7786,7 +9155,15 @@ class WorkoutExercise extends DataClass implements Insertable<WorkoutExercise> {
           other.supersetGroupId == this.supersetGroupId &&
           other.supersetOrder == this.supersetOrder &&
           other.restSeconds == this.restSeconds &&
-          other.notes == this.notes);
+          other.notes == this.notes &&
+          other.resistanceModeSnapshot == this.resistanceModeSnapshot &&
+          other.bodyweightFactorBpsSnapshot ==
+              this.bodyweightFactorBpsSnapshot &&
+          other.resistanceRatioBpsSnapshot == this.resistanceRatioBpsSnapshot &&
+          other.machineBaseWeightGramsSnapshot ==
+              this.machineBaseWeightGramsSnapshot &&
+          other.isUnilateralSnapshot == this.isUnilateralSnapshot &&
+          other.loadInputMode == this.loadInputMode);
 }
 
 class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
@@ -7802,6 +9179,12 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
   final Value<int?> supersetOrder;
   final Value<int> restSeconds;
   final Value<String> notes;
+  final Value<String?> resistanceModeSnapshot;
+  final Value<int?> bodyweightFactorBpsSnapshot;
+  final Value<int?> resistanceRatioBpsSnapshot;
+  final Value<int?> machineBaseWeightGramsSnapshot;
+  final Value<bool?> isUnilateralSnapshot;
+  final Value<String> loadInputMode;
   final Value<int> rowid;
   const WorkoutExercisesCompanion({
     this.id = const Value.absent(),
@@ -7816,6 +9199,12 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
     this.supersetOrder = const Value.absent(),
     this.restSeconds = const Value.absent(),
     this.notes = const Value.absent(),
+    this.resistanceModeSnapshot = const Value.absent(),
+    this.bodyweightFactorBpsSnapshot = const Value.absent(),
+    this.resistanceRatioBpsSnapshot = const Value.absent(),
+    this.machineBaseWeightGramsSnapshot = const Value.absent(),
+    this.isUnilateralSnapshot = const Value.absent(),
+    this.loadInputMode = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   WorkoutExercisesCompanion.insert({
@@ -7831,6 +9220,12 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
     this.supersetOrder = const Value.absent(),
     this.restSeconds = const Value.absent(),
     this.notes = const Value.absent(),
+    this.resistanceModeSnapshot = const Value.absent(),
+    this.bodyweightFactorBpsSnapshot = const Value.absent(),
+    this.resistanceRatioBpsSnapshot = const Value.absent(),
+    this.machineBaseWeightGramsSnapshot = const Value.absent(),
+    this.isUnilateralSnapshot = const Value.absent(),
+    this.loadInputMode = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        workoutId = Value(workoutId),
@@ -7853,6 +9248,12 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
     Expression<int>? supersetOrder,
     Expression<int>? restSeconds,
     Expression<String>? notes,
+    Expression<String>? resistanceModeSnapshot,
+    Expression<int>? bodyweightFactorBpsSnapshot,
+    Expression<int>? resistanceRatioBpsSnapshot,
+    Expression<int>? machineBaseWeightGramsSnapshot,
+    Expression<bool>? isUnilateralSnapshot,
+    Expression<String>? loadInputMode,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -7871,6 +9272,17 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
       if (supersetOrder != null) 'superset_order': supersetOrder,
       if (restSeconds != null) 'rest_seconds': restSeconds,
       if (notes != null) 'notes': notes,
+      if (resistanceModeSnapshot != null)
+        'resistance_mode_snapshot': resistanceModeSnapshot,
+      if (bodyweightFactorBpsSnapshot != null)
+        'bodyweight_factor_bps_snapshot': bodyweightFactorBpsSnapshot,
+      if (resistanceRatioBpsSnapshot != null)
+        'resistance_ratio_bps_snapshot': resistanceRatioBpsSnapshot,
+      if (machineBaseWeightGramsSnapshot != null)
+        'machine_base_weight_grams_snapshot': machineBaseWeightGramsSnapshot,
+      if (isUnilateralSnapshot != null)
+        'is_unilateral_snapshot': isUnilateralSnapshot,
+      if (loadInputMode != null) 'load_input_mode': loadInputMode,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -7888,6 +9300,12 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
     Value<int?>? supersetOrder,
     Value<int>? restSeconds,
     Value<String>? notes,
+    Value<String?>? resistanceModeSnapshot,
+    Value<int?>? bodyweightFactorBpsSnapshot,
+    Value<int?>? resistanceRatioBpsSnapshot,
+    Value<int?>? machineBaseWeightGramsSnapshot,
+    Value<bool?>? isUnilateralSnapshot,
+    Value<String>? loadInputMode,
     Value<int>? rowid,
   }) {
     return WorkoutExercisesCompanion(
@@ -7904,6 +9322,16 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
       supersetOrder: supersetOrder ?? this.supersetOrder,
       restSeconds: restSeconds ?? this.restSeconds,
       notes: notes ?? this.notes,
+      resistanceModeSnapshot:
+          resistanceModeSnapshot ?? this.resistanceModeSnapshot,
+      bodyweightFactorBpsSnapshot:
+          bodyweightFactorBpsSnapshot ?? this.bodyweightFactorBpsSnapshot,
+      resistanceRatioBpsSnapshot:
+          resistanceRatioBpsSnapshot ?? this.resistanceRatioBpsSnapshot,
+      machineBaseWeightGramsSnapshot:
+          machineBaseWeightGramsSnapshot ?? this.machineBaseWeightGramsSnapshot,
+      isUnilateralSnapshot: isUnilateralSnapshot ?? this.isUnilateralSnapshot,
+      loadInputMode: loadInputMode ?? this.loadInputMode,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -7953,6 +9381,34 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
+    if (resistanceModeSnapshot.present) {
+      map['resistance_mode_snapshot'] = Variable<String>(
+        resistanceModeSnapshot.value,
+      );
+    }
+    if (bodyweightFactorBpsSnapshot.present) {
+      map['bodyweight_factor_bps_snapshot'] = Variable<int>(
+        bodyweightFactorBpsSnapshot.value,
+      );
+    }
+    if (resistanceRatioBpsSnapshot.present) {
+      map['resistance_ratio_bps_snapshot'] = Variable<int>(
+        resistanceRatioBpsSnapshot.value,
+      );
+    }
+    if (machineBaseWeightGramsSnapshot.present) {
+      map['machine_base_weight_grams_snapshot'] = Variable<int>(
+        machineBaseWeightGramsSnapshot.value,
+      );
+    }
+    if (isUnilateralSnapshot.present) {
+      map['is_unilateral_snapshot'] = Variable<bool>(
+        isUnilateralSnapshot.value,
+      );
+    }
+    if (loadInputMode.present) {
+      map['load_input_mode'] = Variable<String>(loadInputMode.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -7974,6 +9430,14 @@ class WorkoutExercisesCompanion extends UpdateCompanion<WorkoutExercise> {
           ..write('supersetOrder: $supersetOrder, ')
           ..write('restSeconds: $restSeconds, ')
           ..write('notes: $notes, ')
+          ..write('resistanceModeSnapshot: $resistanceModeSnapshot, ')
+          ..write('bodyweightFactorBpsSnapshot: $bodyweightFactorBpsSnapshot, ')
+          ..write('resistanceRatioBpsSnapshot: $resistanceRatioBpsSnapshot, ')
+          ..write(
+            'machineBaseWeightGramsSnapshot: $machineBaseWeightGramsSnapshot, ',
+          )
+          ..write('isUnilateralSnapshot: $isUnilateralSnapshot, ')
+          ..write('loadInputMode: $loadInputMode, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -8122,6 +9586,28 @@ class $WorkoutSetsTable extends WorkoutSets
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _assistanceGramsMeta = const VerificationMeta(
+    'assistanceGrams',
+  );
+  @override
+  late final GeneratedColumn<int> assistanceGrams = GeneratedColumn<int>(
+    'assistance_grams',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _manualEffectiveLoadGramsMeta =
+      const VerificationMeta('manualEffectiveLoadGrams');
+  @override
+  late final GeneratedColumn<int> manualEffectiveLoadGrams =
+      GeneratedColumn<int>(
+        'manual_effective_load_grams',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -8136,6 +9622,8 @@ class $WorkoutSetsTable extends WorkoutSets
     isCompleted,
     completedAtMs,
     notes,
+    assistanceGrams,
+    manualEffectiveLoadGrams,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -8239,6 +9727,24 @@ class $WorkoutSetsTable extends WorkoutSets
         notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
       );
     }
+    if (data.containsKey('assistance_grams')) {
+      context.handle(
+        _assistanceGramsMeta,
+        assistanceGrams.isAcceptableOrUnknown(
+          data['assistance_grams']!,
+          _assistanceGramsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('manual_effective_load_grams')) {
+      context.handle(
+        _manualEffectiveLoadGramsMeta,
+        manualEffectiveLoadGrams.isAcceptableOrUnknown(
+          data['manual_effective_load_grams']!,
+          _manualEffectiveLoadGramsMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -8296,6 +9802,14 @@ class $WorkoutSetsTable extends WorkoutSets
         DriftSqlType.string,
         data['${effectivePrefix}notes'],
       )!,
+      assistanceGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}assistance_grams'],
+      ),
+      manualEffectiveLoadGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}manual_effective_load_grams'],
+      ),
     );
   }
 
@@ -8318,6 +9832,8 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
   final bool isCompleted;
   final int? completedAtMs;
   final String notes;
+  final int? assistanceGrams;
+  final int? manualEffectiveLoadGrams;
   const WorkoutSet({
     required this.id,
     required this.workoutExerciseId,
@@ -8331,6 +9847,8 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
     required this.isCompleted,
     this.completedAtMs,
     required this.notes,
+    this.assistanceGrams,
+    this.manualEffectiveLoadGrams,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -8359,6 +9877,14 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
       map['completed_at_ms'] = Variable<int>(completedAtMs);
     }
     map['notes'] = Variable<String>(notes);
+    if (!nullToAbsent || assistanceGrams != null) {
+      map['assistance_grams'] = Variable<int>(assistanceGrams);
+    }
+    if (!nullToAbsent || manualEffectiveLoadGrams != null) {
+      map['manual_effective_load_grams'] = Variable<int>(
+        manualEffectiveLoadGrams,
+      );
+    }
     return map;
   }
 
@@ -8386,6 +9912,12 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
           ? const Value.absent()
           : Value(completedAtMs),
       notes: Value(notes),
+      assistanceGrams: assistanceGrams == null && nullToAbsent
+          ? const Value.absent()
+          : Value(assistanceGrams),
+      manualEffectiveLoadGrams: manualEffectiveLoadGrams == null && nullToAbsent
+          ? const Value.absent()
+          : Value(manualEffectiveLoadGrams),
     );
   }
 
@@ -8407,6 +9939,10 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
       isCompleted: serializer.fromJson<bool>(json['isCompleted']),
       completedAtMs: serializer.fromJson<int?>(json['completedAtMs']),
       notes: serializer.fromJson<String>(json['notes']),
+      assistanceGrams: serializer.fromJson<int?>(json['assistanceGrams']),
+      manualEffectiveLoadGrams: serializer.fromJson<int?>(
+        json['manualEffectiveLoadGrams'],
+      ),
     );
   }
   @override
@@ -8425,6 +9961,10 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
       'isCompleted': serializer.toJson<bool>(isCompleted),
       'completedAtMs': serializer.toJson<int?>(completedAtMs),
       'notes': serializer.toJson<String>(notes),
+      'assistanceGrams': serializer.toJson<int?>(assistanceGrams),
+      'manualEffectiveLoadGrams': serializer.toJson<int?>(
+        manualEffectiveLoadGrams,
+      ),
     };
   }
 
@@ -8441,6 +9981,8 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
     bool? isCompleted,
     Value<int?> completedAtMs = const Value.absent(),
     String? notes,
+    Value<int?> assistanceGrams = const Value.absent(),
+    Value<int?> manualEffectiveLoadGrams = const Value.absent(),
   }) => WorkoutSet(
     id: id ?? this.id,
     workoutExerciseId: workoutExerciseId ?? this.workoutExerciseId,
@@ -8458,6 +10000,12 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
         ? completedAtMs.value
         : this.completedAtMs,
     notes: notes ?? this.notes,
+    assistanceGrams: assistanceGrams.present
+        ? assistanceGrams.value
+        : this.assistanceGrams,
+    manualEffectiveLoadGrams: manualEffectiveLoadGrams.present
+        ? manualEffectiveLoadGrams.value
+        : this.manualEffectiveLoadGrams,
   );
   WorkoutSet copyWithCompanion(WorkoutSetsCompanion data) {
     return WorkoutSet(
@@ -8485,6 +10033,12 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
           ? data.completedAtMs.value
           : this.completedAtMs,
       notes: data.notes.present ? data.notes.value : this.notes,
+      assistanceGrams: data.assistanceGrams.present
+          ? data.assistanceGrams.value
+          : this.assistanceGrams,
+      manualEffectiveLoadGrams: data.manualEffectiveLoadGrams.present
+          ? data.manualEffectiveLoadGrams.value
+          : this.manualEffectiveLoadGrams,
     );
   }
 
@@ -8502,7 +10056,9 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
           ..write('rpeTenths: $rpeTenths, ')
           ..write('isCompleted: $isCompleted, ')
           ..write('completedAtMs: $completedAtMs, ')
-          ..write('notes: $notes')
+          ..write('notes: $notes, ')
+          ..write('assistanceGrams: $assistanceGrams, ')
+          ..write('manualEffectiveLoadGrams: $manualEffectiveLoadGrams')
           ..write(')'))
         .toString();
   }
@@ -8521,6 +10077,8 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
     isCompleted,
     completedAtMs,
     notes,
+    assistanceGrams,
+    manualEffectiveLoadGrams,
   );
   @override
   bool operator ==(Object other) =>
@@ -8537,7 +10095,9 @@ class WorkoutSet extends DataClass implements Insertable<WorkoutSet> {
           other.rpeTenths == this.rpeTenths &&
           other.isCompleted == this.isCompleted &&
           other.completedAtMs == this.completedAtMs &&
-          other.notes == this.notes);
+          other.notes == this.notes &&
+          other.assistanceGrams == this.assistanceGrams &&
+          other.manualEffectiveLoadGrams == this.manualEffectiveLoadGrams);
 }
 
 class WorkoutSetsCompanion extends UpdateCompanion<WorkoutSet> {
@@ -8553,6 +10113,8 @@ class WorkoutSetsCompanion extends UpdateCompanion<WorkoutSet> {
   final Value<bool> isCompleted;
   final Value<int?> completedAtMs;
   final Value<String> notes;
+  final Value<int?> assistanceGrams;
+  final Value<int?> manualEffectiveLoadGrams;
   final Value<int> rowid;
   const WorkoutSetsCompanion({
     this.id = const Value.absent(),
@@ -8567,6 +10129,8 @@ class WorkoutSetsCompanion extends UpdateCompanion<WorkoutSet> {
     this.isCompleted = const Value.absent(),
     this.completedAtMs = const Value.absent(),
     this.notes = const Value.absent(),
+    this.assistanceGrams = const Value.absent(),
+    this.manualEffectiveLoadGrams = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   WorkoutSetsCompanion.insert({
@@ -8582,6 +10146,8 @@ class WorkoutSetsCompanion extends UpdateCompanion<WorkoutSet> {
     this.isCompleted = const Value.absent(),
     this.completedAtMs = const Value.absent(),
     this.notes = const Value.absent(),
+    this.assistanceGrams = const Value.absent(),
+    this.manualEffectiveLoadGrams = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        workoutExerciseId = Value(workoutExerciseId),
@@ -8599,6 +10165,8 @@ class WorkoutSetsCompanion extends UpdateCompanion<WorkoutSet> {
     Expression<bool>? isCompleted,
     Expression<int>? completedAtMs,
     Expression<String>? notes,
+    Expression<int>? assistanceGrams,
+    Expression<int>? manualEffectiveLoadGrams,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -8614,6 +10182,9 @@ class WorkoutSetsCompanion extends UpdateCompanion<WorkoutSet> {
       if (isCompleted != null) 'is_completed': isCompleted,
       if (completedAtMs != null) 'completed_at_ms': completedAtMs,
       if (notes != null) 'notes': notes,
+      if (assistanceGrams != null) 'assistance_grams': assistanceGrams,
+      if (manualEffectiveLoadGrams != null)
+        'manual_effective_load_grams': manualEffectiveLoadGrams,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -8631,6 +10202,8 @@ class WorkoutSetsCompanion extends UpdateCompanion<WorkoutSet> {
     Value<bool>? isCompleted,
     Value<int?>? completedAtMs,
     Value<String>? notes,
+    Value<int?>? assistanceGrams,
+    Value<int?>? manualEffectiveLoadGrams,
     Value<int>? rowid,
   }) {
     return WorkoutSetsCompanion(
@@ -8646,6 +10219,9 @@ class WorkoutSetsCompanion extends UpdateCompanion<WorkoutSet> {
       isCompleted: isCompleted ?? this.isCompleted,
       completedAtMs: completedAtMs ?? this.completedAtMs,
       notes: notes ?? this.notes,
+      assistanceGrams: assistanceGrams ?? this.assistanceGrams,
+      manualEffectiveLoadGrams:
+          manualEffectiveLoadGrams ?? this.manualEffectiveLoadGrams,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -8689,6 +10265,14 @@ class WorkoutSetsCompanion extends UpdateCompanion<WorkoutSet> {
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
+    if (assistanceGrams.present) {
+      map['assistance_grams'] = Variable<int>(assistanceGrams.value);
+    }
+    if (manualEffectiveLoadGrams.present) {
+      map['manual_effective_load_grams'] = Variable<int>(
+        manualEffectiveLoadGrams.value,
+      );
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -8710,6 +10294,8 @@ class WorkoutSetsCompanion extends UpdateCompanion<WorkoutSet> {
           ..write('isCompleted: $isCompleted, ')
           ..write('completedAtMs: $completedAtMs, ')
           ..write('notes: $notes, ')
+          ..write('assistanceGrams: $assistanceGrams, ')
+          ..write('manualEffectiveLoadGrams: $manualEffectiveLoadGrams, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -12455,6 +14041,3184 @@ class BackupMetadataCompanion extends UpdateCompanion<BackupMetadataData> {
   }
 }
 
+class $WorkoutSplitsTable extends WorkoutSplits
+    with TableInfo<$WorkoutSplitsTable, WorkoutSplit> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $WorkoutSplitsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _goalMeta = const VerificationMeta('goal');
+  @override
+  late final GeneratedColumn<String> goal = GeneratedColumn<String>(
+    'goal',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('Hypertrophy & Strength'),
+  );
+  static const VerificationMeta _frequencyLabelMeta = const VerificationMeta(
+    'frequencyLabel',
+  );
+  @override
+  late final GeneratedColumn<String> frequencyLabel = GeneratedColumn<String>(
+    'frequency_label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('4 days / week'),
+  );
+  static const VerificationMeta _daysJsonMeta = const VerificationMeta(
+    'daysJson',
+  );
+  @override
+  late final GeneratedColumn<String> daysJson = GeneratedColumn<String>(
+    'days_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _folderIdMeta = const VerificationMeta(
+    'folderId',
+  );
+  @override
+  late final GeneratedColumn<String> folderId = GeneratedColumn<String>(
+    'folder_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES routine_folders (id) ON DELETE SET NULL',
+    ),
+  );
+  static const VerificationMeta _isBuiltInMeta = const VerificationMeta(
+    'isBuiltIn',
+  );
+  @override
+  late final GeneratedColumn<bool> isBuiltIn = GeneratedColumn<bool>(
+    'is_built_in',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_built_in" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _sortOrderMeta = const VerificationMeta(
+    'sortOrder',
+  );
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+    'sort_order',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    description,
+    goal,
+    frequencyLabel,
+    daysJson,
+    folderId,
+    isBuiltIn,
+    sortOrder,
+    createdAtMs,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'workout_splits';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<WorkoutSplit> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('goal')) {
+      context.handle(
+        _goalMeta,
+        goal.isAcceptableOrUnknown(data['goal']!, _goalMeta),
+      );
+    }
+    if (data.containsKey('frequency_label')) {
+      context.handle(
+        _frequencyLabelMeta,
+        frequencyLabel.isAcceptableOrUnknown(
+          data['frequency_label']!,
+          _frequencyLabelMeta,
+        ),
+      );
+    }
+    if (data.containsKey('days_json')) {
+      context.handle(
+        _daysJsonMeta,
+        daysJson.isAcceptableOrUnknown(data['days_json']!, _daysJsonMeta),
+      );
+    }
+    if (data.containsKey('folder_id')) {
+      context.handle(
+        _folderIdMeta,
+        folderId.isAcceptableOrUnknown(data['folder_id']!, _folderIdMeta),
+      );
+    }
+    if (data.containsKey('is_built_in')) {
+      context.handle(
+        _isBuiltInMeta,
+        isBuiltIn.isAcceptableOrUnknown(data['is_built_in']!, _isBuiltInMeta),
+      );
+    }
+    if (data.containsKey('sort_order')) {
+      context.handle(
+        _sortOrderMeta,
+        sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMsMeta);
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  WorkoutSplit map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return WorkoutSplit(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      goal: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}goal'],
+      )!,
+      frequencyLabel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}frequency_label'],
+      )!,
+      daysJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}days_json'],
+      )!,
+      folderId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}folder_id'],
+      ),
+      isBuiltIn: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_built_in'],
+      )!,
+      sortOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_order'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $WorkoutSplitsTable createAlias(String alias) {
+    return $WorkoutSplitsTable(attachedDatabase, alias);
+  }
+}
+
+class WorkoutSplit extends DataClass implements Insertable<WorkoutSplit> {
+  final String id;
+  final String name;
+  final String description;
+  final String goal;
+  final String frequencyLabel;
+  final String daysJson;
+  final String? folderId;
+  final bool isBuiltIn;
+  final int sortOrder;
+  final int createdAtMs;
+  final int updatedAtMs;
+  const WorkoutSplit({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.goal,
+    required this.frequencyLabel,
+    required this.daysJson,
+    this.folderId,
+    required this.isBuiltIn,
+    required this.sortOrder,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['description'] = Variable<String>(description);
+    map['goal'] = Variable<String>(goal);
+    map['frequency_label'] = Variable<String>(frequencyLabel);
+    map['days_json'] = Variable<String>(daysJson);
+    if (!nullToAbsent || folderId != null) {
+      map['folder_id'] = Variable<String>(folderId);
+    }
+    map['is_built_in'] = Variable<bool>(isBuiltIn);
+    map['sort_order'] = Variable<int>(sortOrder);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  WorkoutSplitsCompanion toCompanion(bool nullToAbsent) {
+    return WorkoutSplitsCompanion(
+      id: Value(id),
+      name: Value(name),
+      description: Value(description),
+      goal: Value(goal),
+      frequencyLabel: Value(frequencyLabel),
+      daysJson: Value(daysJson),
+      folderId: folderId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(folderId),
+      isBuiltIn: Value(isBuiltIn),
+      sortOrder: Value(sortOrder),
+      createdAtMs: Value(createdAtMs),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory WorkoutSplit.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return WorkoutSplit(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      description: serializer.fromJson<String>(json['description']),
+      goal: serializer.fromJson<String>(json['goal']),
+      frequencyLabel: serializer.fromJson<String>(json['frequencyLabel']),
+      daysJson: serializer.fromJson<String>(json['daysJson']),
+      folderId: serializer.fromJson<String?>(json['folderId']),
+      isBuiltIn: serializer.fromJson<bool>(json['isBuiltIn']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'description': serializer.toJson<String>(description),
+      'goal': serializer.toJson<String>(goal),
+      'frequencyLabel': serializer.toJson<String>(frequencyLabel),
+      'daysJson': serializer.toJson<String>(daysJson),
+      'folderId': serializer.toJson<String?>(folderId),
+      'isBuiltIn': serializer.toJson<bool>(isBuiltIn),
+      'sortOrder': serializer.toJson<int>(sortOrder),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  WorkoutSplit copyWith({
+    String? id,
+    String? name,
+    String? description,
+    String? goal,
+    String? frequencyLabel,
+    String? daysJson,
+    Value<String?> folderId = const Value.absent(),
+    bool? isBuiltIn,
+    int? sortOrder,
+    int? createdAtMs,
+    int? updatedAtMs,
+  }) => WorkoutSplit(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    goal: goal ?? this.goal,
+    frequencyLabel: frequencyLabel ?? this.frequencyLabel,
+    daysJson: daysJson ?? this.daysJson,
+    folderId: folderId.present ? folderId.value : this.folderId,
+    isBuiltIn: isBuiltIn ?? this.isBuiltIn,
+    sortOrder: sortOrder ?? this.sortOrder,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  WorkoutSplit copyWithCompanion(WorkoutSplitsCompanion data) {
+    return WorkoutSplit(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      goal: data.goal.present ? data.goal.value : this.goal,
+      frequencyLabel: data.frequencyLabel.present
+          ? data.frequencyLabel.value
+          : this.frequencyLabel,
+      daysJson: data.daysJson.present ? data.daysJson.value : this.daysJson,
+      folderId: data.folderId.present ? data.folderId.value : this.folderId,
+      isBuiltIn: data.isBuiltIn.present ? data.isBuiltIn.value : this.isBuiltIn,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WorkoutSplit(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('description: $description, ')
+          ..write('goal: $goal, ')
+          ..write('frequencyLabel: $frequencyLabel, ')
+          ..write('daysJson: $daysJson, ')
+          ..write('folderId: $folderId, ')
+          ..write('isBuiltIn: $isBuiltIn, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    description,
+    goal,
+    frequencyLabel,
+    daysJson,
+    folderId,
+    isBuiltIn,
+    sortOrder,
+    createdAtMs,
+    updatedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is WorkoutSplit &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.description == this.description &&
+          other.goal == this.goal &&
+          other.frequencyLabel == this.frequencyLabel &&
+          other.daysJson == this.daysJson &&
+          other.folderId == this.folderId &&
+          other.isBuiltIn == this.isBuiltIn &&
+          other.sortOrder == this.sortOrder &&
+          other.createdAtMs == this.createdAtMs &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class WorkoutSplitsCompanion extends UpdateCompanion<WorkoutSplit> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String> description;
+  final Value<String> goal;
+  final Value<String> frequencyLabel;
+  final Value<String> daysJson;
+  final Value<String?> folderId;
+  final Value<bool> isBuiltIn;
+  final Value<int> sortOrder;
+  final Value<int> createdAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const WorkoutSplitsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.description = const Value.absent(),
+    this.goal = const Value.absent(),
+    this.frequencyLabel = const Value.absent(),
+    this.daysJson = const Value.absent(),
+    this.folderId = const Value.absent(),
+    this.isBuiltIn = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  WorkoutSplitsCompanion.insert({
+    required String id,
+    required String name,
+    this.description = const Value.absent(),
+    this.goal = const Value.absent(),
+    this.frequencyLabel = const Value.absent(),
+    this.daysJson = const Value.absent(),
+    this.folderId = const Value.absent(),
+    this.isBuiltIn = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    required int createdAtMs,
+    required int updatedAtMs,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       createdAtMs = Value(createdAtMs),
+       updatedAtMs = Value(updatedAtMs);
+  static Insertable<WorkoutSplit> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? description,
+    Expression<String>? goal,
+    Expression<String>? frequencyLabel,
+    Expression<String>? daysJson,
+    Expression<String>? folderId,
+    Expression<bool>? isBuiltIn,
+    Expression<int>? sortOrder,
+    Expression<int>? createdAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (description != null) 'description': description,
+      if (goal != null) 'goal': goal,
+      if (frequencyLabel != null) 'frequency_label': frequencyLabel,
+      if (daysJson != null) 'days_json': daysJson,
+      if (folderId != null) 'folder_id': folderId,
+      if (isBuiltIn != null) 'is_built_in': isBuiltIn,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  WorkoutSplitsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String>? description,
+    Value<String>? goal,
+    Value<String>? frequencyLabel,
+    Value<String>? daysJson,
+    Value<String?>? folderId,
+    Value<bool>? isBuiltIn,
+    Value<int>? sortOrder,
+    Value<int>? createdAtMs,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return WorkoutSplitsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      goal: goal ?? this.goal,
+      frequencyLabel: frequencyLabel ?? this.frequencyLabel,
+      daysJson: daysJson ?? this.daysJson,
+      folderId: folderId ?? this.folderId,
+      isBuiltIn: isBuiltIn ?? this.isBuiltIn,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (goal.present) {
+      map['goal'] = Variable<String>(goal.value);
+    }
+    if (frequencyLabel.present) {
+      map['frequency_label'] = Variable<String>(frequencyLabel.value);
+    }
+    if (daysJson.present) {
+      map['days_json'] = Variable<String>(daysJson.value);
+    }
+    if (folderId.present) {
+      map['folder_id'] = Variable<String>(folderId.value);
+    }
+    if (isBuiltIn.present) {
+      map['is_built_in'] = Variable<bool>(isBuiltIn.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WorkoutSplitsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('description: $description, ')
+          ..write('goal: $goal, ')
+          ..write('frequencyLabel: $frequencyLabel, ')
+          ..write('daysJson: $daysJson, ')
+          ..write('folderId: $folderId, ')
+          ..write('isBuiltIn: $isBuiltIn, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $NutritionTargetsTable extends NutritionTargets
+    with TableInfo<$NutritionTargetsTable, NutritionTarget> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $NutritionTargetsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _caloriesKcalMeta = const VerificationMeta(
+    'caloriesKcal',
+  );
+  @override
+  late final GeneratedColumn<int> caloriesKcal = GeneratedColumn<int>(
+    'calories_kcal',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(2200),
+  );
+  static const VerificationMeta _proteinGramsMeta = const VerificationMeta(
+    'proteinGrams',
+  );
+  @override
+  late final GeneratedColumn<double> proteinGrams = GeneratedColumn<double>(
+    'protein_grams',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(140.0),
+  );
+  static const VerificationMeta _carbsGramsMeta = const VerificationMeta(
+    'carbsGrams',
+  );
+  @override
+  late final GeneratedColumn<double> carbsGrams = GeneratedColumn<double>(
+    'carbs_grams',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(240.0),
+  );
+  static const VerificationMeta _fatGramsMeta = const VerificationMeta(
+    'fatGrams',
+  );
+  @override
+  late final GeneratedColumn<double> fatGrams = GeneratedColumn<double>(
+    'fat_grams',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(70.0),
+  );
+  static const VerificationMeta _fiberGramsMeta = const VerificationMeta(
+    'fiberGrams',
+  );
+  @override
+  late final GeneratedColumn<double> fiberGrams = GeneratedColumn<double>(
+    'fiber_grams',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(30.0),
+  );
+  static const VerificationMeta _nutritionApiBaseUrlMeta =
+      const VerificationMeta('nutritionApiBaseUrl');
+  @override
+  late final GeneratedColumn<String> nutritionApiBaseUrl =
+      GeneratedColumn<String>(
+        'nutrition_api_base_url',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    caloriesKcal,
+    proteinGrams,
+    carbsGrams,
+    fatGrams,
+    fiberGrams,
+    nutritionApiBaseUrl,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'nutrition_targets';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<NutritionTarget> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('calories_kcal')) {
+      context.handle(
+        _caloriesKcalMeta,
+        caloriesKcal.isAcceptableOrUnknown(
+          data['calories_kcal']!,
+          _caloriesKcalMeta,
+        ),
+      );
+    }
+    if (data.containsKey('protein_grams')) {
+      context.handle(
+        _proteinGramsMeta,
+        proteinGrams.isAcceptableOrUnknown(
+          data['protein_grams']!,
+          _proteinGramsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('carbs_grams')) {
+      context.handle(
+        _carbsGramsMeta,
+        carbsGrams.isAcceptableOrUnknown(data['carbs_grams']!, _carbsGramsMeta),
+      );
+    }
+    if (data.containsKey('fat_grams')) {
+      context.handle(
+        _fatGramsMeta,
+        fatGrams.isAcceptableOrUnknown(data['fat_grams']!, _fatGramsMeta),
+      );
+    }
+    if (data.containsKey('fiber_grams')) {
+      context.handle(
+        _fiberGramsMeta,
+        fiberGrams.isAcceptableOrUnknown(data['fiber_grams']!, _fiberGramsMeta),
+      );
+    }
+    if (data.containsKey('nutrition_api_base_url')) {
+      context.handle(
+        _nutritionApiBaseUrlMeta,
+        nutritionApiBaseUrl.isAcceptableOrUnknown(
+          data['nutrition_api_base_url']!,
+          _nutritionApiBaseUrlMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  NutritionTarget map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return NutritionTarget(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      caloriesKcal: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}calories_kcal'],
+      )!,
+      proteinGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}protein_grams'],
+      )!,
+      carbsGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}carbs_grams'],
+      )!,
+      fatGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}fat_grams'],
+      )!,
+      fiberGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}fiber_grams'],
+      )!,
+      nutritionApiBaseUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}nutrition_api_base_url'],
+      ),
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $NutritionTargetsTable createAlias(String alias) {
+    return $NutritionTargetsTable(attachedDatabase, alias);
+  }
+}
+
+class NutritionTarget extends DataClass implements Insertable<NutritionTarget> {
+  final String id;
+  final int caloriesKcal;
+  final double proteinGrams;
+  final double carbsGrams;
+  final double fatGrams;
+  final double fiberGrams;
+  final String? nutritionApiBaseUrl;
+  final int updatedAtMs;
+  const NutritionTarget({
+    required this.id,
+    required this.caloriesKcal,
+    required this.proteinGrams,
+    required this.carbsGrams,
+    required this.fatGrams,
+    required this.fiberGrams,
+    this.nutritionApiBaseUrl,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['calories_kcal'] = Variable<int>(caloriesKcal);
+    map['protein_grams'] = Variable<double>(proteinGrams);
+    map['carbs_grams'] = Variable<double>(carbsGrams);
+    map['fat_grams'] = Variable<double>(fatGrams);
+    map['fiber_grams'] = Variable<double>(fiberGrams);
+    if (!nullToAbsent || nutritionApiBaseUrl != null) {
+      map['nutrition_api_base_url'] = Variable<String>(nutritionApiBaseUrl);
+    }
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  NutritionTargetsCompanion toCompanion(bool nullToAbsent) {
+    return NutritionTargetsCompanion(
+      id: Value(id),
+      caloriesKcal: Value(caloriesKcal),
+      proteinGrams: Value(proteinGrams),
+      carbsGrams: Value(carbsGrams),
+      fatGrams: Value(fatGrams),
+      fiberGrams: Value(fiberGrams),
+      nutritionApiBaseUrl: nutritionApiBaseUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nutritionApiBaseUrl),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory NutritionTarget.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return NutritionTarget(
+      id: serializer.fromJson<String>(json['id']),
+      caloriesKcal: serializer.fromJson<int>(json['caloriesKcal']),
+      proteinGrams: serializer.fromJson<double>(json['proteinGrams']),
+      carbsGrams: serializer.fromJson<double>(json['carbsGrams']),
+      fatGrams: serializer.fromJson<double>(json['fatGrams']),
+      fiberGrams: serializer.fromJson<double>(json['fiberGrams']),
+      nutritionApiBaseUrl: serializer.fromJson<String?>(
+        json['nutritionApiBaseUrl'],
+      ),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'caloriesKcal': serializer.toJson<int>(caloriesKcal),
+      'proteinGrams': serializer.toJson<double>(proteinGrams),
+      'carbsGrams': serializer.toJson<double>(carbsGrams),
+      'fatGrams': serializer.toJson<double>(fatGrams),
+      'fiberGrams': serializer.toJson<double>(fiberGrams),
+      'nutritionApiBaseUrl': serializer.toJson<String?>(nutritionApiBaseUrl),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  NutritionTarget copyWith({
+    String? id,
+    int? caloriesKcal,
+    double? proteinGrams,
+    double? carbsGrams,
+    double? fatGrams,
+    double? fiberGrams,
+    Value<String?> nutritionApiBaseUrl = const Value.absent(),
+    int? updatedAtMs,
+  }) => NutritionTarget(
+    id: id ?? this.id,
+    caloriesKcal: caloriesKcal ?? this.caloriesKcal,
+    proteinGrams: proteinGrams ?? this.proteinGrams,
+    carbsGrams: carbsGrams ?? this.carbsGrams,
+    fatGrams: fatGrams ?? this.fatGrams,
+    fiberGrams: fiberGrams ?? this.fiberGrams,
+    nutritionApiBaseUrl: nutritionApiBaseUrl.present
+        ? nutritionApiBaseUrl.value
+        : this.nutritionApiBaseUrl,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  NutritionTarget copyWithCompanion(NutritionTargetsCompanion data) {
+    return NutritionTarget(
+      id: data.id.present ? data.id.value : this.id,
+      caloriesKcal: data.caloriesKcal.present
+          ? data.caloriesKcal.value
+          : this.caloriesKcal,
+      proteinGrams: data.proteinGrams.present
+          ? data.proteinGrams.value
+          : this.proteinGrams,
+      carbsGrams: data.carbsGrams.present
+          ? data.carbsGrams.value
+          : this.carbsGrams,
+      fatGrams: data.fatGrams.present ? data.fatGrams.value : this.fatGrams,
+      fiberGrams: data.fiberGrams.present
+          ? data.fiberGrams.value
+          : this.fiberGrams,
+      nutritionApiBaseUrl: data.nutritionApiBaseUrl.present
+          ? data.nutritionApiBaseUrl.value
+          : this.nutritionApiBaseUrl,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NutritionTarget(')
+          ..write('id: $id, ')
+          ..write('caloriesKcal: $caloriesKcal, ')
+          ..write('proteinGrams: $proteinGrams, ')
+          ..write('carbsGrams: $carbsGrams, ')
+          ..write('fatGrams: $fatGrams, ')
+          ..write('fiberGrams: $fiberGrams, ')
+          ..write('nutritionApiBaseUrl: $nutritionApiBaseUrl, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    caloriesKcal,
+    proteinGrams,
+    carbsGrams,
+    fatGrams,
+    fiberGrams,
+    nutritionApiBaseUrl,
+    updatedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is NutritionTarget &&
+          other.id == this.id &&
+          other.caloriesKcal == this.caloriesKcal &&
+          other.proteinGrams == this.proteinGrams &&
+          other.carbsGrams == this.carbsGrams &&
+          other.fatGrams == this.fatGrams &&
+          other.fiberGrams == this.fiberGrams &&
+          other.nutritionApiBaseUrl == this.nutritionApiBaseUrl &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class NutritionTargetsCompanion extends UpdateCompanion<NutritionTarget> {
+  final Value<String> id;
+  final Value<int> caloriesKcal;
+  final Value<double> proteinGrams;
+  final Value<double> carbsGrams;
+  final Value<double> fatGrams;
+  final Value<double> fiberGrams;
+  final Value<String?> nutritionApiBaseUrl;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const NutritionTargetsCompanion({
+    this.id = const Value.absent(),
+    this.caloriesKcal = const Value.absent(),
+    this.proteinGrams = const Value.absent(),
+    this.carbsGrams = const Value.absent(),
+    this.fatGrams = const Value.absent(),
+    this.fiberGrams = const Value.absent(),
+    this.nutritionApiBaseUrl = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  NutritionTargetsCompanion.insert({
+    required String id,
+    this.caloriesKcal = const Value.absent(),
+    this.proteinGrams = const Value.absent(),
+    this.carbsGrams = const Value.absent(),
+    this.fatGrams = const Value.absent(),
+    this.fiberGrams = const Value.absent(),
+    this.nutritionApiBaseUrl = const Value.absent(),
+    required int updatedAtMs,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       updatedAtMs = Value(updatedAtMs);
+  static Insertable<NutritionTarget> custom({
+    Expression<String>? id,
+    Expression<int>? caloriesKcal,
+    Expression<double>? proteinGrams,
+    Expression<double>? carbsGrams,
+    Expression<double>? fatGrams,
+    Expression<double>? fiberGrams,
+    Expression<String>? nutritionApiBaseUrl,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (caloriesKcal != null) 'calories_kcal': caloriesKcal,
+      if (proteinGrams != null) 'protein_grams': proteinGrams,
+      if (carbsGrams != null) 'carbs_grams': carbsGrams,
+      if (fatGrams != null) 'fat_grams': fatGrams,
+      if (fiberGrams != null) 'fiber_grams': fiberGrams,
+      if (nutritionApiBaseUrl != null)
+        'nutrition_api_base_url': nutritionApiBaseUrl,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  NutritionTargetsCompanion copyWith({
+    Value<String>? id,
+    Value<int>? caloriesKcal,
+    Value<double>? proteinGrams,
+    Value<double>? carbsGrams,
+    Value<double>? fatGrams,
+    Value<double>? fiberGrams,
+    Value<String?>? nutritionApiBaseUrl,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return NutritionTargetsCompanion(
+      id: id ?? this.id,
+      caloriesKcal: caloriesKcal ?? this.caloriesKcal,
+      proteinGrams: proteinGrams ?? this.proteinGrams,
+      carbsGrams: carbsGrams ?? this.carbsGrams,
+      fatGrams: fatGrams ?? this.fatGrams,
+      fiberGrams: fiberGrams ?? this.fiberGrams,
+      nutritionApiBaseUrl: nutritionApiBaseUrl ?? this.nutritionApiBaseUrl,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (caloriesKcal.present) {
+      map['calories_kcal'] = Variable<int>(caloriesKcal.value);
+    }
+    if (proteinGrams.present) {
+      map['protein_grams'] = Variable<double>(proteinGrams.value);
+    }
+    if (carbsGrams.present) {
+      map['carbs_grams'] = Variable<double>(carbsGrams.value);
+    }
+    if (fatGrams.present) {
+      map['fat_grams'] = Variable<double>(fatGrams.value);
+    }
+    if (fiberGrams.present) {
+      map['fiber_grams'] = Variable<double>(fiberGrams.value);
+    }
+    if (nutritionApiBaseUrl.present) {
+      map['nutrition_api_base_url'] = Variable<String>(
+        nutritionApiBaseUrl.value,
+      );
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NutritionTargetsCompanion(')
+          ..write('id: $id, ')
+          ..write('caloriesKcal: $caloriesKcal, ')
+          ..write('proteinGrams: $proteinGrams, ')
+          ..write('carbsGrams: $carbsGrams, ')
+          ..write('fatGrams: $fatGrams, ')
+          ..write('fiberGrams: $fiberGrams, ')
+          ..write('nutritionApiBaseUrl: $nutritionApiBaseUrl, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $CustomFoodsTable extends CustomFoods
+    with TableInfo<$CustomFoodsTable, CustomFood> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CustomFoodsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('Custom'),
+  );
+  static const VerificationMeta _defaultUnitMeta = const VerificationMeta(
+    'defaultUnit',
+  );
+  @override
+  late final GeneratedColumn<String> defaultUnit = GeneratedColumn<String>(
+    'default_unit',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('serving'),
+  );
+  static const VerificationMeta _gramsPerUnitJsonMeta = const VerificationMeta(
+    'gramsPerUnitJson',
+  );
+  @override
+  late final GeneratedColumn<String> gramsPerUnitJson = GeneratedColumn<String>(
+    'grams_per_unit_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _caloriesPer100Meta = const VerificationMeta(
+    'caloriesPer100',
+  );
+  @override
+  late final GeneratedColumn<double> caloriesPer100 = GeneratedColumn<double>(
+    'calories_per100',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _proteinPer100Meta = const VerificationMeta(
+    'proteinPer100',
+  );
+  @override
+  late final GeneratedColumn<double> proteinPer100 = GeneratedColumn<double>(
+    'protein_per100',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _carbsPer100Meta = const VerificationMeta(
+    'carbsPer100',
+  );
+  @override
+  late final GeneratedColumn<double> carbsPer100 = GeneratedColumn<double>(
+    'carbs_per100',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fatPer100Meta = const VerificationMeta(
+    'fatPer100',
+  );
+  @override
+  late final GeneratedColumn<double> fatPer100 = GeneratedColumn<double>(
+    'fat_per100',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fiberPer100Meta = const VerificationMeta(
+    'fiberPer100',
+  );
+  @override
+  late final GeneratedColumn<double> fiberPer100 = GeneratedColumn<double>(
+    'fiber_per100',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _isLiquidMeta = const VerificationMeta(
+    'isLiquid',
+  );
+  @override
+  late final GeneratedColumn<bool> isLiquid = GeneratedColumn<bool>(
+    'is_liquid',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_liquid" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    category,
+    defaultUnit,
+    gramsPerUnitJson,
+    caloriesPer100,
+    proteinPer100,
+    carbsPer100,
+    fatPer100,
+    fiberPer100,
+    isLiquid,
+    createdAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'custom_foods';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CustomFood> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    }
+    if (data.containsKey('default_unit')) {
+      context.handle(
+        _defaultUnitMeta,
+        defaultUnit.isAcceptableOrUnknown(
+          data['default_unit']!,
+          _defaultUnitMeta,
+        ),
+      );
+    }
+    if (data.containsKey('grams_per_unit_json')) {
+      context.handle(
+        _gramsPerUnitJsonMeta,
+        gramsPerUnitJson.isAcceptableOrUnknown(
+          data['grams_per_unit_json']!,
+          _gramsPerUnitJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('calories_per100')) {
+      context.handle(
+        _caloriesPer100Meta,
+        caloriesPer100.isAcceptableOrUnknown(
+          data['calories_per100']!,
+          _caloriesPer100Meta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_caloriesPer100Meta);
+    }
+    if (data.containsKey('protein_per100')) {
+      context.handle(
+        _proteinPer100Meta,
+        proteinPer100.isAcceptableOrUnknown(
+          data['protein_per100']!,
+          _proteinPer100Meta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_proteinPer100Meta);
+    }
+    if (data.containsKey('carbs_per100')) {
+      context.handle(
+        _carbsPer100Meta,
+        carbsPer100.isAcceptableOrUnknown(
+          data['carbs_per100']!,
+          _carbsPer100Meta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_carbsPer100Meta);
+    }
+    if (data.containsKey('fat_per100')) {
+      context.handle(
+        _fatPer100Meta,
+        fatPer100.isAcceptableOrUnknown(data['fat_per100']!, _fatPer100Meta),
+      );
+    } else if (isInserting) {
+      context.missing(_fatPer100Meta);
+    }
+    if (data.containsKey('fiber_per100')) {
+      context.handle(
+        _fiberPer100Meta,
+        fiberPer100.isAcceptableOrUnknown(
+          data['fiber_per100']!,
+          _fiberPer100Meta,
+        ),
+      );
+    }
+    if (data.containsKey('is_liquid')) {
+      context.handle(
+        _isLiquidMeta,
+        isLiquid.isAcceptableOrUnknown(data['is_liquid']!, _isLiquidMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CustomFood map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CustomFood(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      defaultUnit: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}default_unit'],
+      )!,
+      gramsPerUnitJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}grams_per_unit_json'],
+      )!,
+      caloriesPer100: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}calories_per100'],
+      )!,
+      proteinPer100: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}protein_per100'],
+      )!,
+      carbsPer100: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}carbs_per100'],
+      )!,
+      fatPer100: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}fat_per100'],
+      )!,
+      fiberPer100: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}fiber_per100'],
+      ),
+      isLiquid: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_liquid'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $CustomFoodsTable createAlias(String alias) {
+    return $CustomFoodsTable(attachedDatabase, alias);
+  }
+}
+
+class CustomFood extends DataClass implements Insertable<CustomFood> {
+  final String id;
+  final String name;
+  final String category;
+  final String defaultUnit;
+  final String gramsPerUnitJson;
+  final double caloriesPer100;
+  final double proteinPer100;
+  final double carbsPer100;
+  final double fatPer100;
+  final double? fiberPer100;
+  final bool isLiquid;
+  final int createdAtMs;
+  const CustomFood({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.defaultUnit,
+    required this.gramsPerUnitJson,
+    required this.caloriesPer100,
+    required this.proteinPer100,
+    required this.carbsPer100,
+    required this.fatPer100,
+    this.fiberPer100,
+    required this.isLiquid,
+    required this.createdAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['category'] = Variable<String>(category);
+    map['default_unit'] = Variable<String>(defaultUnit);
+    map['grams_per_unit_json'] = Variable<String>(gramsPerUnitJson);
+    map['calories_per100'] = Variable<double>(caloriesPer100);
+    map['protein_per100'] = Variable<double>(proteinPer100);
+    map['carbs_per100'] = Variable<double>(carbsPer100);
+    map['fat_per100'] = Variable<double>(fatPer100);
+    if (!nullToAbsent || fiberPer100 != null) {
+      map['fiber_per100'] = Variable<double>(fiberPer100);
+    }
+    map['is_liquid'] = Variable<bool>(isLiquid);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    return map;
+  }
+
+  CustomFoodsCompanion toCompanion(bool nullToAbsent) {
+    return CustomFoodsCompanion(
+      id: Value(id),
+      name: Value(name),
+      category: Value(category),
+      defaultUnit: Value(defaultUnit),
+      gramsPerUnitJson: Value(gramsPerUnitJson),
+      caloriesPer100: Value(caloriesPer100),
+      proteinPer100: Value(proteinPer100),
+      carbsPer100: Value(carbsPer100),
+      fatPer100: Value(fatPer100),
+      fiberPer100: fiberPer100 == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fiberPer100),
+      isLiquid: Value(isLiquid),
+      createdAtMs: Value(createdAtMs),
+    );
+  }
+
+  factory CustomFood.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CustomFood(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      category: serializer.fromJson<String>(json['category']),
+      defaultUnit: serializer.fromJson<String>(json['defaultUnit']),
+      gramsPerUnitJson: serializer.fromJson<String>(json['gramsPerUnitJson']),
+      caloriesPer100: serializer.fromJson<double>(json['caloriesPer100']),
+      proteinPer100: serializer.fromJson<double>(json['proteinPer100']),
+      carbsPer100: serializer.fromJson<double>(json['carbsPer100']),
+      fatPer100: serializer.fromJson<double>(json['fatPer100']),
+      fiberPer100: serializer.fromJson<double?>(json['fiberPer100']),
+      isLiquid: serializer.fromJson<bool>(json['isLiquid']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'category': serializer.toJson<String>(category),
+      'defaultUnit': serializer.toJson<String>(defaultUnit),
+      'gramsPerUnitJson': serializer.toJson<String>(gramsPerUnitJson),
+      'caloriesPer100': serializer.toJson<double>(caloriesPer100),
+      'proteinPer100': serializer.toJson<double>(proteinPer100),
+      'carbsPer100': serializer.toJson<double>(carbsPer100),
+      'fatPer100': serializer.toJson<double>(fatPer100),
+      'fiberPer100': serializer.toJson<double?>(fiberPer100),
+      'isLiquid': serializer.toJson<bool>(isLiquid),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+    };
+  }
+
+  CustomFood copyWith({
+    String? id,
+    String? name,
+    String? category,
+    String? defaultUnit,
+    String? gramsPerUnitJson,
+    double? caloriesPer100,
+    double? proteinPer100,
+    double? carbsPer100,
+    double? fatPer100,
+    Value<double?> fiberPer100 = const Value.absent(),
+    bool? isLiquid,
+    int? createdAtMs,
+  }) => CustomFood(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    category: category ?? this.category,
+    defaultUnit: defaultUnit ?? this.defaultUnit,
+    gramsPerUnitJson: gramsPerUnitJson ?? this.gramsPerUnitJson,
+    caloriesPer100: caloriesPer100 ?? this.caloriesPer100,
+    proteinPer100: proteinPer100 ?? this.proteinPer100,
+    carbsPer100: carbsPer100 ?? this.carbsPer100,
+    fatPer100: fatPer100 ?? this.fatPer100,
+    fiberPer100: fiberPer100.present ? fiberPer100.value : this.fiberPer100,
+    isLiquid: isLiquid ?? this.isLiquid,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+  );
+  CustomFood copyWithCompanion(CustomFoodsCompanion data) {
+    return CustomFood(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      category: data.category.present ? data.category.value : this.category,
+      defaultUnit: data.defaultUnit.present
+          ? data.defaultUnit.value
+          : this.defaultUnit,
+      gramsPerUnitJson: data.gramsPerUnitJson.present
+          ? data.gramsPerUnitJson.value
+          : this.gramsPerUnitJson,
+      caloriesPer100: data.caloriesPer100.present
+          ? data.caloriesPer100.value
+          : this.caloriesPer100,
+      proteinPer100: data.proteinPer100.present
+          ? data.proteinPer100.value
+          : this.proteinPer100,
+      carbsPer100: data.carbsPer100.present
+          ? data.carbsPer100.value
+          : this.carbsPer100,
+      fatPer100: data.fatPer100.present ? data.fatPer100.value : this.fatPer100,
+      fiberPer100: data.fiberPer100.present
+          ? data.fiberPer100.value
+          : this.fiberPer100,
+      isLiquid: data.isLiquid.present ? data.isLiquid.value : this.isLiquid,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CustomFood(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('category: $category, ')
+          ..write('defaultUnit: $defaultUnit, ')
+          ..write('gramsPerUnitJson: $gramsPerUnitJson, ')
+          ..write('caloriesPer100: $caloriesPer100, ')
+          ..write('proteinPer100: $proteinPer100, ')
+          ..write('carbsPer100: $carbsPer100, ')
+          ..write('fatPer100: $fatPer100, ')
+          ..write('fiberPer100: $fiberPer100, ')
+          ..write('isLiquid: $isLiquid, ')
+          ..write('createdAtMs: $createdAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    category,
+    defaultUnit,
+    gramsPerUnitJson,
+    caloriesPer100,
+    proteinPer100,
+    carbsPer100,
+    fatPer100,
+    fiberPer100,
+    isLiquid,
+    createdAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CustomFood &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.category == this.category &&
+          other.defaultUnit == this.defaultUnit &&
+          other.gramsPerUnitJson == this.gramsPerUnitJson &&
+          other.caloriesPer100 == this.caloriesPer100 &&
+          other.proteinPer100 == this.proteinPer100 &&
+          other.carbsPer100 == this.carbsPer100 &&
+          other.fatPer100 == this.fatPer100 &&
+          other.fiberPer100 == this.fiberPer100 &&
+          other.isLiquid == this.isLiquid &&
+          other.createdAtMs == this.createdAtMs);
+}
+
+class CustomFoodsCompanion extends UpdateCompanion<CustomFood> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String> category;
+  final Value<String> defaultUnit;
+  final Value<String> gramsPerUnitJson;
+  final Value<double> caloriesPer100;
+  final Value<double> proteinPer100;
+  final Value<double> carbsPer100;
+  final Value<double> fatPer100;
+  final Value<double?> fiberPer100;
+  final Value<bool> isLiquid;
+  final Value<int> createdAtMs;
+  final Value<int> rowid;
+  const CustomFoodsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.category = const Value.absent(),
+    this.defaultUnit = const Value.absent(),
+    this.gramsPerUnitJson = const Value.absent(),
+    this.caloriesPer100 = const Value.absent(),
+    this.proteinPer100 = const Value.absent(),
+    this.carbsPer100 = const Value.absent(),
+    this.fatPer100 = const Value.absent(),
+    this.fiberPer100 = const Value.absent(),
+    this.isLiquid = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CustomFoodsCompanion.insert({
+    required String id,
+    required String name,
+    this.category = const Value.absent(),
+    this.defaultUnit = const Value.absent(),
+    this.gramsPerUnitJson = const Value.absent(),
+    required double caloriesPer100,
+    required double proteinPer100,
+    required double carbsPer100,
+    required double fatPer100,
+    this.fiberPer100 = const Value.absent(),
+    this.isLiquid = const Value.absent(),
+    required int createdAtMs,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       caloriesPer100 = Value(caloriesPer100),
+       proteinPer100 = Value(proteinPer100),
+       carbsPer100 = Value(carbsPer100),
+       fatPer100 = Value(fatPer100),
+       createdAtMs = Value(createdAtMs);
+  static Insertable<CustomFood> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? category,
+    Expression<String>? defaultUnit,
+    Expression<String>? gramsPerUnitJson,
+    Expression<double>? caloriesPer100,
+    Expression<double>? proteinPer100,
+    Expression<double>? carbsPer100,
+    Expression<double>? fatPer100,
+    Expression<double>? fiberPer100,
+    Expression<bool>? isLiquid,
+    Expression<int>? createdAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (category != null) 'category': category,
+      if (defaultUnit != null) 'default_unit': defaultUnit,
+      if (gramsPerUnitJson != null) 'grams_per_unit_json': gramsPerUnitJson,
+      if (caloriesPer100 != null) 'calories_per100': caloriesPer100,
+      if (proteinPer100 != null) 'protein_per100': proteinPer100,
+      if (carbsPer100 != null) 'carbs_per100': carbsPer100,
+      if (fatPer100 != null) 'fat_per100': fatPer100,
+      if (fiberPer100 != null) 'fiber_per100': fiberPer100,
+      if (isLiquid != null) 'is_liquid': isLiquid,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CustomFoodsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String>? category,
+    Value<String>? defaultUnit,
+    Value<String>? gramsPerUnitJson,
+    Value<double>? caloriesPer100,
+    Value<double>? proteinPer100,
+    Value<double>? carbsPer100,
+    Value<double>? fatPer100,
+    Value<double?>? fiberPer100,
+    Value<bool>? isLiquid,
+    Value<int>? createdAtMs,
+    Value<int>? rowid,
+  }) {
+    return CustomFoodsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      category: category ?? this.category,
+      defaultUnit: defaultUnit ?? this.defaultUnit,
+      gramsPerUnitJson: gramsPerUnitJson ?? this.gramsPerUnitJson,
+      caloriesPer100: caloriesPer100 ?? this.caloriesPer100,
+      proteinPer100: proteinPer100 ?? this.proteinPer100,
+      carbsPer100: carbsPer100 ?? this.carbsPer100,
+      fatPer100: fatPer100 ?? this.fatPer100,
+      fiberPer100: fiberPer100 ?? this.fiberPer100,
+      isLiquid: isLiquid ?? this.isLiquid,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (defaultUnit.present) {
+      map['default_unit'] = Variable<String>(defaultUnit.value);
+    }
+    if (gramsPerUnitJson.present) {
+      map['grams_per_unit_json'] = Variable<String>(gramsPerUnitJson.value);
+    }
+    if (caloriesPer100.present) {
+      map['calories_per100'] = Variable<double>(caloriesPer100.value);
+    }
+    if (proteinPer100.present) {
+      map['protein_per100'] = Variable<double>(proteinPer100.value);
+    }
+    if (carbsPer100.present) {
+      map['carbs_per100'] = Variable<double>(carbsPer100.value);
+    }
+    if (fatPer100.present) {
+      map['fat_per100'] = Variable<double>(fatPer100.value);
+    }
+    if (fiberPer100.present) {
+      map['fiber_per100'] = Variable<double>(fiberPer100.value);
+    }
+    if (isLiquid.present) {
+      map['is_liquid'] = Variable<bool>(isLiquid.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CustomFoodsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('category: $category, ')
+          ..write('defaultUnit: $defaultUnit, ')
+          ..write('gramsPerUnitJson: $gramsPerUnitJson, ')
+          ..write('caloriesPer100: $caloriesPer100, ')
+          ..write('proteinPer100: $proteinPer100, ')
+          ..write('carbsPer100: $carbsPer100, ')
+          ..write('fatPer100: $fatPer100, ')
+          ..write('fiberPer100: $fiberPer100, ')
+          ..write('isLiquid: $isLiquid, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $FoodEntriesTable extends FoodEntries
+    with TableInfo<$FoodEntriesTable, FoodEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $FoodEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _loggedDateKeyMeta = const VerificationMeta(
+    'loggedDateKey',
+  );
+  @override
+  late final GeneratedColumn<String> loggedDateKey = GeneratedColumn<String>(
+    'logged_date_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _loggedAtMsMeta = const VerificationMeta(
+    'loggedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> loggedAtMs = GeneratedColumn<int>(
+    'logged_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _mealTypeMeta = const VerificationMeta(
+    'mealType',
+  );
+  @override
+  late final GeneratedColumn<String> mealType = GeneratedColumn<String>(
+    'meal_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _foodIdMeta = const VerificationMeta('foodId');
+  @override
+  late final GeneratedColumn<String> foodId = GeneratedColumn<String>(
+    'food_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _foodNameMeta = const VerificationMeta(
+    'foodName',
+  );
+  @override
+  late final GeneratedColumn<String> foodName = GeneratedColumn<String>(
+    'food_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _quantityMeta = const VerificationMeta(
+    'quantity',
+  );
+  @override
+  late final GeneratedColumn<double> quantity = GeneratedColumn<double>(
+    'quantity',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _unitMeta = const VerificationMeta('unit');
+  @override
+  late final GeneratedColumn<String> unit = GeneratedColumn<String>(
+    'unit',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _estimatedGramsMeta = const VerificationMeta(
+    'estimatedGrams',
+  );
+  @override
+  late final GeneratedColumn<double> estimatedGrams = GeneratedColumn<double>(
+    'estimated_grams',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _caloriesKcalMeta = const VerificationMeta(
+    'caloriesKcal',
+  );
+  @override
+  late final GeneratedColumn<double> caloriesKcal = GeneratedColumn<double>(
+    'calories_kcal',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _proteinGramsMeta = const VerificationMeta(
+    'proteinGrams',
+  );
+  @override
+  late final GeneratedColumn<double> proteinGrams = GeneratedColumn<double>(
+    'protein_grams',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _carbsGramsMeta = const VerificationMeta(
+    'carbsGrams',
+  );
+  @override
+  late final GeneratedColumn<double> carbsGrams = GeneratedColumn<double>(
+    'carbs_grams',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fatGramsMeta = const VerificationMeta(
+    'fatGrams',
+  );
+  @override
+  late final GeneratedColumn<double> fatGrams = GeneratedColumn<double>(
+    'fat_grams',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fiberGramsMeta = const VerificationMeta(
+    'fiberGrams',
+  );
+  @override
+  late final GeneratedColumn<double> fiberGrams = GeneratedColumn<double>(
+    'fiber_grams',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('manual_catalog'),
+  );
+  static const VerificationMeta _isEstimatedMeta = const VerificationMeta(
+    'isEstimated',
+  );
+  @override
+  late final GeneratedColumn<bool> isEstimated = GeneratedColumn<bool>(
+    'is_estimated',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_estimated" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _confidenceLevelMeta = const VerificationMeta(
+    'confidenceLevel',
+  );
+  @override
+  late final GeneratedColumn<String> confidenceLevel = GeneratedColumn<String>(
+    'confidence_level',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _uncertaintyNoteMeta = const VerificationMeta(
+    'uncertaintyNote',
+  );
+  @override
+  late final GeneratedColumn<String> uncertaintyNote = GeneratedColumn<String>(
+    'uncertainty_note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _aiRequestKeyMeta = const VerificationMeta(
+    'aiRequestKey',
+  );
+  @override
+  late final GeneratedColumn<String> aiRequestKey = GeneratedColumn<String>(
+    'ai_request_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    loggedDateKey,
+    loggedAtMs,
+    mealType,
+    foodId,
+    foodName,
+    quantity,
+    unit,
+    estimatedGrams,
+    caloriesKcal,
+    proteinGrams,
+    carbsGrams,
+    fatGrams,
+    fiberGrams,
+    source,
+    isEstimated,
+    confidenceLevel,
+    uncertaintyNote,
+    aiRequestKey,
+    notes,
+    createdAtMs,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'food_entries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<FoodEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('logged_date_key')) {
+      context.handle(
+        _loggedDateKeyMeta,
+        loggedDateKey.isAcceptableOrUnknown(
+          data['logged_date_key']!,
+          _loggedDateKeyMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_loggedDateKeyMeta);
+    }
+    if (data.containsKey('logged_at_ms')) {
+      context.handle(
+        _loggedAtMsMeta,
+        loggedAtMs.isAcceptableOrUnknown(
+          data['logged_at_ms']!,
+          _loggedAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_loggedAtMsMeta);
+    }
+    if (data.containsKey('meal_type')) {
+      context.handle(
+        _mealTypeMeta,
+        mealType.isAcceptableOrUnknown(data['meal_type']!, _mealTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_mealTypeMeta);
+    }
+    if (data.containsKey('food_id')) {
+      context.handle(
+        _foodIdMeta,
+        foodId.isAcceptableOrUnknown(data['food_id']!, _foodIdMeta),
+      );
+    }
+    if (data.containsKey('food_name')) {
+      context.handle(
+        _foodNameMeta,
+        foodName.isAcceptableOrUnknown(data['food_name']!, _foodNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_foodNameMeta);
+    }
+    if (data.containsKey('quantity')) {
+      context.handle(
+        _quantityMeta,
+        quantity.isAcceptableOrUnknown(data['quantity']!, _quantityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_quantityMeta);
+    }
+    if (data.containsKey('unit')) {
+      context.handle(
+        _unitMeta,
+        unit.isAcceptableOrUnknown(data['unit']!, _unitMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_unitMeta);
+    }
+    if (data.containsKey('estimated_grams')) {
+      context.handle(
+        _estimatedGramsMeta,
+        estimatedGrams.isAcceptableOrUnknown(
+          data['estimated_grams']!,
+          _estimatedGramsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('calories_kcal')) {
+      context.handle(
+        _caloriesKcalMeta,
+        caloriesKcal.isAcceptableOrUnknown(
+          data['calories_kcal']!,
+          _caloriesKcalMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_caloriesKcalMeta);
+    }
+    if (data.containsKey('protein_grams')) {
+      context.handle(
+        _proteinGramsMeta,
+        proteinGrams.isAcceptableOrUnknown(
+          data['protein_grams']!,
+          _proteinGramsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_proteinGramsMeta);
+    }
+    if (data.containsKey('carbs_grams')) {
+      context.handle(
+        _carbsGramsMeta,
+        carbsGrams.isAcceptableOrUnknown(data['carbs_grams']!, _carbsGramsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_carbsGramsMeta);
+    }
+    if (data.containsKey('fat_grams')) {
+      context.handle(
+        _fatGramsMeta,
+        fatGrams.isAcceptableOrUnknown(data['fat_grams']!, _fatGramsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fatGramsMeta);
+    }
+    if (data.containsKey('fiber_grams')) {
+      context.handle(
+        _fiberGramsMeta,
+        fiberGrams.isAcceptableOrUnknown(data['fiber_grams']!, _fiberGramsMeta),
+      );
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    }
+    if (data.containsKey('is_estimated')) {
+      context.handle(
+        _isEstimatedMeta,
+        isEstimated.isAcceptableOrUnknown(
+          data['is_estimated']!,
+          _isEstimatedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('confidence_level')) {
+      context.handle(
+        _confidenceLevelMeta,
+        confidenceLevel.isAcceptableOrUnknown(
+          data['confidence_level']!,
+          _confidenceLevelMeta,
+        ),
+      );
+    }
+    if (data.containsKey('uncertainty_note')) {
+      context.handle(
+        _uncertaintyNoteMeta,
+        uncertaintyNote.isAcceptableOrUnknown(
+          data['uncertainty_note']!,
+          _uncertaintyNoteMeta,
+        ),
+      );
+    }
+    if (data.containsKey('ai_request_key')) {
+      context.handle(
+        _aiRequestKeyMeta,
+        aiRequestKey.isAcceptableOrUnknown(
+          data['ai_request_key']!,
+          _aiRequestKeyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMsMeta);
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  FoodEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return FoodEntry(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      loggedDateKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}logged_date_key'],
+      )!,
+      loggedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}logged_at_ms'],
+      )!,
+      mealType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}meal_type'],
+      )!,
+      foodId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}food_id'],
+      ),
+      foodName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}food_name'],
+      )!,
+      quantity: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}quantity'],
+      )!,
+      unit: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}unit'],
+      )!,
+      estimatedGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}estimated_grams'],
+      ),
+      caloriesKcal: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}calories_kcal'],
+      )!,
+      proteinGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}protein_grams'],
+      )!,
+      carbsGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}carbs_grams'],
+      )!,
+      fatGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}fat_grams'],
+      )!,
+      fiberGrams: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}fiber_grams'],
+      ),
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      isEstimated: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_estimated'],
+      )!,
+      confidenceLevel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}confidence_level'],
+      ),
+      uncertaintyNote: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uncertainty_note'],
+      ),
+      aiRequestKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ai_request_key'],
+      ),
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $FoodEntriesTable createAlias(String alias) {
+    return $FoodEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class FoodEntry extends DataClass implements Insertable<FoodEntry> {
+  final String id;
+  final String loggedDateKey;
+  final int loggedAtMs;
+  final String mealType;
+  final String? foodId;
+  final String foodName;
+  final double quantity;
+  final String unit;
+  final double? estimatedGrams;
+  final double caloriesKcal;
+  final double proteinGrams;
+  final double carbsGrams;
+  final double fatGrams;
+  final double? fiberGrams;
+  final String source;
+  final bool isEstimated;
+  final String? confidenceLevel;
+  final String? uncertaintyNote;
+  final String? aiRequestKey;
+  final String notes;
+  final int createdAtMs;
+  final int updatedAtMs;
+  const FoodEntry({
+    required this.id,
+    required this.loggedDateKey,
+    required this.loggedAtMs,
+    required this.mealType,
+    this.foodId,
+    required this.foodName,
+    required this.quantity,
+    required this.unit,
+    this.estimatedGrams,
+    required this.caloriesKcal,
+    required this.proteinGrams,
+    required this.carbsGrams,
+    required this.fatGrams,
+    this.fiberGrams,
+    required this.source,
+    required this.isEstimated,
+    this.confidenceLevel,
+    this.uncertaintyNote,
+    this.aiRequestKey,
+    required this.notes,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['logged_date_key'] = Variable<String>(loggedDateKey);
+    map['logged_at_ms'] = Variable<int>(loggedAtMs);
+    map['meal_type'] = Variable<String>(mealType);
+    if (!nullToAbsent || foodId != null) {
+      map['food_id'] = Variable<String>(foodId);
+    }
+    map['food_name'] = Variable<String>(foodName);
+    map['quantity'] = Variable<double>(quantity);
+    map['unit'] = Variable<String>(unit);
+    if (!nullToAbsent || estimatedGrams != null) {
+      map['estimated_grams'] = Variable<double>(estimatedGrams);
+    }
+    map['calories_kcal'] = Variable<double>(caloriesKcal);
+    map['protein_grams'] = Variable<double>(proteinGrams);
+    map['carbs_grams'] = Variable<double>(carbsGrams);
+    map['fat_grams'] = Variable<double>(fatGrams);
+    if (!nullToAbsent || fiberGrams != null) {
+      map['fiber_grams'] = Variable<double>(fiberGrams);
+    }
+    map['source'] = Variable<String>(source);
+    map['is_estimated'] = Variable<bool>(isEstimated);
+    if (!nullToAbsent || confidenceLevel != null) {
+      map['confidence_level'] = Variable<String>(confidenceLevel);
+    }
+    if (!nullToAbsent || uncertaintyNote != null) {
+      map['uncertainty_note'] = Variable<String>(uncertaintyNote);
+    }
+    if (!nullToAbsent || aiRequestKey != null) {
+      map['ai_request_key'] = Variable<String>(aiRequestKey);
+    }
+    map['notes'] = Variable<String>(notes);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  FoodEntriesCompanion toCompanion(bool nullToAbsent) {
+    return FoodEntriesCompanion(
+      id: Value(id),
+      loggedDateKey: Value(loggedDateKey),
+      loggedAtMs: Value(loggedAtMs),
+      mealType: Value(mealType),
+      foodId: foodId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(foodId),
+      foodName: Value(foodName),
+      quantity: Value(quantity),
+      unit: Value(unit),
+      estimatedGrams: estimatedGrams == null && nullToAbsent
+          ? const Value.absent()
+          : Value(estimatedGrams),
+      caloriesKcal: Value(caloriesKcal),
+      proteinGrams: Value(proteinGrams),
+      carbsGrams: Value(carbsGrams),
+      fatGrams: Value(fatGrams),
+      fiberGrams: fiberGrams == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fiberGrams),
+      source: Value(source),
+      isEstimated: Value(isEstimated),
+      confidenceLevel: confidenceLevel == null && nullToAbsent
+          ? const Value.absent()
+          : Value(confidenceLevel),
+      uncertaintyNote: uncertaintyNote == null && nullToAbsent
+          ? const Value.absent()
+          : Value(uncertaintyNote),
+      aiRequestKey: aiRequestKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(aiRequestKey),
+      notes: Value(notes),
+      createdAtMs: Value(createdAtMs),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory FoodEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return FoodEntry(
+      id: serializer.fromJson<String>(json['id']),
+      loggedDateKey: serializer.fromJson<String>(json['loggedDateKey']),
+      loggedAtMs: serializer.fromJson<int>(json['loggedAtMs']),
+      mealType: serializer.fromJson<String>(json['mealType']),
+      foodId: serializer.fromJson<String?>(json['foodId']),
+      foodName: serializer.fromJson<String>(json['foodName']),
+      quantity: serializer.fromJson<double>(json['quantity']),
+      unit: serializer.fromJson<String>(json['unit']),
+      estimatedGrams: serializer.fromJson<double?>(json['estimatedGrams']),
+      caloriesKcal: serializer.fromJson<double>(json['caloriesKcal']),
+      proteinGrams: serializer.fromJson<double>(json['proteinGrams']),
+      carbsGrams: serializer.fromJson<double>(json['carbsGrams']),
+      fatGrams: serializer.fromJson<double>(json['fatGrams']),
+      fiberGrams: serializer.fromJson<double?>(json['fiberGrams']),
+      source: serializer.fromJson<String>(json['source']),
+      isEstimated: serializer.fromJson<bool>(json['isEstimated']),
+      confidenceLevel: serializer.fromJson<String?>(json['confidenceLevel']),
+      uncertaintyNote: serializer.fromJson<String?>(json['uncertaintyNote']),
+      aiRequestKey: serializer.fromJson<String?>(json['aiRequestKey']),
+      notes: serializer.fromJson<String>(json['notes']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'loggedDateKey': serializer.toJson<String>(loggedDateKey),
+      'loggedAtMs': serializer.toJson<int>(loggedAtMs),
+      'mealType': serializer.toJson<String>(mealType),
+      'foodId': serializer.toJson<String?>(foodId),
+      'foodName': serializer.toJson<String>(foodName),
+      'quantity': serializer.toJson<double>(quantity),
+      'unit': serializer.toJson<String>(unit),
+      'estimatedGrams': serializer.toJson<double?>(estimatedGrams),
+      'caloriesKcal': serializer.toJson<double>(caloriesKcal),
+      'proteinGrams': serializer.toJson<double>(proteinGrams),
+      'carbsGrams': serializer.toJson<double>(carbsGrams),
+      'fatGrams': serializer.toJson<double>(fatGrams),
+      'fiberGrams': serializer.toJson<double?>(fiberGrams),
+      'source': serializer.toJson<String>(source),
+      'isEstimated': serializer.toJson<bool>(isEstimated),
+      'confidenceLevel': serializer.toJson<String?>(confidenceLevel),
+      'uncertaintyNote': serializer.toJson<String?>(uncertaintyNote),
+      'aiRequestKey': serializer.toJson<String?>(aiRequestKey),
+      'notes': serializer.toJson<String>(notes),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  FoodEntry copyWith({
+    String? id,
+    String? loggedDateKey,
+    int? loggedAtMs,
+    String? mealType,
+    Value<String?> foodId = const Value.absent(),
+    String? foodName,
+    double? quantity,
+    String? unit,
+    Value<double?> estimatedGrams = const Value.absent(),
+    double? caloriesKcal,
+    double? proteinGrams,
+    double? carbsGrams,
+    double? fatGrams,
+    Value<double?> fiberGrams = const Value.absent(),
+    String? source,
+    bool? isEstimated,
+    Value<String?> confidenceLevel = const Value.absent(),
+    Value<String?> uncertaintyNote = const Value.absent(),
+    Value<String?> aiRequestKey = const Value.absent(),
+    String? notes,
+    int? createdAtMs,
+    int? updatedAtMs,
+  }) => FoodEntry(
+    id: id ?? this.id,
+    loggedDateKey: loggedDateKey ?? this.loggedDateKey,
+    loggedAtMs: loggedAtMs ?? this.loggedAtMs,
+    mealType: mealType ?? this.mealType,
+    foodId: foodId.present ? foodId.value : this.foodId,
+    foodName: foodName ?? this.foodName,
+    quantity: quantity ?? this.quantity,
+    unit: unit ?? this.unit,
+    estimatedGrams: estimatedGrams.present
+        ? estimatedGrams.value
+        : this.estimatedGrams,
+    caloriesKcal: caloriesKcal ?? this.caloriesKcal,
+    proteinGrams: proteinGrams ?? this.proteinGrams,
+    carbsGrams: carbsGrams ?? this.carbsGrams,
+    fatGrams: fatGrams ?? this.fatGrams,
+    fiberGrams: fiberGrams.present ? fiberGrams.value : this.fiberGrams,
+    source: source ?? this.source,
+    isEstimated: isEstimated ?? this.isEstimated,
+    confidenceLevel: confidenceLevel.present
+        ? confidenceLevel.value
+        : this.confidenceLevel,
+    uncertaintyNote: uncertaintyNote.present
+        ? uncertaintyNote.value
+        : this.uncertaintyNote,
+    aiRequestKey: aiRequestKey.present ? aiRequestKey.value : this.aiRequestKey,
+    notes: notes ?? this.notes,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  FoodEntry copyWithCompanion(FoodEntriesCompanion data) {
+    return FoodEntry(
+      id: data.id.present ? data.id.value : this.id,
+      loggedDateKey: data.loggedDateKey.present
+          ? data.loggedDateKey.value
+          : this.loggedDateKey,
+      loggedAtMs: data.loggedAtMs.present
+          ? data.loggedAtMs.value
+          : this.loggedAtMs,
+      mealType: data.mealType.present ? data.mealType.value : this.mealType,
+      foodId: data.foodId.present ? data.foodId.value : this.foodId,
+      foodName: data.foodName.present ? data.foodName.value : this.foodName,
+      quantity: data.quantity.present ? data.quantity.value : this.quantity,
+      unit: data.unit.present ? data.unit.value : this.unit,
+      estimatedGrams: data.estimatedGrams.present
+          ? data.estimatedGrams.value
+          : this.estimatedGrams,
+      caloriesKcal: data.caloriesKcal.present
+          ? data.caloriesKcal.value
+          : this.caloriesKcal,
+      proteinGrams: data.proteinGrams.present
+          ? data.proteinGrams.value
+          : this.proteinGrams,
+      carbsGrams: data.carbsGrams.present
+          ? data.carbsGrams.value
+          : this.carbsGrams,
+      fatGrams: data.fatGrams.present ? data.fatGrams.value : this.fatGrams,
+      fiberGrams: data.fiberGrams.present
+          ? data.fiberGrams.value
+          : this.fiberGrams,
+      source: data.source.present ? data.source.value : this.source,
+      isEstimated: data.isEstimated.present
+          ? data.isEstimated.value
+          : this.isEstimated,
+      confidenceLevel: data.confidenceLevel.present
+          ? data.confidenceLevel.value
+          : this.confidenceLevel,
+      uncertaintyNote: data.uncertaintyNote.present
+          ? data.uncertaintyNote.value
+          : this.uncertaintyNote,
+      aiRequestKey: data.aiRequestKey.present
+          ? data.aiRequestKey.value
+          : this.aiRequestKey,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FoodEntry(')
+          ..write('id: $id, ')
+          ..write('loggedDateKey: $loggedDateKey, ')
+          ..write('loggedAtMs: $loggedAtMs, ')
+          ..write('mealType: $mealType, ')
+          ..write('foodId: $foodId, ')
+          ..write('foodName: $foodName, ')
+          ..write('quantity: $quantity, ')
+          ..write('unit: $unit, ')
+          ..write('estimatedGrams: $estimatedGrams, ')
+          ..write('caloriesKcal: $caloriesKcal, ')
+          ..write('proteinGrams: $proteinGrams, ')
+          ..write('carbsGrams: $carbsGrams, ')
+          ..write('fatGrams: $fatGrams, ')
+          ..write('fiberGrams: $fiberGrams, ')
+          ..write('source: $source, ')
+          ..write('isEstimated: $isEstimated, ')
+          ..write('confidenceLevel: $confidenceLevel, ')
+          ..write('uncertaintyNote: $uncertaintyNote, ')
+          ..write('aiRequestKey: $aiRequestKey, ')
+          ..write('notes: $notes, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    loggedDateKey,
+    loggedAtMs,
+    mealType,
+    foodId,
+    foodName,
+    quantity,
+    unit,
+    estimatedGrams,
+    caloriesKcal,
+    proteinGrams,
+    carbsGrams,
+    fatGrams,
+    fiberGrams,
+    source,
+    isEstimated,
+    confidenceLevel,
+    uncertaintyNote,
+    aiRequestKey,
+    notes,
+    createdAtMs,
+    updatedAtMs,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is FoodEntry &&
+          other.id == this.id &&
+          other.loggedDateKey == this.loggedDateKey &&
+          other.loggedAtMs == this.loggedAtMs &&
+          other.mealType == this.mealType &&
+          other.foodId == this.foodId &&
+          other.foodName == this.foodName &&
+          other.quantity == this.quantity &&
+          other.unit == this.unit &&
+          other.estimatedGrams == this.estimatedGrams &&
+          other.caloriesKcal == this.caloriesKcal &&
+          other.proteinGrams == this.proteinGrams &&
+          other.carbsGrams == this.carbsGrams &&
+          other.fatGrams == this.fatGrams &&
+          other.fiberGrams == this.fiberGrams &&
+          other.source == this.source &&
+          other.isEstimated == this.isEstimated &&
+          other.confidenceLevel == this.confidenceLevel &&
+          other.uncertaintyNote == this.uncertaintyNote &&
+          other.aiRequestKey == this.aiRequestKey &&
+          other.notes == this.notes &&
+          other.createdAtMs == this.createdAtMs &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class FoodEntriesCompanion extends UpdateCompanion<FoodEntry> {
+  final Value<String> id;
+  final Value<String> loggedDateKey;
+  final Value<int> loggedAtMs;
+  final Value<String> mealType;
+  final Value<String?> foodId;
+  final Value<String> foodName;
+  final Value<double> quantity;
+  final Value<String> unit;
+  final Value<double?> estimatedGrams;
+  final Value<double> caloriesKcal;
+  final Value<double> proteinGrams;
+  final Value<double> carbsGrams;
+  final Value<double> fatGrams;
+  final Value<double?> fiberGrams;
+  final Value<String> source;
+  final Value<bool> isEstimated;
+  final Value<String?> confidenceLevel;
+  final Value<String?> uncertaintyNote;
+  final Value<String?> aiRequestKey;
+  final Value<String> notes;
+  final Value<int> createdAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const FoodEntriesCompanion({
+    this.id = const Value.absent(),
+    this.loggedDateKey = const Value.absent(),
+    this.loggedAtMs = const Value.absent(),
+    this.mealType = const Value.absent(),
+    this.foodId = const Value.absent(),
+    this.foodName = const Value.absent(),
+    this.quantity = const Value.absent(),
+    this.unit = const Value.absent(),
+    this.estimatedGrams = const Value.absent(),
+    this.caloriesKcal = const Value.absent(),
+    this.proteinGrams = const Value.absent(),
+    this.carbsGrams = const Value.absent(),
+    this.fatGrams = const Value.absent(),
+    this.fiberGrams = const Value.absent(),
+    this.source = const Value.absent(),
+    this.isEstimated = const Value.absent(),
+    this.confidenceLevel = const Value.absent(),
+    this.uncertaintyNote = const Value.absent(),
+    this.aiRequestKey = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  FoodEntriesCompanion.insert({
+    required String id,
+    required String loggedDateKey,
+    required int loggedAtMs,
+    required String mealType,
+    this.foodId = const Value.absent(),
+    required String foodName,
+    required double quantity,
+    required String unit,
+    this.estimatedGrams = const Value.absent(),
+    required double caloriesKcal,
+    required double proteinGrams,
+    required double carbsGrams,
+    required double fatGrams,
+    this.fiberGrams = const Value.absent(),
+    this.source = const Value.absent(),
+    this.isEstimated = const Value.absent(),
+    this.confidenceLevel = const Value.absent(),
+    this.uncertaintyNote = const Value.absent(),
+    this.aiRequestKey = const Value.absent(),
+    this.notes = const Value.absent(),
+    required int createdAtMs,
+    required int updatedAtMs,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       loggedDateKey = Value(loggedDateKey),
+       loggedAtMs = Value(loggedAtMs),
+       mealType = Value(mealType),
+       foodName = Value(foodName),
+       quantity = Value(quantity),
+       unit = Value(unit),
+       caloriesKcal = Value(caloriesKcal),
+       proteinGrams = Value(proteinGrams),
+       carbsGrams = Value(carbsGrams),
+       fatGrams = Value(fatGrams),
+       createdAtMs = Value(createdAtMs),
+       updatedAtMs = Value(updatedAtMs);
+  static Insertable<FoodEntry> custom({
+    Expression<String>? id,
+    Expression<String>? loggedDateKey,
+    Expression<int>? loggedAtMs,
+    Expression<String>? mealType,
+    Expression<String>? foodId,
+    Expression<String>? foodName,
+    Expression<double>? quantity,
+    Expression<String>? unit,
+    Expression<double>? estimatedGrams,
+    Expression<double>? caloriesKcal,
+    Expression<double>? proteinGrams,
+    Expression<double>? carbsGrams,
+    Expression<double>? fatGrams,
+    Expression<double>? fiberGrams,
+    Expression<String>? source,
+    Expression<bool>? isEstimated,
+    Expression<String>? confidenceLevel,
+    Expression<String>? uncertaintyNote,
+    Expression<String>? aiRequestKey,
+    Expression<String>? notes,
+    Expression<int>? createdAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (loggedDateKey != null) 'logged_date_key': loggedDateKey,
+      if (loggedAtMs != null) 'logged_at_ms': loggedAtMs,
+      if (mealType != null) 'meal_type': mealType,
+      if (foodId != null) 'food_id': foodId,
+      if (foodName != null) 'food_name': foodName,
+      if (quantity != null) 'quantity': quantity,
+      if (unit != null) 'unit': unit,
+      if (estimatedGrams != null) 'estimated_grams': estimatedGrams,
+      if (caloriesKcal != null) 'calories_kcal': caloriesKcal,
+      if (proteinGrams != null) 'protein_grams': proteinGrams,
+      if (carbsGrams != null) 'carbs_grams': carbsGrams,
+      if (fatGrams != null) 'fat_grams': fatGrams,
+      if (fiberGrams != null) 'fiber_grams': fiberGrams,
+      if (source != null) 'source': source,
+      if (isEstimated != null) 'is_estimated': isEstimated,
+      if (confidenceLevel != null) 'confidence_level': confidenceLevel,
+      if (uncertaintyNote != null) 'uncertainty_note': uncertaintyNote,
+      if (aiRequestKey != null) 'ai_request_key': aiRequestKey,
+      if (notes != null) 'notes': notes,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  FoodEntriesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? loggedDateKey,
+    Value<int>? loggedAtMs,
+    Value<String>? mealType,
+    Value<String?>? foodId,
+    Value<String>? foodName,
+    Value<double>? quantity,
+    Value<String>? unit,
+    Value<double?>? estimatedGrams,
+    Value<double>? caloriesKcal,
+    Value<double>? proteinGrams,
+    Value<double>? carbsGrams,
+    Value<double>? fatGrams,
+    Value<double?>? fiberGrams,
+    Value<String>? source,
+    Value<bool>? isEstimated,
+    Value<String?>? confidenceLevel,
+    Value<String?>? uncertaintyNote,
+    Value<String?>? aiRequestKey,
+    Value<String>? notes,
+    Value<int>? createdAtMs,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return FoodEntriesCompanion(
+      id: id ?? this.id,
+      loggedDateKey: loggedDateKey ?? this.loggedDateKey,
+      loggedAtMs: loggedAtMs ?? this.loggedAtMs,
+      mealType: mealType ?? this.mealType,
+      foodId: foodId ?? this.foodId,
+      foodName: foodName ?? this.foodName,
+      quantity: quantity ?? this.quantity,
+      unit: unit ?? this.unit,
+      estimatedGrams: estimatedGrams ?? this.estimatedGrams,
+      caloriesKcal: caloriesKcal ?? this.caloriesKcal,
+      proteinGrams: proteinGrams ?? this.proteinGrams,
+      carbsGrams: carbsGrams ?? this.carbsGrams,
+      fatGrams: fatGrams ?? this.fatGrams,
+      fiberGrams: fiberGrams ?? this.fiberGrams,
+      source: source ?? this.source,
+      isEstimated: isEstimated ?? this.isEstimated,
+      confidenceLevel: confidenceLevel ?? this.confidenceLevel,
+      uncertaintyNote: uncertaintyNote ?? this.uncertaintyNote,
+      aiRequestKey: aiRequestKey ?? this.aiRequestKey,
+      notes: notes ?? this.notes,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (loggedDateKey.present) {
+      map['logged_date_key'] = Variable<String>(loggedDateKey.value);
+    }
+    if (loggedAtMs.present) {
+      map['logged_at_ms'] = Variable<int>(loggedAtMs.value);
+    }
+    if (mealType.present) {
+      map['meal_type'] = Variable<String>(mealType.value);
+    }
+    if (foodId.present) {
+      map['food_id'] = Variable<String>(foodId.value);
+    }
+    if (foodName.present) {
+      map['food_name'] = Variable<String>(foodName.value);
+    }
+    if (quantity.present) {
+      map['quantity'] = Variable<double>(quantity.value);
+    }
+    if (unit.present) {
+      map['unit'] = Variable<String>(unit.value);
+    }
+    if (estimatedGrams.present) {
+      map['estimated_grams'] = Variable<double>(estimatedGrams.value);
+    }
+    if (caloriesKcal.present) {
+      map['calories_kcal'] = Variable<double>(caloriesKcal.value);
+    }
+    if (proteinGrams.present) {
+      map['protein_grams'] = Variable<double>(proteinGrams.value);
+    }
+    if (carbsGrams.present) {
+      map['carbs_grams'] = Variable<double>(carbsGrams.value);
+    }
+    if (fatGrams.present) {
+      map['fat_grams'] = Variable<double>(fatGrams.value);
+    }
+    if (fiberGrams.present) {
+      map['fiber_grams'] = Variable<double>(fiberGrams.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (isEstimated.present) {
+      map['is_estimated'] = Variable<bool>(isEstimated.value);
+    }
+    if (confidenceLevel.present) {
+      map['confidence_level'] = Variable<String>(confidenceLevel.value);
+    }
+    if (uncertaintyNote.present) {
+      map['uncertainty_note'] = Variable<String>(uncertaintyNote.value);
+    }
+    if (aiRequestKey.present) {
+      map['ai_request_key'] = Variable<String>(aiRequestKey.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FoodEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('loggedDateKey: $loggedDateKey, ')
+          ..write('loggedAtMs: $loggedAtMs, ')
+          ..write('mealType: $mealType, ')
+          ..write('foodId: $foodId, ')
+          ..write('foodName: $foodName, ')
+          ..write('quantity: $quantity, ')
+          ..write('unit: $unit, ')
+          ..write('estimatedGrams: $estimatedGrams, ')
+          ..write('caloriesKcal: $caloriesKcal, ')
+          ..write('proteinGrams: $proteinGrams, ')
+          ..write('carbsGrams: $carbsGrams, ')
+          ..write('fatGrams: $fatGrams, ')
+          ..write('fiberGrams: $fiberGrams, ')
+          ..write('source: $source, ')
+          ..write('isEstimated: $isEstimated, ')
+          ..write('confidenceLevel: $confidenceLevel, ')
+          ..write('uncertaintyNote: $uncertaintyNote, ')
+          ..write('aiRequestKey: $aiRequestKey, ')
+          ..write('notes: $notes, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -12491,6 +17255,12 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $WorkoutEventsTable workoutEvents = $WorkoutEventsTable(this);
   late final $BackupMetadataTable backupMetadata = $BackupMetadataTable(this);
+  late final $WorkoutSplitsTable workoutSplits = $WorkoutSplitsTable(this);
+  late final $NutritionTargetsTable nutritionTargets = $NutritionTargetsTable(
+    this,
+  );
+  late final $CustomFoodsTable customFoods = $CustomFoodsTable(this);
+  late final $FoodEntriesTable foodEntries = $FoodEntriesTable(this);
   late final Index idxMuscleGroupsSlug = Index(
     'idx_muscle_groups_slug',
     'CREATE UNIQUE INDEX idx_muscle_groups_slug ON muscle_groups (slug)',
@@ -12583,6 +17353,18 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_workout_events_workout',
     'CREATE INDEX idx_workout_events_workout ON workout_events (workout_id)',
   );
+  late final Index idxCustomFoodsName = Index(
+    'idx_custom_foods_name',
+    'CREATE INDEX idx_custom_foods_name ON custom_foods (name)',
+  );
+  late final Index idxFoodEntriesDateMeal = Index(
+    'idx_food_entries_date_meal',
+    'CREATE INDEX idx_food_entries_date_meal ON food_entries (logged_date_key, meal_type)',
+  );
+  late final Index idxFoodEntriesRequestKey = Index(
+    'idx_food_entries_request_key',
+    'CREATE INDEX idx_food_entries_request_key ON food_entries (ai_request_key)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -12609,6 +17391,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     workoutTagLinks,
     workoutEvents,
     backupMetadata,
+    workoutSplits,
+    nutritionTargets,
+    customFoods,
+    foodEntries,
     idxMuscleGroupsSlug,
     idxExercisesName,
     idxExercisesPrimaryMuscle,
@@ -12632,6 +17418,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxProgressPhotosDate,
     idxWorkoutTagsName,
     idxWorkoutEventsWorkout,
+    idxCustomFoodsName,
+    idxFoodEntriesDateMeal,
+    idxFoodEntriesRequestKey,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -12754,6 +17543,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       ),
       result: [TableUpdate('workout_events', kind: UpdateKind.delete)],
     ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'routine_folders',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('workout_splits', kind: UpdateKind.update)],
+    ),
   ]);
 }
 
@@ -12761,7 +17557,10 @@ typedef $$UserProfilesTableCreateCompanionBuilder =
     UserProfilesCompanion Function({
       required String id,
       required String displayName,
+      Value<String> gender,
+      Value<int?> dobMs,
       Value<int?> heightMm,
+      Value<int?> currentWeightGrams,
       Value<int?> targetWeightGrams,
       Value<int> weeklyWorkoutGoal,
       Value<bool> onboardingCompleted,
@@ -12773,7 +17572,10 @@ typedef $$UserProfilesTableUpdateCompanionBuilder =
     UserProfilesCompanion Function({
       Value<String> id,
       Value<String> displayName,
+      Value<String> gender,
+      Value<int?> dobMs,
       Value<int?> heightMm,
+      Value<int?> currentWeightGrams,
       Value<int?> targetWeightGrams,
       Value<int> weeklyWorkoutGoal,
       Value<bool> onboardingCompleted,
@@ -12801,8 +17603,23 @@ class $$UserProfilesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get gender => $composableBuilder(
+    column: $table.gender,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get dobMs => $composableBuilder(
+    column: $table.dobMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get heightMm => $composableBuilder(
     column: $table.heightMm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get currentWeightGrams => $composableBuilder(
+    column: $table.currentWeightGrams,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -12851,8 +17668,23 @@ class $$UserProfilesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get gender => $composableBuilder(
+    column: $table.gender,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get dobMs => $composableBuilder(
+    column: $table.dobMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get heightMm => $composableBuilder(
     column: $table.heightMm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get currentWeightGrams => $composableBuilder(
+    column: $table.currentWeightGrams,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -12899,8 +17731,19 @@ class $$UserProfilesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get gender =>
+      $composableBuilder(column: $table.gender, builder: (column) => column);
+
+  GeneratedColumn<int> get dobMs =>
+      $composableBuilder(column: $table.dobMs, builder: (column) => column);
+
   GeneratedColumn<int> get heightMm =>
       $composableBuilder(column: $table.heightMm, builder: (column) => column);
+
+  GeneratedColumn<int> get currentWeightGrams => $composableBuilder(
+    column: $table.currentWeightGrams,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get targetWeightGrams => $composableBuilder(
     column: $table.targetWeightGrams,
@@ -12961,7 +17804,10 @@ class $$UserProfilesTableTableManager
               ({
                 Value<String> id = const Value.absent(),
                 Value<String> displayName = const Value.absent(),
+                Value<String> gender = const Value.absent(),
+                Value<int?> dobMs = const Value.absent(),
                 Value<int?> heightMm = const Value.absent(),
+                Value<int?> currentWeightGrams = const Value.absent(),
                 Value<int?> targetWeightGrams = const Value.absent(),
                 Value<int> weeklyWorkoutGoal = const Value.absent(),
                 Value<bool> onboardingCompleted = const Value.absent(),
@@ -12971,7 +17817,10 @@ class $$UserProfilesTableTableManager
               }) => UserProfilesCompanion(
                 id: id,
                 displayName: displayName,
+                gender: gender,
+                dobMs: dobMs,
                 heightMm: heightMm,
+                currentWeightGrams: currentWeightGrams,
                 targetWeightGrams: targetWeightGrams,
                 weeklyWorkoutGoal: weeklyWorkoutGoal,
                 onboardingCompleted: onboardingCompleted,
@@ -12983,7 +17832,10 @@ class $$UserProfilesTableTableManager
               ({
                 required String id,
                 required String displayName,
+                Value<String> gender = const Value.absent(),
+                Value<int?> dobMs = const Value.absent(),
                 Value<int?> heightMm = const Value.absent(),
+                Value<int?> currentWeightGrams = const Value.absent(),
                 Value<int?> targetWeightGrams = const Value.absent(),
                 Value<int> weeklyWorkoutGoal = const Value.absent(),
                 Value<bool> onboardingCompleted = const Value.absent(),
@@ -12993,7 +17845,10 @@ class $$UserProfilesTableTableManager
               }) => UserProfilesCompanion.insert(
                 id: id,
                 displayName: displayName,
+                gender: gender,
+                dobMs: dobMs,
                 heightMm: heightMm,
+                currentWeightGrams: currentWeightGrams,
                 targetWeightGrams: targetWeightGrams,
                 weeklyWorkoutGoal: weeklyWorkoutGoal,
                 onboardingCompleted: onboardingCompleted,
@@ -13045,6 +17900,7 @@ typedef $$UserSettingsTableCreateCompanionBuilder =
       Value<String> measurementUnit,
       Value<int> weekStartDay,
       Value<int> defaultRestSeconds,
+      Value<int> betweenExercisesRestSeconds,
       Value<bool> timerSoundEnabled,
       Value<String> timerSoundKey,
       Value<int> timerVolume,
@@ -13056,6 +17912,12 @@ typedef $$UserSettingsTableCreateCompanionBuilder =
       Value<bool> prNotifications,
       Value<bool> includeWarmupsInPr,
       Value<bool> restTimerEnabled,
+      Value<String> restTimerMode,
+      Value<String> bodyModel,
+      Value<bool> restCompletionNotification,
+      Value<String> vibrationPattern,
+      Value<String?> activeSplitId,
+      Value<String?> activeSplitFolderId,
       required int updatedAtMs,
       Value<int> rowid,
     });
@@ -13069,6 +17931,7 @@ typedef $$UserSettingsTableUpdateCompanionBuilder =
       Value<String> measurementUnit,
       Value<int> weekStartDay,
       Value<int> defaultRestSeconds,
+      Value<int> betweenExercisesRestSeconds,
       Value<bool> timerSoundEnabled,
       Value<String> timerSoundKey,
       Value<int> timerVolume,
@@ -13080,6 +17943,12 @@ typedef $$UserSettingsTableUpdateCompanionBuilder =
       Value<bool> prNotifications,
       Value<bool> includeWarmupsInPr,
       Value<bool> restTimerEnabled,
+      Value<String> restTimerMode,
+      Value<String> bodyModel,
+      Value<bool> restCompletionNotification,
+      Value<String> vibrationPattern,
+      Value<String?> activeSplitId,
+      Value<String?> activeSplitFolderId,
       Value<int> updatedAtMs,
       Value<int> rowid,
     });
@@ -13130,6 +17999,11 @@ class $$UserSettingsTableFilterComposer
 
   ColumnFilters<int> get defaultRestSeconds => $composableBuilder(
     column: $table.defaultRestSeconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get betweenExercisesRestSeconds => $composableBuilder(
+    column: $table.betweenExercisesRestSeconds,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -13188,6 +18062,36 @@ class $$UserSettingsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get restTimerMode => $composableBuilder(
+    column: $table.restTimerMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bodyModel => $composableBuilder(
+    column: $table.bodyModel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get restCompletionNotification => $composableBuilder(
+    column: $table.restCompletionNotification,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get vibrationPattern => $composableBuilder(
+    column: $table.vibrationPattern,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get activeSplitId => $composableBuilder(
+    column: $table.activeSplitId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get activeSplitFolderId => $composableBuilder(
+    column: $table.activeSplitFolderId,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get updatedAtMs => $composableBuilder(
     column: $table.updatedAtMs,
     builder: (column) => ColumnFilters(column),
@@ -13240,6 +18144,11 @@ class $$UserSettingsTableOrderingComposer
 
   ColumnOrderings<int> get defaultRestSeconds => $composableBuilder(
     column: $table.defaultRestSeconds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get betweenExercisesRestSeconds => $composableBuilder(
+    column: $table.betweenExercisesRestSeconds,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -13298,6 +18207,36 @@ class $$UserSettingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get restTimerMode => $composableBuilder(
+    column: $table.restTimerMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get bodyModel => $composableBuilder(
+    column: $table.bodyModel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get restCompletionNotification => $composableBuilder(
+    column: $table.restCompletionNotification,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get vibrationPattern => $composableBuilder(
+    column: $table.vibrationPattern,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get activeSplitId => $composableBuilder(
+    column: $table.activeSplitId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get activeSplitFolderId => $composableBuilder(
+    column: $table.activeSplitFolderId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get updatedAtMs => $composableBuilder(
     column: $table.updatedAtMs,
     builder: (column) => ColumnOrderings(column),
@@ -13346,6 +18285,11 @@ class $$UserSettingsTableAnnotationComposer
 
   GeneratedColumn<int> get defaultRestSeconds => $composableBuilder(
     column: $table.defaultRestSeconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get betweenExercisesRestSeconds => $composableBuilder(
+    column: $table.betweenExercisesRestSeconds,
     builder: (column) => column,
   );
 
@@ -13402,6 +18346,34 @@ class $$UserSettingsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get restTimerMode => $composableBuilder(
+    column: $table.restTimerMode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get bodyModel =>
+      $composableBuilder(column: $table.bodyModel, builder: (column) => column);
+
+  GeneratedColumn<bool> get restCompletionNotification => $composableBuilder(
+    column: $table.restCompletionNotification,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get vibrationPattern => $composableBuilder(
+    column: $table.vibrationPattern,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get activeSplitId => $composableBuilder(
+    column: $table.activeSplitId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get activeSplitFolderId => $composableBuilder(
+    column: $table.activeSplitFolderId,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get updatedAtMs => $composableBuilder(
     column: $table.updatedAtMs,
     builder: (column) => column,
@@ -13447,6 +18419,7 @@ class $$UserSettingsTableTableManager
                 Value<String> measurementUnit = const Value.absent(),
                 Value<int> weekStartDay = const Value.absent(),
                 Value<int> defaultRestSeconds = const Value.absent(),
+                Value<int> betweenExercisesRestSeconds = const Value.absent(),
                 Value<bool> timerSoundEnabled = const Value.absent(),
                 Value<String> timerSoundKey = const Value.absent(),
                 Value<int> timerVolume = const Value.absent(),
@@ -13458,6 +18431,12 @@ class $$UserSettingsTableTableManager
                 Value<bool> prNotifications = const Value.absent(),
                 Value<bool> includeWarmupsInPr = const Value.absent(),
                 Value<bool> restTimerEnabled = const Value.absent(),
+                Value<String> restTimerMode = const Value.absent(),
+                Value<String> bodyModel = const Value.absent(),
+                Value<bool> restCompletionNotification = const Value.absent(),
+                Value<String> vibrationPattern = const Value.absent(),
+                Value<String?> activeSplitId = const Value.absent(),
+                Value<String?> activeSplitFolderId = const Value.absent(),
                 Value<int> updatedAtMs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => UserSettingsCompanion(
@@ -13469,6 +18448,7 @@ class $$UserSettingsTableTableManager
                 measurementUnit: measurementUnit,
                 weekStartDay: weekStartDay,
                 defaultRestSeconds: defaultRestSeconds,
+                betweenExercisesRestSeconds: betweenExercisesRestSeconds,
                 timerSoundEnabled: timerSoundEnabled,
                 timerSoundKey: timerSoundKey,
                 timerVolume: timerVolume,
@@ -13480,6 +18460,12 @@ class $$UserSettingsTableTableManager
                 prNotifications: prNotifications,
                 includeWarmupsInPr: includeWarmupsInPr,
                 restTimerEnabled: restTimerEnabled,
+                restTimerMode: restTimerMode,
+                bodyModel: bodyModel,
+                restCompletionNotification: restCompletionNotification,
+                vibrationPattern: vibrationPattern,
+                activeSplitId: activeSplitId,
+                activeSplitFolderId: activeSplitFolderId,
                 updatedAtMs: updatedAtMs,
                 rowid: rowid,
               ),
@@ -13493,6 +18479,7 @@ class $$UserSettingsTableTableManager
                 Value<String> measurementUnit = const Value.absent(),
                 Value<int> weekStartDay = const Value.absent(),
                 Value<int> defaultRestSeconds = const Value.absent(),
+                Value<int> betweenExercisesRestSeconds = const Value.absent(),
                 Value<bool> timerSoundEnabled = const Value.absent(),
                 Value<String> timerSoundKey = const Value.absent(),
                 Value<int> timerVolume = const Value.absent(),
@@ -13504,6 +18491,12 @@ class $$UserSettingsTableTableManager
                 Value<bool> prNotifications = const Value.absent(),
                 Value<bool> includeWarmupsInPr = const Value.absent(),
                 Value<bool> restTimerEnabled = const Value.absent(),
+                Value<String> restTimerMode = const Value.absent(),
+                Value<String> bodyModel = const Value.absent(),
+                Value<bool> restCompletionNotification = const Value.absent(),
+                Value<String> vibrationPattern = const Value.absent(),
+                Value<String?> activeSplitId = const Value.absent(),
+                Value<String?> activeSplitFolderId = const Value.absent(),
                 required int updatedAtMs,
                 Value<int> rowid = const Value.absent(),
               }) => UserSettingsCompanion.insert(
@@ -13515,6 +18508,7 @@ class $$UserSettingsTableTableManager
                 measurementUnit: measurementUnit,
                 weekStartDay: weekStartDay,
                 defaultRestSeconds: defaultRestSeconds,
+                betweenExercisesRestSeconds: betweenExercisesRestSeconds,
                 timerSoundEnabled: timerSoundEnabled,
                 timerSoundKey: timerSoundKey,
                 timerVolume: timerVolume,
@@ -13526,6 +18520,12 @@ class $$UserSettingsTableTableManager
                 prNotifications: prNotifications,
                 includeWarmupsInPr: includeWarmupsInPr,
                 restTimerEnabled: restTimerEnabled,
+                restTimerMode: restTimerMode,
+                bodyModel: bodyModel,
+                restCompletionNotification: restCompletionNotification,
+                vibrationPattern: vibrationPattern,
+                activeSplitId: activeSplitId,
+                activeSplitFolderId: activeSplitFolderId,
                 updatedAtMs: updatedAtMs,
                 rowid: rowid,
               ),
@@ -13974,6 +18974,13 @@ typedef $$ExercisesTableCreateCompanionBuilder = ExercisesCompanion Function({
   required int createdAtMs,
   required int updatedAtMs,
   Value<int?> archivedAtMs,
+  Value<String?> resistanceMode,
+  Value<int?> bodyweightFactorBps,
+  Value<int?> resistanceRatioBps,
+  Value<int?> machineBaseWeightGrams,
+  Value<bool?> isUnilateral,
+  Value<bool?> supportsPerHandPair,
+  Value<String> stabilizerMuscleIdsJson,
   Value<int> rowid,
 });
 typedef $$ExercisesTableUpdateCompanionBuilder = ExercisesCompanion Function({
@@ -13990,6 +18997,13 @@ typedef $$ExercisesTableUpdateCompanionBuilder = ExercisesCompanion Function({
   Value<int> createdAtMs,
   Value<int> updatedAtMs,
   Value<int?> archivedAtMs,
+  Value<String?> resistanceMode,
+  Value<int?> bodyweightFactorBps,
+  Value<int?> resistanceRatioBps,
+  Value<int?> machineBaseWeightGrams,
+  Value<bool?> isUnilateral,
+  Value<bool?> supportsPerHandPair,
+  Value<String> stabilizerMuscleIdsJson,
   Value<int> rowid,
 });
 
@@ -14198,6 +19212,41 @@ class $$ExercisesTableFilterComposer
 
   ColumnFilters<int> get archivedAtMs => $composableBuilder(
     column: $table.archivedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get resistanceMode => $composableBuilder(
+    column: $table.resistanceMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get bodyweightFactorBps => $composableBuilder(
+    column: $table.bodyweightFactorBps,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get resistanceRatioBps => $composableBuilder(
+    column: $table.resistanceRatioBps,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get machineBaseWeightGrams => $composableBuilder(
+    column: $table.machineBaseWeightGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isUnilateral => $composableBuilder(
+    column: $table.isUnilateral,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get supportsPerHandPair => $composableBuilder(
+    column: $table.supportsPerHandPair,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get stabilizerMuscleIdsJson => $composableBuilder(
+    column: $table.stabilizerMuscleIdsJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14444,6 +19493,41 @@ class $$ExercisesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get resistanceMode => $composableBuilder(
+    column: $table.resistanceMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get bodyweightFactorBps => $composableBuilder(
+    column: $table.bodyweightFactorBps,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get resistanceRatioBps => $composableBuilder(
+    column: $table.resistanceRatioBps,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get machineBaseWeightGrams => $composableBuilder(
+    column: $table.machineBaseWeightGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isUnilateral => $composableBuilder(
+    column: $table.isUnilateral,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get supportsPerHandPair => $composableBuilder(
+    column: $table.supportsPerHandPair,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get stabilizerMuscleIdsJson => $composableBuilder(
+    column: $table.stabilizerMuscleIdsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$MuscleGroupsTableOrderingComposer get primaryMuscleId {
     final $$MuscleGroupsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -14526,6 +19610,41 @@ class $$ExercisesTableAnnotationComposer
 
   GeneratedColumn<int> get archivedAtMs => $composableBuilder(
     column: $table.archivedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get resistanceMode => $composableBuilder(
+    column: $table.resistanceMode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get bodyweightFactorBps => $composableBuilder(
+    column: $table.bodyweightFactorBps,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get resistanceRatioBps => $composableBuilder(
+    column: $table.resistanceRatioBps,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get machineBaseWeightGrams => $composableBuilder(
+    column: $table.machineBaseWeightGrams,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isUnilateral => $composableBuilder(
+    column: $table.isUnilateral,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get supportsPerHandPair => $composableBuilder(
+    column: $table.supportsPerHandPair,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get stabilizerMuscleIdsJson => $composableBuilder(
+    column: $table.stabilizerMuscleIdsJson,
     builder: (column) => column,
   );
 
@@ -14752,6 +19871,13 @@ class $$ExercisesTableTableManager
                 Value<int> createdAtMs = const Value.absent(),
                 Value<int> updatedAtMs = const Value.absent(),
                 Value<int?> archivedAtMs = const Value.absent(),
+                Value<String?> resistanceMode = const Value.absent(),
+                Value<int?> bodyweightFactorBps = const Value.absent(),
+                Value<int?> resistanceRatioBps = const Value.absent(),
+                Value<int?> machineBaseWeightGrams = const Value.absent(),
+                Value<bool?> isUnilateral = const Value.absent(),
+                Value<bool?> supportsPerHandPair = const Value.absent(),
+                Value<String> stabilizerMuscleIdsJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExercisesCompanion(
                 id: id,
@@ -14767,6 +19893,13 @@ class $$ExercisesTableTableManager
                 createdAtMs: createdAtMs,
                 updatedAtMs: updatedAtMs,
                 archivedAtMs: archivedAtMs,
+                resistanceMode: resistanceMode,
+                bodyweightFactorBps: bodyweightFactorBps,
+                resistanceRatioBps: resistanceRatioBps,
+                machineBaseWeightGrams: machineBaseWeightGrams,
+                isUnilateral: isUnilateral,
+                supportsPerHandPair: supportsPerHandPair,
+                stabilizerMuscleIdsJson: stabilizerMuscleIdsJson,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -14784,6 +19917,13 @@ class $$ExercisesTableTableManager
                 required int createdAtMs,
                 required int updatedAtMs,
                 Value<int?> archivedAtMs = const Value.absent(),
+                Value<String?> resistanceMode = const Value.absent(),
+                Value<int?> bodyweightFactorBps = const Value.absent(),
+                Value<int?> resistanceRatioBps = const Value.absent(),
+                Value<int?> machineBaseWeightGrams = const Value.absent(),
+                Value<bool?> isUnilateral = const Value.absent(),
+                Value<bool?> supportsPerHandPair = const Value.absent(),
+                Value<String> stabilizerMuscleIdsJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExercisesCompanion.insert(
                 id: id,
@@ -14799,6 +19939,13 @@ class $$ExercisesTableTableManager
                 createdAtMs: createdAtMs,
                 updatedAtMs: updatedAtMs,
                 archivedAtMs: archivedAtMs,
+                resistanceMode: resistanceMode,
+                bodyweightFactorBps: bodyweightFactorBps,
+                resistanceRatioBps: resistanceRatioBps,
+                machineBaseWeightGrams: machineBaseWeightGrams,
+                isUnilateral: isUnilateral,
+                supportsPerHandPair: supportsPerHandPair,
+                stabilizerMuscleIdsJson: stabilizerMuscleIdsJson,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -16106,6 +21253,24 @@ final class $$RoutineFoldersTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$WorkoutSplitsTable, List<WorkoutSplit>>
+  _workoutSplitsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.workoutSplits,
+    aliasName: 'routine_folders__id__workout_splits__folder_id',
+  );
+
+  $$WorkoutSplitsTableProcessedTableManager get workoutSplitsRefs {
+    final manager = $$WorkoutSplitsTableTableManager(
+      $_db,
+      $_db.workoutSplits,
+    ).filter((f) => f.folderId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_workoutSplitsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$RoutineFoldersTableFilterComposer
@@ -16158,6 +21323,31 @@ class $$RoutineFoldersTableFilterComposer
           }) => $$RoutinesTableFilterComposer(
             $db: $db,
             $table: $db.routines,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> workoutSplitsRefs(
+    Expression<bool> Function($$WorkoutSplitsTableFilterComposer f) f,
+  ) {
+    final $$WorkoutSplitsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.workoutSplits,
+      getReferencedColumn: (t) => t.folderId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$WorkoutSplitsTableFilterComposer(
+            $db: $db,
+            $table: $db.workoutSplits,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -16255,6 +21445,31 @@ class $$RoutineFoldersTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> workoutSplitsRefs<T extends Object>(
+    Expression<T> Function($$WorkoutSplitsTableAnnotationComposer a) f,
+  ) {
+    final $$WorkoutSplitsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.workoutSplits,
+      getReferencedColumn: (t) => t.folderId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$WorkoutSplitsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.workoutSplits,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$RoutineFoldersTableTableManager
@@ -16270,7 +21485,7 @@ class $$RoutineFoldersTableTableManager
           $$RoutineFoldersTableUpdateCompanionBuilder,
           (RoutineFolder, $$RoutineFoldersTableReferences),
           RoutineFolder,
-          PrefetchHooks Function({bool routinesRefs})
+          PrefetchHooks Function({bool routinesRefs, bool workoutSplitsRefs})
         > {
   $$RoutineFoldersTableTableManager(
     _$AppDatabase db,
@@ -16325,37 +21540,61 @@ class $$RoutineFoldersTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({routinesRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (routinesRefs) db.routines],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (routinesRefs)
-                    await $_getPrefetchedDataByColumns<
-                      RoutineFolder,
-                      $RoutineFoldersTable,
-                      Routine,
-                      $RoutinesTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$RoutineFoldersTableReferences
-                          ._routinesRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$RoutineFoldersTableReferences(
-                            db,
-                            table,
-                            p0,
-                          ).routinesRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'folder_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({routinesRefs = false, workoutSplitsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (routinesRefs) db.routines,
+                    if (workoutSplitsRefs) db.workoutSplits,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (routinesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          RoutineFolder,
+                          $RoutineFoldersTable,
+                          Routine,
+                          $RoutinesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$RoutineFoldersTableReferences
+                              ._routinesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$RoutineFoldersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).routinesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'folder_id',
+                          typedResults: items,
+                        ),
+                      if (workoutSplitsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          RoutineFolder,
+                          $RoutineFoldersTable,
+                          WorkoutSplit,
+                          $WorkoutSplitsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$RoutineFoldersTableReferences
+                              ._workoutSplitsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$RoutineFoldersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).workoutSplitsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'folder_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -16372,7 +21611,7 @@ typedef $$RoutineFoldersTableProcessedTableManager =
       $$RoutineFoldersTableUpdateCompanionBuilder,
       (RoutineFolder, $$RoutineFoldersTableReferences),
       RoutineFolder,
-      PrefetchHooks Function({bool routinesRefs})
+      PrefetchHooks Function({bool routinesRefs, bool workoutSplitsRefs})
     >;
 typedef $$RoutinesTableCreateCompanionBuilder = RoutinesCompanion Function({
   required String id,
@@ -17992,10 +23231,12 @@ typedef $$WorkoutsTableCreateCompanionBuilder = WorkoutsCompanion Function({
   Value<String> status,
   Value<String> notes,
   Value<int?> activeTimerStartedAtMs,
+  Value<int?> activeTimerTargetAtMs,
   Value<int?> activeTimerDurationSeconds,
   Value<int?> activeTimerRemainingSeconds,
   Value<bool> activeTimerPaused,
   Value<String?> activeTimerExerciseId,
+  Value<int?> bodyweightGramsSnapshot,
   required int createdAtMs,
   required int updatedAtMs,
   Value<int> rowid,
@@ -18012,10 +23253,12 @@ typedef $$WorkoutsTableUpdateCompanionBuilder = WorkoutsCompanion Function({
   Value<String> status,
   Value<String> notes,
   Value<int?> activeTimerStartedAtMs,
+  Value<int?> activeTimerTargetAtMs,
   Value<int?> activeTimerDurationSeconds,
   Value<int?> activeTimerRemainingSeconds,
   Value<bool> activeTimerPaused,
   Value<String?> activeTimerExerciseId,
+  Value<int?> bodyweightGramsSnapshot,
   Value<int> createdAtMs,
   Value<int> updatedAtMs,
   Value<int> rowid,
@@ -18180,6 +23423,11 @@ class $$WorkoutsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<int> get activeTimerTargetAtMs => $composableBuilder(
+    column: $table.activeTimerTargetAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get activeTimerDurationSeconds => $composableBuilder(
     column: $table.activeTimerDurationSeconds,
     builder: (column) => ColumnFilters(column),
@@ -18197,6 +23445,11 @@ class $$WorkoutsTableFilterComposer
 
   ColumnFilters<String> get activeTimerExerciseId => $composableBuilder(
     column: $table.activeTimerExerciseId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get bodyweightGramsSnapshot => $composableBuilder(
+    column: $table.bodyweightGramsSnapshot,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -18393,6 +23646,11 @@ class $$WorkoutsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get activeTimerTargetAtMs => $composableBuilder(
+    column: $table.activeTimerTargetAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get activeTimerDurationSeconds => $composableBuilder(
     column: $table.activeTimerDurationSeconds,
     builder: (column) => ColumnOrderings(column),
@@ -18410,6 +23668,11 @@ class $$WorkoutsTableOrderingComposer
 
   ColumnOrderings<String> get activeTimerExerciseId => $composableBuilder(
     column: $table.activeTimerExerciseId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get bodyweightGramsSnapshot => $composableBuilder(
+    column: $table.bodyweightGramsSnapshot,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -18496,6 +23759,11 @@ class $$WorkoutsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get activeTimerTargetAtMs => $composableBuilder(
+    column: $table.activeTimerTargetAtMs,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get activeTimerDurationSeconds => $composableBuilder(
     column: $table.activeTimerDurationSeconds,
     builder: (column) => column,
@@ -18513,6 +23781,11 @@ class $$WorkoutsTableAnnotationComposer
 
   GeneratedColumn<String> get activeTimerExerciseId => $composableBuilder(
     column: $table.activeTimerExerciseId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get bodyweightGramsSnapshot => $composableBuilder(
+    column: $table.bodyweightGramsSnapshot,
     builder: (column) => column,
   );
 
@@ -18695,10 +23968,12 @@ class $$WorkoutsTableTableManager
                 Value<String> status = const Value.absent(),
                 Value<String> notes = const Value.absent(),
                 Value<int?> activeTimerStartedAtMs = const Value.absent(),
+                Value<int?> activeTimerTargetAtMs = const Value.absent(),
                 Value<int?> activeTimerDurationSeconds = const Value.absent(),
                 Value<int?> activeTimerRemainingSeconds = const Value.absent(),
                 Value<bool> activeTimerPaused = const Value.absent(),
                 Value<String?> activeTimerExerciseId = const Value.absent(),
+                Value<int?> bodyweightGramsSnapshot = const Value.absent(),
                 Value<int> createdAtMs = const Value.absent(),
                 Value<int> updatedAtMs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -18714,10 +23989,12 @@ class $$WorkoutsTableTableManager
                 status: status,
                 notes: notes,
                 activeTimerStartedAtMs: activeTimerStartedAtMs,
+                activeTimerTargetAtMs: activeTimerTargetAtMs,
                 activeTimerDurationSeconds: activeTimerDurationSeconds,
                 activeTimerRemainingSeconds: activeTimerRemainingSeconds,
                 activeTimerPaused: activeTimerPaused,
                 activeTimerExerciseId: activeTimerExerciseId,
+                bodyweightGramsSnapshot: bodyweightGramsSnapshot,
                 createdAtMs: createdAtMs,
                 updatedAtMs: updatedAtMs,
                 rowid: rowid,
@@ -18735,10 +24012,12 @@ class $$WorkoutsTableTableManager
                 Value<String> status = const Value.absent(),
                 Value<String> notes = const Value.absent(),
                 Value<int?> activeTimerStartedAtMs = const Value.absent(),
+                Value<int?> activeTimerTargetAtMs = const Value.absent(),
                 Value<int?> activeTimerDurationSeconds = const Value.absent(),
                 Value<int?> activeTimerRemainingSeconds = const Value.absent(),
                 Value<bool> activeTimerPaused = const Value.absent(),
                 Value<String?> activeTimerExerciseId = const Value.absent(),
+                Value<int?> bodyweightGramsSnapshot = const Value.absent(),
                 required int createdAtMs,
                 required int updatedAtMs,
                 Value<int> rowid = const Value.absent(),
@@ -18754,10 +24033,12 @@ class $$WorkoutsTableTableManager
                 status: status,
                 notes: notes,
                 activeTimerStartedAtMs: activeTimerStartedAtMs,
+                activeTimerTargetAtMs: activeTimerTargetAtMs,
                 activeTimerDurationSeconds: activeTimerDurationSeconds,
                 activeTimerRemainingSeconds: activeTimerRemainingSeconds,
                 activeTimerPaused: activeTimerPaused,
                 activeTimerExerciseId: activeTimerExerciseId,
+                bodyweightGramsSnapshot: bodyweightGramsSnapshot,
                 createdAtMs: createdAtMs,
                 updatedAtMs: updatedAtMs,
                 rowid: rowid,
@@ -18940,6 +24221,12 @@ typedef $$WorkoutExercisesTableCreateCompanionBuilder =
       Value<int?> supersetOrder,
       Value<int> restSeconds,
       Value<String> notes,
+      Value<String?> resistanceModeSnapshot,
+      Value<int?> bodyweightFactorBpsSnapshot,
+      Value<int?> resistanceRatioBpsSnapshot,
+      Value<int?> machineBaseWeightGramsSnapshot,
+      Value<bool?> isUnilateralSnapshot,
+      Value<String> loadInputMode,
       Value<int> rowid,
     });
 typedef $$WorkoutExercisesTableUpdateCompanionBuilder =
@@ -18956,6 +24243,12 @@ typedef $$WorkoutExercisesTableUpdateCompanionBuilder =
       Value<int?> supersetOrder,
       Value<int> restSeconds,
       Value<String> notes,
+      Value<String?> resistanceModeSnapshot,
+      Value<int?> bodyweightFactorBpsSnapshot,
+      Value<int?> resistanceRatioBpsSnapshot,
+      Value<int?> machineBaseWeightGramsSnapshot,
+      Value<bool?> isUnilateralSnapshot,
+      Value<String> loadInputMode,
       Value<int> rowid,
     });
 
@@ -19077,6 +24370,36 @@ class $$WorkoutExercisesTableFilterComposer
 
   ColumnFilters<String> get notes => $composableBuilder(
     column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get resistanceModeSnapshot => $composableBuilder(
+    column: $table.resistanceModeSnapshot,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get bodyweightFactorBpsSnapshot => $composableBuilder(
+    column: $table.bodyweightFactorBpsSnapshot,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get resistanceRatioBpsSnapshot => $composableBuilder(
+    column: $table.resistanceRatioBpsSnapshot,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get machineBaseWeightGramsSnapshot => $composableBuilder(
+    column: $table.machineBaseWeightGramsSnapshot,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isUnilateralSnapshot => $composableBuilder(
+    column: $table.isUnilateralSnapshot,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get loadInputMode => $composableBuilder(
+    column: $table.loadInputMode,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -19211,6 +24534,36 @@ class $$WorkoutExercisesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get resistanceModeSnapshot => $composableBuilder(
+    column: $table.resistanceModeSnapshot,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get bodyweightFactorBpsSnapshot => $composableBuilder(
+    column: $table.bodyweightFactorBpsSnapshot,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get resistanceRatioBpsSnapshot => $composableBuilder(
+    column: $table.resistanceRatioBpsSnapshot,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get machineBaseWeightGramsSnapshot => $composableBuilder(
+    column: $table.machineBaseWeightGramsSnapshot,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isUnilateralSnapshot => $composableBuilder(
+    column: $table.isUnilateralSnapshot,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get loadInputMode => $composableBuilder(
+    column: $table.loadInputMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$WorkoutsTableOrderingComposer get workoutId {
     final $$WorkoutsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -19310,6 +24663,36 @@ class $$WorkoutExercisesTableAnnotationComposer
 
   GeneratedColumn<String> get notes =>
       $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get resistanceModeSnapshot => $composableBuilder(
+    column: $table.resistanceModeSnapshot,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get bodyweightFactorBpsSnapshot => $composableBuilder(
+    column: $table.bodyweightFactorBpsSnapshot,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get resistanceRatioBpsSnapshot => $composableBuilder(
+    column: $table.resistanceRatioBpsSnapshot,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get machineBaseWeightGramsSnapshot => $composableBuilder(
+    column: $table.machineBaseWeightGramsSnapshot,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isUnilateralSnapshot => $composableBuilder(
+    column: $table.isUnilateralSnapshot,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get loadInputMode => $composableBuilder(
+    column: $table.loadInputMode,
+    builder: (column) => column,
+  );
 
   $$WorkoutsTableAnnotationComposer get workoutId {
     final $$WorkoutsTableAnnotationComposer composer = $composerBuilder(
@@ -19429,6 +24812,13 @@ class $$WorkoutExercisesTableTableManager
                 Value<int?> supersetOrder = const Value.absent(),
                 Value<int> restSeconds = const Value.absent(),
                 Value<String> notes = const Value.absent(),
+                Value<String?> resistanceModeSnapshot = const Value.absent(),
+                Value<int?> bodyweightFactorBpsSnapshot = const Value.absent(),
+                Value<int?> resistanceRatioBpsSnapshot = const Value.absent(),
+                Value<int?> machineBaseWeightGramsSnapshot =
+                    const Value.absent(),
+                Value<bool?> isUnilateralSnapshot = const Value.absent(),
+                Value<String> loadInputMode = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WorkoutExercisesCompanion(
                 id: id,
@@ -19443,6 +24833,12 @@ class $$WorkoutExercisesTableTableManager
                 supersetOrder: supersetOrder,
                 restSeconds: restSeconds,
                 notes: notes,
+                resistanceModeSnapshot: resistanceModeSnapshot,
+                bodyweightFactorBpsSnapshot: bodyweightFactorBpsSnapshot,
+                resistanceRatioBpsSnapshot: resistanceRatioBpsSnapshot,
+                machineBaseWeightGramsSnapshot: machineBaseWeightGramsSnapshot,
+                isUnilateralSnapshot: isUnilateralSnapshot,
+                loadInputMode: loadInputMode,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -19459,6 +24855,13 @@ class $$WorkoutExercisesTableTableManager
                 Value<int?> supersetOrder = const Value.absent(),
                 Value<int> restSeconds = const Value.absent(),
                 Value<String> notes = const Value.absent(),
+                Value<String?> resistanceModeSnapshot = const Value.absent(),
+                Value<int?> bodyweightFactorBpsSnapshot = const Value.absent(),
+                Value<int?> resistanceRatioBpsSnapshot = const Value.absent(),
+                Value<int?> machineBaseWeightGramsSnapshot =
+                    const Value.absent(),
+                Value<bool?> isUnilateralSnapshot = const Value.absent(),
+                Value<String> loadInputMode = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WorkoutExercisesCompanion.insert(
                 id: id,
@@ -19473,6 +24876,12 @@ class $$WorkoutExercisesTableTableManager
                 supersetOrder: supersetOrder,
                 restSeconds: restSeconds,
                 notes: notes,
+                resistanceModeSnapshot: resistanceModeSnapshot,
+                bodyweightFactorBpsSnapshot: bodyweightFactorBpsSnapshot,
+                resistanceRatioBpsSnapshot: resistanceRatioBpsSnapshot,
+                machineBaseWeightGramsSnapshot: machineBaseWeightGramsSnapshot,
+                isUnilateralSnapshot: isUnilateralSnapshot,
+                loadInputMode: loadInputMode,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -19597,6 +25006,8 @@ typedef $$WorkoutSetsTableCreateCompanionBuilder =
       Value<bool> isCompleted,
       Value<int?> completedAtMs,
       Value<String> notes,
+      Value<int?> assistanceGrams,
+      Value<int?> manualEffectiveLoadGrams,
       Value<int> rowid,
     });
 typedef $$WorkoutSetsTableUpdateCompanionBuilder =
@@ -19613,6 +25024,8 @@ typedef $$WorkoutSetsTableUpdateCompanionBuilder =
       Value<bool> isCompleted,
       Value<int?> completedAtMs,
       Value<String> notes,
+      Value<int?> assistanceGrams,
+      Value<int?> manualEffectiveLoadGrams,
       Value<int> rowid,
     });
 
@@ -19720,6 +25133,16 @@ class $$WorkoutSetsTableFilterComposer
 
   ColumnFilters<String> get notes => $composableBuilder(
     column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get assistanceGrams => $composableBuilder(
+    column: $table.assistanceGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get manualEffectiveLoadGrams => $composableBuilder(
+    column: $table.manualEffectiveLoadGrams,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -19836,6 +25259,16 @@ class $$WorkoutSetsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get assistanceGrams => $composableBuilder(
+    column: $table.assistanceGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get manualEffectiveLoadGrams => $composableBuilder(
+    column: $table.manualEffectiveLoadGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$WorkoutExercisesTableOrderingComposer get workoutExerciseId {
     final $$WorkoutExercisesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -19911,6 +25344,16 @@ class $$WorkoutSetsTableAnnotationComposer
 
   GeneratedColumn<String> get notes =>
       $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<int> get assistanceGrams => $composableBuilder(
+    column: $table.assistanceGrams,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get manualEffectiveLoadGrams => $composableBuilder(
+    column: $table.manualEffectiveLoadGrams,
+    builder: (column) => column,
+  );
 
   $$WorkoutExercisesTableAnnotationComposer get workoutExerciseId {
     final $$WorkoutExercisesTableAnnotationComposer composer = $composerBuilder(
@@ -20004,6 +25447,8 @@ class $$WorkoutSetsTableTableManager
                 Value<bool> isCompleted = const Value.absent(),
                 Value<int?> completedAtMs = const Value.absent(),
                 Value<String> notes = const Value.absent(),
+                Value<int?> assistanceGrams = const Value.absent(),
+                Value<int?> manualEffectiveLoadGrams = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WorkoutSetsCompanion(
                 id: id,
@@ -20018,6 +25463,8 @@ class $$WorkoutSetsTableTableManager
                 isCompleted: isCompleted,
                 completedAtMs: completedAtMs,
                 notes: notes,
+                assistanceGrams: assistanceGrams,
+                manualEffectiveLoadGrams: manualEffectiveLoadGrams,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -20034,6 +25481,8 @@ class $$WorkoutSetsTableTableManager
                 Value<bool> isCompleted = const Value.absent(),
                 Value<int?> completedAtMs = const Value.absent(),
                 Value<String> notes = const Value.absent(),
+                Value<int?> assistanceGrams = const Value.absent(),
+                Value<int?> manualEffectiveLoadGrams = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WorkoutSetsCompanion.insert(
                 id: id,
@@ -20048,6 +25497,8 @@ class $$WorkoutSetsTableTableManager
                 isCompleted: isCompleted,
                 completedAtMs: completedAtMs,
                 notes: notes,
+                assistanceGrams: assistanceGrams,
+                manualEffectiveLoadGrams: manualEffectiveLoadGrams,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -22975,6 +28426,1643 @@ typedef $$BackupMetadataTableProcessedTableManager =
       BackupMetadataData,
       PrefetchHooks Function()
     >;
+typedef $$WorkoutSplitsTableCreateCompanionBuilder =
+    WorkoutSplitsCompanion Function({
+      required String id,
+      required String name,
+      Value<String> description,
+      Value<String> goal,
+      Value<String> frequencyLabel,
+      Value<String> daysJson,
+      Value<String?> folderId,
+      Value<bool> isBuiltIn,
+      Value<int> sortOrder,
+      required int createdAtMs,
+      required int updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$WorkoutSplitsTableUpdateCompanionBuilder =
+    WorkoutSplitsCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String> description,
+      Value<String> goal,
+      Value<String> frequencyLabel,
+      Value<String> daysJson,
+      Value<String?> folderId,
+      Value<bool> isBuiltIn,
+      Value<int> sortOrder,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+final class $$WorkoutSplitsTableReferences
+    extends BaseReferences<_$AppDatabase, $WorkoutSplitsTable, WorkoutSplit> {
+  $$WorkoutSplitsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $RoutineFoldersTable _folderIdTable(_$AppDatabase db) => db
+      .routineFolders
+      .createAlias('workout_splits__folder_id__routine_folders__id');
+
+  $$RoutineFoldersTableProcessedTableManager? get folderId {
+    final $_column = $_itemColumn<String>('folder_id');
+    if ($_column == null) return null;
+    final manager = $$RoutineFoldersTableTableManager(
+      $_db,
+      $_db.routineFolders,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_folderIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$WorkoutSplitsTableFilterComposer
+    extends Composer<_$AppDatabase, $WorkoutSplitsTable> {
+  $$WorkoutSplitsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get goal => $composableBuilder(
+    column: $table.goal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get frequencyLabel => $composableBuilder(
+    column: $table.frequencyLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get daysJson => $composableBuilder(
+    column: $table.daysJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isBuiltIn => $composableBuilder(
+    column: $table.isBuiltIn,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$RoutineFoldersTableFilterComposer get folderId {
+    final $$RoutineFoldersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.folderId,
+      referencedTable: $db.routineFolders,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RoutineFoldersTableFilterComposer(
+            $db: $db,
+            $table: $db.routineFolders,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$WorkoutSplitsTableOrderingComposer
+    extends Composer<_$AppDatabase, $WorkoutSplitsTable> {
+  $$WorkoutSplitsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get goal => $composableBuilder(
+    column: $table.goal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get frequencyLabel => $composableBuilder(
+    column: $table.frequencyLabel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get daysJson => $composableBuilder(
+    column: $table.daysJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isBuiltIn => $composableBuilder(
+    column: $table.isBuiltIn,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$RoutineFoldersTableOrderingComposer get folderId {
+    final $$RoutineFoldersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.folderId,
+      referencedTable: $db.routineFolders,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RoutineFoldersTableOrderingComposer(
+            $db: $db,
+            $table: $db.routineFolders,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$WorkoutSplitsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $WorkoutSplitsTable> {
+  $$WorkoutSplitsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get goal =>
+      $composableBuilder(column: $table.goal, builder: (column) => column);
+
+  GeneratedColumn<String> get frequencyLabel => $composableBuilder(
+    column: $table.frequencyLabel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get daysJson =>
+      $composableBuilder(column: $table.daysJson, builder: (column) => column);
+
+  GeneratedColumn<bool> get isBuiltIn =>
+      $composableBuilder(column: $table.isBuiltIn, builder: (column) => column);
+
+  GeneratedColumn<int> get sortOrder =>
+      $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  $$RoutineFoldersTableAnnotationComposer get folderId {
+    final $$RoutineFoldersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.folderId,
+      referencedTable: $db.routineFolders,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RoutineFoldersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.routineFolders,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$WorkoutSplitsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $WorkoutSplitsTable,
+          WorkoutSplit,
+          $$WorkoutSplitsTableFilterComposer,
+          $$WorkoutSplitsTableOrderingComposer,
+          $$WorkoutSplitsTableAnnotationComposer,
+          $$WorkoutSplitsTableCreateCompanionBuilder,
+          $$WorkoutSplitsTableUpdateCompanionBuilder,
+          (WorkoutSplit, $$WorkoutSplitsTableReferences),
+          WorkoutSplit,
+          PrefetchHooks Function({bool folderId})
+        > {
+  $$WorkoutSplitsTableTableManager(_$AppDatabase db, $WorkoutSplitsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$WorkoutSplitsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$WorkoutSplitsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$WorkoutSplitsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<String> goal = const Value.absent(),
+                Value<String> frequencyLabel = const Value.absent(),
+                Value<String> daysJson = const Value.absent(),
+                Value<String?> folderId = const Value.absent(),
+                Value<bool> isBuiltIn = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => WorkoutSplitsCompanion(
+                id: id,
+                name: name,
+                description: description,
+                goal: goal,
+                frequencyLabel: frequencyLabel,
+                daysJson: daysJson,
+                folderId: folderId,
+                isBuiltIn: isBuiltIn,
+                sortOrder: sortOrder,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<String> description = const Value.absent(),
+                Value<String> goal = const Value.absent(),
+                Value<String> frequencyLabel = const Value.absent(),
+                Value<String> daysJson = const Value.absent(),
+                Value<String?> folderId = const Value.absent(),
+                Value<bool> isBuiltIn = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                required int createdAtMs,
+                required int updatedAtMs,
+                Value<int> rowid = const Value.absent(),
+              }) => WorkoutSplitsCompanion.insert(
+                id: id,
+                name: name,
+                description: description,
+                goal: goal,
+                frequencyLabel: frequencyLabel,
+                daysJson: daysJson,
+                folderId: folderId,
+                isBuiltIn: isBuiltIn,
+                sortOrder: sortOrder,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$WorkoutSplitsTable, WorkoutSplit>(table),
+                  $$WorkoutSplitsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({folderId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (folderId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.folderId,
+                        referencedTable: $$WorkoutSplitsTableReferences
+                            ._folderIdTable(db),
+                        referencedColumn: $$WorkoutSplitsTableReferences
+                            ._folderIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$WorkoutSplitsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $WorkoutSplitsTable,
+      WorkoutSplit,
+      $$WorkoutSplitsTableFilterComposer,
+      $$WorkoutSplitsTableOrderingComposer,
+      $$WorkoutSplitsTableAnnotationComposer,
+      $$WorkoutSplitsTableCreateCompanionBuilder,
+      $$WorkoutSplitsTableUpdateCompanionBuilder,
+      (WorkoutSplit, $$WorkoutSplitsTableReferences),
+      WorkoutSplit,
+      PrefetchHooks Function({bool folderId})
+    >;
+typedef $$NutritionTargetsTableCreateCompanionBuilder =
+    NutritionTargetsCompanion Function({
+      required String id,
+      Value<int> caloriesKcal,
+      Value<double> proteinGrams,
+      Value<double> carbsGrams,
+      Value<double> fatGrams,
+      Value<double> fiberGrams,
+      Value<String?> nutritionApiBaseUrl,
+      required int updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$NutritionTargetsTableUpdateCompanionBuilder =
+    NutritionTargetsCompanion Function({
+      Value<String> id,
+      Value<int> caloriesKcal,
+      Value<double> proteinGrams,
+      Value<double> carbsGrams,
+      Value<double> fatGrams,
+      Value<double> fiberGrams,
+      Value<String?> nutritionApiBaseUrl,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+class $$NutritionTargetsTableFilterComposer
+    extends Composer<_$AppDatabase, $NutritionTargetsTable> {
+  $$NutritionTargetsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get caloriesKcal => $composableBuilder(
+    column: $table.caloriesKcal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get proteinGrams => $composableBuilder(
+    column: $table.proteinGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get carbsGrams => $composableBuilder(
+    column: $table.carbsGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get fatGrams => $composableBuilder(
+    column: $table.fatGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get fiberGrams => $composableBuilder(
+    column: $table.fiberGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nutritionApiBaseUrl => $composableBuilder(
+    column: $table.nutritionApiBaseUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$NutritionTargetsTableOrderingComposer
+    extends Composer<_$AppDatabase, $NutritionTargetsTable> {
+  $$NutritionTargetsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get caloriesKcal => $composableBuilder(
+    column: $table.caloriesKcal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get proteinGrams => $composableBuilder(
+    column: $table.proteinGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get carbsGrams => $composableBuilder(
+    column: $table.carbsGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get fatGrams => $composableBuilder(
+    column: $table.fatGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get fiberGrams => $composableBuilder(
+    column: $table.fiberGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nutritionApiBaseUrl => $composableBuilder(
+    column: $table.nutritionApiBaseUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$NutritionTargetsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $NutritionTargetsTable> {
+  $$NutritionTargetsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get caloriesKcal => $composableBuilder(
+    column: $table.caloriesKcal,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get proteinGrams => $composableBuilder(
+    column: $table.proteinGrams,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get carbsGrams => $composableBuilder(
+    column: $table.carbsGrams,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get fatGrams =>
+      $composableBuilder(column: $table.fatGrams, builder: (column) => column);
+
+  GeneratedColumn<double> get fiberGrams => $composableBuilder(
+    column: $table.fiberGrams,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get nutritionApiBaseUrl => $composableBuilder(
+    column: $table.nutritionApiBaseUrl,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$NutritionTargetsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $NutritionTargetsTable,
+          NutritionTarget,
+          $$NutritionTargetsTableFilterComposer,
+          $$NutritionTargetsTableOrderingComposer,
+          $$NutritionTargetsTableAnnotationComposer,
+          $$NutritionTargetsTableCreateCompanionBuilder,
+          $$NutritionTargetsTableUpdateCompanionBuilder,
+          (
+            NutritionTarget,
+            BaseReferences<
+              _$AppDatabase,
+              $NutritionTargetsTable,
+              NutritionTarget
+            >,
+          ),
+          NutritionTarget,
+          PrefetchHooks Function()
+        > {
+  $$NutritionTargetsTableTableManager(
+    _$AppDatabase db,
+    $NutritionTargetsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$NutritionTargetsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$NutritionTargetsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$NutritionTargetsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<int> caloriesKcal = const Value.absent(),
+                Value<double> proteinGrams = const Value.absent(),
+                Value<double> carbsGrams = const Value.absent(),
+                Value<double> fatGrams = const Value.absent(),
+                Value<double> fiberGrams = const Value.absent(),
+                Value<String?> nutritionApiBaseUrl = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => NutritionTargetsCompanion(
+                id: id,
+                caloriesKcal: caloriesKcal,
+                proteinGrams: proteinGrams,
+                carbsGrams: carbsGrams,
+                fatGrams: fatGrams,
+                fiberGrams: fiberGrams,
+                nutritionApiBaseUrl: nutritionApiBaseUrl,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<int> caloriesKcal = const Value.absent(),
+                Value<double> proteinGrams = const Value.absent(),
+                Value<double> carbsGrams = const Value.absent(),
+                Value<double> fatGrams = const Value.absent(),
+                Value<double> fiberGrams = const Value.absent(),
+                Value<String?> nutritionApiBaseUrl = const Value.absent(),
+                required int updatedAtMs,
+                Value<int> rowid = const Value.absent(),
+              }) => NutritionTargetsCompanion.insert(
+                id: id,
+                caloriesKcal: caloriesKcal,
+                proteinGrams: proteinGrams,
+                carbsGrams: carbsGrams,
+                fatGrams: fatGrams,
+                fiberGrams: fiberGrams,
+                nutritionApiBaseUrl: nutritionApiBaseUrl,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$NutritionTargetsTable, NutritionTarget>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $NutritionTargetsTable,
+                    NutritionTarget
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$NutritionTargetsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $NutritionTargetsTable,
+      NutritionTarget,
+      $$NutritionTargetsTableFilterComposer,
+      $$NutritionTargetsTableOrderingComposer,
+      $$NutritionTargetsTableAnnotationComposer,
+      $$NutritionTargetsTableCreateCompanionBuilder,
+      $$NutritionTargetsTableUpdateCompanionBuilder,
+      (
+        NutritionTarget,
+        BaseReferences<_$AppDatabase, $NutritionTargetsTable, NutritionTarget>,
+      ),
+      NutritionTarget,
+      PrefetchHooks Function()
+    >;
+typedef $$CustomFoodsTableCreateCompanionBuilder =
+    CustomFoodsCompanion Function({
+      required String id,
+      required String name,
+      Value<String> category,
+      Value<String> defaultUnit,
+      Value<String> gramsPerUnitJson,
+      required double caloriesPer100,
+      required double proteinPer100,
+      required double carbsPer100,
+      required double fatPer100,
+      Value<double?> fiberPer100,
+      Value<bool> isLiquid,
+      required int createdAtMs,
+      Value<int> rowid,
+    });
+typedef $$CustomFoodsTableUpdateCompanionBuilder =
+    CustomFoodsCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String> category,
+      Value<String> defaultUnit,
+      Value<String> gramsPerUnitJson,
+      Value<double> caloriesPer100,
+      Value<double> proteinPer100,
+      Value<double> carbsPer100,
+      Value<double> fatPer100,
+      Value<double?> fiberPer100,
+      Value<bool> isLiquid,
+      Value<int> createdAtMs,
+      Value<int> rowid,
+    });
+
+class $$CustomFoodsTableFilterComposer
+    extends Composer<_$AppDatabase, $CustomFoodsTable> {
+  $$CustomFoodsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get defaultUnit => $composableBuilder(
+    column: $table.defaultUnit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get gramsPerUnitJson => $composableBuilder(
+    column: $table.gramsPerUnitJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get caloriesPer100 => $composableBuilder(
+    column: $table.caloriesPer100,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get proteinPer100 => $composableBuilder(
+    column: $table.proteinPer100,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get carbsPer100 => $composableBuilder(
+    column: $table.carbsPer100,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get fatPer100 => $composableBuilder(
+    column: $table.fatPer100,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get fiberPer100 => $composableBuilder(
+    column: $table.fiberPer100,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isLiquid => $composableBuilder(
+    column: $table.isLiquid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CustomFoodsTableOrderingComposer
+    extends Composer<_$AppDatabase, $CustomFoodsTable> {
+  $$CustomFoodsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get defaultUnit => $composableBuilder(
+    column: $table.defaultUnit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get gramsPerUnitJson => $composableBuilder(
+    column: $table.gramsPerUnitJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get caloriesPer100 => $composableBuilder(
+    column: $table.caloriesPer100,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get proteinPer100 => $composableBuilder(
+    column: $table.proteinPer100,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get carbsPer100 => $composableBuilder(
+    column: $table.carbsPer100,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get fatPer100 => $composableBuilder(
+    column: $table.fatPer100,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get fiberPer100 => $composableBuilder(
+    column: $table.fiberPer100,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isLiquid => $composableBuilder(
+    column: $table.isLiquid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CustomFoodsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CustomFoodsTable> {
+  $$CustomFoodsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get defaultUnit => $composableBuilder(
+    column: $table.defaultUnit,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get gramsPerUnitJson => $composableBuilder(
+    column: $table.gramsPerUnitJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get caloriesPer100 => $composableBuilder(
+    column: $table.caloriesPer100,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get proteinPer100 => $composableBuilder(
+    column: $table.proteinPer100,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get carbsPer100 => $composableBuilder(
+    column: $table.carbsPer100,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get fatPer100 =>
+      $composableBuilder(column: $table.fatPer100, builder: (column) => column);
+
+  GeneratedColumn<double> get fiberPer100 => $composableBuilder(
+    column: $table.fiberPer100,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isLiquid =>
+      $composableBuilder(column: $table.isLiquid, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$CustomFoodsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CustomFoodsTable,
+          CustomFood,
+          $$CustomFoodsTableFilterComposer,
+          $$CustomFoodsTableOrderingComposer,
+          $$CustomFoodsTableAnnotationComposer,
+          $$CustomFoodsTableCreateCompanionBuilder,
+          $$CustomFoodsTableUpdateCompanionBuilder,
+          (
+            CustomFood,
+            BaseReferences<_$AppDatabase, $CustomFoodsTable, CustomFood>,
+          ),
+          CustomFood,
+          PrefetchHooks Function()
+        > {
+  $$CustomFoodsTableTableManager(_$AppDatabase db, $CustomFoodsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CustomFoodsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CustomFoodsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CustomFoodsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String> defaultUnit = const Value.absent(),
+                Value<String> gramsPerUnitJson = const Value.absent(),
+                Value<double> caloriesPer100 = const Value.absent(),
+                Value<double> proteinPer100 = const Value.absent(),
+                Value<double> carbsPer100 = const Value.absent(),
+                Value<double> fatPer100 = const Value.absent(),
+                Value<double?> fiberPer100 = const Value.absent(),
+                Value<bool> isLiquid = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CustomFoodsCompanion(
+                id: id,
+                name: name,
+                category: category,
+                defaultUnit: defaultUnit,
+                gramsPerUnitJson: gramsPerUnitJson,
+                caloriesPer100: caloriesPer100,
+                proteinPer100: proteinPer100,
+                carbsPer100: carbsPer100,
+                fatPer100: fatPer100,
+                fiberPer100: fiberPer100,
+                isLiquid: isLiquid,
+                createdAtMs: createdAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<String> category = const Value.absent(),
+                Value<String> defaultUnit = const Value.absent(),
+                Value<String> gramsPerUnitJson = const Value.absent(),
+                required double caloriesPer100,
+                required double proteinPer100,
+                required double carbsPer100,
+                required double fatPer100,
+                Value<double?> fiberPer100 = const Value.absent(),
+                Value<bool> isLiquid = const Value.absent(),
+                required int createdAtMs,
+                Value<int> rowid = const Value.absent(),
+              }) => CustomFoodsCompanion.insert(
+                id: id,
+                name: name,
+                category: category,
+                defaultUnit: defaultUnit,
+                gramsPerUnitJson: gramsPerUnitJson,
+                caloriesPer100: caloriesPer100,
+                proteinPer100: proteinPer100,
+                carbsPer100: carbsPer100,
+                fatPer100: fatPer100,
+                fiberPer100: fiberPer100,
+                isLiquid: isLiquid,
+                createdAtMs: createdAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CustomFoodsTable, CustomFood>(table),
+                  BaseReferences<_$AppDatabase, $CustomFoodsTable, CustomFood>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CustomFoodsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CustomFoodsTable,
+      CustomFood,
+      $$CustomFoodsTableFilterComposer,
+      $$CustomFoodsTableOrderingComposer,
+      $$CustomFoodsTableAnnotationComposer,
+      $$CustomFoodsTableCreateCompanionBuilder,
+      $$CustomFoodsTableUpdateCompanionBuilder,
+      (
+        CustomFood,
+        BaseReferences<_$AppDatabase, $CustomFoodsTable, CustomFood>,
+      ),
+      CustomFood,
+      PrefetchHooks Function()
+    >;
+typedef $$FoodEntriesTableCreateCompanionBuilder =
+    FoodEntriesCompanion Function({
+      required String id,
+      required String loggedDateKey,
+      required int loggedAtMs,
+      required String mealType,
+      Value<String?> foodId,
+      required String foodName,
+      required double quantity,
+      required String unit,
+      Value<double?> estimatedGrams,
+      required double caloriesKcal,
+      required double proteinGrams,
+      required double carbsGrams,
+      required double fatGrams,
+      Value<double?> fiberGrams,
+      Value<String> source,
+      Value<bool> isEstimated,
+      Value<String?> confidenceLevel,
+      Value<String?> uncertaintyNote,
+      Value<String?> aiRequestKey,
+      Value<String> notes,
+      required int createdAtMs,
+      required int updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$FoodEntriesTableUpdateCompanionBuilder =
+    FoodEntriesCompanion Function({
+      Value<String> id,
+      Value<String> loggedDateKey,
+      Value<int> loggedAtMs,
+      Value<String> mealType,
+      Value<String?> foodId,
+      Value<String> foodName,
+      Value<double> quantity,
+      Value<String> unit,
+      Value<double?> estimatedGrams,
+      Value<double> caloriesKcal,
+      Value<double> proteinGrams,
+      Value<double> carbsGrams,
+      Value<double> fatGrams,
+      Value<double?> fiberGrams,
+      Value<String> source,
+      Value<bool> isEstimated,
+      Value<String?> confidenceLevel,
+      Value<String?> uncertaintyNote,
+      Value<String?> aiRequestKey,
+      Value<String> notes,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+class $$FoodEntriesTableFilterComposer
+    extends Composer<_$AppDatabase, $FoodEntriesTable> {
+  $$FoodEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get loggedDateKey => $composableBuilder(
+    column: $table.loggedDateKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get loggedAtMs => $composableBuilder(
+    column: $table.loggedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mealType => $composableBuilder(
+    column: $table.mealType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get foodId => $composableBuilder(
+    column: $table.foodId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get foodName => $composableBuilder(
+    column: $table.foodName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get quantity => $composableBuilder(
+    column: $table.quantity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get unit => $composableBuilder(
+    column: $table.unit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get estimatedGrams => $composableBuilder(
+    column: $table.estimatedGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get caloriesKcal => $composableBuilder(
+    column: $table.caloriesKcal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get proteinGrams => $composableBuilder(
+    column: $table.proteinGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get carbsGrams => $composableBuilder(
+    column: $table.carbsGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get fatGrams => $composableBuilder(
+    column: $table.fatGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get fiberGrams => $composableBuilder(
+    column: $table.fiberGrams,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isEstimated => $composableBuilder(
+    column: $table.isEstimated,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get confidenceLevel => $composableBuilder(
+    column: $table.confidenceLevel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uncertaintyNote => $composableBuilder(
+    column: $table.uncertaintyNote,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get aiRequestKey => $composableBuilder(
+    column: $table.aiRequestKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$FoodEntriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $FoodEntriesTable> {
+  $$FoodEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get loggedDateKey => $composableBuilder(
+    column: $table.loggedDateKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get loggedAtMs => $composableBuilder(
+    column: $table.loggedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mealType => $composableBuilder(
+    column: $table.mealType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get foodId => $composableBuilder(
+    column: $table.foodId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get foodName => $composableBuilder(
+    column: $table.foodName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get quantity => $composableBuilder(
+    column: $table.quantity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get unit => $composableBuilder(
+    column: $table.unit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get estimatedGrams => $composableBuilder(
+    column: $table.estimatedGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get caloriesKcal => $composableBuilder(
+    column: $table.caloriesKcal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get proteinGrams => $composableBuilder(
+    column: $table.proteinGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get carbsGrams => $composableBuilder(
+    column: $table.carbsGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get fatGrams => $composableBuilder(
+    column: $table.fatGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get fiberGrams => $composableBuilder(
+    column: $table.fiberGrams,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isEstimated => $composableBuilder(
+    column: $table.isEstimated,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get confidenceLevel => $composableBuilder(
+    column: $table.confidenceLevel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get uncertaintyNote => $composableBuilder(
+    column: $table.uncertaintyNote,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get aiRequestKey => $composableBuilder(
+    column: $table.aiRequestKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$FoodEntriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $FoodEntriesTable> {
+  $$FoodEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get loggedDateKey => $composableBuilder(
+    column: $table.loggedDateKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get loggedAtMs => $composableBuilder(
+    column: $table.loggedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mealType =>
+      $composableBuilder(column: $table.mealType, builder: (column) => column);
+
+  GeneratedColumn<String> get foodId =>
+      $composableBuilder(column: $table.foodId, builder: (column) => column);
+
+  GeneratedColumn<String> get foodName =>
+      $composableBuilder(column: $table.foodName, builder: (column) => column);
+
+  GeneratedColumn<double> get quantity =>
+      $composableBuilder(column: $table.quantity, builder: (column) => column);
+
+  GeneratedColumn<String> get unit =>
+      $composableBuilder(column: $table.unit, builder: (column) => column);
+
+  GeneratedColumn<double> get estimatedGrams => $composableBuilder(
+    column: $table.estimatedGrams,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get caloriesKcal => $composableBuilder(
+    column: $table.caloriesKcal,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get proteinGrams => $composableBuilder(
+    column: $table.proteinGrams,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get carbsGrams => $composableBuilder(
+    column: $table.carbsGrams,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get fatGrams =>
+      $composableBuilder(column: $table.fatGrams, builder: (column) => column);
+
+  GeneratedColumn<double> get fiberGrams => $composableBuilder(
+    column: $table.fiberGrams,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<bool> get isEstimated => $composableBuilder(
+    column: $table.isEstimated,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get confidenceLevel => $composableBuilder(
+    column: $table.confidenceLevel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get uncertaintyNote => $composableBuilder(
+    column: $table.uncertaintyNote,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get aiRequestKey => $composableBuilder(
+    column: $table.aiRequestKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$FoodEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $FoodEntriesTable,
+          FoodEntry,
+          $$FoodEntriesTableFilterComposer,
+          $$FoodEntriesTableOrderingComposer,
+          $$FoodEntriesTableAnnotationComposer,
+          $$FoodEntriesTableCreateCompanionBuilder,
+          $$FoodEntriesTableUpdateCompanionBuilder,
+          (
+            FoodEntry,
+            BaseReferences<_$AppDatabase, $FoodEntriesTable, FoodEntry>,
+          ),
+          FoodEntry,
+          PrefetchHooks Function()
+        > {
+  $$FoodEntriesTableTableManager(_$AppDatabase db, $FoodEntriesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FoodEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FoodEntriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FoodEntriesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> loggedDateKey = const Value.absent(),
+                Value<int> loggedAtMs = const Value.absent(),
+                Value<String> mealType = const Value.absent(),
+                Value<String?> foodId = const Value.absent(),
+                Value<String> foodName = const Value.absent(),
+                Value<double> quantity = const Value.absent(),
+                Value<String> unit = const Value.absent(),
+                Value<double?> estimatedGrams = const Value.absent(),
+                Value<double> caloriesKcal = const Value.absent(),
+                Value<double> proteinGrams = const Value.absent(),
+                Value<double> carbsGrams = const Value.absent(),
+                Value<double> fatGrams = const Value.absent(),
+                Value<double?> fiberGrams = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<bool> isEstimated = const Value.absent(),
+                Value<String?> confidenceLevel = const Value.absent(),
+                Value<String?> uncertaintyNote = const Value.absent(),
+                Value<String?> aiRequestKey = const Value.absent(),
+                Value<String> notes = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FoodEntriesCompanion(
+                id: id,
+                loggedDateKey: loggedDateKey,
+                loggedAtMs: loggedAtMs,
+                mealType: mealType,
+                foodId: foodId,
+                foodName: foodName,
+                quantity: quantity,
+                unit: unit,
+                estimatedGrams: estimatedGrams,
+                caloriesKcal: caloriesKcal,
+                proteinGrams: proteinGrams,
+                carbsGrams: carbsGrams,
+                fatGrams: fatGrams,
+                fiberGrams: fiberGrams,
+                source: source,
+                isEstimated: isEstimated,
+                confidenceLevel: confidenceLevel,
+                uncertaintyNote: uncertaintyNote,
+                aiRequestKey: aiRequestKey,
+                notes: notes,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String loggedDateKey,
+                required int loggedAtMs,
+                required String mealType,
+                Value<String?> foodId = const Value.absent(),
+                required String foodName,
+                required double quantity,
+                required String unit,
+                Value<double?> estimatedGrams = const Value.absent(),
+                required double caloriesKcal,
+                required double proteinGrams,
+                required double carbsGrams,
+                required double fatGrams,
+                Value<double?> fiberGrams = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<bool> isEstimated = const Value.absent(),
+                Value<String?> confidenceLevel = const Value.absent(),
+                Value<String?> uncertaintyNote = const Value.absent(),
+                Value<String?> aiRequestKey = const Value.absent(),
+                Value<String> notes = const Value.absent(),
+                required int createdAtMs,
+                required int updatedAtMs,
+                Value<int> rowid = const Value.absent(),
+              }) => FoodEntriesCompanion.insert(
+                id: id,
+                loggedDateKey: loggedDateKey,
+                loggedAtMs: loggedAtMs,
+                mealType: mealType,
+                foodId: foodId,
+                foodName: foodName,
+                quantity: quantity,
+                unit: unit,
+                estimatedGrams: estimatedGrams,
+                caloriesKcal: caloriesKcal,
+                proteinGrams: proteinGrams,
+                carbsGrams: carbsGrams,
+                fatGrams: fatGrams,
+                fiberGrams: fiberGrams,
+                source: source,
+                isEstimated: isEstimated,
+                confidenceLevel: confidenceLevel,
+                uncertaintyNote: uncertaintyNote,
+                aiRequestKey: aiRequestKey,
+                notes: notes,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$FoodEntriesTable, FoodEntry>(table),
+                  BaseReferences<_$AppDatabase, $FoodEntriesTable, FoodEntry>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$FoodEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $FoodEntriesTable,
+      FoodEntry,
+      $$FoodEntriesTableFilterComposer,
+      $$FoodEntriesTableOrderingComposer,
+      $$FoodEntriesTableAnnotationComposer,
+      $$FoodEntriesTableCreateCompanionBuilder,
+      $$FoodEntriesTableUpdateCompanionBuilder,
+      (FoodEntry, BaseReferences<_$AppDatabase, $FoodEntriesTable, FoodEntry>),
+      FoodEntry,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -23021,4 +30109,12 @@ class $AppDatabaseManager {
       $$WorkoutEventsTableTableManager(_db, _db.workoutEvents);
   $$BackupMetadataTableTableManager get backupMetadata =>
       $$BackupMetadataTableTableManager(_db, _db.backupMetadata);
+  $$WorkoutSplitsTableTableManager get workoutSplits =>
+      $$WorkoutSplitsTableTableManager(_db, _db.workoutSplits);
+  $$NutritionTargetsTableTableManager get nutritionTargets =>
+      $$NutritionTargetsTableTableManager(_db, _db.nutritionTargets);
+  $$CustomFoodsTableTableManager get customFoods =>
+      $$CustomFoodsTableTableManager(_db, _db.customFoods);
+  $$FoodEntriesTableTableManager get foodEntries =>
+      $$FoodEntriesTableTableManager(_db, _db.foodEntries);
 }

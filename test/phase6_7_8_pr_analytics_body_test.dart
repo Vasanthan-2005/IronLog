@@ -13,7 +13,7 @@ import 'package:ironlog/domain/enums/workout_enums.dart';
 void main() {
   group('Phase 6, 7 & 8 PR Recalculation, Analytics & Body Tracking', () {
     test('PR engine excludes warmups, handles edits/deletes transactionally, and avoids duplicate PRs', () async {
-      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
       final prRepo = PersonalRecordRepositoryImpl(db);
@@ -91,7 +91,7 @@ void main() {
     test(
       'analytics aggregates match manual calculations and handle empty DB',
       () async {
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final db = AppDatabase(NativeDatabase.memory());
         addTearDown(db.close);
 
         final analytics = AnalyticsService(db);
@@ -149,7 +149,7 @@ void main() {
     );
 
     test('partial body measurements persist and deleting measurement preserves progress photos', () async {
-      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
       final mRepo = MeasurementRepositoryImpl(db);

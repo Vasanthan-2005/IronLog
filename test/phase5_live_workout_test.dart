@@ -4,9 +4,12 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/repositories/exercise_repository_impl.dart';
 import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
+import 'package:ironlog/data/repositories/routine_repository_impl.dart';
 import 'package:ironlog/data/repositories/workout_repository_impl.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
+import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/features/workouts/active_workout_controller.dart';
 import 'package:path/path.dart' as p;
@@ -19,7 +22,7 @@ void main() {
       final dbFile = File(p.join(tempDir.path, 'ironlog_live.sqlite'));
 
       // 1. Start session with first DB instance.
-      var db = AppDatabase.forTesting(NativeDatabase(dbFile));
+      var db = AppDatabase(NativeDatabase(dbFile));
       var prRepo = PersonalRecordRepositoryImpl(db);
       var repo = WorkoutRepositoryImpl(db, prRepo);
       final feedback = WorkoutFeedbackService();
@@ -114,7 +117,7 @@ void main() {
       detail = await repo.getWorkoutDetail(started.workout.id);
       expect(detail.workout.activeTimerDurationSeconds, isNull);
 
-      // Complete final drop set -> SHOULD start rest timer.
+      // Complete final drop set -> SHOULD start muscle/exercise transition rest timer (other incomplete exercises remain).
       await coordinator.toggleSetCompletion(
         detail: detail,
         exercise: detail.exercises[2],
@@ -125,7 +128,7 @@ void main() {
         defaultRestSeconds: 90,
       );
       detail = await repo.getWorkoutDetail(started.workout.id);
-      expect(detail.workout.activeTimerDurationSeconds, 90);
+      expect(detail.workout.activeTimerDurationSeconds, 150);
 
       // Also complete working set on ex1 with RPE 8.5.
       await repo.updateSet(
@@ -138,7 +141,7 @@ void main() {
       // 2. Simulate full process termination and cold app restart!
       await db.close();
 
-      db = AppDatabase.forTesting(NativeDatabase(dbFile));
+      db = AppDatabase(NativeDatabase(dbFile));
       prRepo = PersonalRecordRepositoryImpl(db);
       repo = WorkoutRepositoryImpl(db, prRepo);
 
@@ -151,7 +154,7 @@ void main() {
       expect(recovered.exercises[0].sets[0].setType, SetType.warmup);
       expect(recovered.exercises[0].sets[1].rpeTenths, 85);
       expect(recovered.exercises[2].sets[0].setType, SetType.dropSet);
-      expect(recovered.workout.activeTimerDurationSeconds, 90);
+      expect(recovered.workout.activeTimerDurationSeconds, 150);
       expect(recovered.completedSetCount, 4);
 
       // 3. Finish workout and verify summary + PRs + cleared active state.
@@ -168,7 +171,7 @@ void main() {
     });
 
     test('unticking a completed set clears active rest timer and honors restTimerEnabled=false', () async {
-      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
       final prRepo = PersonalRecordRepositoryImpl(db);
@@ -214,7 +217,10 @@ void main() {
         defaultRestSeconds: 90,
       );
 
-      // 2. With restTimerEnabled = true, ticking starts timer and unticking removes it.
+      // 2. With restTimerEnabled = true:
+      //    - Auto mode assigns scientific heavy-compound rest (180s for Barbell Bench Press @ 10 reps)
+      //    - Unticking removes active rest timer
+      //    - Manual mode respects user-configured rest duration (90s)
       detail = await repo.getWorkoutDetail(started.workout.id);
       await coordinator.toggleSetCompletion(
         detail: detail,
@@ -226,7 +232,7 @@ void main() {
         defaultRestSeconds: 90,
       );
       detail = await repo.getWorkoutDetail(started.workout.id);
-      expect(detail.workout.activeTimerDurationSeconds, 90);
+      expect(detail.workout.activeTimerDurationSeconds, 180);
       expect(detail.workout.activeTimerStartedAtMs, isNotNull);
 
       await coordinator.toggleSetCompletion(
@@ -242,10 +248,60 @@ void main() {
       expect(detail.exercises.first.sets.first.isCompleted, isFalse);
       expect(detail.workout.activeTimerDurationSeconds, isNull);
       expect(detail.workout.activeTimerStartedAtMs, isNull);
+
+      await repo.updateWorkoutExerciseRest(we.id, 90);
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises.first,
+        set: detail.exercises.first.sets.first,
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        restTimerEnabled: true,
+        defaultRestSeconds: 90,
+        restTimerMode: RestTimerMode.manual,
+      );
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      expect(detail.workout.activeTimerDurationSeconds, 90);
+
+      await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises.first,
+        set: detail.exercises.first.sets.first,
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        restTimerEnabled: true,
+        defaultRestSeconds: 90,
+        restTimerMode: RestTimerMode.manual,
+      );
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      expect(detail.exercises.first.sets.first.isCompleted, isFalse);
+      expect(detail.workout.activeTimerDurationSeconds, isNull);
+
+      // 3. Completing last set of Exercise 1 transitions to Exercise 2 using muscle transition rest.
+      final ex2 = await repo.addExerciseToWorkout(
+        workoutId: started.workout.id,
+        exerciseId: ExerciseSeedCatalog.exercises[16].id,
+      );
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      await coordinator.toggleSetCompletion(
+        detail: detail,
+        exercise: detail.exercises.first,
+        set: detail.exercises.first.sets.first,
+        smartSupersetScrolling: true,
+        hapticEnabled: false,
+        restTimerEnabled: true,
+        defaultRestSeconds: 90,
+        betweenExercisesRestSeconds: 180,
+      );
+      detail = await repo.getWorkoutDetail(started.workout.id);
+      expect(detail.workout.activeTimerDurationSeconds, 180);
+      expect(detail.workout.activeTimerExerciseId, '__muscle_transition__');
+      expect(ex2.exerciseName, isNotEmpty);
     });
 
     test('detects live overload encouragement, compares session volume, and persists exercise reorder', () async {
-      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
       final prRepo = PersonalRecordRepositoryImpl(db);
@@ -330,6 +386,93 @@ void main() {
       expect(summary2.totalSessionsCompleted, 2);
       expect(summary2.previousSessionVolumeGramReps, 480000);
       expect(summary2.totalVolumeGramReps, 560000);
+      expect(summary2.totalReps, 8);
+      expect(summary2.exercises.length, 3);
+    });
+
+    test('keeps same weight across incomplete sets and compares repeat routine sessions', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final exRepo = ExerciseRepositoryImpl(db);
+      final routineRepo = RoutineRepositoryImpl(db);
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final repo = WorkoutRepositoryImpl(db, prRepo);
+
+      final benchId = ExerciseSeedCatalog.exercises.first.id;
+      final benchDetail = await exRepo.getExerciseDetail(benchId);
+      final routine = await routineRepo.createRoutine(name: 'Strength Push');
+      await routineRepo.saveRoutineStructure(
+        routineId: routine.id,
+        name: 'Strength Push',
+        notes: '',
+        exercises: [
+          RoutineExerciseEntity(
+            id: 're-cascade',
+            routineId: routine.id,
+            exerciseId: benchId,
+            exercise: benchDetail.exercise,
+            sortOrder: 0,
+            sets: const [
+              RoutineSetEntity(
+                id: 'rs-1',
+                routineExerciseId: 're-cascade',
+                sortOrder: 0,
+                targetReps: 8,
+              ),
+              RoutineSetEntity(
+                id: 'rs-2',
+                routineExerciseId: 're-cascade',
+                sortOrder: 1,
+                targetReps: 8,
+              ),
+              RoutineSetEntity(
+                id: 'rs-3',
+                routineExerciseId: 're-cascade',
+                sortOrder: 2,
+                targetReps: 8,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      // First routine session.
+      final run1 = await repo.startRoutineWorkout(routine.id);
+      final sets1 = run1.exercises.first.sets;
+      await repo.updateSetAndCascadeWeight(
+        editedSet: sets1[0],
+        weightGrams: 50000,
+      );
+      final afterCascade = await repo.getWorkoutDetail(run1.workout.id);
+      expect(
+        afterCascade.exercises.first.sets.map((s) => s.weightGrams).toList(),
+        [50000, 50000, 50000],
+      );
+      final addedSet4 = await repo.addSet(run1.exercises.first.id);
+      expect(addedSet4.weightGrams, 50000);
+
+      for (final s in afterCascade.exercises.first.sets) {
+        await repo.updateSet(s.copyWith(reps: () => 8, isCompleted: true));
+      }
+      await repo.finishWorkout(run1.workout.id);
+
+      // Second session of the same routine should show prior last sets and routine comparison.
+      final run2 = await repo.startRoutineWorkout(routine.id);
+      expect(run2.exercises.first.sets.first.previous?.weightGrams, 50000);
+      for (final s in run2.exercises.first.sets) {
+        await repo.updateSet(
+          s.copyWith(
+            weightGrams: () => 60000,
+            reps: () => 8,
+            isCompleted: true,
+          ),
+        );
+      }
+      final summary2 = await repo.finishWorkout(run2.workout.id);
+      expect(summary2.previousSameRoutine, isNotNull);
+      expect(summary2.previousSameRoutine!.previousCompletedSets, 3);
+      expect(summary2.totalReps, 24);
     });
   });
 }

@@ -1,0 +1,183 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createNutritionBackendServer } from '../src/server.mjs';
+import { normalizeAnalyzedItem } from '../src/nutrition_reference.mjs';
+import { analyzeFoodPhotoWithGemini } from '../src/vision_analyzer.mjs';
+
+async function startTestServer(options = {}) {
+  const server = createNutritionBackendServer(options);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  return {
+    server,
+    baseUrl: `http://127.0.0.1:${addr.port}`,
+  };
+}
+
+test('GET /health returns status without exposing secrets', async () => {
+  const prevGemini = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'super_secret_do_not_leak';
+  const { server, baseUrl } = await startTestServer();
+  try {
+    const res = await fetch(`${baseUrl}/health`);
+    assert.equal(res.status, 200);
+    const bodyText = await res.text();
+    assert.equal(bodyText.includes('super_secret_do_not_leak'), false);
+    const json = JSON.parse(bodyText);
+    assert.equal(json.status, 'ok');
+    assert.equal(json.visionConfigured, true);
+  } finally {
+    process.env.GEMINI_API_KEY = prevGemini;
+    server.close();
+  }
+});
+
+test('POST /api/v1/nutrition/analyze-image deduplicates identical requests by requestId', async () => {
+  let callCount = 0;
+  const mockAnalyze = async ({ requestId }) => {
+    callCount++;
+    return {
+      requestId,
+      provider: 'mock-gemini',
+      analyzedAtMs: Date.now(),
+      estimateDisclaimer: 'AI estimates only.',
+      uncertaintyNotes: ['Ghee amount cannot be measured from the image.'],
+      items: [
+        normalizeAnalyzedItem({
+          name: 'Plain Idli',
+          quantity: 3,
+          unit: 'piece',
+          estimatedGrams: 135,
+          caloriesKcal: 197,
+          proteinGrams: 6.1,
+          carbsGrams: 40.8,
+          fatGrams: 0.8,
+          fiberGrams: 1.9,
+          confidence: 'high',
+        }),
+      ],
+    };
+  };
+
+  const { server, baseUrl } = await startTestServer({ analyzeFn: mockAnalyze });
+  try {
+    const sampleBase64 = Buffer.from('fake-jpeg-bytes').toString('base64');
+    const payload = {
+      requestId: 'req-dedup-1',
+      imageBase64: sampleBase64,
+      mimeType: 'image/jpeg',
+      mealHint: 'breakfast',
+    };
+
+    const [r1, r2] = await Promise.all([
+      fetch(`${baseUrl}/api/v1/nutrition/analyze-image`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+      fetch(`${baseUrl}/api/v1/nutrition/analyze-image`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+    ]);
+
+    assert.equal(r1.status, 200);
+    assert.equal(r2.status, 200);
+    assert.equal(callCount, 1);
+
+    const j1 = await r1.json();
+    const j2 = await r2.json();
+    assert.equal(j1.requestId, 'req-dedup-1');
+    assert.equal(j2.items[0].name, 'Plain Idli');
+    assert.ok(j1.estimateDisclaimer.toLowerCase().includes('estimate'));
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /api/v1/nutrition/analyze-image rejects invalid mime type & missing image', async () => {
+  const { server, baseUrl } = await startTestServer();
+  try {
+    const missingRes = await fetch(`${baseUrl}/api/v1/nutrition/analyze-image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mimeType: 'image/jpeg' }),
+    });
+    assert.equal(missingRes.status, 400);
+
+    const badMimeRes = await fetch(`${baseUrl}/api/v1/nutrition/analyze-image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64: Buffer.from('123').toString('base64'),
+        mimeType: 'application/pdf',
+      }),
+    });
+    assert.equal(badMimeRes.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('analyzeFoodPhotoWithGemini normalizes Indian meal items cleanly with mocked upstream', async () => {
+  const fakeFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  items: [
+                    {
+                      name: 'Whole Wheat Chapati',
+                      quantity: 2,
+                      unit: 'pieces',
+                      estimatedGrams: 70,
+                      caloriesKcal: 192,
+                      proteinGrams: 6.4,
+                      carbsGrams: 37.8,
+                      fatGrams: 1.5,
+                      fiberGrams: 4.8,
+                      confidence: 'high',
+                    },
+                    {
+                      name: 'Toor Dal',
+                      quantity: 1,
+                      unit: 'bowl',
+                      estimatedGrams: 150,
+                      caloriesKcal: 168,
+                      proteinGrams: 9.9,
+                      carbsGrams: 26.1,
+                      fatGrams: 2.4,
+                      fiberGrams: 6.7,
+                      confidence: 'medium',
+                      uncertaintyNote: 'Dal thickness and tadka oil are approximate.',
+                    },
+                  ],
+                  uncertaintyNotes: ['Possible unseen ghee brushed on rotis.'],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  });
+
+  const result = await analyzeFoodPhotoWithGemini({
+    imageBase64: Buffer.from('img').toString('base64'),
+    mimeType: 'image/jpeg',
+    requestId: 'req-indian-1',
+    apiKey: 'test-key-server-only',
+    fetchImpl: fakeFetch,
+  });
+
+  assert.equal(result.items.length, 2);
+  assert.equal(result.items[0].unit, 'piece');
+  assert.equal(result.items[1].unit, 'katori');
+  assert.equal(result.uncertaintyNotes.length, 1);
+  assert.ok(result.estimateDisclaimer.toLowerCase().includes('estimates'));
+});

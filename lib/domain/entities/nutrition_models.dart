@@ -1,0 +1,601 @@
+import 'package:flutter/foundation.dart';
+
+/// Daily meal compartments on the Nutrition Dashboard.
+enum MealCategory {
+  breakfast('breakfast', 'Breakfast'),
+  lunch('lunch', 'Lunch'),
+  eveningSnacks('evening_snacks', 'Evening Snacks'),
+  dinner('dinner', 'Dinner');
+
+  const MealCategory(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  static MealCategory fromDb(String value) => MealCategory.values.firstWhere(
+    (e) => e.dbValue == value,
+    orElse: () => MealCategory.breakfast,
+  );
+}
+
+/// Supported units for manual and AI-assisted food portions.
+enum FoodMeasurementUnit {
+  grams('g', 'g', 'grams'),
+  ml('ml', 'ml', 'ml'),
+  piece('piece', 'pc', 'piece(s)'),
+  katori('katori', 'katori', 'katori'),
+  cup('cup', 'cup', 'cup'),
+  tbsp('tbsp', 'tbsp', 'tbsp'),
+  tsp('tsp', 'tsp', 'tsp'),
+  slice('slice', 'slice', 'slice'),
+  serving('serving', 'serving', 'serving');
+
+  const FoodMeasurementUnit(this.dbValue, this.shortLabel, this.displayLabel);
+
+  final String dbValue;
+  final String shortLabel;
+  final String displayLabel;
+
+  static FoodMeasurementUnit fromDb(String value) =>
+      FoodMeasurementUnit.values.firstWhere(
+        (e) => e.dbValue == value.toLowerCase().trim(),
+        orElse: () => FoodMeasurementUnit.serving,
+      );
+}
+
+/// Origin of a persisted nutrition entry.
+enum FoodEntrySource {
+  manualCatalog('manual_catalog', 'Food DB'),
+  manualCustom('manual_custom', 'Custom'),
+  aiVision('ai_vision', 'AI Estimate');
+
+  const FoodEntrySource(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  static FoodEntrySource fromDb(String value) =>
+      FoodEntrySource.values.firstWhere(
+        (e) => e.dbValue == value,
+        orElse: () => FoodEntrySource.manualCustom,
+      );
+}
+
+/// Visual uncertainty level returned by AI portion & food detection.
+enum EstimateConfidence {
+  high('high', 'High confidence'),
+  medium('medium', 'Moderate confidence'),
+  low('low', 'Low confidence');
+
+  const EstimateConfidence(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  static EstimateConfidence? fromDbOrNull(String? value) {
+    if (value == null || value.isEmpty) return null;
+    for (final c in EstimateConfidence.values) {
+      if (c.dbValue == value.toLowerCase()) return c;
+    }
+    return EstimateConfidence.medium;
+  }
+}
+
+/// Formats a local calendar date consistently as `YYYY-MM-DD`.
+String nutritionDateKey(DateTime localDate) {
+  final y = localDate.year.toString().padLeft(4, '0');
+  final m = localDate.month.toString().padLeft(2, '0');
+  final d = localDate.day.toString().padLeft(2, '0');
+  return '$y-$m-$d';
+}
+
+/// Macro values calculated for a given food portion.
+@immutable
+class MacroBreakdown {
+  const MacroBreakdown({
+    required this.caloriesKcal,
+    required this.proteinGrams,
+    required this.carbsGrams,
+    required this.fatGrams,
+    this.fiberGrams,
+    this.estimatedGrams,
+  });
+
+  final double caloriesKcal;
+  final double proteinGrams;
+  final double carbsGrams;
+  final double fatGrams;
+  final double? fiberGrams;
+  final double? estimatedGrams;
+}
+
+/// User's configurable daily nutrition targets + optional custom backend endpoint.
+@immutable
+class NutritionTargetsEntity {
+  const NutritionTargetsEntity({
+    required this.id,
+    this.caloriesKcal = 2200,
+    this.proteinGrams = 140.0,
+    this.carbsGrams = 240.0,
+    this.fatGrams = 70.0,
+    this.fiberGrams = 30.0,
+    this.nutritionApiBaseUrl,
+    required this.updatedAtMs,
+  });
+
+  final String id;
+  final int caloriesKcal;
+  final double proteinGrams;
+  final double carbsGrams;
+  final double fatGrams;
+  final double fiberGrams;
+  final String? nutritionApiBaseUrl;
+  final int updatedAtMs;
+
+  NutritionTargetsEntity copyWith({
+    int? caloriesKcal,
+    double? proteinGrams,
+    double? carbsGrams,
+    double? fatGrams,
+    double? fiberGrams,
+    String? Function()? nutritionApiBaseUrl,
+    int? updatedAtMs,
+  }) {
+    return NutritionTargetsEntity(
+      id: id,
+      caloriesKcal: caloriesKcal ?? this.caloriesKcal,
+      proteinGrams: proteinGrams ?? this.proteinGrams,
+      carbsGrams: carbsGrams ?? this.carbsGrams,
+      fatGrams: fatGrams ?? this.fatGrams,
+      fiberGrams: fiberGrams ?? this.fiberGrams,
+      nutritionApiBaseUrl: nutritionApiBaseUrl != null
+          ? nutritionApiBaseUrl()
+          : this.nutritionApiBaseUrl,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    );
+  }
+}
+
+/// Offline-first food reference entry (per 100g/ml + household unit conversions).
+@immutable
+class FoodCatalogItem {
+  const FoodCatalogItem({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.defaultUnit,
+    required this.gramsPerUnit,
+    required this.caloriesPer100,
+    required this.proteinPer100,
+    required this.carbsPer100,
+    required this.fatPer100,
+    this.fiberPer100,
+    this.isLiquid = false,
+    this.isCustom = false,
+    this.aliases = const [],
+  });
+
+  final String id;
+  final String name;
+  final String category;
+  final FoodMeasurementUnit defaultUnit;
+
+  /// Map of unit -> grams (or ml when [isLiquid] is true) per 1 unit.
+  final Map<FoodMeasurementUnit, double> gramsPerUnit;
+  final double caloriesPer100;
+  final double proteinPer100;
+  final double carbsPer100;
+  final double fatPer100;
+  final double? fiberPer100;
+  final bool isLiquid;
+  final bool isCustom;
+  final List<String> aliases;
+
+  List<FoodMeasurementUnit> get supportedUnits {
+    final base = isLiquid
+        ? FoodMeasurementUnit.ml
+        : FoodMeasurementUnit.grams;
+    final units = <FoodMeasurementUnit>[
+      if (gramsPerUnit.containsKey(defaultUnit)) defaultUnit,
+      base,
+      ...gramsPerUnit.keys.where((u) => u != defaultUnit && u != base),
+    ];
+    return units;
+  }
+
+  /// Resolves equivalent grams/ml for [quantity] in [unit].
+  double gramsFor(double quantity, FoodMeasurementUnit unit) {
+    if (quantity <= 0) return 0;
+    if (unit == FoodMeasurementUnit.grams || unit == FoodMeasurementUnit.ml) {
+      return quantity;
+    }
+    final perUnit =
+        gramsPerUnit[unit] ??
+        gramsPerUnit[defaultUnit] ??
+        (gramsPerUnit.values.isNotEmpty ? gramsPerUnit.values.first : 100.0);
+    return quantity * perUnit;
+  }
+
+  /// Calculates rounded macro breakdown for [quantity] of [unit].
+  MacroBreakdown calculateMacros(double quantity, FoodMeasurementUnit unit) {
+    final g = gramsFor(quantity, unit);
+    final factor = g / 100.0;
+    double r1(double v) => (v * 10).roundToDouble() / 10.0;
+    return MacroBreakdown(
+      caloriesKcal: (caloriesPer100 * factor).roundToDouble(),
+      proteinGrams: r1(proteinPer100 * factor),
+      carbsGrams: r1(carbsPer100 * factor),
+      fatGrams: r1(fatPer100 * factor),
+      fiberGrams: fiberPer100 == null ? null : r1(fiberPer100! * factor),
+      estimatedGrams: r1(g),
+    );
+  }
+}
+
+/// Persisted daily nutrition log record.
+@immutable
+class FoodEntryEntity {
+  const FoodEntryEntity({
+    required this.id,
+    required this.loggedDateKey,
+    required this.loggedAtMs,
+    required this.mealCategory,
+    this.foodId,
+    required this.foodName,
+    required this.quantity,
+    required this.unit,
+    this.estimatedGrams,
+    required this.caloriesKcal,
+    required this.proteinGrams,
+    required this.carbsGrams,
+    required this.fatGrams,
+    this.fiberGrams,
+    this.source = FoodEntrySource.manualCatalog,
+    this.isEstimated = false,
+    this.confidence,
+    this.uncertaintyNote,
+    this.aiRequestKey,
+    this.notes = '',
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+
+  final String id;
+  final String loggedDateKey;
+  final int loggedAtMs;
+  final MealCategory mealCategory;
+  final String? foodId;
+  final String foodName;
+  final double quantity;
+  final FoodMeasurementUnit unit;
+  final double? estimatedGrams;
+  final double caloriesKcal;
+  final double proteinGrams;
+  final double carbsGrams;
+  final double fatGrams;
+  final double? fiberGrams;
+  final FoodEntrySource source;
+  final bool isEstimated;
+  final EstimateConfidence? confidence;
+  final String? uncertaintyNote;
+  final String? aiRequestKey;
+  final String notes;
+  final int createdAtMs;
+  final int updatedAtMs;
+
+  FoodEntryEntity copyWith({
+    String? loggedDateKey,
+    int? loggedAtMs,
+    MealCategory? mealCategory,
+    String? Function()? foodId,
+    String? foodName,
+    double? quantity,
+    FoodMeasurementUnit? unit,
+    double? Function()? estimatedGrams,
+    double? caloriesKcal,
+    double? proteinGrams,
+    double? carbsGrams,
+    double? fatGrams,
+    double? Function()? fiberGrams,
+    FoodEntrySource? source,
+    bool? isEstimated,
+    EstimateConfidence? Function()? confidence,
+    String? Function()? uncertaintyNote,
+    String? Function()? aiRequestKey,
+    String? notes,
+    int? updatedAtMs,
+  }) {
+    return FoodEntryEntity(
+      id: id,
+      loggedDateKey: loggedDateKey ?? this.loggedDateKey,
+      loggedAtMs: loggedAtMs ?? this.loggedAtMs,
+      mealCategory: mealCategory ?? this.mealCategory,
+      foodId: foodId != null ? foodId() : this.foodId,
+      foodName: foodName ?? this.foodName,
+      quantity: quantity ?? this.quantity,
+      unit: unit ?? this.unit,
+      estimatedGrams: estimatedGrams != null
+          ? estimatedGrams()
+          : this.estimatedGrams,
+      caloriesKcal: caloriesKcal ?? this.caloriesKcal,
+      proteinGrams: proteinGrams ?? this.proteinGrams,
+      carbsGrams: carbsGrams ?? this.carbsGrams,
+      fatGrams: fatGrams ?? this.fatGrams,
+      fiberGrams: fiberGrams != null ? fiberGrams() : this.fiberGrams,
+      source: source ?? this.source,
+      isEstimated: isEstimated ?? this.isEstimated,
+      confidence: confidence != null ? confidence() : this.confidence,
+      uncertaintyNote: uncertaintyNote != null
+          ? uncertaintyNote()
+          : this.uncertaintyNote,
+      aiRequestKey: aiRequestKey != null ? aiRequestKey() : this.aiRequestKey,
+      notes: notes ?? this.notes,
+      createdAtMs: createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    );
+  }
+}
+
+/// Aggregated nutrition totals and meal breakdown for a single day.
+@immutable
+class DailyNutritionSummary {
+  const DailyNutritionSummary({
+    required this.dateKey,
+    required this.targets,
+    required this.entries,
+    required this.entriesByMeal,
+    required this.totalCaloriesKcal,
+    required this.totalProteinGrams,
+    required this.totalCarbsGrams,
+    required this.totalFatGrams,
+    required this.totalFiberGrams,
+    required this.estimatedEntryCount,
+  });
+
+  final String dateKey;
+  final NutritionTargetsEntity targets;
+  final List<FoodEntryEntity> entries;
+  final Map<MealCategory, List<FoodEntryEntity>> entriesByMeal;
+  final double totalCaloriesKcal;
+  final double totalProteinGrams;
+  final double totalCarbsGrams;
+  final double totalFatGrams;
+  final double totalFiberGrams;
+  final int estimatedEntryCount;
+
+  double get caloriesProgress => targets.caloriesKcal <= 0
+      ? 0
+      : (totalCaloriesKcal / targets.caloriesKcal).clamp(0.0, 2.0);
+  double get proteinProgress => targets.proteinGrams <= 0
+      ? 0
+      : (totalProteinGrams / targets.proteinGrams).clamp(0.0, 2.0);
+  double get carbsProgress => targets.carbsGrams <= 0
+      ? 0
+      : (totalCarbsGrams / targets.carbsGrams).clamp(0.0, 2.0);
+  double get fatProgress => targets.fatGrams <= 0
+      ? 0
+      : (totalFatGrams / targets.fatGrams).clamp(0.0, 2.0);
+  double get fiberProgress => targets.fiberGrams <= 0
+      ? 0
+      : (totalFiberGrams / targets.fiberGrams).clamp(0.0, 2.0);
+
+  int mealCalories(MealCategory meal) => (entriesByMeal[meal] ?? const [])
+      .fold<double>(0, (sum, e) => sum + e.caloriesKcal)
+      .round();
+}
+
+/// Single editable item detected from an AI food photo analysis response.
+@immutable
+class VisionAnalyzedFoodItem {
+  const VisionAnalyzedFoodItem({
+    required this.tempId,
+    required this.name,
+    required this.quantity,
+    required this.unit,
+    this.estimatedGrams,
+    required this.caloriesKcal,
+    required this.proteinGrams,
+    required this.carbsGrams,
+    required this.fatGrams,
+    this.fiberGrams,
+    this.confidence = EstimateConfidence.medium,
+    this.uncertaintyNote,
+    this.selected = true,
+  });
+
+  final String tempId;
+  final String name;
+  final double quantity;
+  final FoodMeasurementUnit unit;
+  final double? estimatedGrams;
+  final double caloriesKcal;
+  final double proteinGrams;
+  final double carbsGrams;
+  final double fatGrams;
+  final double? fiberGrams;
+  final EstimateConfidence confidence;
+  final String? uncertaintyNote;
+  final bool selected;
+
+  /// Returns a scaled copy when the user adjusts [newQuantity], preserving per-unit ratios.
+  VisionAnalyzedFoodItem scaleToQuantity(double newQuantity) {
+    final safeQty = newQuantity <= 0 ? 0.0 : newQuantity;
+    if (quantity <= 0) {
+      return copyWith(quantity: safeQty);
+    }
+    final ratio = safeQty / quantity;
+    double r1(double v) => (v * 10).roundToDouble() / 10.0;
+    return VisionAnalyzedFoodItem(
+      tempId: tempId,
+      name: name,
+      quantity: safeQty,
+      unit: unit,
+      estimatedGrams: estimatedGrams == null ? null : r1(estimatedGrams! * ratio),
+      caloriesKcal: (caloriesKcal * ratio).roundToDouble(),
+      proteinGrams: r1(proteinGrams * ratio),
+      carbsGrams: r1(carbsGrams * ratio),
+      fatGrams: r1(fatGrams * ratio),
+      fiberGrams: fiberGrams == null ? null : r1(fiberGrams! * ratio),
+      confidence: confidence,
+      uncertaintyNote: uncertaintyNote,
+      selected: selected,
+    );
+  }
+
+  VisionAnalyzedFoodItem copyWith({
+    String? name,
+    double? quantity,
+    FoodMeasurementUnit? unit,
+    double? Function()? estimatedGrams,
+    double? caloriesKcal,
+    double? proteinGrams,
+    double? carbsGrams,
+    double? fatGrams,
+    double? Function()? fiberGrams,
+    EstimateConfidence? confidence,
+    String? Function()? uncertaintyNote,
+    bool? selected,
+  }) {
+    return VisionAnalyzedFoodItem(
+      tempId: tempId,
+      name: name ?? this.name,
+      quantity: quantity ?? this.quantity,
+      unit: unit ?? this.unit,
+      estimatedGrams: estimatedGrams != null
+          ? estimatedGrams()
+          : this.estimatedGrams,
+      caloriesKcal: caloriesKcal ?? this.caloriesKcal,
+      proteinGrams: proteinGrams ?? this.proteinGrams,
+      carbsGrams: carbsGrams ?? this.carbsGrams,
+      fatGrams: fatGrams ?? this.fatGrams,
+      fiberGrams: fiberGrams != null ? fiberGrams() : this.fiberGrams,
+      confidence: confidence ?? this.confidence,
+      uncertaintyNote: uncertaintyNote != null
+          ? uncertaintyNote()
+          : this.uncertaintyNote,
+      selected: selected ?? this.selected,
+    );
+  }
+
+  factory VisionAnalyzedFoodItem.fromJson(
+    Map<String, dynamic> json, {
+    required String fallbackId,
+  }) {
+    double asNum(Object? v, [double def = 0]) {
+      if (v is num) return v < 0 ? 0.0 : v.toDouble();
+      if (v is String) {
+        final parsed = double.tryParse(v.trim());
+        if (parsed != null) return parsed < 0 ? 0.0 : parsed;
+      }
+      return def;
+    }
+
+    double? optNum(Object? v) {
+      if (v == null) return null;
+      if (v is num) return v < 0 ? 0.0 : v.toDouble();
+      if (v is String) {
+        final parsed = double.tryParse(v.trim());
+        if (parsed != null) return parsed < 0 ? 0.0 : parsed;
+      }
+      return null;
+    }
+
+    final qty = asNum(json['quantity'], 1.0);
+    return VisionAnalyzedFoodItem(
+      tempId: (json['id'] as String?) ?? fallbackId,
+      name: ((json['name'] as String?) ?? 'Unknown Food').trim(),
+      quantity: qty <= 0 ? 1.0 : qty,
+      unit: FoodMeasurementUnit.fromDb(
+        (json['unit'] as String?) ?? 'serving',
+      ),
+      estimatedGrams: optNum(json['estimatedGrams']),
+      caloriesKcal: asNum(json['caloriesKcal']),
+      proteinGrams: asNum(json['proteinGrams']),
+      carbsGrams: asNum(json['carbsGrams']),
+      fatGrams: asNum(json['fatGrams']),
+      fiberGrams: optNum(json['fiberGrams']),
+      confidence:
+          EstimateConfidence.fromDbOrNull(json['confidence'] as String?) ??
+          EstimateConfidence.medium,
+      uncertaintyNote: (json['uncertaintyNote'] as String?)?.trim(),
+    );
+  }
+}
+
+/// Complete response envelope from the backend food image analysis API.
+@immutable
+class VisionAnalysisResult {
+  const VisionAnalysisResult({
+    required this.requestId,
+    required this.items,
+    required this.estimateDisclaimer,
+    this.uncertaintyNotes = const [],
+    this.modelProvider = 'vision-backend',
+    required this.analyzedAtMs,
+  });
+
+  final String requestId;
+  final List<VisionAnalyzedFoodItem> items;
+  final String estimateDisclaimer;
+  final List<String> uncertaintyNotes;
+  final String modelProvider;
+  final int analyzedAtMs;
+
+  double get selectedCalories => items
+      .where((i) => i.selected)
+      .fold<double>(0, (s, i) => s + i.caloriesKcal);
+  double get selectedProtein => items
+      .where((i) => i.selected)
+      .fold<double>(0, (s, i) => s + i.proteinGrams);
+  double get selectedCarbs => items
+      .where((i) => i.selected)
+      .fold<double>(0, (s, i) => s + i.carbsGrams);
+  double get selectedFat => items
+      .where((i) => i.selected)
+      .fold<double>(0, (s, i) => s + i.fatGrams);
+  double get selectedFiber => items
+      .where((i) => i.selected)
+      .fold<double>(0, (s, i) => s + (i.fiberGrams ?? 0));
+
+  factory VisionAnalysisResult.fromJson(
+    Map<String, dynamic> json, {
+    required String requestId,
+  }) {
+    final rawItems = (json['items'] as List<dynamic>? ?? const []);
+    final items = <VisionAnalyzedFoodItem>[];
+    for (var i = 0; i < rawItems.length; i++) {
+      final raw = rawItems[i];
+      if (raw is Map<String, dynamic>) {
+        items.add(
+          VisionAnalyzedFoodItem.fromJson(raw, fallbackId: '$requestId-$i'),
+        );
+      } else if (raw is Map) {
+        items.add(
+          VisionAnalyzedFoodItem.fromJson(
+            raw.map((k, v) => MapEntry('$k', v)),
+            fallbackId: '$requestId-$i',
+          ),
+        );
+      }
+    }
+    final rawNotes = (json['uncertaintyNotes'] as List<dynamic>? ?? const [])
+        .map((e) => '$e'.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final disclaimer =
+        (json['estimateDisclaimer'] as String?)?.trim().isNotEmpty == true
+        ? (json['estimateDisclaimer'] as String).trim()
+        : 'AI estimates: visual portion sizes, hidden oil/ghee, and cooking methods are approximate. Review and adjust before saving.';
+
+    return VisionAnalysisResult(
+      requestId: (json['requestId'] as String?) ?? requestId,
+      items: items,
+      estimateDisclaimer: disclaimer,
+      uncertaintyNotes: rawNotes,
+      modelProvider: (json['provider'] as String?) ?? 'vision-backend',
+      analyzedAtMs:
+          (json['analyzedAtMs'] as int?) ??
+          DateTime.now().toUtc().millisecondsSinceEpoch,
+    );
+  }
+}

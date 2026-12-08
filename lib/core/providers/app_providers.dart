@@ -5,12 +5,15 @@ import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/data/repositories/backup_repository_impl.dart';
 import 'package:ironlog/data/repositories/exercise_repository_impl.dart';
 import 'package:ironlog/data/repositories/measurement_repository_impl.dart';
+import 'package:ironlog/data/repositories/nutrition_repository_impl.dart';
 import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
 import 'package:ironlog/data/repositories/routine_repository_impl.dart';
 import 'package:ironlog/data/repositories/settings_repository_impl.dart';
 import 'package:ironlog/data/repositories/workout_repository_impl.dart';
+import 'package:ironlog/data/services/nutrition_vision_service.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/measurement_models.dart';
+import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
@@ -69,6 +72,14 @@ final backupRepositoryProvider = Provider<BackupRepository>((ref) {
   );
 });
 
+final nutritionRepositoryProvider = Provider<NutritionRepository>((ref) {
+  return NutritionRepositoryImpl(ref.watch(appDatabaseProvider));
+});
+
+final nutritionVisionClientProvider = Provider<NutritionVisionClient>((ref) {
+  return HttpNutritionVisionService();
+});
+
 // Core reactive streams
 final userSettingsProvider = StreamProvider<UserSettingsEntity>((ref) {
   return ref.watch(settingsRepositoryProvider).watchSettings();
@@ -100,6 +111,12 @@ final routinesProvider = StreamProvider<List<RoutineEntity>>((ref) {
   return ref.watch(routineRepositoryProvider).watchRoutines();
 });
 
+final workoutSplitsProvider = StreamProvider<List<WorkoutSplitEntity>>((ref) {
+  final repo = ref.watch(routineRepositoryProvider);
+  repo.ensureDefaultSplitsSeeded();
+  return repo.watchSplits();
+});
+
 final recentPersonalRecordsProvider =
     StreamProvider<List<PersonalRecordEntity>>((ref) {
       return ref.watch(personalRecordRepositoryProvider).watchRecentRecords();
@@ -114,3 +131,16 @@ final bodyMeasurementsProvider = StreamProvider<List<BodyMeasurementEntity>>((
 final progressPhotosProvider = StreamProvider<List<ProgressPhotoEntity>>((ref) {
   return ref.watch(measurementRepositoryProvider).watchPhotos();
 });
+
+final nutritionTargetsProvider = StreamProvider<NutritionTargetsEntity>((ref) {
+  return ref.watch(nutritionRepositoryProvider).watchNutritionTargets();
+});
+
+final customFoodsProvider = StreamProvider<List<FoodCatalogItem>>((ref) {
+  return ref.watch(nutritionRepositoryProvider).watchCustomFoods();
+});
+
+final dailyNutritionSummaryProvider =
+    StreamProvider.family<DailyNutritionSummary, String>((ref, dateKey) {
+      return ref.watch(nutritionRepositoryProvider).watchDailySummary(dateKey);
+    });

@@ -1,27 +1,62 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
+import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
+import 'package:ironlog/core/widgets/anatomical_3d_viewer.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
+import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 
-/// Repository-level SQL analytics & report aggregation engine.
+/// Repository-level analytics, volume attribution & progression aggregation engine
+/// powered directly by [ExerciseCalculationEngine].
 class AnalyticsService {
   AnalyticsService(this._db);
 
   final AppDatabase _db;
 
+  Future<TrainingDashboardStats> getDashboardStatsFiltered(
+    AnalyticsFilter filter, {
+    int weekStartDay = 1,
+    DateTime? nowOverride,
+  }) {
+    return getDashboardStats(
+      range: filter.range,
+      todayOnly: filter.todayOnly,
+      customStartMs: filter.customStartMs,
+      customEndMs: filter.customEndMs,
+      weekStartDay: weekStartDay,
+      nowOverride: nowOverride,
+      exerciseId: filter.exerciseId,
+      muscleGroupId: filter.muscleGroupId,
+      equipment: filter.equipment,
+    );
+  }
+
   Future<TrainingDashboardStats> getDashboardStats({
     required TimeFilterRange range,
+    bool todayOnly = false,
     int? customStartMs,
     int? customEndMs,
     int weekStartDay = 1,
     DateTime? nowOverride,
+    String? exerciseId,
+    String? muscleGroupId,
+    EquipmentType? equipment,
   }) async {
     final now = nowOverride ?? DateTime.now();
     final nowMs = now.toUtc().millisecondsSinceEpoch;
 
     int? startMs;
     int? endMs;
-    if (range == TimeFilterRange.custom) {
+    if (todayOnly) {
+      startMs = DateTime(now.year, now.month, now.day)
+          .toUtc()
+          .millisecondsSinceEpoch;
+      endMs = nowMs;
+    } else if (range == TimeFilterRange.custom) {
       startMs = customStartMs;
       endMs = customEndMs;
     } else if (range.days != null) {
@@ -32,214 +67,786 @@ class AnalyticsService {
       endMs = nowMs;
     }
 
-    final whereRange = <String>["w.status = 'completed'"];
-    final whereRangeW2 = <String>["w2.status = 'completed'"];
-    final rangeVars = <Variable>[];
-    if (startMs != null) {
-      whereRange.add('w.started_at_ms >= ?');
-      whereRangeW2.add('w2.started_at_ms >= ?');
-      rangeVars.add(Variable.withInt(startMs));
+    final hasEntityFilter =
+        exerciseId != null || muscleGroupId != null || equipment != null;
+
+    // 1. Load reference metadata (muscle groups, exercise calculation configs, links).
+    final mgRows = await _db.select(_db.muscleGroups).get();
+    final mgById = {for (final m in mgRows) m.id: m};
+    final exMetaRows = await _db.select(_db.exercises).get();
+    final exMetaById = {for (final e in exMetaRows) e.id: e};
+    final linkRows = await _db.select(_db.exerciseMuscles).get();
+    final secIdsByEx = <String, List<String>>{};
+    final stabIdsByEx = <String, List<String>>{};
+    for (final e in exMetaRows) {
+      if (e.stabilizerMuscleIdsJson.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(e.stabilizerMuscleIdsJson);
+          if (parsed is List) {
+            stabIdsByEx[e.id] = parsed.whereType<String>().toList();
+          }
+        } catch (_) {}
+      }
     }
-    if (endMs != null) {
-      whereRange.add('w.started_at_ms <= ?');
-      whereRangeW2.add('w2.started_at_ms <= ?');
-      rangeVars.add(Variable.withInt(endMs));
+    for (final link in linkRows) {
+      if (link.role == 'secondary') {
+        secIdsByEx.putIfAbsent(link.exerciseId, () => []).add(link.muscleGroupId);
+      } else if (link.role == 'stabilizer') {
+        final list = stabIdsByEx.putIfAbsent(link.exerciseId, () => []);
+        if (!list.contains(link.muscleGroupId)) list.add(link.muscleGroupId);
+      }
     }
-    final rangeWhereSql = whereRange.join(' AND ');
-    final rangeWhereSqlW2 = whereRangeW2.join(' AND ');
 
-    // Overall aggregates within selected filter range.
-    // Note: avg_dur averages over distinct workouts (not multiplied by set rows).
-    final aggRows = await _db
-        .customSelect(
-          '''
-      SELECT
-        COUNT(DISTINCT w.id) AS workout_count,
-        COALESCE((SELECT CAST(AVG(w2.duration_seconds) AS REAL) FROM workouts w2 WHERE $rangeWhereSqlW2), 0.0) AS avg_dur,
-        COALESCE(SUM(CASE WHEN ws.is_completed = 1 THEN 1 ELSE 0 END), 0) AS set_count,
-        COALESCE(SUM(CASE WHEN ws.is_completed = 1 THEN COALESCE(ws.reps, 0) ELSE 0 END), 0) AS total_reps,
-        COALESCE(SUM(CASE WHEN ws.is_completed = 1 AND we.exercise_type_snapshot = 'weighted_reps'
-          THEN COALESCE(ws.weight_grams, 0) * COALESCE(ws.reps, 0) ELSE 0 END), 0) AS total_vol
-      FROM workouts w
-      LEFT JOIN workout_exercises we ON we.workout_id = w.id
-      LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id
-      WHERE $rangeWhereSql;
-      ''',
-          variables: [...rangeVars, ...rangeVars],
-        )
-        .get();
+    // 2. Fetch all completed workouts and compute exact bounds / 7d / prev-period windows in one pass.
+    final workoutRows =
+        await (_db.select(_db.workouts)
+              ..where((t) => t.status.equals(WorkoutStatus.completed.dbValue))
+              ..orderBy([(t) => OrderingTerm.asc(t.startedAtMs)]))
+            .get();
 
-    final agg = aggRows.first;
-    final totalWorkouts = agg.read<int>('workout_count');
-    final avgDur = agg.read<double>('avg_dur').round();
-    final totalSets = agg.read<int>('set_count');
-    final totalReps = agg.read<int>('total_reps');
-    final totalVol = agg.read<int>('total_vol');
+    final recentCutoffMs = now
+        .subtract(const Duration(days: 7))
+        .toUtc()
+        .millisecondsSinceEpoch;
+    final prev7dCutoffMs = now
+        .subtract(const Duration(days: 14))
+        .toUtc()
+        .millisecondsSinceEpoch;
+    final startOfWeekMs = _startOfWeek(now, weekStartDay)
+        .toUtc()
+        .millisecondsSinceEpoch;
 
-    // Current week metrics (respecting weekStartDay).
-    final startOfWeekLocal = _startOfWeek(now, weekStartDay);
-    final weekStartMs = startOfWeekLocal.toUtc().millisecondsSinceEpoch;
-    final weekRows = await _db
-        .customSelect(
-          '''
-      SELECT
-        COUNT(DISTINCT w.id) AS wk_count,
-        COALESCE((SELECT SUM(w2.duration_seconds) FROM workouts w2 WHERE w2.status = 'completed' AND w2.started_at_ms >= ?), 0) AS wk_dur,
-        COALESCE(SUM(CASE WHEN ws.is_completed = 1 AND we.exercise_type_snapshot = 'weighted_reps'
-          THEN COALESCE(ws.weight_grams, 0) * COALESCE(ws.reps, 0) ELSE 0 END), 0) AS wk_vol
-      FROM workouts w
-      LEFT JOIN workout_exercises we ON we.workout_id = w.id
-      LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id
-      WHERE w.status = 'completed' AND w.started_at_ms >= ?;
-      ''',
-          variables: [
-            Variable.withInt(weekStartMs),
-            Variable.withInt(weekStartMs),
-          ],
-        )
-        .get();
-    final wkRow = weekRows.first;
+    int? prevStartMs;
+    int? prevEndMs;
+    if (startMs != null && endMs != null && endMs > startMs) {
+      final span = endMs - startMs;
+      prevStartMs = startMs - span;
+      prevEndMs = startMs - 1;
+    }
 
-    // Streaks from all completed workout timestamps.
-    final allDatesRows = await _db
-        .customSelect(
-          "SELECT started_at_ms FROM workouts WHERE status = 'completed' ORDER BY started_at_ms ASC;",
-        )
-        .get();
+    final workoutIdsNeeded = <String>{};
+    for (final w in workoutRows) {
+      final inSelected =
+          (startMs == null || w.startedAtMs >= startMs) &&
+          (endMs == null || w.startedAtMs <= endMs);
+      final inRecent7 = w.startedAtMs >= recentCutoffMs;
+      final inWeek = w.startedAtMs >= startOfWeekMs;
+      final inPrevPeriod =
+          prevStartMs != null &&
+          prevEndMs != null &&
+          w.startedAtMs >= prevStartMs &&
+          w.startedAtMs <= prevEndMs;
+      final inPrev7 =
+          w.startedAtMs >= prev7dCutoffMs && w.startedAtMs < recentCutoffMs;
+      if (inSelected || inRecent7 || inWeek || inPrevPeriod || inPrev7) {
+        workoutIdsNeeded.add(w.id);
+      }
+    }
+
+    final weByWorkout = <String, List<WorkoutExercise>>{};
+    final setsByWe = <String, List<WorkoutSet>>{};
+    if (workoutIdsNeeded.isNotEmpty) {
+      final weRows =
+          await (_db.select(_db.workoutExercises)
+                ..where((t) => t.workoutId.isIn(workoutIdsNeeded))
+                ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+              .get();
+      final weIds = weRows.map((e) => e.id).toList();
+      for (final we in weRows) {
+        weByWorkout.putIfAbsent(we.workoutId, () => []).add(we);
+      }
+      if (weIds.isNotEmpty) {
+        final setRows =
+            await (_db.select(_db.workoutSets)
+                  ..where((t) => t.workoutExerciseId.isIn(weIds))
+                  ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+                .get();
+        for (final s in setRows) {
+          setsByWe.putIfAbsent(s.workoutExerciseId, () => []).add(s);
+        }
+      }
+    }
+
+    bool matchesEntityFilter(
+      WorkoutExercise we,
+      ExerciseCalculationProfile profile,
+    ) {
+      if (exerciseId != null && we.exerciseId != exerciseId) return false;
+      if (equipment != null &&
+          EquipmentType.fromDb(we.equipmentSnapshot) != equipment) {
+        return false;
+      }
+      if (muscleGroupId != null) {
+        final hitsPrimary = profile.primaryMuscleId == muscleGroupId;
+        final hitsSecondary = profile.secondaryMuscleIds.contains(muscleGroupId);
+        if (!hitsPrimary && !hitsSecondary) return false;
+      }
+      return true;
+    }
+
+    ExerciseCalculationProfile resolveProfile(WorkoutExercise we) {
+      final meta = exMetaById[we.exerciseId];
+      return ExerciseCalculationEngine.resolveProfile(
+        exerciseId: we.exerciseId,
+        exerciseName: we.exerciseNameSnapshot,
+        equipment: EquipmentType.fromDb(we.equipmentSnapshot),
+        exerciseType: ExerciseType.fromDb(we.exerciseTypeSnapshot),
+        primaryMuscleId: we.primaryMuscleIdSnapshot,
+        secondaryMuscleIds: secIdsByEx[we.exerciseId] ?? const [],
+        stabilizerMuscleIds: stabIdsByEx[we.exerciseId] ?? const [],
+        resistanceModeOverride:
+            ResistanceCalculationMode.fromDbOrNull(we.resistanceModeSnapshot) ??
+            ResistanceCalculationMode.fromDbOrNull(meta?.resistanceMode),
+        bodyweightFactorOverride: we.bodyweightFactorBpsSnapshot != null
+            ? we.bodyweightFactorBpsSnapshot! / 10000.0
+            : (meta?.bodyweightFactorBps != null
+                  ? meta!.bodyweightFactorBps! / 10000.0
+                  : null),
+        resistanceRatioOverride: we.resistanceRatioBpsSnapshot != null
+            ? we.resistanceRatioBpsSnapshot! / 10000.0
+            : (meta?.resistanceRatioBps != null
+                  ? meta!.resistanceRatioBps! / 10000.0
+                  : null),
+        machineBaseWeightGramsOverride:
+            we.machineBaseWeightGramsSnapshot ?? meta?.machineBaseWeightGrams,
+        isUnilateralOverride: we.isUnilateralSnapshot ?? meta?.isUnilateral,
+        supportsPerHandPairInputOverride: meta?.supportsPerHandPair,
+      );
+    }
+
+    // 3. Accumulate selected period, rolling 7d weekly, current calendar week & previous period.
+    var matchedWorkoutCount = 0;
+    var sumDurationSeconds = 0;
+    var totalCompletedSets = 0;
+    var totalReps = 0;
+    var totalLegacyVolume = 0;
+    var totalExtWorkingVolume = 0;
+    var totalEstEffectiveVolume = 0;
+    var totalBodyweightVolume = 0;
+    var totalIsometricDurationSec = 0;
+    var totalIsometricSetCount = 0;
+    var hasUnresolvedBodyweight = false;
+
+    var weekWorkoutCount = 0;
+    var weekDurationSeconds = 0;
+    var weekVolume = 0;
+    var weekEstEffVolume = 0;
+    var weekWorkingSets = 0;
+
+    var prevPeriodWorkouts = 0;
+    var prevPeriodVolume = 0;
+    var prevPeriodSets = 0;
+    var prevPeriodReps = 0;
+    final prevMgVolById = <String, int>{};
+
+    final volumeSeries = <AnalyticsTimePoint>[];
+    final estEffVolumeSeries = <AnalyticsTimePoint>[];
+    final isometricDurationSeries = <AnalyticsTimePoint>[];
+    final setsSeries = <AnalyticsTimePoint>[];
+    final repsSeries = <AnalyticsTimePoint>[];
+    final durationSeries = <AnalyticsTimePoint>[];
+    final freqByWeekStartMs = <int, int>{};
+
+    final periodMuscleAccum = <String, _PeriodMuscleBucket>{};
+    final weeklyMuscleAccum = <String, _PeriodMuscleBucket>{};
+    final exAccum = <String, _ExerciseAccumBucket>{};
+    final anatomyInputs = <AnatomyExerciseInput>[];
+    final parentAccum = <String, _MutableMuscleAccum>{};
+    final subAccum = <String, _MutableMuscleAccum>{};
+    final allStreakTimestamps = <int>[];
+
+    for (final w in workoutRows) {
+      final weList = weByWorkout[w.id] ?? const <WorkoutExercise>[];
+      final matchingWe = <({WorkoutExercise we, ExerciseCalculationProfile profile})>[];
+      for (final we in weList) {
+        final prof = resolveProfile(we);
+        if (matchesEntityFilter(we, prof)) {
+          matchingWe.add((we: we, profile: prof));
+        }
+      }
+
+      if (!hasEntityFilter || matchingWe.isNotEmpty) {
+        allStreakTimestamps.add(w.startedAtMs);
+      }
+
+      if (!workoutIdsNeeded.contains(w.id)) continue;
+
+      final inSelected =
+          (startMs == null || w.startedAtMs >= startMs) &&
+          (endMs == null || w.startedAtMs <= endMs);
+      final inRecent7 = w.startedAtMs >= recentCutoffMs;
+      final inWeek = w.startedAtMs >= startOfWeekMs;
+      final inPrevPeriod =
+          prevStartMs != null &&
+          prevEndMs != null &&
+          w.startedAtMs >= prevStartMs &&
+          w.startedAtMs <= prevEndMs;
+      final inPrev7 =
+          w.startedAtMs >= prev7dCutoffMs && w.startedAtMs < recentCutoffMs;
+
+      if (hasEntityFilter && matchingWe.isEmpty) continue;
+
+      var wCompletedSets = 0;
+      var wWorkingSets = 0;
+      var wReps = 0;
+      var wLegacyVol = 0;
+      var wExtWorkingVol = 0;
+      var wEstEffVol = 0;
+      var wBwVol = 0;
+      var wIsoDuration = 0;
+      var wIsoSets = 0;
+
+      for (final pair in matchingWe) {
+        final we = pair.we;
+        final prof = pair.profile;
+        final rawSets = setsByWe[we.id] ?? const <WorkoutSet>[];
+        final setEntities = rawSets
+            .map(
+              (s) => WorkoutSetEntity(
+                id: s.id,
+                workoutExerciseId: s.workoutExerciseId,
+                sortOrder: s.sortOrder,
+                setType: SetType.fromDb(s.setType),
+                weightGrams: s.weightGrams,
+                reps: s.reps,
+                durationSeconds: s.durationSeconds,
+                distanceMm: s.distanceMm,
+                rpeTenths: s.rpeTenths,
+                isCompleted: s.isCompleted,
+                completedAtMs: s.completedAtMs,
+                notes: s.notes,
+                assistanceGrams: s.assistanceGrams,
+                manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
+              ),
+            )
+            .toList();
+
+        final exSummary = ExerciseCalculationEngine.calculateWorkoutExercise(
+          profile: prof,
+          sets: setEntities,
+          bodyweightGrams: w.bodyweightGramsSnapshot,
+          loadInputMode: LoadInputMode.fromDb(we.loadInputMode),
+          excludeWarmupsFromWorking: true,
+        );
+
+        final exType = ExerciseType.fromDb(we.exerciseTypeSnapshot);
+        final legacyExVol = exType == ExerciseType.weightedReps
+            ? exSummary.rawAllSetsExternalVolumeGramReps
+            : 0;
+
+        wCompletedSets += exSummary.completedSetCount;
+        wWorkingSets += exSummary.workingSetCount;
+        wReps += exSummary.totalReps;
+        wLegacyVol += legacyExVol;
+        wExtWorkingVol += exSummary.externalVolumeGramReps;
+        wEstEffVol += exSummary.estimatedEffectiveVolumeGramReps;
+        wBwVol += exSummary.bodyweightVolumeGramReps;
+        wIsoDuration += exSummary.isometricDurationSeconds;
+        wIsoSets += exSummary.isometricSetCount;
+
+        if (inSelected && exSummary.hasUnresolvedBodyweight) {
+          hasUnresolvedBodyweight = true;
+        }
+
+        // Accumulate muscle credits (direct 1.0, indirect 0.5, stabilizer exposure without double-counting).
+        void addMuscleBucket(
+          Map<String, _PeriodMuscleBucket> target,
+          String workoutId,
+        ) {
+          if (exSummary.workingSetCount <= 0) return;
+          for (final c in prof.contributions) {
+            final bucket = target.putIfAbsent(
+              c.muscleId,
+              () => _PeriodMuscleBucket(muscleId: c.muscleId),
+            );
+            switch (c.role) {
+              case MuscleContributionRole.primary:
+                bucket.sessionIds.add(workoutId);
+                bucket.primarySets += exSummary.workingSetCount;
+                bucket.directSets +=
+                    exSummary.totalWorkingSetCredit * c.setCredit;
+                bucket.externalVol +=
+                    (legacyExVol > 0 ? legacyExVol : exSummary.externalVolumeGramReps);
+                bucket.estEffVol += exSummary.estimatedEffectiveVolumeGramReps;
+                bucket.isometricSeconds += exSummary.isometricDurationSeconds;
+              case MuscleContributionRole.secondary:
+                bucket.indirectSets +=
+                    exSummary.totalWorkingSetCredit * c.setCredit;
+                bucket.estEffVol +=
+                    (exSummary.estimatedEffectiveVolumeGramReps * c.volumeCredit)
+                        .round();
+              case MuscleContributionRole.stabilizer:
+                bucket.stabilizerExposures += exSummary.workingSetCount;
+            }
+          }
+        }
+
+        if (inSelected) {
+          addMuscleBucket(periodMuscleAccum, w.id);
+
+          final exBucket = exAccum.putIfAbsent(
+            we.exerciseId,
+            () => _ExerciseAccumBucket(
+              exerciseId: we.exerciseId,
+              exerciseName: we.exerciseNameSnapshot,
+              equipment: EquipmentType.fromDb(we.equipmentSnapshot),
+              exerciseType: exType,
+              muscleSlug: mgById[we.primaryMuscleIdSnapshot]?.slug ?? '',
+              resistanceMode: prof.resistanceMode,
+              isUnilateral: prof.isUnilateral,
+            ),
+          );
+          exBucket.workoutIds.add(w.id);
+          exBucket.setCount += exSummary.completedSetCount;
+          exBucket.legacyVol += legacyExVol;
+          exBucket.estEffVol += exSummary.estimatedEffectiveVolumeGramReps;
+          exBucket.bwVol += exSummary.bodyweightVolumeGramReps;
+          exBucket.isoDuration += exSummary.isometricDurationSeconds;
+          if (exSummary.peakExternalLoadGrams > exBucket.bestExternalLoad) {
+            exBucket.bestExternalLoad = exSummary.peakExternalLoadGrams;
+          }
+          if (exSummary.peakEstimatedEffectiveLoadGrams != null &&
+              (exBucket.bestEffectiveLoad == null ||
+                  exSummary.peakEstimatedEffectiveLoadGrams! >
+                      exBucket.bestEffectiveLoad!)) {
+            exBucket.bestEffectiveLoad =
+                exSummary.peakEstimatedEffectiveLoadGrams;
+          }
+          if (exSummary.completedSetCount > 0) {
+            exBucket.sessionSnapshots.add(
+              _ExSessionPerf(
+                startedAtMs: w.startedAtMs,
+                peakWeightGrams: exSummary.peakExternalLoadGrams,
+                peakEffGrams: exSummary.peakEstimatedEffectiveLoadGrams ?? 0,
+                totalReps: exSummary.totalReps,
+                totalDurationSec: exSummary.isometricDurationSeconds,
+                minAssistanceGrams: setEntities
+                    .where((s) => s.isCompleted && s.setType.isWorkingSet)
+                    .map((s) => s.assistanceGrams ?? s.weightGrams ?? 0)
+                    .fold<int?>(
+                      null,
+                      (prev, val) => prev == null || val < prev ? val : prev,
+                    ),
+              ),
+            );
+          }
+
+          if (exSummary.completedSetCount > 0) {
+            final primSlug = AnatomyCatalog.normalizeParentSlug(
+              mgById[we.primaryMuscleIdSnapshot]?.slug ?? '',
+            );
+            final secSlugs = prof.secondaryMuscleIds
+                .map((id) => mgById[id]?.slug ?? '')
+                .where((s) => s.isNotEmpty)
+                .map(AnatomyCatalog.normalizeParentSlug)
+                .toList();
+            final anatVol = exSummary.estimatedEffectiveVolumeGramReps > 0
+                ? exSummary.estimatedEffectiveVolumeGramReps
+                : legacyExVol;
+
+            anatomyInputs.add(
+              AnatomyExerciseInput(
+                exerciseId: we.exerciseId,
+                exerciseName: we.exerciseNameSnapshot,
+                equipment: prof.equipment,
+                primaryMuscleSlug: primSlug,
+                secondaryMuscleSlugs: secSlugs,
+                completedSets: exSummary.completedSetCount,
+                totalVolumeGramReps: anatVol,
+              ),
+            );
+
+            void recordAccum(
+              Map<String, _MutableMuscleAccum> targetMap,
+              String key, {
+              required bool isPrimary,
+            }) {
+              if (key.isEmpty) return;
+              final acc = targetMap.putIfAbsent(
+                key,
+                () => _MutableMuscleAccum(),
+              );
+              acc.exerciseIds.add(we.exerciseId);
+              acc.workoutIds.add(w.id);
+              if (isPrimary) {
+                acc.primarySets += exSummary.completedSetCount;
+              } else {
+                acc.secondarySets += exSummary.completedSetCount;
+              }
+              acc.totalVolumeGramReps +=
+                  isPrimary ? anatVol : (anatVol * 0.5).round();
+              if (w.startedAtMs > acc.lastTrainedMs) {
+                acc.lastTrainedMs = w.startedAtMs;
+              }
+              if (inRecent7) acc.recent7dSets += exSummary.completedSetCount;
+              if (inPrev7) acc.prev7dSets += exSummary.completedSetCount;
+            }
+
+            recordAccum(parentAccum, primSlug, isPrimary: true);
+            for (final sec in secSlugs) {
+              if (sec != primSlug) {
+                recordAccum(parentAccum, sec, isPrimary: false);
+              }
+            }
+            final primarySubWeights = AnatomyCatalog.subMuscleWeightsForExercise(
+              exerciseName: we.exerciseNameSnapshot,
+              muscleSlug: primSlug,
+              isPrimary: true,
+            );
+            for (final subEntry in primarySubWeights.entries) {
+              recordAccum(
+                subAccum,
+                subEntry.key,
+                isPrimary: true,
+              );
+            }
+            for (final sec in secSlugs) {
+              if (sec == primSlug) continue;
+              final secSubWeights = AnatomyCatalog.subMuscleWeightsForExercise(
+                exerciseName: we.exerciseNameSnapshot,
+                muscleSlug: sec,
+                isPrimary: false,
+              );
+              for (final subEntry in secSubWeights.entries) {
+                recordAccum(
+                  subAccum,
+                  subEntry.key,
+                  isPrimary: false,
+                );
+              }
+            }
+          }
+        }
+
+        if (inRecent7) {
+          addMuscleBucket(weeklyMuscleAccum, w.id);
+        }
+
+        if (inPrevPeriod) {
+          prevMgVolById[prof.primaryMuscleId] =
+              (prevMgVolById[prof.primaryMuscleId] ?? 0) + legacyExVol;
+        }
+      }
+
+      if (inSelected) {
+        matchedWorkoutCount++;
+        sumDurationSeconds += w.durationSeconds;
+        totalCompletedSets += wCompletedSets;
+        totalReps += wReps;
+        totalLegacyVolume += wLegacyVol;
+        totalExtWorkingVolume += wExtWorkingVol;
+        totalEstEffectiveVolume += wEstEffVol;
+        totalBodyweightVolume += wBwVol;
+        totalIsometricDurationSec += wIsoDuration;
+        totalIsometricSetCount += wIsoSets;
+
+        volumeSeries.add(
+          AnalyticsTimePoint(
+            timestampMs: w.startedAtMs,
+            value: wLegacyVol,
+            label: w.name,
+          ),
+        );
+        estEffVolumeSeries.add(
+          AnalyticsTimePoint(
+            timestampMs: w.startedAtMs,
+            value: wEstEffVol,
+            label: w.name,
+          ),
+        );
+        isometricDurationSeries.add(
+          AnalyticsTimePoint(
+            timestampMs: w.startedAtMs,
+            value: wIsoDuration,
+            label: w.name,
+          ),
+        );
+        setsSeries.add(
+          AnalyticsTimePoint(
+            timestampMs: w.startedAtMs,
+            value: wCompletedSets,
+            label: w.name,
+          ),
+        );
+        repsSeries.add(
+          AnalyticsTimePoint(
+            timestampMs: w.startedAtMs,
+            value: wReps,
+            label: w.name,
+          ),
+        );
+        durationSeries.add(
+          AnalyticsTimePoint(
+            timestampMs: w.startedAtMs,
+            value: w.durationSeconds,
+            label: w.name,
+          ),
+        );
+
+        final localStart = DateTime.fromMillisecondsSinceEpoch(
+          w.startedAtMs,
+          isUtc: true,
+        ).toLocal();
+        final wkStartMs = _startOfWeek(localStart, weekStartDay)
+            .toUtc()
+            .millisecondsSinceEpoch;
+        freqByWeekStartMs[wkStartMs] =
+            (freqByWeekStartMs[wkStartMs] ?? 0) + 1;
+      }
+
+      if (inWeek) {
+        weekWorkoutCount++;
+        weekDurationSeconds += w.durationSeconds;
+        weekVolume += wLegacyVol;
+        weekEstEffVolume += wEstEffVol;
+        weekWorkingSets += wWorkingSets;
+      }
+
+      if (inPrevPeriod) {
+        prevPeriodWorkouts++;
+        prevPeriodSets += wCompletedSets;
+        prevPeriodReps += wReps;
+        prevPeriodVolume += wLegacyVol;
+      }
+    }
+
+    final avgDur = matchedWorkoutCount == 0
+        ? 0
+        : (sumDurationSeconds / matchedWorkoutCount).round();
     final (currentStreak, longestStreak) = _computeWeeklyStreaks(
-      allDatesRows.map((r) => r.read<int>('started_at_ms')).toList(),
+      allStreakTimestamps,
       weekStartDay: weekStartDay,
       now: now,
     );
 
-    // Volume per workout series.
-    final volSeriesRows = await _db.customSelect('''
-      SELECT
-        w.id,
-        w.name,
-        w.started_at_ms,
-        COALESCE(SUM(CASE WHEN ws.is_completed = 1 AND we.exercise_type_snapshot = 'weighted_reps'
-          THEN COALESCE(ws.weight_grams, 0) * COALESCE(ws.reps, 0) ELSE 0 END), 0) AS vol
-      FROM workouts w
-      LEFT JOIN workout_exercises we ON we.workout_id = w.id
-      LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id
-      WHERE $rangeWhereSql
-      GROUP BY w.id
-      ORDER BY w.started_at_ms ASC;
-      ''', variables: rangeVars).get();
+    final frequencySeries =
+        freqByWeekStartMs.entries
+            .map(
+              (e) => AnalyticsTimePoint(timestampMs: e.key, value: e.value),
+            )
+            .toList()
+          ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
 
-    final volumeSeries = volSeriesRows
-        .map(
-          (r) => AnalyticsTimePoint(
-            timestampMs: r.read<int>('started_at_ms'),
-            value: r.read<int>('vol'),
-            label: r.read<String>('name'),
-          ),
-        )
-        .toList();
-
-    // Frequency grouped by week start.
-    final freqByWeek = <int, int>{};
-    for (final r in volSeriesRows) {
-      final dt = DateTime.fromMillisecondsSinceEpoch(
-        r.read<int>('started_at_ms'),
-        isUtc: true,
-      ).toLocal();
-      final wk = _startOfWeek(dt, weekStartDay).millisecondsSinceEpoch;
-      freqByWeek[wk] = (freqByWeek[wk] ?? 0) + 1;
+    // Build sorted MuscleDistributionEntry lists (period & rolling 7d).
+    MuscleDistributionEntry toMgEntry(MuscleGroup mg) {
+      final per = periodMuscleAccum[mg.id];
+      final wk = weeklyMuscleAccum[mg.id];
+      return MuscleDistributionEntry(
+        muscleId: mg.id,
+        muscleName: mg.name,
+        muscleSlug: mg.slug,
+        setCount: per?.primarySets ?? 0,
+        volumeGramReps: per?.externalVol ?? 0,
+        weeklySetCount: wk?.primarySets ?? 0,
+        weeklyVolumeGramReps: wk?.externalVol ?? 0,
+        previousPeriodVolumeGramReps: prevMgVolById[mg.id] ?? 0,
+        sessionCount: per?.sessionIds.length ?? wk?.sessionIds.length ?? 0,
+        directSets: per?.directSets ?? 0.0,
+        indirectSets: per?.indirectSets ?? 0.0,
+        weeklyDirectSets: wk?.directSets ?? 0.0,
+        weeklyIndirectSets: wk?.indirectSets ?? 0.0,
+        stabilizerExposures: per?.stabilizerExposures ?? 0,
+        estimatedEffectiveVolumeGramReps: per?.estEffVol ?? 0,
+        weeklyEstimatedEffectiveVolumeGramReps: wk?.estEffVol ?? 0,
+        isometricDurationSeconds: per?.isometricSeconds ?? 0,
+      );
     }
-    final freqKeys = freqByWeek.keys.toList()..sort();
-    final frequencySeries = freqKeys
-        .map((k) => AnalyticsTimePoint(timestampMs: k, value: freqByWeek[k]!))
-        .toList();
 
-    // Muscle group distribution.
-    final mgRows = await _db.customSelect('''
-      SELECT
-        mg.id AS muscle_id,
-        mg.name AS muscle_name,
-        mg.slug AS muscle_slug,
-        COUNT(ws.id) AS set_count,
-        COALESCE(SUM(CASE WHEN we.exercise_type_snapshot = 'weighted_reps'
-          THEN COALESCE(ws.weight_grams, 0) * COALESCE(ws.reps, 0) ELSE 0 END), 0) AS vol
-      FROM workouts w
-      INNER JOIN workout_exercises we ON we.workout_id = w.id
-      INNER JOIN workout_sets ws ON ws.workout_exercise_id = we.id AND ws.is_completed = 1
-      INNER JOIN muscle_groups mg ON mg.id = we.primary_muscle_id_snapshot
-      WHERE $rangeWhereSql
-      GROUP BY mg.id, mg.name, mg.slug
-      ORDER BY set_count DESC, vol DESC;
-      ''', variables: rangeVars).get();
+    final muscleDistribution =
+        mgRows
+            .where((mg) {
+              final p = periodMuscleAccum[mg.id];
+              return p != null && (p.primarySets > 0 || p.indirectSets > 0);
+            })
+            .map(toMgEntry)
+            .toList()
+          ..sort((a, b) {
+            final cmpEff = b.effectiveTotalSets.compareTo(a.effectiveTotalSets);
+            if (cmpEff != 0) return cmpEff;
+            return b.volumeGramReps.compareTo(a.volumeGramReps);
+          });
 
-    final muscleDistribution = mgRows
-        .map(
-          (r) => MuscleDistributionEntry(
-            muscleId: r.read<String>('muscle_id'),
-            muscleName: r.read<String>('muscle_name'),
-            muscleSlug: r.read<String>('muscle_slug'),
-            setCount: r.read<int>('set_count'),
-            volumeGramReps: r.read<int>('vol'),
-          ),
+    final weeklyMuscleStats =
+        mgRows
+            .where((mg) => mg.slug != 'cardio' && mg.slug != 'cardio_mobility')
+            .map(toMgEntry)
+            .toList()
+          ..sort((a, b) {
+            final cmpWk = b.weeklySetCount.compareTo(a.weeklySetCount);
+            if (cmpWk != 0) return cmpWk;
+            final cmpSet = b.setCount.compareTo(a.setCount);
+            if (cmpSet != 0) return cmpSet;
+            return b.weeklyVolumeGramReps.compareTo(a.weeklyVolumeGramReps);
+          });
+
+    final frequentlyTrainedMuscles = muscleDistribution.take(4).toList();
+    final undertrainedMuscles = matchedWorkoutCount == 0
+        ? const <MuscleDistributionEntry>[]
+        : (weeklyMuscleStats
+              .where((m) => m.weeklySetCount < 4)
+              .toList()
+            ..sort((a, b) {
+              final cmpWk = a.weeklySetCount.compareTo(b.weeklySetCount);
+              if (cmpWk != 0) return cmpWk;
+              return a.setCount.compareTo(b.setCount);
+            }))
+            .take(5)
+            .toList();
+
+    final topExercises =
+        exAccum.values.map((e) => e.toTopExerciseStat()).toList()..sort((a, b) {
+          final cmpWk = b.workoutCount.compareTo(a.workoutCount);
+          if (cmpWk != 0) return cmpWk;
+          final cmpVol = b.estimatedEffectiveVolumeGramReps.compareTo(
+            a.estimatedEffectiveVolumeGramReps,
+          );
+          if (cmpVol != 0) return cmpVol;
+          return b.isometricDurationSeconds.compareTo(a.isometricDurationSeconds);
+        });
+
+    // PRs matching timeframe & entity filter cleanly.
+    final prWhere = <String>[];
+    final prVars = <Variable>[];
+    if (startMs != null) {
+      prWhere.add('pr.achieved_at_ms >= ?');
+      prVars.add(Variable.withInt(startMs));
+    }
+    if (endMs != null) {
+      prWhere.add('pr.achieved_at_ms <= ?');
+      prVars.add(Variable.withInt(endMs));
+    }
+    if (exerciseId != null) {
+      prWhere.add('pr.exercise_id = ?');
+      prVars.add(Variable.withString(exerciseId));
+    }
+    if (muscleGroupId != null) {
+      prWhere.add('e.primary_muscle_id = ?');
+      prVars.add(Variable.withString(muscleGroupId));
+    }
+    if (equipment != null) {
+      prWhere.add('e.equipment = ?');
+      prVars.add(Variable.withString(equipment.dbValue));
+    }
+    final prWhereClause = prWhere.isEmpty ? '1 = 1' : prWhere.join(' AND ');
+    final prCountRow = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS cnt FROM personal_records pr LEFT JOIN exercises e ON e.id = pr.exercise_id WHERE $prWhereClause;',
+          variables: prVars,
         )
-        .toList();
+        .getSingle();
+    final prCountInRange = prCountRow.read<int>('cnt');
 
-    // Top exercises (for Main Exercises breakdown & reports).
-    final topExRows = await _db.customSelect('''
+    final prListRows = await _db.customSelect('''
       SELECT
-        we.exercise_id,
-        we.exercise_name_snapshot,
-        we.equipment_snapshot,
-        we.exercise_type_snapshot,
-        COALESCE(mg.slug, '') AS muscle_slug,
-        COUNT(DISTINCT w.id) AS wk_count,
-        COUNT(ws.id) AS set_count,
-        COALESCE(SUM(CASE WHEN we.exercise_type_snapshot = 'weighted_reps'
-          THEN COALESCE(ws.weight_grams, 0) * COALESCE(ws.reps, 0) ELSE 0 END), 0) AS vol
-      FROM workouts w
-      INNER JOIN workout_exercises we ON we.workout_id = w.id
-      INNER JOIN workout_sets ws ON ws.workout_exercise_id = we.id AND ws.is_completed = 1
-      LEFT JOIN muscle_groups mg ON mg.id = we.primary_muscle_id_snapshot
-      WHERE $rangeWhereSql
-      GROUP BY we.exercise_id, we.exercise_name_snapshot, we.equipment_snapshot, we.exercise_type_snapshot, mg.slug
-      ORDER BY wk_count DESC, vol DESC
-      LIMIT 50;
-      ''', variables: rangeVars).get();
-
-    final topExercises = topExRows
+        pr.id,
+        pr.exercise_id,
+        COALESCE(e.name, pr.exercise_id) AS exercise_name,
+        pr.record_type,
+        pr.value_primary,
+        pr.value_secondary,
+        pr.achieved_at_ms
+      FROM personal_records pr
+      LEFT JOIN exercises e ON e.id = pr.exercise_id
+      WHERE $prWhereClause
+      ORDER BY pr.achieved_at_ms DESC
+      LIMIT 15;
+      ''', variables: prVars).get();
+    final recentRecords = prListRows
         .map(
-          (r) => TopExerciseStat(
+          (r) => RecentPersonalRecord(
+            id: r.read<String>('id'),
             exerciseId: r.read<String>('exercise_id'),
-            exerciseName: r.read<String>('exercise_name_snapshot'),
-            equipment: EquipmentType.fromDb(
-              r.read<String>('equipment_snapshot'),
-            ),
-            exerciseType: ExerciseType.fromDb(
-              r.read<String>('exercise_type_snapshot'),
-            ),
-            muscleSlug: r.read<String>('muscle_slug'),
-            workoutCount: r.read<int>('wk_count'),
-            setCount: r.read<int>('set_count'),
-            totalVolumeGramReps: r.read<int>('vol'),
+            exerciseName: r.read<String>('exercise_name'),
+            recordType: PersonalRecordType.fromDb(r.read<String>('record_type')),
+            valuePrimary: r.read<int>('value_primary'),
+            valueSecondary: r.readNullable<int>('value_secondary'),
+            achievedAtMs: r.read<int>('achieved_at_ms'),
           ),
         )
         .toList();
+
+    final anatomyProfile = AnatomyCatalog.buildWorkoutProfile(anatomyInputs);
+    final parentMuscleStats = {
+      for (final e in parentAccum.entries) e.key: e.value.toStats(),
+    };
+    final subMuscleStats = {
+      for (final e in subAccum.entries) e.key: e.value.toStats(),
+    };
 
     return TrainingDashboardStats(
-      totalWorkouts: totalWorkouts,
-      weeklyWorkoutCount: wkRow.read<int>('wk_count'),
-      weeklyDurationSeconds: wkRow.read<int>('wk_dur'),
-      weeklyVolumeGramReps: wkRow.read<int>('wk_vol'),
-      totalCompletedSets: totalSets,
+      totalWorkouts: matchedWorkoutCount,
+      weeklyWorkoutCount: weekWorkoutCount,
+      weeklyDurationSeconds: weekDurationSeconds,
+      weeklyVolumeGramReps: weekVolume,
+      totalCompletedSets: totalCompletedSets,
       totalReps: totalReps,
-      totalVolumeGramReps: totalVol,
+      totalVolumeGramReps: totalLegacyVolume,
       averageWorkoutDurationSeconds: avgDur,
       currentWeeklyStreak: currentStreak,
       longestWeeklyStreak: longestStreak,
       volumeSeries: volumeSeries,
       frequencySeries: frequencySeries,
       muscleDistribution: muscleDistribution,
-      topExercises: topExercises,
+      topExercises: topExercises.take(50).toList(),
+      anatomyProfile: anatomyProfile,
+      subMuscleStats: subMuscleStats,
+      parentMuscleStats: parentMuscleStats,
+      prCountInRange: prCountInRange,
+      setsSeries: setsSeries,
+      repsSeries: repsSeries,
+      durationSeries: durationSeries,
+      previousPeriodWorkouts: prevPeriodWorkouts,
+      previousPeriodVolumeGramReps: prevPeriodVolume,
+      previousPeriodSets: prevPeriodSets,
+      previousPeriodReps: prevPeriodReps,
+      weeklyMuscleStats: weeklyMuscleStats,
+      frequentlyTrainedMuscles: frequentlyTrainedMuscles,
+      undertrainedMuscles: undertrainedMuscles,
+      recentRecords: recentRecords,
+      externalWorkingVolumeGramReps: totalExtWorkingVolume,
+      estimatedEffectiveVolumeGramReps: totalEstEffectiveVolume,
+      bodyweightVolumeGramReps: totalBodyweightVolume,
+      weeklyEstimatedEffectiveVolumeGramReps: weekEstEffVolume,
+      weeklyWorkingSetCount: weekWorkingSets,
+      isometricDurationSeconds: totalIsometricDurationSec,
+      isometricSetCount: totalIsometricSetCount,
+      estimatedEffectiveVolumeSeries: estEffVolumeSeries,
+      isometricDurationSeries: isometricDurationSeries,
+      hasUnresolvedBodyweightWorkouts: hasUnresolvedBodyweight,
     );
+  }
+
+  Future<List<RecentPersonalRecord>> getExercisePersonalRecords(
+    String exerciseId,
+  ) async {
+    final rows = await _db.customSelect('''
+      SELECT
+        pr.id,
+        pr.exercise_id,
+        COALESCE(e.name, pr.exercise_id) AS exercise_name,
+        pr.record_type,
+        pr.value_primary,
+        pr.value_secondary,
+        pr.achieved_at_ms
+      FROM personal_records pr
+      LEFT JOIN exercises e ON e.id = pr.exercise_id
+      WHERE pr.exercise_id = ?
+      ORDER BY pr.achieved_at_ms DESC;
+      ''', variables: [Variable.withString(exerciseId)]).get();
+
+    return rows
+        .map(
+          (r) => RecentPersonalRecord(
+            id: r.read<String>('id'),
+            exerciseId: r.read<String>('exercise_id'),
+            exerciseName: r.read<String>('exercise_name'),
+            recordType: PersonalRecordType.fromDb(r.read<String>('record_type')),
+            valuePrimary: r.read<int>('value_primary'),
+            valueSecondary: r.readNullable<int>('value_secondary'),
+            achievedAtMs: r.read<int>('achieved_at_ms'),
+          ),
+        )
+        .toList();
   }
 
   Future<MonthlyReportSummary> getMonthlyReport({
@@ -465,5 +1072,169 @@ class AnalyticsService {
       cursor = cursor.subtract(const Duration(days: 7));
     }
     return (current, longest);
+  }
+}
+
+class _PeriodMuscleBucket {
+  _PeriodMuscleBucket({required this.muscleId});
+
+  final String muscleId;
+  final Set<String> sessionIds = <String>{};
+  int primarySets = 0;
+  double directSets = 0.0;
+  double indirectSets = 0.0;
+  int stabilizerExposures = 0;
+  int externalVol = 0;
+  int estEffVol = 0;
+  int isometricSeconds = 0;
+}
+
+class _ExSessionPerf {
+  const _ExSessionPerf({
+    required this.startedAtMs,
+    required this.peakWeightGrams,
+    required this.peakEffGrams,
+    required this.totalReps,
+    required this.totalDurationSec,
+    this.minAssistanceGrams,
+  });
+
+  final int startedAtMs;
+  final int peakWeightGrams;
+  final int peakEffGrams;
+  final int totalReps;
+  final int totalDurationSec;
+  final int? minAssistanceGrams;
+}
+
+class _ExerciseAccumBucket {
+  _ExerciseAccumBucket({
+    required this.exerciseId,
+    required this.exerciseName,
+    required this.equipment,
+    required this.exerciseType,
+    required this.muscleSlug,
+    required this.resistanceMode,
+    required this.isUnilateral,
+  });
+
+  final String exerciseId;
+  final String exerciseName;
+  final EquipmentType equipment;
+  final ExerciseType exerciseType;
+  final String muscleSlug;
+  final ResistanceCalculationMode resistanceMode;
+  final bool isUnilateral;
+  final Set<String> workoutIds = <String>{};
+  final List<_ExSessionPerf> sessionSnapshots = <_ExSessionPerf>[];
+  int setCount = 0;
+  int legacyVol = 0;
+  int estEffVol = 0;
+  int bwVol = 0;
+  int isoDuration = 0;
+  int bestExternalLoad = 0;
+  int? bestEffectiveLoad;
+
+  TopExerciseStat toTopExerciseStat() {
+    String? progNote;
+    var progPositive = false;
+    if (sessionSnapshots.length >= 2) {
+      final prev = sessionSnapshots[sessionSnapshots.length - 2];
+      final latest = sessionSnapshots.last;
+      if (resistanceMode == ResistanceCalculationMode.assistedBodyweight) {
+        final pA = prev.minAssistanceGrams;
+        final lA = latest.minAssistanceGrams;
+        if (pA != null && lA != null && lA != pA) {
+          final diffKg = ((pA - lA) / 1000.0).abs().toStringAsFixed(1);
+          progPositive = lA < pA;
+          progNote = lA < pA
+              ? '-$diffKg kg assistance'
+              : '+$diffKg kg assistance';
+        }
+      } else if (resistanceMode == ResistanceCalculationMode.isometricDuration) {
+        final dDelta = latest.totalDurationSec - prev.totalDurationSec;
+        if (dDelta != 0) {
+          progPositive = dDelta > 0;
+          progNote = dDelta > 0 ? '+${dDelta}s hold time' : '${dDelta}s hold time';
+        }
+      } else if (resistanceMode.usesBodyweight) {
+        final repDelta = latest.totalReps - prev.totalReps;
+        final wDelta = latest.peakWeightGrams - prev.peakWeightGrams;
+        if (wDelta > 0) {
+          progPositive = true;
+          progNote = '+${(wDelta / 1000.0).toStringAsFixed(1)} kg added';
+        } else if (repDelta != 0) {
+          progPositive = repDelta > 0;
+          progNote = repDelta > 0 ? '+$repDelta reps' : '$repDelta reps';
+        }
+      } else {
+        final wDelta = latest.peakWeightGrams - prev.peakWeightGrams;
+        final rDelta = latest.totalReps - prev.totalReps;
+        if (wDelta != 0) {
+          progPositive = wDelta > 0;
+          final sign = wDelta > 0 ? '+' : '-';
+          progNote =
+              '$sign${(wDelta.abs() / 1000.0).toStringAsFixed(1)} kg top set';
+        } else if (rDelta != 0) {
+          progPositive = rDelta > 0;
+          progNote = rDelta > 0 ? '+$rDelta reps' : '$rDelta reps';
+        }
+      }
+    }
+
+    return TopExerciseStat(
+      exerciseId: exerciseId,
+      exerciseName: exerciseName,
+      equipment: equipment,
+      exerciseType: exerciseType,
+      muscleSlug: muscleSlug,
+      resistanceMode: resistanceMode,
+      isUnilateral: isUnilateral,
+      workoutCount: workoutIds.length,
+      setCount: setCount,
+      totalVolumeGramReps: legacyVol,
+      estimatedEffectiveVolumeGramReps: estEffVol,
+      bodyweightVolumeGramReps: bwVol,
+      isometricDurationSeconds: isoDuration,
+      bestExternalLoadGrams: bestExternalLoad,
+      bestEffectiveLoadGrams: bestEffectiveLoad,
+      progressionNote: progNote,
+      progressionPositive: progPositive,
+    );
+  }
+}
+
+class _MutableMuscleAccum {
+  final Set<String> exerciseIds = <String>{};
+  final Set<String> workoutIds = <String>{};
+  int primarySets = 0;
+  int secondarySets = 0;
+  int totalVolumeGramReps = 0;
+  int lastTrainedMs = 0;
+  int recent7dSets = 0;
+  int prev7dSets = 0;
+
+  AnatomyMuscleStats toStats() {
+    String? trend;
+    if (recent7dSets > 0 || prev7dSets > 0) {
+      final delta = recent7dSets - prev7dSets;
+      if (delta > 0) {
+        trend = '+$delta sets vs prev 7d';
+      } else if (delta < 0) {
+        trend = '$delta sets vs prev 7d';
+      } else {
+        trend = 'Steady vs prev 7d';
+      }
+    }
+    return AnatomyMuscleStats(
+      exerciseCount: exerciseIds.length,
+      totalSets: primarySets + secondarySets,
+      totalVolumeGramReps: totalVolumeGramReps,
+      sessionFrequency: workoutIds.length,
+      primarySets: primarySets,
+      secondarySets: secondarySets,
+      lastTrainedMs: lastTrainedMs > 0 ? lastTrainedMs : null,
+      weeklyTrendLabel: trend,
+    );
   }
 }

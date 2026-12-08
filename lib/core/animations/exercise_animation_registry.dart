@@ -24,7 +24,7 @@ abstract final class ExerciseAnimationRegistry {
 
   static final Map<String, ExerciseAnimationSpec> _customSpecs = {};
 
-  /// All 230 built-in exercise specifications keyed by deterministic UUID.
+  /// Curated built-in exercise specifications keyed by deterministic UUID.
   static final Map<String, ExerciseAnimationSpec> builtInSpecs =
       UnmodifiableMapView<String, ExerciseAnimationSpec>({
         for (final spec in [
@@ -50,12 +50,6 @@ abstract final class ExerciseAnimationRegistry {
   /// Registers a dedicated [ExerciseAnimationSpec] for a custom or newly added exercise.
   static void registerCustomSpec(ExerciseAnimationSpec spec) {
     _customSpecs[spec.exerciseId] = spec;
-  }
-
-  /// Clears runtime overrides (intended for tests).
-  static void clearRuntimeOverrides() {
-    _assetPathOverrides.clear();
-    _customSpecs.clear();
   }
 
   /// Determines [ExerciseAnimationFormat] from a file extension or `rig://` scheme.
