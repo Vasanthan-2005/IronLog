@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 
 @immutable
 class MuscleGroupEntity {
@@ -38,6 +40,13 @@ class ExerciseEntity {
     this.primaryMuscleSlug,
     this.secondaryMuscleIds = const [],
     this.mediaAssetPath,
+    this.resistanceMode,
+    this.bodyweightFactorBps,
+    this.resistanceRatioBps,
+    this.machineBaseWeightGrams,
+    this.isUnilateral,
+    this.supportsPerHandPair,
+    this.stabilizerMuscleIds = const [],
   });
 
   final String id;
@@ -57,8 +66,34 @@ class ExerciseEntity {
   final String? primaryMuscleSlug;
   final List<String> secondaryMuscleIds;
   final String? mediaAssetPath;
+  final ResistanceCalculationMode? resistanceMode;
+  final int? bodyweightFactorBps;
+  final int? resistanceRatioBps;
+  final int? machineBaseWeightGrams;
+  final bool? isUnilateral;
+  final bool? supportsPerHandPair;
+  final List<String> stabilizerMuscleIds;
 
   bool get isArchived => archivedAtMs != null;
+
+  ExerciseCalculationProfile get calculationProfile =>
+      ExerciseCalculationEngine.resolveProfile(
+        exerciseId: id,
+        exerciseName: name,
+        equipment: equipment,
+        exerciseType: exerciseType,
+        primaryMuscleId: primaryMuscleId,
+        secondaryMuscleIds: secondaryMuscleIds,
+        stabilizerMuscleIds: stabilizerMuscleIds,
+        resistanceModeOverride: resistanceMode,
+        bodyweightFactorOverride:
+            bodyweightFactorBps != null ? bodyweightFactorBps! / 10000.0 : null,
+        resistanceRatioOverride:
+            resistanceRatioBps != null ? resistanceRatioBps! / 10000.0 : null,
+        machineBaseWeightGramsOverride: machineBaseWeightGrams,
+        isUnilateralOverride: isUnilateral,
+        supportsPerHandPairInputOverride: supportsPerHandPair,
+      );
 
   ExerciseEntity copyWith({
     String? name,
@@ -76,6 +111,13 @@ class ExerciseEntity {
     String? primaryMuscleSlug,
     List<String>? secondaryMuscleIds,
     String? mediaAssetPath,
+    ResistanceCalculationMode? resistanceMode,
+    int? bodyweightFactorBps,
+    int? resistanceRatioBps,
+    int? machineBaseWeightGrams,
+    bool? isUnilateral,
+    bool? supportsPerHandPair,
+    List<String>? stabilizerMuscleIds,
   }) {
     return ExerciseEntity(
       id: id,
@@ -96,6 +138,14 @@ class ExerciseEntity {
       primaryMuscleSlug: primaryMuscleSlug ?? this.primaryMuscleSlug,
       secondaryMuscleIds: secondaryMuscleIds ?? this.secondaryMuscleIds,
       mediaAssetPath: mediaAssetPath ?? this.mediaAssetPath,
+      resistanceMode: resistanceMode ?? this.resistanceMode,
+      bodyweightFactorBps: bodyweightFactorBps ?? this.bodyweightFactorBps,
+      resistanceRatioBps: resistanceRatioBps ?? this.resistanceRatioBps,
+      machineBaseWeightGrams:
+          machineBaseWeightGrams ?? this.machineBaseWeightGrams,
+      isUnilateral: isUnilateral ?? this.isUnilateral,
+      supportsPerHandPair: supportsPerHandPair ?? this.supportsPerHandPair,
+      stabilizerMuscleIds: stabilizerMuscleIds ?? this.stabilizerMuscleIds,
     );
   }
 }
@@ -148,6 +198,10 @@ class ExerciseHistoryEntry {
     required this.performedAtMs,
     required this.totalVolumeGramReps,
     required this.sets,
+    this.externalWorkingVolumeGramReps = 0,
+    this.estimatedEffectiveVolumeGramReps = 0,
+    this.bodyweightVolumeGramReps = 0,
+    this.isometricDurationSeconds = 0,
   });
 
   final String workoutId;
@@ -155,6 +209,10 @@ class ExerciseHistoryEntry {
   final int performedAtMs;
   final int totalVolumeGramReps;
   final List<ExerciseHistorySetItem> sets;
+  final int externalWorkingVolumeGramReps;
+  final int estimatedEffectiveVolumeGramReps;
+  final int bodyweightVolumeGramReps;
+  final int isometricDurationSeconds;
 }
 
 @immutable
@@ -217,6 +275,10 @@ class ExerciseDetailEntity {
     this.mediaAssetPath,
     required this.totalWorkouts,
     required this.totalVolumeGramReps,
+    this.externalWorkingVolumeGramReps = 0,
+    this.estimatedEffectiveVolumeGramReps = 0,
+    this.bodyweightVolumeGramReps = 0,
+    this.isometricDurationSeconds = 0,
     this.heaviestWeightGrams,
     this.bestEstimated1RmGrams,
     this.bestSetWeightGrams,
@@ -232,6 +294,10 @@ class ExerciseDetailEntity {
   final String? mediaAssetPath;
   final int totalWorkouts;
   final int totalVolumeGramReps;
+  final int externalWorkingVolumeGramReps;
+  final int estimatedEffectiveVolumeGramReps;
+  final int bodyweightVolumeGramReps;
+  final int isometricDurationSeconds;
   final int? heaviestWeightGrams;
   final int? bestEstimated1RmGrams;
   final int? bestSetWeightGrams;

@@ -16,81 +16,81 @@ import 'package:path/path.dart' as p;
 
 void main() {
   group('Phase 2 Database & Repository Integrity', () {
-    test(
-      'creates all 21 tables and seeds 230 original exercises across 12 groups',
-      () async {
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
-        addTearDown(db.close);
+    test('creates all 21 tables and seeds curated popular exercises across 12 groups', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
 
-        // Force initialization.
-        final muscles = await db.select(db.muscleGroups).get();
-        expect(muscles.length, 12);
+      // Force initialization.
+      final muscles = await db.select(db.muscleGroups).get();
+      expect(muscles.length, 12);
 
-        final exercises = await db.select(db.exercises).get();
-        expect(exercises.length, greaterThanOrEqualTo(230));
-        expect(exercises.length, ExerciseSeedCatalog.exercises.length);
-        final names = exercises.map((e) => e.name).toSet();
-        expect(
-          names,
-          containsAll([
-            'Dumbbell Row',
-            'Bent Over Row (Dumbbell)',
-            'Shrug (Dumbbell)',
-            'Floor Press (Dumbbell)',
-            'Upright Row (Dumbbell)',
-            'Triceps Pushdown',
-            'Bicep Curl (Dumbbell)',
-            'Lateral Raise (Dumbbell)',
-            'Chin Up',
-            'Warm Up',
-          ]),
-        );
+      final exercises = await db.select(db.exercises).get();
+      expect(exercises.length, greaterThanOrEqualTo(90));
+      expect(exercises.length, ExerciseSeedCatalog.exercises.length);
+      final names = exercises.map((e) => e.name).toSet();
+      expect(
+        names,
+        containsAll([
+          'Dumbbell Row',
+          'Bent Over Row (Dumbbell)',
+          'Shrug (Dumbbell)',
+          'Floor Press (Dumbbell)',
+          'Upright Row (Dumbbell)',
+          'Triceps Pushdown',
+          'Bicep Curl (Dumbbell)',
+          'Lateral Raise (Dumbbell)',
+          'Chin Up',
+          'Warm Up',
+          'Walking',
+          'Jogging',
+          'Jumping Jacks',
+        ]),
+      );
 
-        final tableRows = await db
-            .customSelect(
-              "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';",
-            )
-            .get();
-        final tableNames = tableRows.map((r) => r.read<String>('name')).toSet();
+      final tableRows = await db
+          .customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';",
+          )
+          .get();
+      final tableNames = tableRows.map((r) => r.read<String>('name')).toSet();
 
-        expect(
-          tableNames.length,
-          greaterThanOrEqualTo(21),
-          reason: 'All 21 Drift tables must be created in SQLite.',
-        );
-        expect(
-          tableNames,
-          containsAll([
-            'user_profiles',
-            'user_settings',
-            'muscle_groups',
-            'exercises',
-            'exercise_muscles',
-            'exercise_media',
-            'exercise_notes',
-            'routine_folders',
-            'routines',
-            'routine_exercises',
-            'routine_sets',
-            'workouts',
-            'workout_exercises',
-            'workout_sets',
-            'personal_records',
-            'body_measurements',
-            'progress_photos',
-            'workout_tags',
-            'workout_tag_links',
-            'workout_events',
-            'backup_metadata',
-          ]),
-        );
-      },
-    );
+      expect(
+        tableNames.length,
+        greaterThanOrEqualTo(21),
+        reason: 'All 21 Drift tables must be created in SQLite.',
+      );
+      expect(
+        tableNames,
+        containsAll([
+          'user_profiles',
+          'user_settings',
+          'muscle_groups',
+          'exercises',
+          'exercise_muscles',
+          'exercise_media',
+          'exercise_notes',
+          'routine_folders',
+          'routines',
+          'routine_exercises',
+          'routine_sets',
+          'workouts',
+          'workout_exercises',
+          'workout_sets',
+          'personal_records',
+          'body_measurements',
+          'progress_photos',
+          'workout_tags',
+          'workout_tag_links',
+          'workout_events',
+          'backup_metadata',
+        ]),
+      );
+    });
 
     test(
       'enforces foreign keys and rolls back failed transactions cleanly',
       () async {
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final db = AppDatabase(NativeDatabase.memory());
         addTearDown(db.close);
         await db.select(db.muscleGroups).get();
 
@@ -191,7 +191,7 @@ void main() {
           ''');
         },
       );
-      final opener = AppDatabase.forTesting(raw);
+      final opener = AppDatabase(raw);
       try {
         await opener.customSelect('SELECT COUNT(*) FROM user_settings;').get();
         final cols = await opener
@@ -207,6 +207,12 @@ void main() {
         );
         expect(
           cols.any((r) => r.read<String>('name') == 'theme_variant'),
+          isTrue,
+        );
+        expect(
+          cols.any(
+            (r) => r.read<String>('name') == 'between_exercises_rest_seconds',
+          ),
           isTrue,
         );
         final wCols = await opener
@@ -227,7 +233,7 @@ void main() {
     });
 
     test('preserves historical completed workouts when routine is edited or deleted', () async {
-      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
       final exRepo = ExerciseRepositoryImpl(db);
@@ -282,7 +288,7 @@ void main() {
     test(
       'custom exercise persists uploaded image path into ExerciseMedia',
       () async {
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final db = AppDatabase(NativeDatabase.memory());
         addTearDown(db.close);
 
         final exRepo = ExerciseRepositoryImpl(db);

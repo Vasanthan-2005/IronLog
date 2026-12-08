@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 
 @immutable
 class PreviousSetData {
@@ -34,6 +37,8 @@ class WorkoutSetEntity {
     this.completedAtMs,
     this.notes = '',
     this.previous,
+    this.assistanceGrams,
+    this.manualEffectiveLoadGrams,
   });
 
   final String id;
@@ -49,6 +54,8 @@ class WorkoutSetEntity {
   final int? completedAtMs;
   final String notes;
   final PreviousSetData? previous;
+  final int? assistanceGrams;
+  final int? manualEffectiveLoadGrams;
 
   WorkoutSetEntity copyWith({
     int? sortOrder,
@@ -62,6 +69,8 @@ class WorkoutSetEntity {
     int? Function()? completedAtMs,
     String? notes,
     PreviousSetData? Function()? previous,
+    int? Function()? assistanceGrams,
+    int? Function()? manualEffectiveLoadGrams,
   }) {
     return WorkoutSetEntity(
       id: id,
@@ -81,6 +90,12 @@ class WorkoutSetEntity {
           : this.completedAtMs,
       notes: notes ?? this.notes,
       previous: previous != null ? previous() : this.previous,
+      assistanceGrams: assistanceGrams != null
+          ? assistanceGrams()
+          : this.assistanceGrams,
+      manualEffectiveLoadGrams: manualEffectiveLoadGrams != null
+          ? manualEffectiveLoadGrams()
+          : this.manualEffectiveLoadGrams,
     );
   }
 }
@@ -105,6 +120,14 @@ class WorkoutExerciseEntity {
     this.previousCompletedSetCount = 0,
     this.previousSessionVolumeGramReps = 0,
     this.previousBestWeightGrams = 0,
+    this.resistanceModeSnapshot,
+    this.bodyweightFactorBpsSnapshot,
+    this.resistanceRatioBpsSnapshot,
+    this.machineBaseWeightGramsSnapshot,
+    this.isUnilateralSnapshot,
+    this.loadInputMode = LoadInputMode.combinedTotal,
+    this.secondaryMuscleIds = const [],
+    this.stabilizerMuscleIds = const [],
   });
 
   final String id;
@@ -124,6 +147,34 @@ class WorkoutExerciseEntity {
   final int previousCompletedSetCount;
   final int previousSessionVolumeGramReps;
   final int previousBestWeightGrams;
+  final ResistanceCalculationMode? resistanceModeSnapshot;
+  final int? bodyweightFactorBpsSnapshot;
+  final int? resistanceRatioBpsSnapshot;
+  final int? machineBaseWeightGramsSnapshot;
+  final bool? isUnilateralSnapshot;
+  final LoadInputMode loadInputMode;
+  final List<String> secondaryMuscleIds;
+  final List<String> stabilizerMuscleIds;
+
+  ExerciseCalculationProfile get calculationProfile =>
+      ExerciseCalculationEngine.resolveProfile(
+        exerciseId: exerciseId,
+        exerciseName: exerciseName,
+        equipment: equipment,
+        exerciseType: exerciseType,
+        primaryMuscleId: primaryMuscleId,
+        secondaryMuscleIds: secondaryMuscleIds,
+        stabilizerMuscleIds: stabilizerMuscleIds,
+        resistanceModeOverride: resistanceModeSnapshot,
+        bodyweightFactorOverride: bodyweightFactorBpsSnapshot != null
+            ? bodyweightFactorBpsSnapshot! / 10000.0
+            : null,
+        resistanceRatioOverride: resistanceRatioBpsSnapshot != null
+            ? resistanceRatioBpsSnapshot! / 10000.0
+            : null,
+        machineBaseWeightGramsOverride: machineBaseWeightGramsSnapshot,
+        isUnilateralOverride: isUnilateralSnapshot,
+      );
 
   WorkoutExerciseEntity copyWith({
     String? exerciseId,
@@ -141,6 +192,14 @@ class WorkoutExerciseEntity {
     int? previousCompletedSetCount,
     int? previousSessionVolumeGramReps,
     int? previousBestWeightGrams,
+    ResistanceCalculationMode? resistanceModeSnapshot,
+    int? bodyweightFactorBpsSnapshot,
+    int? resistanceRatioBpsSnapshot,
+    int? machineBaseWeightGramsSnapshot,
+    bool? isUnilateralSnapshot,
+    LoadInputMode? loadInputMode,
+    List<String>? secondaryMuscleIds,
+    List<String>? stabilizerMuscleIds,
   }) {
     return WorkoutExerciseEntity(
       id: id,
@@ -167,6 +226,18 @@ class WorkoutExerciseEntity {
           previousSessionVolumeGramReps ?? this.previousSessionVolumeGramReps,
       previousBestWeightGrams:
           previousBestWeightGrams ?? this.previousBestWeightGrams,
+      resistanceModeSnapshot:
+          resistanceModeSnapshot ?? this.resistanceModeSnapshot,
+      bodyweightFactorBpsSnapshot:
+          bodyweightFactorBpsSnapshot ?? this.bodyweightFactorBpsSnapshot,
+      resistanceRatioBpsSnapshot:
+          resistanceRatioBpsSnapshot ?? this.resistanceRatioBpsSnapshot,
+      machineBaseWeightGramsSnapshot:
+          machineBaseWeightGramsSnapshot ?? this.machineBaseWeightGramsSnapshot,
+      isUnilateralSnapshot: isUnilateralSnapshot ?? this.isUnilateralSnapshot,
+      loadInputMode: loadInputMode ?? this.loadInputMode,
+      secondaryMuscleIds: secondaryMuscleIds ?? this.secondaryMuscleIds,
+      stabilizerMuscleIds: stabilizerMuscleIds ?? this.stabilizerMuscleIds,
     );
   }
 }
@@ -185,10 +256,12 @@ class WorkoutEntity {
     this.status = WorkoutStatus.inProgress,
     this.notes = '',
     this.activeTimerStartedAtMs,
+    this.activeTimerTargetAtMs,
     this.activeTimerDurationSeconds,
     this.activeTimerRemainingSeconds,
     this.activeTimerPaused = false,
     this.activeTimerExerciseId,
+    this.bodyweightGramsSnapshot,
     required this.createdAtMs,
     required this.updatedAtMs,
   });
@@ -204,10 +277,12 @@ class WorkoutEntity {
   final WorkoutStatus status;
   final String notes;
   final int? activeTimerStartedAtMs;
+  final int? activeTimerTargetAtMs;
   final int? activeTimerDurationSeconds;
   final int? activeTimerRemainingSeconds;
   final bool activeTimerPaused;
   final String? activeTimerExerciseId;
+  final int? bodyweightGramsSnapshot;
   final int createdAtMs;
   final int updatedAtMs;
 
@@ -223,16 +298,30 @@ class WorkoutEntity {
     return elapsedMs <= 0 ? 0 : elapsedMs ~/ 1000;
   }
 
-  /// Computes remaining rest timer seconds strictly from persisted timestamps.
+  /// Computes remaining rest timer seconds strictly from persisted wall-clock timestamps.
   int computeRestRemainingSeconds(int nowMs) {
     if (activeTimerDurationSeconds == null) return 0;
     if (activeTimerPaused) {
       return (activeTimerRemainingSeconds ?? 0).clamp(0, 86400);
     }
+    if (activeTimerTargetAtMs != null) {
+      final remMs = activeTimerTargetAtMs! - nowMs;
+      if (remMs <= 0) return 0;
+      return ((remMs + 999) ~/ 1000).clamp(0, 86400);
+    }
     if (activeTimerStartedAtMs == null) return 0;
     final elapsedSec = (nowMs - activeTimerStartedAtMs!) ~/ 1000;
     final remaining = activeTimerDurationSeconds! - elapsedSec;
     return remaining > 0 ? remaining : 0;
+  }
+
+  int? computeRestTargetAtMs() {
+    if (activeTimerPaused || activeTimerDurationSeconds == null) return null;
+    if (activeTimerTargetAtMs != null) return activeTimerTargetAtMs;
+    if (activeTimerStartedAtMs != null) {
+      return activeTimerStartedAtMs! + activeTimerDurationSeconds! * 1000;
+    }
+    return null;
   }
 }
 
@@ -283,12 +372,116 @@ class WorkoutDetailEntity {
   );
 
   int get totalVolumeGramReps => exercises.fold(0, (sum, ex) {
-    if (ex.exerciseType != ExerciseType.weightedReps) return sum;
-    return sum +
-        ex.sets.where((s) => s.isCompleted).fold<int>(0, (sSum, s) {
-          return sSum + ((s.weightGrams ?? 0) * (s.reps ?? 0));
-        });
+    final profile = ex.calculationProfile;
+    if (ex.exerciseType != ExerciseType.weightedReps &&
+        profile.resistanceMode !=
+            ResistanceCalculationMode.bodyweightPlusExternal) {
+      return sum;
+    }
+    final summary = ExerciseCalculationEngine.calculateWorkoutExercise(
+      profile: profile,
+      sets: ex.sets,
+      bodyweightGrams: workout.bodyweightGramsSnapshot,
+      loadInputMode: ex.loadInputMode,
+      excludeWarmupsFromWorking: false,
+    );
+    return sum + summary.rawAllSetsExternalVolumeGramReps;
   });
+
+  WorkoutCalculationSummary calculateSummary({
+    bool excludeWarmupsFromWorking = true,
+  }) {
+    return ExerciseCalculationEngine.calculateWorkout(
+      exercises: exercises
+          .map(
+            (ex) => (
+              workoutExerciseId: ex.id,
+              profile: ex.calculationProfile,
+              sets: ex.sets,
+              loadInputMode: ex.loadInputMode,
+            ),
+          )
+          .toList(),
+      bodyweightGrams: workout.bodyweightGramsSnapshot,
+      excludeWarmupsFromWorking: excludeWarmupsFromWorking,
+    );
+  }
+}
+
+@immutable
+class ExerciseSummaryLine {
+  const ExerciseSummaryLine({
+    required this.exerciseId,
+    required this.exerciseName,
+    required this.exerciseType,
+    required this.completedSets,
+    required this.totalReps,
+    required this.totalVolumeGramReps,
+    this.primaryMuscleSlug = '',
+    this.primaryMuscleName = '',
+    this.secondaryMuscleSlugs = const [],
+    this.equipment = EquipmentType.other,
+    this.bestWeightGrams,
+    this.bestSetReps,
+    this.previousVolumeGramReps,
+    this.previousBestWeightGrams,
+    this.resistanceMode = ResistanceCalculationMode.externalWeight,
+    this.externalWorkingVolumeGramReps = 0,
+    this.estimatedEffectiveVolumeGramReps = 0,
+    this.bodyweightVolumeGramReps = 0,
+    this.isometricDurationSeconds = 0,
+    this.workingSets = 0,
+    this.peakEffectiveLoadGrams,
+    this.isUnilateral = false,
+    this.hasUnresolvedBodyweight = false,
+    this.requiresConfiguration = false,
+  });
+
+  final String exerciseId;
+  final String exerciseName;
+  final ExerciseType exerciseType;
+  final int completedSets;
+  final int totalReps;
+  final int totalVolumeGramReps;
+  final String primaryMuscleSlug;
+  final String primaryMuscleName;
+  final List<String> secondaryMuscleSlugs;
+  final EquipmentType equipment;
+  final int? bestWeightGrams;
+  final int? bestSetReps;
+  final int? previousVolumeGramReps;
+  final int? previousBestWeightGrams;
+  final ResistanceCalculationMode resistanceMode;
+  final int externalWorkingVolumeGramReps;
+  final int estimatedEffectiveVolumeGramReps;
+  final int bodyweightVolumeGramReps;
+  final int isometricDurationSeconds;
+  final int workingSets;
+  final int? peakEffectiveLoadGrams;
+  final bool isUnilateral;
+  final bool hasUnresolvedBodyweight;
+  final bool requiresConfiguration;
+}
+
+@immutable
+class RoutineSessionComparison {
+  const RoutineSessionComparison({
+    required this.previousWorkoutId,
+    required this.previousWorkoutName,
+    required this.previousStartedAtMs,
+    required this.previousDurationSeconds,
+    required this.previousCompletedSets,
+    required this.previousTotalReps,
+    required this.previousTotalVolumeGramReps,
+  });
+
+  final String previousWorkoutId;
+  final String previousWorkoutName;
+  final int previousStartedAtMs;
+  final int previousDurationSeconds;
+  final int previousCompletedSets;
+  final int previousTotalReps;
+  final int previousTotalVolumeGramReps;
 }
 
 @immutable
@@ -303,6 +496,21 @@ class WorkoutSummaryResult {
     this.totalSessionsCompleted = 1,
     this.previousSessionVolumeGramReps,
     this.bestPriorVolumeGramReps,
+    this.totalReps = 0,
+    this.exerciseCount = 0,
+    this.exercises = const [],
+    this.previousSameRoutine,
+    this.muscleIntensity = const {},
+    this.muscleSetCounts = const {},
+    this.anatomyProfile = WorkoutAnatomyProfile.empty,
+    this.externalWorkingVolumeGramReps = 0,
+    this.estimatedEffectiveVolumeGramReps = 0,
+    this.bodyweightVolumeGramReps = 0,
+    this.isometricDurationSeconds = 0,
+    this.isometricSetCount = 0,
+    this.hasUnresolvedBodyweight = false,
+    this.exercisesWithConfigurationHints = 0,
+    this.muscleStimulation = const {},
   });
 
   final WorkoutEntity workout;
@@ -314,6 +522,21 @@ class WorkoutSummaryResult {
   final int totalSessionsCompleted;
   final int? previousSessionVolumeGramReps;
   final int? bestPriorVolumeGramReps;
+  final int totalReps;
+  final int exerciseCount;
+  final List<ExerciseSummaryLine> exercises;
+  final RoutineSessionComparison? previousSameRoutine;
+  final Map<String, double> muscleIntensity;
+  final Map<String, int> muscleSetCounts;
+  final WorkoutAnatomyProfile anatomyProfile;
+  final int externalWorkingVolumeGramReps;
+  final int estimatedEffectiveVolumeGramReps;
+  final int bodyweightVolumeGramReps;
+  final int isometricDurationSeconds;
+  final int isometricSetCount;
+  final bool hasUnresolvedBodyweight;
+  final int exercisesWithConfigurationHints;
+  final Map<String, MuscleStimulationBucket> muscleStimulation;
 }
 
 @immutable

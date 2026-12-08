@@ -14,7 +14,7 @@ void main() {
   testWidgets(
     'Full end-to-end IRONLOG offline launch, onboarding, and workout flow',
     (tester) async {
-      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final db = AppDatabase(NativeDatabase.memory());
       await tester.runAsync(() => db.select(db.muscleGroups).get());
 
       final router = createIronLogRouter(initialLocation: '/onboarding');

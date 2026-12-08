@@ -6,7 +6,10 @@ class UserProfileEntity {
   const UserProfileEntity({
     required this.id,
     required this.displayName,
+    this.gender = BodyModelPreference.male,
+    this.dobMs,
     this.heightMm,
+    this.currentWeightGrams,
     this.targetWeightGrams,
     this.weeklyWorkoutGoal = 4,
     this.onboardingCompleted = false,
@@ -16,7 +19,10 @@ class UserProfileEntity {
 
   final String id;
   final String displayName;
+  final BodyModelPreference gender;
+  final int? dobMs;
   final int? heightMm;
+  final int? currentWeightGrams;
   final int? targetWeightGrams;
   final int weeklyWorkoutGoal;
   final bool onboardingCompleted;
@@ -25,8 +31,15 @@ class UserProfileEntity {
 
   UserProfileEntity copyWith({
     String? displayName,
+    BodyModelPreference? gender,
+    int? dobMs,
+    bool clearDob = false,
     int? heightMm,
+    bool clearHeight = false,
+    int? currentWeightGrams,
+    bool clearCurrentWeight = false,
     int? targetWeightGrams,
+    bool clearTargetWeight = false,
     int? weeklyWorkoutGoal,
     bool? onboardingCompleted,
     int? updatedAtMs,
@@ -34,8 +47,15 @@ class UserProfileEntity {
     return UserProfileEntity(
       id: id,
       displayName: displayName ?? this.displayName,
-      heightMm: heightMm ?? this.heightMm,
-      targetWeightGrams: targetWeightGrams ?? this.targetWeightGrams,
+      gender: gender ?? this.gender,
+      dobMs: clearDob ? null : (dobMs ?? this.dobMs),
+      heightMm: clearHeight ? null : (heightMm ?? this.heightMm),
+      currentWeightGrams: clearCurrentWeight
+          ? null
+          : (currentWeightGrams ?? this.currentWeightGrams),
+      targetWeightGrams: clearTargetWeight
+          ? null
+          : (targetWeightGrams ?? this.targetWeightGrams),
       weeklyWorkoutGoal: weeklyWorkoutGoal ?? this.weeklyWorkoutGoal,
       onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
       createdAtMs: createdAtMs,
@@ -55,9 +75,10 @@ class UserSettingsEntity {
     this.measurementUnit = BodyMeasurementUnit.cm,
     this.weekStartDay = 1,
     this.defaultRestSeconds = 90,
+    this.betweenExercisesRestSeconds = 150,
     this.timerSoundEnabled = true,
-    this.timerSoundKey = 'chime',
-    this.timerVolume = 80,
+    this.timerSoundKey = 'cling',
+    this.timerVolume = 85,
     this.showRpe = true,
     this.previousValueMode = PreviousValueMode.allRoutines,
     this.keepScreenAwake = true,
@@ -66,6 +87,12 @@ class UserSettingsEntity {
     this.prNotifications = true,
     this.includeWarmupsInPr = false,
     this.restTimerEnabled = true,
+    this.restTimerMode = RestTimerMode.auto,
+    this.bodyModel = BodyModelPreference.male,
+    this.restCompletionNotification = true,
+    this.vibrationPattern = RestVibrationPattern.pulse,
+    this.activeSplitId,
+    this.activeSplitFolderId,
     required this.updatedAtMs,
   });
 
@@ -77,6 +104,7 @@ class UserSettingsEntity {
   final BodyMeasurementUnit measurementUnit;
   final int weekStartDay; // 1 = Monday .. 7 = Sunday
   final int defaultRestSeconds;
+  final int betweenExercisesRestSeconds;
   final bool timerSoundEnabled;
   final String timerSoundKey;
   final int timerVolume; // 0..100 integer
@@ -88,6 +116,12 @@ class UserSettingsEntity {
   final bool prNotifications;
   final bool includeWarmupsInPr;
   final bool restTimerEnabled;
+  final RestTimerMode restTimerMode;
+  final BodyModelPreference bodyModel;
+  final bool restCompletionNotification;
+  final RestVibrationPattern vibrationPattern;
+  final String? activeSplitId;
+  final String? activeSplitFolderId;
   final int updatedAtMs;
 
   UserSettingsEntity copyWith({
@@ -98,6 +132,7 @@ class UserSettingsEntity {
     BodyMeasurementUnit? measurementUnit,
     int? weekStartDay,
     int? defaultRestSeconds,
+    int? betweenExercisesRestSeconds,
     bool? timerSoundEnabled,
     String? timerSoundKey,
     int? timerVolume,
@@ -109,6 +144,12 @@ class UserSettingsEntity {
     bool? prNotifications,
     bool? includeWarmupsInPr,
     bool? restTimerEnabled,
+    RestTimerMode? restTimerMode,
+    BodyModelPreference? bodyModel,
+    bool? restCompletionNotification,
+    RestVibrationPattern? vibrationPattern,
+    String? Function()? activeSplitId,
+    String? Function()? activeSplitFolderId,
     int? updatedAtMs,
   }) {
     return UserSettingsEntity(
@@ -120,6 +161,8 @@ class UserSettingsEntity {
       measurementUnit: measurementUnit ?? this.measurementUnit,
       weekStartDay: weekStartDay ?? this.weekStartDay,
       defaultRestSeconds: defaultRestSeconds ?? this.defaultRestSeconds,
+      betweenExercisesRestSeconds:
+          betweenExercisesRestSeconds ?? this.betweenExercisesRestSeconds,
       timerSoundEnabled: timerSoundEnabled ?? this.timerSoundEnabled,
       timerSoundKey: timerSoundKey ?? this.timerSoundKey,
       timerVolume: timerVolume ?? this.timerVolume,
@@ -132,6 +175,17 @@ class UserSettingsEntity {
       prNotifications: prNotifications ?? this.prNotifications,
       includeWarmupsInPr: includeWarmupsInPr ?? this.includeWarmupsInPr,
       restTimerEnabled: restTimerEnabled ?? this.restTimerEnabled,
+      restTimerMode: restTimerMode ?? this.restTimerMode,
+      bodyModel: bodyModel ?? this.bodyModel,
+      restCompletionNotification:
+          restCompletionNotification ?? this.restCompletionNotification,
+      vibrationPattern: vibrationPattern ?? this.vibrationPattern,
+      activeSplitId: activeSplitId != null
+          ? activeSplitId()
+          : this.activeSplitId,
+      activeSplitFolderId: activeSplitFolderId != null
+          ? activeSplitFolderId()
+          : this.activeSplitFolderId,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
   }

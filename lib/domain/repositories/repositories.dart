@@ -1,7 +1,9 @@
 import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/measurement_models.dart';
+import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
@@ -23,6 +25,13 @@ abstract interface class ExerciseRepository {
     int defaultIncrementGrams = 2500,
     String? initialNote,
     String? imagePath,
+    ResistanceCalculationMode? resistanceMode,
+    int? bodyweightFactorBps,
+    int? resistanceRatioBps,
+    int? machineBaseWeightGrams,
+    bool? isUnilateral,
+    bool? supportsPerHandPair,
+    List<String> stabilizerMuscleIds = const [],
   });
   Future<ExerciseEntity> updateCustomExercise({
     required String exerciseId,
@@ -36,6 +45,22 @@ abstract interface class ExerciseRepository {
     int defaultIncrementGrams = 2500,
     String? imagePath,
     bool clearImage = false,
+    ResistanceCalculationMode? resistanceMode,
+    int? bodyweightFactorBps,
+    int? resistanceRatioBps,
+    int? machineBaseWeightGrams,
+    bool? isUnilateral,
+    bool? supportsPerHandPair,
+    List<String> stabilizerMuscleIds = const [],
+  });
+  Future<void> updateExerciseCalculationConfig({
+    required String exerciseId,
+    ResistanceCalculationMode? resistanceMode,
+    int? bodyweightFactorBps,
+    int? resistanceRatioBps,
+    int? machineBaseWeightGrams,
+    bool? isUnilateral,
+    bool? supportsPerHandPair,
   });
   Future<void> toggleFavorite(String exerciseId);
   Future<void> archiveExercise(String exerciseId);
@@ -80,6 +105,17 @@ abstract interface class RoutineRepository {
     required String folderName,
     required List<SplitDayTemplate> days,
   });
+  Stream<List<WorkoutSplitEntity>> watchSplits();
+  Future<void> ensureDefaultSplitsSeeded();
+  Future<WorkoutSplitEntity> saveSplit(WorkoutSplitEntity split);
+  Future<WorkoutSplitEntity> createCustomSplit({
+    required String name,
+    required String description,
+    required String goal,
+    required List<SplitDayTemplate> days,
+  });
+  Future<WorkoutSplitEntity> activateSplit(String splitId);
+  Future<void> deleteSplit(String splitId);
 }
 
 abstract interface class WorkoutRepository {
@@ -100,6 +136,7 @@ abstract interface class WorkoutRepository {
   Future<void> setRestTimer({
     required String workoutId,
     required int? startedAtMs,
+    int? targetAtMs,
     required int? durationSeconds,
     required int? remainingSeconds,
     required bool isPaused,
@@ -123,6 +160,14 @@ abstract interface class WorkoutRepository {
     String workoutExerciseId,
     int restSeconds,
   );
+  Future<void> updateWorkoutExerciseLoadInputMode(
+    String workoutExerciseId,
+    LoadInputMode loadInputMode,
+  );
+  Future<void> updateWorkoutBodyweightSnapshot(
+    String workoutId,
+    int? bodyweightGrams,
+  );
   Future<void> setWorkoutExerciseSuperset({
     required List<String> workoutExerciseIds,
     required String? supersetGroupId,
@@ -140,8 +185,14 @@ abstract interface class WorkoutRepository {
     List<String> orderedSetIds,
   );
   Future<void> updateSet(WorkoutSetEntity set);
+  Future<void> updateSetAndCascadeWeight({
+    required WorkoutSetEntity editedSet,
+    required int? weightGrams,
+    int stepGrams = 0,
+  });
 
   Future<WorkoutSummaryResult> finishWorkout(String workoutId);
+  Future<WorkoutSummaryResult> getWorkoutSummary(String workoutId);
   Future<void> discardWorkout(String workoutId);
   Future<void> updateRoutineFromWorkout({
     required String routineId,
@@ -155,6 +206,7 @@ abstract interface class WorkoutRepository {
   Future<void> saveEditedCompletedWorkout(WorkoutDetailEntity detail);
   Future<void> deleteCompletedWorkout(String workoutId);
   Future<WorkoutEntity> duplicateCompletedWorkout(String workoutId);
+  Future<int> recalculateHistoricalWorkouts();
 }
 
 abstract interface class PersonalRecordRepository {
@@ -201,4 +253,27 @@ abstract interface class BackupRepository {
     String jsonContent, {
     required bool confirmedOverwrite,
   });
+  Future<void> clearAllData();
+}
+
+abstract interface class NutritionRepository {
+  Stream<NutritionTargetsEntity> watchNutritionTargets();
+  Future<NutritionTargetsEntity> getNutritionTargets();
+  Future<void> saveNutritionTargets(NutritionTargetsEntity targets);
+
+  Stream<DailyNutritionSummary> watchDailySummary(String dateKey);
+  Future<DailyNutritionSummary> getDailySummary(String dateKey);
+
+  Stream<List<FoodCatalogItem>> watchCustomFoods();
+  Future<List<FoodCatalogItem>> searchFoods(String query, {String? category});
+  Future<FoodCatalogItem> saveCustomFood(FoodCatalogItem item);
+  Future<void> deleteCustomFood(String foodId);
+
+  Future<FoodEntryEntity> addFoodEntry(FoodEntryEntity entry);
+  Future<List<FoodEntryEntity>> addVisionEntriesBatch({
+    required String requestId,
+    required List<FoodEntryEntity> entries,
+  });
+  Future<FoodEntryEntity> updateFoodEntry(FoodEntryEntity entry);
+  Future<void> deleteFoodEntry(String entryId);
 }

@@ -1,11 +1,9 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/animations/anatomical_rig_painter.dart';
 import 'package:ironlog/core/animations/exercise_animation_models.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
-import 'package:ironlog/core/animations/exercise_sprite_atlas.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:lottie/lottie.dart';
@@ -26,6 +24,7 @@ class ExerciseAnimation extends StatefulWidget {
     this.loop = true,
     this.showPlaybackControl = true,
     this.showMuscleLegend = false,
+    this.interactive3D = false,
     this.compact = false,
     this.borderRadius,
   }) : assert(
@@ -53,6 +52,9 @@ class ExerciseAnimation extends StatefulWidget {
   final bool showPlaybackControl;
   final bool showMuscleLegend;
 
+  /// Enables touch-to-tilt 3D studio stage inspection on detail/showcase views.
+  final bool interactive3D;
+
   /// Enables compact square/thumbnail styling (disables floor shadow & overlays).
   final bool compact;
   final BorderRadius? borderRadius;
@@ -66,11 +68,12 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
   late AnimationController _controller;
   late ExerciseAnimationResolution _resolution;
   bool _playing = true;
+  double _yawRad = 0.0;
+  double _pitchRad = 0.0;
 
   @override
   void initState() {
     super.initState();
-    unawaited(ExerciseSpriteAtlas.preload());
     _resolution = _resolve();
     _playing = widget.autoPlay;
     _controller = AnimationController(
@@ -156,17 +159,49 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
         BorderRadius.circular(widget.compact ? 12.0 : AppRadius.md);
 
     final content = _buildStageBody(isDark, scheme);
+    final isTilted = _yawRad.abs() > 0.02 || _pitchRad.abs() > 0.02;
+
+    Widget stageChild = Padding(
+      padding: EdgeInsets.all(widget.compact ? 4 : AppSpacing.sm),
+      child: content,
+    );
+
+    if (widget.interactive3D && !widget.compact) {
+      final matrix = Matrix4.identity()
+        ..setEntry(3, 2, 0.0014)
+        ..rotateY(_yawRad)
+        ..rotateX(_pitchRad);
+      stageChild = GestureDetector(
+        onPanUpdate: (d) {
+          setState(() {
+            _yawRad = (_yawRad + d.delta.dx * 0.012).clamp(-0.55, 0.55);
+            _pitchRad = (_pitchRad - d.delta.dy * 0.008).clamp(-0.30, 0.30);
+          });
+        },
+        onDoubleTap: () => setState(() {
+          _yawRad = 0.0;
+          _pitchRad = 0.0;
+        }),
+        child: Transform(
+          alignment: Alignment.center,
+          transform: matrix,
+          child: stageChild,
+        ),
+      );
+    }
 
     final decorated = Container(
       width: widget.width,
       height: widget.compact ? widget.height : (widget.height ?? 216),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFB4B9C0), Color(0xFFD2D6DC), Color(0xFFC6CCD3)],
-          stops: [0.0, 0.72, 1.0],
-        ),
+        color: widget.compact ? Colors.white : null,
+        gradient: widget.compact
+            ? null
+            : const RadialGradient(
+                center: Alignment(0, -0.15),
+                radius: 0.95,
+                colors: [Color(0xFFFFFFFF), Color(0xFFF1F5F9)],
+              ),
         borderRadius: radius,
         border: Border.all(
           color: scheme.outline.withValues(alpha: widget.compact ? 0.45 : 1.0),
@@ -176,10 +211,7 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Padding(
-            padding: EdgeInsets.all(widget.compact ? 2 : 0),
-            child: content,
-          ),
+          stageChild,
           if (!widget.compact && widget.showPlaybackControl)
             Positioned(
               top: 8,
@@ -192,6 +224,56 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
                 ),
                 onPressed: _togglePlayback,
                 icon: Icon(_playing ? Icons.pause : Icons.play_arrow, size: 18),
+              ),
+            ),
+          if (!widget.compact && widget.interactive3D)
+            Positioned(
+              top: 8,
+              left: 10,
+              child: GestureDetector(
+                onTap: () => setState(() {
+                  _yawRad = 0.0;
+                  _pitchRad = 0.0;
+                }),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isTilted
+                        ? scheme.primary.withValues(alpha: 0.16)
+                        : const Color(0xCCF8FAFC),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    border: Border.all(
+                      color: isTilted
+                          ? scheme.primary
+                          : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.threesixty,
+                        size: 13,
+                        color: isTilted
+                            ? scheme.primary
+                            : const Color(0xFF475569),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isTilted ? 'Reset 3D' : '3D Drag',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: isTilted
+                              ? scheme.primary
+                              : const Color(0xFF334155),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           if (!widget.compact && widget.showMuscleLegend)
@@ -273,46 +355,39 @@ class _ExerciseAnimationState extends State<ExerciseAnimation>
     }
     final accent = _accentColorFor(scheme);
 
-    return ValueListenableBuilder<int>(
-      valueListenable: ExerciseSpriteAtlas.readyVersion,
-      builder: (_, atlasVersion, _) {
-        if (!widget.autoPlay && !_playing) {
-          return RepaintBoundary(
-            child: CustomPaint(
-              painter: AnatomicalRigPainter(
-                spec: spec,
-                progress: 0.45,
-                cyclePhase: 0.65,
-                isDark: isDark,
-                compact: widget.compact,
-                accentColor: accent,
-                atlasVersion: atlasVersion,
-              ),
-              size: Size.infinite,
-            ),
-          );
-        }
-
-        return RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (_, _) {
-              return CustomPaint(
-                painter: AnatomicalRigPainter(
-                  spec: spec,
-                  progress: _controller.value,
-                  cyclePhase: _controller.value,
-                  isDark: isDark,
-                  compact: widget.compact,
-                  accentColor: accent,
-                  atlasVersion: atlasVersion,
-                ),
-                size: Size.infinite,
-              );
-            },
+    if (!widget.autoPlay && !_playing) {
+      return RepaintBoundary(
+        child: CustomPaint(
+          painter: AnatomicalRigPainter(
+            spec: spec,
+            progress: 0.45,
+            cyclePhase: 0.65,
+            isDark: isDark,
+            compact: widget.compact,
+            accentColor: accent,
           ),
-        );
-      },
+          size: Size.infinite,
+        ),
+      );
+    }
+
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (_, _) {
+          return CustomPaint(
+            painter: AnatomicalRigPainter(
+              spec: spec,
+              progress: _controller.value,
+              cyclePhase: _controller.value,
+              isDark: isDark,
+              compact: widget.compact,
+              accentColor: accent,
+            ),
+            size: Size.infinite,
+          );
+        },
+      ),
     );
   }
 }

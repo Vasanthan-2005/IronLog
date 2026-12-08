@@ -1,8 +1,8 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
@@ -22,6 +22,7 @@ enum _ExerciseChartMetric {
   oneRepMax('One Rep Max'),
   bestSetVolume('Best Set Volume'),
   sessionVolume('Session Volume'),
+  estEffectiveVolume('Est. Effective Vol.'),
   totalReps('Total Reps'),
   mostRepsSet('Most Reps (Set)'),
   sessionReps('Session Reps'),
@@ -59,6 +60,7 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
       ExerciseType.bodyweightReps || ExerciseType.assistedBodyweight => const [
         _ExerciseChartMetric.mostRepsSet,
         _ExerciseChartMetric.sessionReps,
+        _ExerciseChartMetric.estEffectiveVolume,
       ],
       ExerciseType.duration => const [
         _ExerciseChartMetric.longestDuration,
@@ -321,6 +323,17 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
               weightUnit,
             );
           }
+        case _ExerciseChartMetric.estEffectiveVolume:
+          if (entry.estimatedEffectiveVolumeGramReps > 0) {
+            val = UnitConverter.gramsToWeight(
+              entry.estimatedEffectiveVolumeGramReps,
+              weightUnit,
+            );
+            formatted = UnitConverter.formatWeight(
+              entry.estimatedEffectiveVolumeGramReps,
+              weightUnit,
+            );
+          }
         case _ExerciseChartMetric.totalReps:
         case _ExerciseChartMetric.sessionReps:
           final totalR = sourceSets.fold<int>(
@@ -399,6 +412,7 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
           loop: true,
           showPlaybackControl: true,
           showMuscleLegend: true,
+          interactive3D: true,
         ),
         const SizedBox(height: AppSpacing.md),
         Text(ex.name, style: theme.textTheme.headlineSmall),
@@ -409,6 +423,38 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
         ),
         if (secondaryText.isNotEmpty)
           Text('Secondary: $secondaryText', style: theme.textTheme.bodySmall),
+        Builder(
+          builder: (context) {
+            final calc = ex.calculationProfile;
+            final chips = <Widget>[
+              AppChip(label: calc.resistanceMode.label, selected: false),
+              if (calc.isUnilateral)
+                const AppChip(label: 'Unilateral (Per Side)', selected: false),
+              if (calc.bodyweightFactor != null)
+                AppChip(
+                  label:
+                      'BW Factor: ${(calc.bodyweightFactor! * 100).round()}%',
+                  selected: false,
+                ),
+            ];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: chips),
+                if (calc.configurationNote != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    calc.configurationNote!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
         const SizedBox(height: AppSpacing.xs),
         InkWell(
           onTap: () => _showLoggingGuide(ex),
@@ -510,41 +556,71 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
               onSelected: (r) => setState(() => _chartRange = r),
               itemBuilder: (_) => const [
                 PopupMenuItem(
+                  value: TimeFilterRange.sevenDays,
+                  child: Text('1W (7 Days)'),
+                ),
+                PopupMenuItem(
+                  value: TimeFilterRange.thirtyDays,
+                  child: Text('1M (30 Days)'),
+                ),
+                PopupMenuItem(
                   value: TimeFilterRange.ninetyDays,
-                  child: Text('Last 3 months'),
+                  child: Text('3M (90 Days)'),
+                ),
+                PopupMenuItem(
+                  value: TimeFilterRange.sixMonths,
+                  child: Text('6M (6 Months)'),
                 ),
                 PopupMenuItem(
                   value: TimeFilterRange.oneYear,
-                  child: Text('Year'),
+                  child: Text('1Y (1 Year)'),
                 ),
                 PopupMenuItem(
                   value: TimeFilterRange.allTime,
-                  child: Text('All time'),
+                  child: Text('All Time'),
                 ),
               ],
-              child: Row(
-                children: [
-                  Text(
-                    _chartRange == TimeFilterRange.oneYear
-                        ? 'Year'
-                        : _chartRange.label,
-                    style: theme.textTheme.labelLarge?.copyWith(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      switch (_chartRange) {
+                        TimeFilterRange.sevenDays => '1W',
+                        TimeFilterRange.thirtyDays => '1M',
+                        TimeFilterRange.ninetyDays => '3M',
+                        TimeFilterRange.sixMonths => '6M',
+                        TimeFilterRange.oneYear => '1Y',
+                        _ => 'All',
+                      },
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.keyboard_arrow_down,
+                      size: 16,
                       color: theme.colorScheme.primary,
                     ),
-                  ),
-                  Icon(
-                    Icons.keyboard_arrow_down,
-                    size: 18,
-                    color: theme.colorScheme.primary,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
 
-        // Interactive Line Chart
+        // Interactive Square-Grid Line Chart
         AppCard(
           padding: const EdgeInsets.fromLTRB(12, 16, 16, 12),
           child: points.isEmpty
@@ -558,62 +634,17 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
                     ),
                   ),
                 )
-              : SizedBox(
-                  height: 190,
-                  child: LineChart(
-                    LineChartData(
-                      gridData: const FlGridData(
-                        show: true,
-                        drawVerticalLine: false,
-                      ),
-                      borderData: FlBorderData(show: false),
-                      titlesData: FlTitlesData(
-                        topTitles: const AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
+              : AnalyticsGridLineChart(
+                  height: 205,
+                  points: points
+                      .map(
+                        (p) => AnalyticsChartPoint(
+                          date: p.date,
+                          value: p.value,
+                          formattedValue: p.formatted,
                         ),
-                        rightTitles: const AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        bottomTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 22,
-                            getTitlesWidget: (x, _) {
-                              final idx = x.toInt();
-                              if (idx < 0 || idx >= points.length) {
-                                return const SizedBox.shrink();
-                              }
-                              if (points.length > 5 &&
-                                  idx != 0 &&
-                                  idx != points.length - 1 &&
-                                  idx != points.length ~/ 2) {
-                                return const SizedBox.shrink();
-                              }
-                              return Text(
-                                DateFormat.MMMd().format(points[idx].date),
-                                style: theme.textTheme.labelSmall,
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      lineBarsData: [
-                        LineChartBarData(
-                          spots: points
-                              .asMap()
-                              .entries
-                              .map(
-                                (e) => FlSpot(e.key.toDouble(), e.value.value),
-                              )
-                              .toList(),
-                          isCurved: false,
-                          color: theme.colorScheme.primary,
-                          barWidth: 2.5,
-                          dotData: const FlDotData(show: true),
-                        ),
-                      ],
-                    ),
-                  ),
+                      )
+                      .toList(),
                 ),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -673,9 +704,12 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
             ),
             _StatBox(label: 'Best Set', value: bestSetLabel),
             _StatBox(
-              label: 'Total Volume',
+              label: detail.totalVolumeGramReps == 0 &&
+                      detail.estimatedEffectiveVolumeGramReps > 0
+                  ? 'Est. Effective Vol.'
+                  : 'Total Volume',
               value:
-                  '${UnitConverter.gramsToWeight(detail.totalVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
+                  '${UnitConverter.gramsToWeight(detail.totalVolumeGramReps == 0 && detail.estimatedEffectiveVolumeGramReps > 0 ? detail.estimatedEffectiveVolumeGramReps : detail.totalVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
             ),
           ],
         ),
@@ -805,12 +839,39 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
-              AnatomicalBodyMap(
-                primaryMuscleSlug: ex.primaryMuscleSlug ?? 'chest',
-                secondaryMuscleSlugs: detail.secondaryMuscles
-                    .map((m) => m.slug)
-                    .toList(),
-                height: 165,
+              Builder(
+                builder: (context) {
+                  final bodyModel =
+                      ref
+                          .watch(userSettingsProvider)
+                          .asData
+                          ?.value
+                          .bodyModel
+                          .dbValue ??
+                      'male';
+                  final profile = AnatomyCatalog.buildWorkoutProfile([
+                    AnatomyExerciseInput(
+                      exerciseId: ex.id,
+                      exerciseName: ex.name,
+                      equipment: ex.equipment,
+                      primaryMuscleSlug: ex.primaryMuscleSlug ?? 'chest',
+                      secondaryMuscleSlugs: detail.secondaryMuscles
+                          .map((m) => m.slug)
+                          .toList(),
+                      completedSets: 1,
+                    ),
+                  ]);
+                  return AnatomicalBodyMap(
+                    bodyModel: bodyModel,
+                    profile: profile,
+                    primaryMuscleSlug: ex.primaryMuscleSlug ?? 'chest',
+                    secondaryMuscleSlugs: detail.secondaryMuscles
+                        .map((m) => m.slug)
+                        .toList(),
+                    height: 300,
+                    compact: true,
+                  );
+                },
               ),
             ],
           ),

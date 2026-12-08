@@ -63,6 +63,31 @@ class MeasurementRepositoryImpl implements MeasurementRepository {
           ),
         );
 
+    // Keep user profile current bodyweight synchronized with the latest measured weight,
+    // without touching historical completed workouts' bodyweight snapshots.
+    if (entity.bodyWeightGrams != null) {
+      final latestBwRow =
+          await (_db.select(_db.bodyMeasurements)
+                ..where((t) => t.bodyWeightGrams.isNotNull())
+                ..orderBy([
+                  (t) => OrderingTerm.desc(t.measuredAtMs),
+                  (t) => OrderingTerm.desc(t.updatedAtMs),
+                ])
+                ..limit(1))
+              .getSingleOrNull();
+      final latestWeight = latestBwRow?.bodyWeightGrams;
+      if (latestWeight != null) {
+        await (_db.update(_db.userProfiles)
+              ..where((t) => t.id.equals(AppDatabase.defaultProfileId)))
+            .write(
+              UserProfilesCompanion(
+                currentWeightGrams: Value(latestWeight),
+                updatedAtMs: Value(now),
+              ),
+            );
+      }
+    }
+
     final row = await (_db.select(
       _db.bodyMeasurements,
     )..where((t) => t.id.equals(id))).getSingle();

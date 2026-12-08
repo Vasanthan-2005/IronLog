@@ -4,7 +4,7 @@ import 'package:ironlog/core/animations/exercise_animation_models.dart';
 String exId(int num) =>
     '10000000-0000-4000-8000-00000000${num.toString().padLeft(4, '0')}';
 
-/// Reusable parametric kinematic builders keeping all 230 exercise specs
+/// Reusable parametric kinematic builders keeping all curated exercise specs
 /// biomechanically accurate, distinct, and concise without code duplication.
 abstract final class PosePresets {
   static ExerciseAnimationSpec benchPressVariant({
@@ -22,7 +22,11 @@ abstract final class PosePresets {
     int tempoMs = 2000,
     String cue = '',
   }) {
-    final seatedSquish = benchTiltDeg > -75 ? 4.0 : 0.0;
+    final isSeatedChestMachine = apparatus == ApparatusType.chestPressMachine;
+    final seatedSquish = isSeatedChestMachine
+        ? 22.0
+        : (benchTiltDeg > -75 ? 4.0 : 0.0);
+    final thighDeg = isSeatedChestMachine ? 82.0 : 68.0;
     return ExerciseAnimationSpec(
       exerciseId: exId(num),
       motionKey: motionKey,
@@ -36,26 +40,26 @@ abstract final class PosePresets {
       tempoMs: tempoMs,
       formCue: cue,
       startPose: KinematicPose(
-        pelvisDx: -6,
+        pelvisDx: isSeatedChestMachine ? 0 : -6,
         pelvisDy: 2 + seatedSquish,
         torsoTiltDeg: benchTiltDeg,
-        thighAngleDeg: 68,
+        thighAngleDeg: thighDeg,
         shinAngleDeg: 4,
         upperArmLDeg: elbowDepthDeg,
         upperArmRDeg: elbowDepthDeg,
-        forearmLDeg: 175,
-        forearmRDeg: 175,
+        forearmLDeg: isSeatedChestMachine ? 86 : 175,
+        forearmRDeg: isSeatedChestMachine ? 86 : 175,
       ),
       endPose: KinematicPose(
-        pelvisDx: -6,
+        pelvisDx: isSeatedChestMachine ? 0 : -6,
         pelvisDy: 2 + seatedSquish,
         torsoTiltDeg: benchTiltDeg,
-        thighAngleDeg: 68,
+        thighAngleDeg: thighDeg,
         shinAngleDeg: 4,
         upperArmLDeg: topUpperDeg,
         upperArmRDeg: topUpperDeg,
-        forearmLDeg: 180,
-        forearmRDeg: 180,
+        forearmLDeg: isSeatedChestMachine ? 92 : 180,
+        forearmRDeg: isSeatedChestMachine ? 92 : 180,
       ),
     );
   }
@@ -75,6 +79,9 @@ abstract final class PosePresets {
     int tempoMs = 2100,
     String cue = '',
   }) {
+    final isSeated =
+        apparatus == ApparatusType.pecDeckMachine ||
+        apparatus == ApparatusType.uprightBench;
     return ExerciseAnimationSpec(
       exerciseId: exId(num),
       motionKey: motionKey,
@@ -86,6 +93,8 @@ abstract final class PosePresets {
       tempoMs: tempoMs,
       formCue: cue,
       startPose: KinematicPose(
+        pelvisDy: isSeated ? 24 : 0,
+        squatDepth: isSeated ? 0.65 : 0,
         torsoForeshorten: hingeForeshorten,
         upperArmLDeg: startAbd,
         upperArmRDeg: startAbd,
@@ -95,6 +104,8 @@ abstract final class PosePresets {
         adductR: startAdduct,
       ),
       endPose: KinematicPose(
+        pelvisDy: isSeated ? 24 : 0,
+        squatDepth: isSeated ? 0.65 : 0,
         torsoForeshorten: hingeForeshorten,
         upperArmLDeg: endAbd,
         upperArmRDeg: endAbd,
@@ -132,14 +143,14 @@ abstract final class PosePresets {
         tempoMs: tempoMs,
         formCue: cue,
         startPose: KinematicPose(
-          pelvisDy: 24,
+          pelvisDy: 22,
           torsoTiltDeg: torsoStartDeg,
           thighAngleDeg: -10,
-          shinAngleDeg: -75,
-          upperArmLDeg: -45,
-          upperArmRDeg: -45,
-          forearmLDeg: 0,
-          forearmRDeg: 0,
+          shinAngleDeg: -72,
+          upperArmLDeg: -98,
+          upperArmRDeg: -98,
+          forearmLDeg: 8,
+          forearmRDeg: 8,
         ),
         endPose: KinematicPose(
           pelvisDy: -4,
@@ -153,6 +164,7 @@ abstract final class PosePresets {
         ),
       );
     }
+    // Planar push-up hinge anchored squarely on floorY = 176 (mat top ~171).
     return ExerciseAnimationSpec(
       exerciseId: exId(num),
       motionKey: motionKey,
@@ -164,27 +176,27 @@ abstract final class PosePresets {
       gripWidthScale: gripWidthScale,
       tempoMs: tempoMs,
       formCue: cue,
-      startPose: KinematicPose(
+      startPose: const KinematicPose(
         pelvisDx: -10,
-        pelvisDy: 46,
-        torsoTiltDeg: torsoStartDeg,
-        thighAngleDeg: -96,
-        shinAngleDeg: -96,
-        upperArmLDeg: -48,
-        upperArmRDeg: -48,
-        forearmLDeg: 0,
-        forearmRDeg: 0,
+        pelvisDy: 52,
+        torsoTiltDeg: 80,
+        thighAngleDeg: -80,
+        shinAngleDeg: -80,
+        upperArmLDeg: -102,
+        upperArmRDeg: -102,
+        forearmLDeg: 12,
+        forearmRDeg: 12,
       ),
-      endPose: KinematicPose(
+      endPose: const KinematicPose(
         pelvisDx: -10,
-        pelvisDy: 22,
-        torsoTiltDeg: torsoEndDeg,
-        thighAngleDeg: -112,
-        shinAngleDeg: -112,
-        upperArmLDeg: 12,
-        upperArmRDeg: 12,
-        forearmLDeg: 8,
-        forearmRDeg: 8,
+        pelvisDy: 36,
+        torsoTiltDeg: 66,
+        thighAngleDeg: -66,
+        shinAngleDeg: -66,
+        upperArmLDeg: 10,
+        upperArmRDeg: 10,
+        forearmLDeg: 10,
+        forearmRDeg: 10,
       ),
     );
   }
@@ -298,7 +310,7 @@ abstract final class PosePresets {
     double startUpperDeg = 12,
     double endUpperDeg = -46,
     double startForeDeg = 6,
-    double endForeDeg = 16,
+    double endForeDeg = 38,
     int tempoMs = 1900,
     String cue = '',
   }) {
@@ -396,9 +408,11 @@ abstract final class PosePresets {
     double torsoForeshorten = 0,
     double adduct = 0,
     double elbowFlex = 0.14,
+    bool singleArm = false,
     int tempoMs = 1850,
     String cue = '',
   }) {
+    final isSeated = apparatus == ApparatusType.uprightBench;
     return ExerciseAnimationSpec(
       exerciseId: exId(num),
       motionKey: motionKey,
@@ -410,21 +424,25 @@ abstract final class PosePresets {
       tempoMs: tempoMs,
       formCue: cue,
       startPose: KinematicPose(
+        pelvisDy: isSeated ? 24 : (torsoForeshorten > 0.3 ? 10 : 0),
+        squatDepth: isSeated ? 0.65 : 0,
         torsoForeshorten: torsoForeshorten,
-        upperArmLDeg: startAbd,
+        upperArmLDeg: singleArm ? 14 : startAbd,
         upperArmRDeg: startAbd,
-        elbowFlexL: elbowFlex,
+        elbowFlexL: singleArm ? 0.12 : elbowFlex,
         elbowFlexR: elbowFlex,
-        adductL: adduct,
+        adductL: singleArm ? 0.05 : adduct,
         adductR: adduct,
       ),
       endPose: KinematicPose(
+        pelvisDy: isSeated ? 24 : (torsoForeshorten > 0.3 ? 10 : 0),
+        squatDepth: isSeated ? 0.65 : 0,
         torsoForeshorten: torsoForeshorten,
-        upperArmLDeg: endAbd,
+        upperArmLDeg: singleArm ? 14 : endAbd,
         upperArmRDeg: endAbd,
-        elbowFlexL: elbowFlex,
+        elbowFlexL: singleArm ? 0.12 : elbowFlex,
         elbowFlexR: elbowFlex,
-        adductL: adduct,
+        adductL: singleArm ? 0.05 : adduct,
         adductR: adduct,
       ),
     );
@@ -445,6 +463,7 @@ abstract final class PosePresets {
     double endFlex = 0.92,
     double adduct = 0.1,
     double seatedDepth = 0,
+    bool singleArm = false,
     int tempoMs = 1850,
     String cue = '',
   }) {
@@ -496,21 +515,21 @@ abstract final class PosePresets {
       startPose: KinematicPose(
         pelvisDy: seatedDepth * 22,
         squatDepth: seatedDepth * 0.65,
-        upperArmLDeg: upperArmDeg,
+        upperArmLDeg: singleArm ? 16 : upperArmDeg,
         upperArmRDeg: upperArmDeg,
-        elbowFlexL: startFlex,
+        elbowFlexL: singleArm ? 0.15 : startFlex,
         elbowFlexR: startFlex,
-        adductL: adduct,
+        adductL: singleArm ? 0.12 : adduct,
         adductR: adduct,
       ),
       endPose: KinematicPose(
         pelvisDy: seatedDepth * 22,
         squatDepth: seatedDepth * 0.65,
-        upperArmLDeg: upperArmDeg,
+        upperArmLDeg: singleArm ? 16 : upperArmDeg,
         upperArmRDeg: upperArmDeg,
-        elbowFlexL: endFlex,
+        elbowFlexL: singleArm ? 0.15 : endFlex,
         elbowFlexR: endFlex,
-        adductL: adduct + 0.08,
+        adductL: singleArm ? 0.12 : adduct + 0.08,
         adductR: adduct + 0.08,
       ),
     );

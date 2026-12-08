@@ -1,5 +1,10 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironlog/core/animations/anatomical_rig_painter.dart';
 import 'package:ironlog/core/animations/exercise_animation_models.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/animations/exercise_sprite_atlas.dart';
@@ -10,9 +15,21 @@ import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:lottie/lottie.dart';
 
-void main() {
-  tearDown(ExerciseAnimationRegistry.clearRuntimeOverrides);
+class _InMemoryTestAssetBundle extends CachingAssetBundle {
+  static const String _minimalLottie =
+      '{"v":"5.7.4","fr":30,"ip":0,"op":30,"w":100,"h":100,"nm":"TestPulse","ddd":0,"assets":[],"layers":[]}';
 
+  @override
+  Future<ByteData> load(String key) async {
+    if (key.endsWith('.json')) {
+      final bytes = utf8.encode(_minimalLottie);
+      return ByteData.view(Uint8List.fromList(bytes).buffer);
+    }
+    return rootBundle.load(key);
+  }
+}
+
+void main() {
   group('ExerciseAnimation Registry & Mapping', () {
     test('every seeded exercise has a unique dedicated animation spec', () {
       expect(
@@ -35,6 +52,20 @@ void main() {
               'Duplicate generic motionKey "${spec.motionKey}" on ${ex.name}',
         );
         expect(spec.formCue.trim(), isNotEmpty);
+
+        // Verify painting all 5 keyframes across the full cycle executes cleanly.
+        for (final p in [0.0, 0.25, 0.5, 0.75, 1.0]) {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          AnatomicalRigPainter(
+            spec: spec,
+            progress: p,
+            cyclePhase: p <= 0.5 ? p * 2.0 : (1.0 - p) * 2.0,
+            isDark: true,
+          ).paint(canvas, const Size(260, 200));
+          final picture = recorder.endRecording();
+          picture.dispose();
+        }
       }
     });
 
@@ -83,11 +114,42 @@ void main() {
         expect(press.implement, ImplementType.dumbbellPair);
         expect(press.primaryMuscleSlug, 'shoulders');
 
+        final arnold = ExerciseAnimationRegistry.resolve(
+          exerciseId: idByName('Arnold Press'),
+        ).spec!;
+        expect(arnold.apparatus, ApparatusType.uprightBench);
+        expect(arnold.implement, ImplementType.dumbbellPair);
+        expect(arnold.primaryMuscleSlug, 'shoulders');
+        expect(arnold.secondaryMuscleSlugs, contains('triceps'));
+        // Arnold Press starts adducted/palms-in and rotates outward overhead at endPose.
+        expect(arnold.startPose.adductL, greaterThan(arnold.endPose.adductL));
+        expect(
+          arnold.endPose.upperArmLDeg,
+          greaterThan(arnold.startPose.upperArmLDeg),
+        );
+
         final dbRow = ExerciseAnimationRegistry.resolve(
           exerciseId: idByName('Dumbbell Row'),
         ).spec!;
         expect(dbRow.view, BodyView.benchBrace);
         expect(dbRow.implement, ImplementType.dumbbellSingle);
+
+        final walk = ExerciseAnimationRegistry.resolve(
+          exerciseId: idByName('Walking'),
+        ).spec!;
+        expect(walk.cycleMode, CycleMode.circular);
+        expect(walk.primaryMuscleSlug, 'cardio');
+
+        final jog = ExerciseAnimationRegistry.resolve(
+          exerciseId: idByName('Jogging'),
+        ).spec!;
+        expect(jog.cycleMode, CycleMode.circular);
+        expect(jog.primaryMuscleSlug, 'cardio');
+
+        final warmUp = ExerciseAnimationRegistry.resolve(
+          exerciseId: idByName('Warm Up'),
+        ).spec!;
+        expect(warmUp.cycleMode, CycleMode.circular);
       },
     );
 
@@ -109,14 +171,16 @@ void main() {
         ExerciseAnimationFormat.anatomicalRig,
       );
 
-      final exId = ExerciseSeedCatalog.exercises.first.id;
+      const syntheticId = 'synthetic-lottie-override-id';
       ExerciseAnimationRegistry.registerAssetOverride(
-        exId,
-        'assets/animations/lottie_pulse_demo.json',
+        syntheticId,
+        'assets/animations/custom_pulse.json',
       );
-      final overridden = ExerciseAnimationRegistry.resolve(exerciseId: exId);
+      final overridden = ExerciseAnimationRegistry.resolve(
+        exerciseId: syntheticId,
+      );
       expect(overridden.format, ExerciseAnimationFormat.lottieJson);
-      expect(overridden.assetPath, 'assets/animations/lottie_pulse_demo.json');
+      expect(overridden.assetPath, 'assets/animations/custom_pulse.json');
     });
 
     test('synthesizes movement spec for custom user exercises', () {
@@ -200,9 +264,12 @@ void main() {
                     showPlaybackControl: false,
                     compact: true,
                   ),
-                  const ExerciseAnimation(
-                    assetPath: 'assets/animations/lottie_pulse_demo.json',
-                    height: 180,
+                  DefaultAssetBundle(
+                    bundle: _InMemoryTestAssetBundle(),
+                    child: const ExerciseAnimation(
+                      assetPath: 'test/pulse.json',
+                      height: 180,
+                    ),
                   ),
                 ],
               ),
@@ -217,27 +284,28 @@ void main() {
     );
 
     testWidgets(
-      'preloads 3D anatomy sprite atlas and renders 3D AnatomicalBodyMap',
+      'preloads 3D anatomy assets and renders interactive Z-Anatomy AnatomicalBodyMap (male & female)',
       (WidgetTester tester) async {
         await tester.runAsync(() => ExerciseSpriteAtlas.preload());
         expect(ExerciseSpriteAtlas.isLoaded, isTrue);
         expect(ExerciseSpriteAtlas.get('body_front'), isNotNull);
         expect(ExerciseSpriteAtlas.get('body_back'), isNotNull);
-        expect(ExerciseSpriteAtlas.get('f_torso'), isNotNull);
-        expect(ExerciseSpriteAtlas.get('b_torso'), isNotNull);
-        expect(ExerciseSpriteAtlas.get('s_torso'), isNotNull);
+        expect(ExerciseSpriteAtlas.get('body_front_female'), isNotNull);
+        expect(ExerciseSpriteAtlas.get('body_back_female'), isNotNull);
 
         await tester.pumpWidget(
           const MaterialApp(
             home: Scaffold(
               body: SizedBox(
-                height: 280,
+                height: 460,
                 child: AnatomicalBodyMap(
+                  bodyModel: 'male',
                   muscleIntensity: {
                     'chest': 1.0,
                     'back': 0.7,
                     'quadriceps': 0.5,
                   },
+                  muscleSetCounts: {'chest': 12, 'back': 8, 'quadriceps': 6},
                 ),
               ),
             ),
@@ -245,9 +313,56 @@ void main() {
         );
 
         await tester.pump(const Duration(milliseconds: 120));
+        // Inline widget shows side-by-side Front & Back figures (not direct 3D).
         expect(find.text('Front'), findsOneWidget);
         expect(find.text('Back'), findsOneWidget);
-        expect(find.byType(CustomPaint), findsWidgets);
+        expect(find.text('Male 3D Z-Anatomy Filament View'), findsNothing);
+        expect(find.text('Tap for Male 3D'), findsOneWidget);
+
+        // Tapping anatomy opens the full 360-degree 3D modal.
+        await tester.tap(find.text('Tap for Male 3D'));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('3D Muscular Anatomy'), findsOneWidget);
+        expect(find.text('Left'), findsOneWidget);
+        expect(find.text('Right'), findsOneWidget);
+        expect(find.text('Male 3D Z-Anatomy Filament View'), findsOneWidget);
+        expect(find.textContaining('Mid Chest'), findsWidgets);
+
+        await tester.tap(find.textContaining('Mid Chest').first);
+        await tester.pump();
+        expect(
+          find.text('Mid Chest (Sternocostal Pectoralis)'),
+          findsOneWidget,
+        );
+        expect(find.text('Group: Chest · Primary'), findsOneWidget);
+        expect(find.byTooltip('Clear selection'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('3D Muscular Anatomy'), findsNothing);
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                height: 460,
+                child: AnatomicalBodyMap(
+                  bodyModel: 'female',
+                  muscleIntensity: {'glutes': 1.0},
+                  muscleSetCounts: {'glutes': 8},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('Tap for Female 3D'), findsOneWidget);
+
+        await tester.tap(find.text('Front').first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('Female 3D Z-Anatomy Filament View'), findsOneWidget);
       },
     );
   });

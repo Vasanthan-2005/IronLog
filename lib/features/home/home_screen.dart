@@ -10,6 +10,8 @@ import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
+import 'package:ironlog/domain/entities/nutrition_models.dart';
+import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
@@ -56,6 +58,9 @@ class HomeScreen extends ConsumerWidget {
     final routinesAsync = ref.watch(routinesProvider);
     final recentWorkoutsAsync = ref.watch(homeRecentWorkoutsProvider);
     final recentPrsAsync = ref.watch(recentPersonalRecordsProvider);
+    final todayNutritionAsync = ref.watch(
+      dailyNutritionSummaryProvider(nutritionDateKey(DateTime.now())),
+    );
     final activeWorkout = ref.watch(activeWorkoutProvider).asData?.value;
 
     final theme = Theme.of(context);
@@ -81,14 +86,19 @@ class HomeScreen extends ConsumerWidget {
         ),
         actions: [
           IconButton(
+            tooltip: 'Gym Calendar',
+            icon: const Icon(Icons.calendar_month_rounded),
+            onPressed: () => openGymCalendarPage(context),
+          ),
+          IconButton(
+            tooltip: 'Nutrition & Macros',
+            icon: const Icon(Icons.restaurant_menu_rounded),
+            onPressed: () => context.push('/nutrition'),
+          ),
+          IconButton(
             tooltip: 'Exercise Library',
             icon: const Icon(Icons.menu_book_outlined),
             onPressed: () => context.push('/exercises'),
-          ),
-          IconButton(
-            tooltip: 'Plate Calculator',
-            icon: const Icon(Icons.calculate_outlined),
-            onPressed: () => context.push('/utilities/plates'),
           ),
         ],
       ),
@@ -97,44 +107,143 @@ class HomeScreen extends ConsumerWidget {
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
             if (activeWorkout != null) ...[
-              AppCard(
-                borderColor: theme.colorScheme.primary,
-                onTap: () => context.push('/workout/active'),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.play_circle_filled,
-                      color: theme.colorScheme.primary,
-                      size: 36,
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Workout in Progress',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: theme.colorScheme.primary,
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  gradient: LinearGradient(
+                    colors: [
+                      theme.colorScheme.primary.withValues(alpha: 0.20),
+                      theme.colorScheme.surface,
+                    ],
+                  ),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.55),
+                  ),
+                ),
+                child: InkWell(
+                  onTap: () => context.push('/workout/active'),
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primary.withValues(
+                              alpha: 0.20,
                             ),
+                            shape: BoxShape.circle,
                           ),
-                          Text(
-                            activeWorkout.workout.name,
-                            style: theme.textTheme.titleMedium,
+                          child: Icon(
+                            Icons.play_arrow_rounded,
+                            color: theme.colorScheme.primary,
+                            size: 28,
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'LIVE WORKOUT IN PROGRESS',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                activeWorkout.workout.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.arrow_forward_ios_rounded,
+                          size: 16,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ],
                     ),
-                    const Icon(Icons.chevron_right),
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
             ] else ...[
-              AppButton(
-                label: 'Start Empty Workout',
-                icon: Icons.add_circle_outline,
-                onPressed: () => _startQuickWorkout(context, ref),
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      theme.colorScheme.primary.withValues(alpha: 0.14),
+                      theme.colorScheme.surface,
+                    ],
+                  ),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.38),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primary.withValues(
+                              alpha: 0.16,
+                            ),
+                            borderRadius: BorderRadius.circular(AppRadius.md),
+                          ),
+                          child: Icon(
+                            Icons.bolt_rounded,
+                            color: theme.colorScheme.primary,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Ready to train?',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                'Adaptive rest timer & live set progression',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    AppButton(
+                      label: 'Start Empty Workout',
+                      icon: Icons.bolt_rounded,
+                      onPressed: () => _startQuickWorkout(context, ref),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: AppSpacing.md),
             ],
@@ -152,19 +261,65 @@ class HomeScreen extends ConsumerWidget {
 
                 return Column(
                   children: [
-                    AppCard(
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
+                        color: theme.colorScheme.surface,
+                        border: Border.all(color: theme.colorScheme.outline),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
+                              SizedBox(
+                                width: 50,
+                                height: 50,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    CircularProgressIndicator(
+                                      value: weekProgress,
+                                      strokeWidth: 5.5,
+                                      backgroundColor: theme
+                                          .colorScheme
+                                          .surfaceContainerHighest,
+                                      strokeCap: StrokeCap.round,
+                                    ),
+                                    Text(
+                                      '${stats.weeklyWorkoutCount}/$weeklyGoal',
+                                      style: AppTypography.metric(
+                                        context,
+                                        size: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
                               Expanded(
-                                child: Text(
-                                  'This Week',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleMedium,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'This Week',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                    ),
+                                    Text(
+                                      stats.weeklyWorkoutCount >= weeklyGoal
+                                          ? 'Weekly goal achieved!'
+                                          : '${weeklyGoal - stats.weeklyWorkoutCount} more workout(s) to hit goal',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ],
                                 ),
                               ),
                               const SizedBox(width: AppSpacing.xs),
@@ -175,16 +330,8 @@ class HomeScreen extends ConsumerWidget {
                               ),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.sm),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(AppRadius.pill),
-                            child: LinearProgressIndicator(
-                              value: weekProgress,
-                              minHeight: 8,
-                              backgroundColor:
-                                  theme.colorScheme.surfaceContainerHighest,
-                            ),
-                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          const Divider(),
                           const SizedBox(height: AppSpacing.sm),
                           Row(
                             children: [
@@ -219,6 +366,80 @@ class HomeScreen extends ConsumerWidget {
                 );
               },
             ),
+
+            AppSectionHeader(
+              title: 'Workout Splits',
+              actionLabel: 'Manage Splits',
+              onAction: () => context.push('/splits'),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Builder(
+              builder: (context) {
+                final settings = ref.watch(userSettingsProvider).asData?.value;
+                final splits =
+                    ref.watch(workoutSplitsProvider).asData?.value ?? const [];
+                WorkoutSplitEntity? activeSplit;
+                if (settings?.activeSplitId != null) {
+                  for (final s in splits) {
+                    if (s.id == settings!.activeSplitId) {
+                      activeSplit = s;
+                      break;
+                    }
+                  }
+                }
+                return AppCard(
+                  onTap: () => context.push('/splits'),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.14,
+                          ),
+                          borderRadius: BorderRadius.circular(AppRadius.md),
+                        ),
+                        child: Icon(
+                          Icons.calendar_view_week_rounded,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              activeSplit != null
+                                  ? 'Active: ${activeSplit.name}'
+                                  : 'Choose a Workout Split',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              activeSplit != null
+                                  ? '${activeSplit.trainingDayCount} training days · ${activeSplit.goal}'
+                                  : 'PPL, Upper/Lower, Full Body, Bro, Arnold, PHUL, PHAT & custom programs',
+                              style: theme.textTheme.bodySmall,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      const Icon(Icons.chevron_right_rounded),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: AppSpacing.lg),
 
             AppSectionHeader(
               title: 'Quick Start Routines',
@@ -257,12 +478,30 @@ class HomeScreen extends ConsumerWidget {
                         onTap: () => context.push('/routines/${r.id}'),
                         child: Row(
                           children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.sm,
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.fitness_center_rounded,
+                                color: theme.colorScheme.primary,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     r.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.titleMedium,
                                   ),
                                   Text(
@@ -272,6 +511,7 @@ class HomeScreen extends ConsumerWidget {
                                 ],
                               ),
                             ),
+                            const SizedBox(width: AppSpacing.xs),
                             FilledButton(
                               onPressed: () async {
                                 if (activeWorkout != null) {
@@ -291,6 +531,86 @@ class HomeScreen extends ConsumerWidget {
                       ),
                     );
                   }).toList(),
+                );
+              },
+            ),
+
+            const SizedBox(height: AppSpacing.lg),
+            AppSectionHeader(
+              title: 'Daily Nutrition & Macros',
+              actionLabel: 'Open Tracker',
+              onAction: () => context.push('/nutrition'),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Builder(
+              builder: (context) {
+                final nut = todayNutritionAsync.asData?.value;
+                final kcal = nut?.totalCaloriesKcal.round() ?? 0;
+                final targetKcal = nut?.targets.caloriesKcal ?? 2200;
+                final prot = nut?.totalProteinGrams.round() ?? 0;
+                final carbs = nut?.totalCarbsGrams.round() ?? 0;
+                final fat = nut?.totalFatGrams.round() ?? 0;
+                final pct = targetKcal <= 0
+                    ? 0.0
+                    : (kcal / targetKcal).clamp(0.0, 1.0);
+                return AppCard(
+                  onTap: () => context.push('/nutrition'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.primary.withValues(
+                                alpha: 0.14,
+                              ),
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
+                            ),
+                            child: Icon(
+                              Icons.restaurant_menu_rounded,
+                              color: theme.colorScheme.primary,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '$kcal / $targetKcal kcal today',
+                                  style: AppTypography.metric(
+                                    context,
+                                    size: 16,
+                                  ),
+                                ),
+                                Text(
+                                  'P ${prot}g · C ${carbs}g · F ${fat}g · Indian & custom DB',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right_rounded),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        child: LinearProgressIndicator(
+                          value: pct,
+                          minHeight: 5,
+                          backgroundColor:
+                              theme.colorScheme.surfaceContainerHighest,
+                        ),
+                      ),
+                    ],
+                  ),
                 );
               },
             ),
@@ -339,9 +659,20 @@ class HomeScreen extends ConsumerWidget {
                             context.push('/exercises/${pr.exerciseId}'),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.emoji_events,
-                              color: AppColors.gold,
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: AppColors.gold.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.sm,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.emoji_events,
+                                color: AppColors.gold,
+                                size: 20,
+                              ),
                             ),
                             const SizedBox(width: AppSpacing.sm),
                             Expanded(
@@ -350,6 +681,8 @@ class HomeScreen extends ConsumerWidget {
                                 children: [
                                   Text(
                                     pr.exerciseName ?? 'Exercise',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.titleSmall,
                                   ),
                                   Text(
@@ -406,12 +739,31 @@ class HomeScreen extends ConsumerWidget {
                         onTap: () => context.push('/history/${w.id}'),
                         child: Row(
                           children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color:
+                                    theme.colorScheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.sm,
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.history_rounded,
+                                color: theme.colorScheme.primary,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     w.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.titleSmall,
                                   ),
                                   Text(
@@ -421,10 +773,23 @@ class HomeScreen extends ConsumerWidget {
                                 ],
                               ),
                             ),
-                            Text(
-                              UnitConverter.formatDuration(w.durationSeconds),
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                fontFeatures: AppTypography.tabular,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    theme.colorScheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.sm,
+                                ),
+                              ),
+                              child: Text(
+                                UnitConverter.formatDuration(w.durationSeconds),
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontFeatures: AppTypography.tabular,
+                                ),
                               ),
                             ),
                           ],

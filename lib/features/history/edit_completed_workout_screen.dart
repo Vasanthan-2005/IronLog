@@ -71,6 +71,7 @@ class _EditCompletedWorkoutScreenState
         durationSeconds: (durMins * 60).clamp(1, 864000),
         status: WorkoutStatus.completed,
         notes: _notesCtrl.text.trim(),
+        bodyweightGramsSnapshot: detail.workout.bodyweightGramsSnapshot,
         createdAtMs: detail.workout.createdAtMs,
         updatedAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
       );

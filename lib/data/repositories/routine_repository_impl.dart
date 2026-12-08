@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
@@ -609,6 +611,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
           );
 
       for (final day in days) {
+        if (day.isRestDay) continue;
         final routineId = _uuid.v4();
         await _db
             .into(_db.routines)
@@ -667,5 +670,414 @@ class RoutineRepositoryImpl implements RoutineRepository {
       createdAtMs: now,
       updatedAtMs: now,
     );
+  }
+
+  WorkoutSplitEntity _mapSplitRow(WorkoutSplit row) {
+    final decoded = <SplitDayTemplate>[];
+    try {
+      final list = jsonDecode(row.daysJson) as List<dynamic>;
+      for (final item in list) {
+        decoded.add(SplitDayTemplate.fromJson(item as Map<String, dynamic>));
+      }
+    } catch (_) {
+      // Malformed JSON recovers gracefully to empty schedule.
+    }
+    return WorkoutSplitEntity(
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      goal: row.goal,
+      frequencyLabel: row.frequencyLabel,
+      days: decoded,
+      folderId: row.folderId,
+      isBuiltIn: row.isBuiltIn,
+      sortOrder: row.sortOrder,
+      createdAtMs: row.createdAtMs,
+      updatedAtMs: row.updatedAtMs,
+    );
+  }
+
+  @override
+  Stream<List<WorkoutSplitEntity>> watchSplits() {
+    return (_db.select(
+      _db.workoutSplits,
+    )..orderBy([
+      (t) => OrderingTerm.asc(t.sortOrder),
+      (t) => OrderingTerm.asc(t.createdAtMs),
+    ])).watch().map((rows) => rows.map(_mapSplitRow).toList());
+  }
+
+  @override
+  Future<void> ensureDefaultSplitsSeeded() async {
+    final existing = await _db.select(_db.workoutSplits).get();
+    final existingIds = existing.map((e) => e.id).toSet();
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final missing = <WorkoutSplitsCompanion>[];
+    for (var i = 0; i < RoutineSplitTemplates.presets.length; i++) {
+      final preset = RoutineSplitTemplates.presets[i];
+      if (existingIds.contains(preset.id)) continue;
+      missing.add(
+        WorkoutSplitsCompanion.insert(
+          id: preset.id,
+          name: preset.title,
+          description: Value(preset.description),
+          goal: Value(preset.goal),
+          frequencyLabel: Value(
+            preset.frequencyLabel.isNotEmpty
+                ? preset.frequencyLabel
+                : '${preset.trainingDayCount} days / week',
+          ),
+          daysJson: Value(
+            jsonEncode(preset.days.map((d) => d.toJson()).toList()),
+          ),
+          isBuiltIn: const Value(true),
+          sortOrder: Value(i),
+          createdAtMs: now,
+          updatedAtMs: now,
+        ),
+      );
+    }
+    final staleBuiltInById = {
+      for (final row in existing)
+        if (row.isBuiltIn && row.daysJson.contains('4000-8100-')) row.id: row,
+    };
+    if (staleBuiltInById.isNotEmpty) {
+      for (final preset in RoutineSplitTemplates.presets) {
+        if (!staleBuiltInById.containsKey(preset.id)) continue;
+        await (_db.update(_db.workoutSplits)
+              ..where((t) => t.id.equals(preset.id)))
+            .write(
+              WorkoutSplitsCompanion(
+                daysJson: Value(
+                  jsonEncode(preset.days.map((d) => d.toJson()).toList()),
+                ),
+                updatedAtMs: Value(now),
+              ),
+            );
+      }
+    }
+    if (missing.isEmpty) return;
+    await _db.batch((b) {
+      b.insertAll(_db.workoutSplits, missing, mode: InsertMode.insertOrIgnore);
+    });
+  }
+
+  @override
+  Future<WorkoutSplitEntity> saveSplit(WorkoutSplitEntity split) async {
+    final trimmedName = split.name.trim();
+    if (trimmedName.isEmpty) {
+      throw const ValidationFailure('Split name cannot be empty.');
+    }
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final trainingCount = split.days.where((d) => !d.isRestDay).length;
+    final freqLabel = split.frequencyLabel.trim().isNotEmpty
+        ? split.frequencyLabel.trim()
+        : '$trainingCount days / week';
+
+    late List<SplitDayTemplate> syncedDays;
+    await _db.transaction(() async {
+      syncedDays = await _syncSplitFolderIfLinked(
+        folderId: split.folderId,
+        days: split.days,
+        now: now,
+      );
+      await (_db.update(
+        _db.workoutSplits,
+      )..where((t) => t.id.equals(split.id))).write(
+        WorkoutSplitsCompanion(
+          name: Value(trimmedName),
+          description: Value(split.description.trim()),
+          goal: Value(split.goal.trim()),
+          frequencyLabel: Value(freqLabel),
+          daysJson: Value(
+            jsonEncode(syncedDays.map((d) => d.toJson()).toList()),
+          ),
+          folderId: Value(split.folderId),
+          updatedAtMs: Value(now),
+        ),
+      );
+      if (split.folderId != null) {
+        await (_db.update(
+          _db.routineFolders,
+        )..where((t) => t.id.equals(split.folderId!))).write(
+          RoutineFoldersCompanion(
+            name: Value(trimmedName),
+            updatedAtMs: Value(now),
+          ),
+        );
+      }
+    });
+
+    final row = await (_db.select(
+      _db.workoutSplits,
+    )..where((t) => t.id.equals(split.id))).getSingle();
+    return _mapSplitRow(row);
+  }
+
+  @override
+  Future<WorkoutSplitEntity> createCustomSplit({
+    required String name,
+    required String description,
+    required String goal,
+    required List<SplitDayTemplate> days,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw const ValidationFailure('Split name cannot be empty.');
+    }
+    if (!days.any((d) => !d.isRestDay)) {
+      throw const ValidationFailure(
+        'Include at least one training day in your custom split.',
+      );
+    }
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final id = _uuid.v4();
+    final existing = await _db.select(_db.workoutSplits).get();
+    final nextSort = existing.isEmpty
+        ? 100
+        : existing.map((e) => e.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
+    final trainingCount = days.where((d) => !d.isRestDay).length;
+
+    await _db
+        .into(_db.workoutSplits)
+        .insert(
+          WorkoutSplitsCompanion.insert(
+            id: id,
+            name: trimmedName,
+            description: Value(description.trim()),
+            goal: Value(goal.trim().isEmpty ? 'Custom Program' : goal.trim()),
+            frequencyLabel: Value('$trainingCount days / week · Custom'),
+            daysJson: Value(jsonEncode(days.map((d) => d.toJson()).toList())),
+            isBuiltIn: const Value(false),
+            sortOrder: Value(nextSort),
+            createdAtMs: now,
+            updatedAtMs: now,
+          ),
+        );
+
+    final row = await (_db.select(
+      _db.workoutSplits,
+    )..where((t) => t.id.equals(id))).getSingle();
+    return _mapSplitRow(row);
+  }
+
+  @override
+  Future<WorkoutSplitEntity> activateSplit(String splitId) async {
+    await ensureDefaultSplitsSeeded();
+    final row = await (_db.select(
+      _db.workoutSplits,
+    )..where((t) => t.id.equals(splitId))).getSingleOrNull();
+    if (row == null) {
+      throw NotFoundFailure('Workout split not found: $splitId');
+    }
+
+    final split = _mapSplitRow(row);
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+
+    await _db.transaction(() async {
+      String folderId;
+      if (split.folderId != null) {
+        final existingFolder = await (_db.select(
+          _db.routineFolders,
+        )..where((t) => t.id.equals(split.folderId!))).getSingleOrNull();
+        if (existingFolder != null) {
+          folderId = existingFolder.id;
+        } else {
+          folderId = await _createSplitFolderRow(split.name, now);
+        }
+      } else {
+        folderId = await _createSplitFolderRow(split.name, now);
+      }
+
+      final syncedDays = await _syncSplitFolderIfLinked(
+        folderId: folderId,
+        days: split.days,
+        now: now,
+      );
+
+      await (_db.update(
+        _db.workoutSplits,
+      )..where((t) => t.id.equals(split.id))).write(
+        WorkoutSplitsCompanion(
+          folderId: Value(folderId),
+          daysJson: Value(
+            jsonEncode(syncedDays.map((d) => d.toJson()).toList()),
+          ),
+          updatedAtMs: Value(now),
+        ),
+      );
+
+      // Update active split preference WITHOUT touching historical workouts or prior routines.
+      await (_db.update(
+        _db.userSettings,
+      )..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).write(
+        UserSettingsCompanion(
+          activeSplitId: Value(split.id),
+          activeSplitFolderId: Value(folderId),
+          updatedAtMs: Value(now),
+        ),
+      );
+    });
+
+    final updated = await (_db.select(
+      _db.workoutSplits,
+    )..where((t) => t.id.equals(splitId))).getSingle();
+    return _mapSplitRow(updated);
+  }
+
+  Future<String> _createSplitFolderRow(String folderName, int now) async {
+    final folders = await _db.select(_db.routineFolders).get();
+    final nextFolderSort = folders.isEmpty
+        ? 0
+        : folders.map((f) => f.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
+    final folderId = _uuid.v4();
+    await _db
+        .into(_db.routineFolders)
+        .insert(
+          RoutineFoldersCompanion.insert(
+            id: folderId,
+            name: folderName,
+            sortOrder: nextFolderSort,
+            createdAtMs: now,
+            updatedAtMs: now,
+          ),
+        );
+    return folderId;
+  }
+
+  Future<List<SplitDayTemplate>> _syncSplitFolderIfLinked({
+    required String? folderId,
+    required List<SplitDayTemplate> days,
+    required int now,
+  }) async {
+    if (folderId == null) return days;
+
+    final existingFolderRoutines = await (_db.select(
+      _db.routines,
+    )..where((t) => t.folderId.equals(folderId))).get();
+    final existingById = {for (final r in existingFolderRoutines) r.id: r};
+    final keepRoutineIds = <String>{};
+    final resultDays = <SplitDayTemplate>[];
+    var sortIdx = 0;
+
+    for (final day in days) {
+      if (day.isRestDay) {
+        resultDays.add(day.copyWith(linkedRoutineId: () => null));
+        continue;
+      }
+      final existingId = day.linkedRoutineId;
+      final routineId =
+          (existingId != null && existingById.containsKey(existingId))
+          ? existingId
+          : _uuid.v4();
+      keepRoutineIds.add(routineId);
+
+      if (existingById.containsKey(routineId)) {
+        await (_db.update(
+          _db.routines,
+        )..where((t) => t.id.equals(routineId))).write(
+          RoutinesCompanion(
+            name: Value(day.dayName),
+            notes: Value(day.notes),
+            sortOrder: Value(sortIdx++),
+            isArchived: const Value(false),
+            updatedAtMs: Value(now),
+          ),
+        );
+      } else {
+        await _db
+            .into(_db.routines)
+            .insert(
+              RoutinesCompanion.insert(
+                id: routineId,
+                folderId: Value(folderId),
+                name: day.dayName,
+                notes: Value(day.notes),
+                sortOrder: sortIdx++,
+                createdAtMs: now,
+                updatedAtMs: now,
+              ),
+            );
+      }
+
+      // Refresh exercises/sets structure for this routine day.
+      await (_db.delete(
+        _db.routineExercises,
+      )..where((t) => t.routineId.equals(routineId))).go();
+
+      for (var exIdx = 0; exIdx < day.exercises.length; exIdx++) {
+        final ex = day.exercises[exIdx];
+        final reId = _uuid.v4();
+        await _db
+            .into(_db.routineExercises)
+            .insert(
+              RoutineExercisesCompanion.insert(
+                id: reId,
+                routineId: routineId,
+                exerciseId: ex.exerciseId,
+                sortOrder: exIdx,
+                restSeconds: Value(ex.restSeconds),
+              ),
+            );
+        for (var sIdx = 0; sIdx < ex.sets.length; sIdx++) {
+          final s = ex.sets[sIdx];
+          await _db
+              .into(_db.routineSets)
+              .insert(
+                RoutineSetsCompanion.insert(
+                  id: _uuid.v4(),
+                  routineExerciseId: reId,
+                  sortOrder: sIdx,
+                  setType: Value(SetType.normal.dbValue),
+                  targetReps: Value(s.reps ?? s.minReps),
+                  minReps: Value(s.minReps),
+                  maxReps: Value(s.maxReps),
+                  targetDurationSeconds: Value(s.durationSeconds),
+                ),
+              );
+        }
+      }
+
+      resultDays.add(day.copyWith(linkedRoutineId: () => routineId));
+    }
+
+    // Archive (rather than delete) any removed training day routines so workouts stay intact.
+    for (final r in existingFolderRoutines) {
+      if (!keepRoutineIds.contains(r.id)) {
+        await (_db.update(
+          _db.routines,
+        )..where((t) => t.id.equals(r.id))).write(
+          RoutinesCompanion(
+            isArchived: const Value(true),
+            updatedAtMs: Value(now),
+          ),
+        );
+      }
+    }
+
+    return resultDays;
+  }
+
+  @override
+  Future<void> deleteSplit(String splitId) async {
+    final row = await (_db.select(
+      _db.workoutSplits,
+    )..where((t) => t.id.equals(splitId))).getSingleOrNull();
+    if (row == null || row.isBuiltIn) return;
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await _db.transaction(() async {
+      await (_db.update(
+        _db.userSettings,
+      )..where((t) => t.activeSplitId.equals(splitId))).write(
+        UserSettingsCompanion(
+          activeSplitId: const Value(null),
+          activeSplitFolderId: const Value(null),
+          updatedAtMs: Value(now),
+        ),
+      );
+      await (_db.delete(
+        _db.workoutSplits,
+      )..where((t) => t.id.equals(splitId))).go();
+    });
   }
 }

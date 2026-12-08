@@ -139,9 +139,14 @@ class WorkoutsRoutinesScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Workouts & Routines'),
         actions: [
+          TextButton.icon(
+            onPressed: () => context.push('/splits'),
+            icon: const Icon(Icons.calendar_view_week_rounded, size: 18),
+            label: const Text('Splits'),
+          ),
           IconButton(
-            tooltip: 'Multi-Day Split',
-            icon: const Icon(Icons.calendar_view_week_outlined),
+            tooltip: 'Quick Split Builder',
+            icon: const Icon(Icons.bolt_outlined),
             onPressed: () => _showSplitCreatorSheet(context),
           ),
           IconButton(
@@ -160,46 +165,89 @@ class WorkoutsRoutinesScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: AppButton(
-                    label: activeWorkout != null
-                        ? 'Resume Workout'
-                        : 'Empty Workout',
-                    icon: activeWorkout != null
-                        ? Icons.play_arrow
-                        : Icons.flash_on,
-                    onPressed: () async {
-                      if (activeWorkout != null) {
-                        unawaited(context.push('/workout/active'));
-                        return;
-                      }
-                      await ref
-                          .read(workoutRepositoryProvider)
-                          .startEmptyWorkout();
-                      if (!context.mounted) return;
-                      unawaited(context.push('/workout/active'));
-                    },
-                  ),
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    theme.colorScheme.primary.withValues(alpha: 0.16),
+                    theme.colorScheme.surface,
+                  ],
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: AppButton(
-                    label: 'New Routine',
-                    icon: Icons.add,
-                    variant: AppButtonVariant.secondary,
-                    onPressed: () => context.push('/routines/create'),
-                  ),
+                border: Border.all(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.35),
                 ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            AppButton(
-              label: 'Enter Multi-Day Split (3–7 Days)',
-              icon: Icons.date_range_outlined,
-              variant: AppButtonVariant.ghost,
-              onPressed: () => _showSplitCreatorSheet(context),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.bolt_rounded,
+                        color: theme.colorScheme.primary,
+                        size: 20,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          'Training Hub',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppButton(
+                          label: activeWorkout != null
+                              ? 'Resume Workout'
+                              : 'Empty Workout',
+                          icon: activeWorkout != null
+                              ? Icons.play_arrow
+                              : Icons.flash_on,
+                          onPressed: () async {
+                            if (activeWorkout != null) {
+                              unawaited(context.push('/workout/active'));
+                              return;
+                            }
+                            await ref
+                                .read(workoutRepositoryProvider)
+                                .startEmptyWorkout();
+                            if (!context.mounted) return;
+                            unawaited(context.push('/workout/active'));
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: AppButton(
+                          label: 'New Routine',
+                          icon: Icons.add,
+                          variant: AppButtonVariant.secondary,
+                          onPressed: () => context.push('/routines/create'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  AppButton(
+                    label: 'Enter Multi-Day Split (3–7 Days)',
+                    icon: Icons.date_range_outlined,
+                    variant: AppButtonVariant.tonal,
+                    onPressed: () => _showSplitCreatorSheet(context),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: AppSpacing.lg),
             routinesAsync.when(
@@ -454,9 +502,12 @@ class _SplitCreatorSheetState extends ConsumerState<_SplitCreatorSheet> {
       ctrl.dispose();
     }
     _dayControllers.clear();
+    final trainingDays = _selectedTemplate.days
+        .where((d) => !d.isRestDay)
+        .toList();
     for (var i = 0; i < _dayCount; i++) {
-      final presetName = i < _selectedTemplate.days.length
-          ? _selectedTemplate.days[i].dayName
+      final presetName = i < trainingDays.length
+          ? trainingDays[i].dayName
           : 'Day ${i + 1}';
       _dayControllers.add(TextEditingController(text: presetName));
     }
@@ -496,9 +547,12 @@ class _SplitCreatorSheetState extends ConsumerState<_SplitCreatorSheet> {
         : _folderController.text.trim();
     setState(() => _saving = true);
     try {
+      final trainingDays = _selectedTemplate.days
+          .where((d) => !d.isRestDay)
+          .toList();
       final daysToCreate = List<SplitDayTemplate>.generate(_dayCount, (index) {
-        final base = index < _selectedTemplate.days.length
-            ? _selectedTemplate.days[index]
+        final base = index < trainingDays.length
+            ? trainingDays[index]
             : SplitDayTemplate(
                 dayName: 'Day ${index + 1}',
                 notes: '',
@@ -512,13 +566,14 @@ class _SplitCreatorSheetState extends ConsumerState<_SplitCreatorSheet> {
         );
       });
 
+      final messenger = ScaffoldMessenger.maybeOf(context);
       await ref
           .read(routineRepositoryProvider)
           .createSplitProgram(folderName: folderName, days: daysToCreate);
 
       if (!mounted) return;
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger?.showSnackBar(
         SnackBar(
           content: Text(
             'Created "$folderName" with ${daysToCreate.length} day routines.',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -20,9 +22,12 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   }
 
   Future<void> _bootstrap() async {
-    final profile = await ref.read(settingsRepositoryProvider).ensureProfile();
-    await ref.read(settingsRepositoryProvider).getSettings();
-    await ref.read(feedbackServiceProvider).initialize();
+    final settingsRepo = ref.read(settingsRepositoryProvider);
+    final profileFuture = settingsRepo.ensureProfile();
+    final settingsFuture = settingsRepo.getSettings();
+    final profile = await profileFuture;
+    await settingsFuture;
+    unawaited(ref.read(feedbackServiceProvider).initialize());
 
     if (!mounted) return;
     if (profile.onboardingCompleted) {

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
@@ -174,4 +175,62 @@ class RoutineDetailEntity {
 
   final RoutineEntity routine;
   final List<RoutineExerciseEntity> exercises;
+}
+
+@immutable
+class WorkoutSplitEntity {
+  const WorkoutSplitEntity({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.goal = 'Hypertrophy & Strength',
+    this.frequencyLabel = '',
+    this.days = const [],
+    this.folderId,
+    this.isBuiltIn = false,
+    this.sortOrder = 0,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final String goal;
+  final String frequencyLabel;
+  final List<SplitDayTemplate> days;
+  final String? folderId;
+  final bool isBuiltIn;
+  final int sortOrder;
+  final int createdAtMs;
+  final int updatedAtMs;
+
+  int get trainingDayCount => days.where((d) => !d.isRestDay).length;
+  int get restDayCount => days.where((d) => d.isRestDay).length;
+
+  WorkoutSplitEntity copyWith({
+    String? name,
+    String? description,
+    String? goal,
+    String? frequencyLabel,
+    List<SplitDayTemplate>? days,
+    String? Function()? folderId,
+    bool? isBuiltIn,
+    int? sortOrder,
+    int? updatedAtMs,
+  }) {
+    return WorkoutSplitEntity(
+      id: id,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      goal: goal ?? this.goal,
+      frequencyLabel: frequencyLabel ?? this.frequencyLabel,
+      days: days ?? this.days,
+      folderId: folderId != null ? folderId() : this.folderId,
+      isBuiltIn: isBuiltIn ?? this.isBuiltIn,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAtMs: createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    );
+  }
 }

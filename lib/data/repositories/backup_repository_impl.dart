@@ -7,7 +7,11 @@ import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
+import 'package:ironlog/domain/entities/workout_models.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
+import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
@@ -30,6 +34,7 @@ class BackupRepositoryImpl implements BackupRepository {
     final exerciseMedia = await _db.select(_db.exerciseMedia).get();
     final exerciseNotes = await _db.select(_db.exerciseNotes).get();
     final routineFolders = await _db.select(_db.routineFolders).get();
+    final workoutSplits = await _db.select(_db.workoutSplits).get();
     final routines = await _db.select(_db.routines).get();
     final routineExercises = await _db.select(_db.routineExercises).get();
     final routineSets = await _db.select(_db.routineSets).get();
@@ -41,6 +46,9 @@ class BackupRepositoryImpl implements BackupRepository {
     final progressPhotos = await _db.select(_db.progressPhotos).get();
     final workoutTags = await _db.select(_db.workoutTags).get();
     final workoutTagLinks = await _db.select(_db.workoutTagLinks).get();
+    final nutritionTargets = await _db.select(_db.nutritionTargets).get();
+    final customFoods = await _db.select(_db.customFoods).get();
+    final foodEntries = await _db.select(_db.foodEntries).get();
 
     final exportedAtMs = DateTime.now().toUtc().millisecondsSinceEpoch;
     final counts = <String, int>{
@@ -82,6 +90,7 @@ class BackupRepositoryImpl implements BackupRepository {
         'exerciseMedia': exerciseMedia.map((r) => r.toJson()).toList(),
         'exerciseNotes': exerciseNotes.map((r) => r.toJson()).toList(),
         'routineFolders': routineFolders.map((r) => r.toJson()).toList(),
+        'workoutSplits': workoutSplits.map((r) => r.toJson()).toList(),
         'routines': routines.map((r) => r.toJson()).toList(),
         'routineExercises': routineExercises.map((r) => r.toJson()).toList(),
         'routineSets': routineSets.map((r) => r.toJson()).toList(),
@@ -101,6 +110,9 @@ class BackupRepositoryImpl implements BackupRepository {
             .toList(),
         'workoutTags': workoutTags.map((r) => r.toJson()).toList(),
         'workoutTagLinks': workoutTagLinks.map((r) => r.toJson()).toList(),
+        'nutritionTargets': nutritionTargets.map((r) => r.toJson()).toList(),
+        'customFoods': customFoods.map((r) => r.toJson()).toList(),
+        'foodEntries': foodEntries.map((r) => r.toJson()).toList(),
       },
     };
 
@@ -183,6 +195,7 @@ class BackupRepositoryImpl implements BackupRepository {
     final exerciseMedia = readList('exerciseMedia', required: false);
     final exerciseNotes = readList('exerciseNotes', required: false);
     final routineFolders = readList('routineFolders', required: false);
+    final workoutSplits = readList('workoutSplits', required: false);
     final routines = readList('routines');
     final routineExercises = readList('routineExercises', required: false);
     final routineSets = readList('routineSets', required: false);
@@ -193,6 +206,9 @@ class BackupRepositoryImpl implements BackupRepository {
     final progressPhotos = readList('progressPhotos', required: false);
     final workoutTags = readList('workoutTags', required: false);
     final workoutTagLinks = readList('workoutTagLinks', required: false);
+    final nutritionTargets = readList('nutritionTargets', required: false);
+    final customFoods = readList('customFoods', required: false);
+    final foodEntries = readList('foodEntries', required: false);
 
     assertUniqueIds(profiles, 'userProfiles');
     assertUniqueIds(settings, 'userSettings');
@@ -201,6 +217,7 @@ class BackupRepositoryImpl implements BackupRepository {
     assertUniqueIds(exerciseMedia, 'exerciseMedia');
     assertUniqueIds(exerciseNotes, 'exerciseNotes');
     assertUniqueIds(routineFolders, 'routineFolders');
+    assertUniqueIds(workoutSplits, 'workoutSplits');
     assertUniqueIds(routines, 'routines');
     assertUniqueIds(routineExercises, 'routineExercises');
     assertUniqueIds(routineSets, 'routineSets');
@@ -288,6 +305,7 @@ class BackupRepositoryImpl implements BackupRepository {
         await _db.delete(_db.routineSets).go();
         await _db.delete(_db.routineExercises).go();
         await _db.delete(_db.routines).go();
+        await _db.delete(_db.workoutSplits).go();
         await _db.delete(_db.routineFolders).go();
         await _db.delete(_db.progressPhotos).go();
         await _db.delete(_db.bodyMeasurements).go();
@@ -298,15 +316,31 @@ class BackupRepositoryImpl implements BackupRepository {
         await _db.delete(_db.muscleGroups).go();
         await _db.delete(_db.userSettings).go();
         await _db.delete(_db.userProfiles).go();
+        await _db.delete(_db.foodEntries).go();
+        await _db.delete(_db.customFoods).go();
+        await _db.delete(_db.nutritionTargets).go();
 
         for (final row in profiles) {
-          await _db.into(_db.userProfiles).insert(UserProfile.fromJson(row));
+          final normalizedProfile = <String, dynamic>{
+            'gender': 'male',
+            'dobMs': null,
+            'currentWeightGrams': null,
+            ...row,
+          };
+          await _db
+              .into(_db.userProfiles)
+              .insert(UserProfile.fromJson(normalizedProfile));
         }
         for (final row in settings) {
           final normalized = <String, dynamic>{
             'includeWarmupsInPr': false,
             'restTimerEnabled': true,
+            'betweenExercisesRestSeconds': 150,
             'themeVariant': 'obsidian_orange',
+            'restTimerMode': 'auto',
+            'bodyModel': 'male',
+            'restCompletionNotification': true,
+            'vibrationPattern': 'pulse',
             ...row,
           };
           await _db
@@ -317,7 +351,19 @@ class BackupRepositoryImpl implements BackupRepository {
           await _db.into(_db.muscleGroups).insert(MuscleGroup.fromJson(row));
         }
         for (final row in exercises) {
-          await _db.into(_db.exercises).insert(Exercise.fromJson(row));
+          final normalizedExercise = <String, dynamic>{
+            'resistanceMode': null,
+            'bodyweightFactorBps': null,
+            'resistanceRatioBps': null,
+            'machineBaseWeightGrams': null,
+            'isUnilateral': null,
+            'supportsPerHandPair': null,
+            'stabilizerMuscleIdsJson': '[]',
+            ...row,
+          };
+          await _db
+              .into(_db.exercises)
+              .insert(Exercise.fromJson(normalizedExercise));
         }
         for (final row in exerciseMuscles) {
           await _db
@@ -357,6 +403,11 @@ class BackupRepositoryImpl implements BackupRepository {
               .into(_db.routineFolders)
               .insert(RoutineFolder.fromJson(row));
         }
+        for (final row in workoutSplits) {
+          await _db
+              .into(_db.workoutSplits)
+              .insert(WorkoutSplit.fromJson(row));
+        }
         for (final row in routines) {
           await _db.into(_db.routines).insert(Routine.fromJson(row));
         }
@@ -369,15 +420,37 @@ class BackupRepositoryImpl implements BackupRepository {
           await _db.into(_db.routineSets).insert(RoutineSet.fromJson(row));
         }
         for (final row in workouts) {
-          await _db.into(_db.workouts).insert(Workout.fromJson(row));
+          final normalizedWorkout = <String, dynamic>{
+            'bodyweightGramsSnapshot': null,
+            ...row,
+          };
+          await _db
+              .into(_db.workouts)
+              .insert(Workout.fromJson(normalizedWorkout));
         }
         for (final row in workoutExercises) {
+          final normalizedWe = <String, dynamic>{
+            'resistanceModeSnapshot': null,
+            'bodyweightFactorBpsSnapshot': null,
+            'resistanceRatioBpsSnapshot': null,
+            'machineBaseWeightGramsSnapshot': null,
+            'isUnilateralSnapshot': null,
+            'loadInputMode': 'combined_total',
+            ...row,
+          };
           await _db
               .into(_db.workoutExercises)
-              .insert(WorkoutExercise.fromJson(row));
+              .insert(WorkoutExercise.fromJson(normalizedWe));
         }
         for (final row in workoutSets) {
-          await _db.into(_db.workoutSets).insert(WorkoutSet.fromJson(row));
+          final normalizedSet = <String, dynamic>{
+            'assistanceGrams': null,
+            'manualEffectiveLoadGrams': null,
+            ...row,
+          };
+          await _db
+              .into(_db.workoutSets)
+              .insert(WorkoutSet.fromJson(normalizedSet));
         }
         for (final row in measurements) {
           await _db
@@ -411,8 +484,21 @@ class BackupRepositoryImpl implements BackupRepository {
               .into(_db.workoutTagLinks)
               .insert(WorkoutTagLink.fromJson(row));
         }
+        for (final row in nutritionTargets) {
+          await _db
+              .into(_db.nutritionTargets)
+              .insert(NutritionTarget.fromJson(row));
+        }
+        for (final row in customFoods) {
+          await _db.into(_db.customFoods).insert(CustomFood.fromJson(row));
+        }
+        for (final row in foodEntries) {
+          await _db.into(_db.foodEntries).insert(FoodEntry.fromJson(row));
+        }
 
-        // Recompute derived personal records transactionally to guarantee consistency.
+        // Backfill any pre-v9 historical snapshots from restored data, then
+        // recompute derived personal records transactionally to guarantee consistency.
+        await _db.backfillHistoricalCalculationData();
         await _prRepository.recalculateAllRecords();
       });
     } on BackupFailure {
@@ -436,43 +522,108 @@ class BackupRepositoryImpl implements BackupRepository {
 
   @override
   Future<String> exportWorkoutsCsv() async {
-    final rows = await _db.customSelect('''
-      SELECT
-        w.id,
-        w.name,
-        w.started_at_ms,
-        w.duration_seconds,
-        w.notes,
-        COUNT(ws.id) AS set_count,
-        COALESCE(SUM(CASE WHEN we.exercise_type_snapshot = 'weighted_reps' AND ws.is_completed = 1
-          THEN COALESCE(ws.weight_grams, 0) * COALESCE(ws.reps, 0) ELSE 0 END), 0) AS volume_gram_reps
-      FROM workouts w
-      LEFT JOIN workout_exercises we ON we.workout_id = w.id
-      LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id AND ws.is_completed = 1
-      WHERE w.status = 'completed'
-      GROUP BY w.id
-      ORDER BY w.started_at_ms DESC;
-      ''').get();
+    final completedWorkouts =
+        await (_db.select(_db.workouts)
+              ..where((t) => t.status.equals(WorkoutStatus.completed.dbValue))
+              ..orderBy([(t) => OrderingTerm.desc(t.startedAtMs)]))
+            .get();
+    final weRows = await _db.select(_db.workoutExercises).get();
+    final setRows = await _db.select(_db.workoutSets).get();
+    final exRows = await _db.select(_db.exercises).get();
+    final exById = {for (final e in exRows) e.id: e};
+
+    final weByWorkout = <String, List<WorkoutExercise>>{};
+    for (final we in weRows) {
+      weByWorkout.putIfAbsent(we.workoutId, () => []).add(we);
+    }
+    final setsByWe = <String, List<WorkoutSet>>{};
+    for (final s in setRows) {
+      setsByWe.putIfAbsent(s.workoutExerciseId, () => []).add(s);
+    }
 
     final buf = StringBuffer()
       ..writeln(
         'workout_id,name,started_utc,duration_seconds,completed_sets,volume_kg_reps,notes',
       );
-    for (final r in rows) {
+    for (final w in completedWorkouts) {
+      var setCount = 0;
+      var volumeGramReps = 0;
+      for (final we in weByWorkout[w.id] ?? const <WorkoutExercise>[]) {
+        final rawSets = setsByWe[we.id] ?? const <WorkoutSet>[];
+        final compEntities = rawSets
+            .where((s) => s.isCompleted)
+            .map(
+              (s) => WorkoutSetEntity(
+                id: s.id,
+                workoutExerciseId: s.workoutExerciseId,
+                sortOrder: s.sortOrder,
+                setType: SetType.fromDb(s.setType),
+                weightGrams: s.weightGrams,
+                reps: s.reps,
+                durationSeconds: s.durationSeconds,
+                distanceMm: s.distanceMm,
+                rpeTenths: s.rpeTenths,
+                isCompleted: true,
+                assistanceGrams: s.assistanceGrams,
+                manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
+              ),
+            )
+            .toList();
+        setCount += compEntities.length;
+        final meta = exById[we.exerciseId];
+        final profile = ExerciseCalculationEngine.resolveProfile(
+          exerciseId: we.exerciseId,
+          exerciseName: we.exerciseNameSnapshot,
+          equipment: EquipmentType.fromDb(we.equipmentSnapshot),
+          exerciseType: ExerciseType.fromDb(we.exerciseTypeSnapshot),
+          primaryMuscleId: we.primaryMuscleIdSnapshot,
+          resistanceModeOverride:
+              ResistanceCalculationMode.fromDbOrNull(we.resistanceModeSnapshot) ??
+              ResistanceCalculationMode.fromDbOrNull(meta?.resistanceMode),
+          bodyweightFactorOverride: we.bodyweightFactorBpsSnapshot != null
+              ? we.bodyweightFactorBpsSnapshot! / 10000.0
+              : (meta?.bodyweightFactorBps != null
+                    ? meta!.bodyweightFactorBps! / 10000.0
+                    : null),
+          resistanceRatioOverride: we.resistanceRatioBpsSnapshot != null
+              ? we.resistanceRatioBpsSnapshot! / 10000.0
+              : (meta?.resistanceRatioBps != null
+                    ? meta!.resistanceRatioBps! / 10000.0
+                    : null),
+          machineBaseWeightGramsOverride:
+              we.machineBaseWeightGramsSnapshot ?? meta?.machineBaseWeightGrams,
+          isUnilateralOverride: we.isUnilateralSnapshot ?? meta?.isUnilateral,
+          supportsPerHandPairInputOverride: meta?.supportsPerHandPair,
+        );
+        final summary = ExerciseCalculationEngine.calculateWorkoutExercise(
+          profile: profile,
+          sets: compEntities,
+          bodyweightGrams: w.bodyweightGramsSnapshot,
+          loadInputMode: LoadInputMode.fromDb(we.loadInputMode),
+          excludeWarmupsFromWorking: false,
+        );
+        final exType = ExerciseType.fromDb(we.exerciseTypeSnapshot);
+        if (exType == ExerciseType.weightedReps ||
+            profile.resistanceMode ==
+                ResistanceCalculationMode.bodyweightPlusExternal) {
+          volumeGramReps += summary.rawAllSetsExternalVolumeGramReps;
+        }
+      }
+
       final dt = DateTime.fromMillisecondsSinceEpoch(
-        r.read<int>('started_at_ms'),
+        w.startedAtMs,
         isUtc: true,
       ).toIso8601String();
-      final volKg = r.read<int>('volume_gram_reps') / UnitConverter.gramsPerKg;
+      final volKg = volumeGramReps / UnitConverter.gramsPerKg;
       buf.writeln(
         [
-          _csv(r.read<String>('id')),
-          _csv(r.read<String>('name')),
+          _csv(w.id),
+          _csv(w.name),
           _csv(dt),
-          r.read<int>('duration_seconds'),
-          r.read<int>('set_count'),
+          w.durationSeconds,
+          setCount,
           volKg.toStringAsFixed(2),
-          _csv(r.read<String>('notes')),
+          _csv(w.notes),
         ].join(','),
       );
     }
@@ -592,6 +743,105 @@ class BackupRepositoryImpl implements BackupRepository {
       buf.writeln('muscle_${_csv(mg.muscleName)},${mg.setCount} sets');
     }
     return buf.toString();
+  }
+
+  @override
+  Future<void> clearAllData() async {
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await _db.transaction(() async {
+      await _db.delete(_db.personalRecords).go();
+      await _db.delete(_db.workoutEvents).go();
+      await _db.delete(_db.workoutTagLinks).go();
+      await _db.delete(_db.progressPhotos).go();
+      await _db.delete(_db.bodyMeasurements).go();
+      await _db.delete(_db.workoutSets).go();
+      await _db.delete(_db.workoutExercises).go();
+      await _db.delete(_db.workouts).go();
+      await _db.delete(_db.routineSets).go();
+      await _db.delete(_db.routineExercises).go();
+      await _db.delete(_db.routines).go();
+      await _db.delete(_db.workoutSplits).go();
+      await _db.delete(_db.routineFolders).go();
+      await _db.delete(_db.exerciseNotes).go();
+      await _db.delete(_db.backupMetadata).go();
+      await _db.delete(_db.foodEntries).go();
+      await _db.delete(_db.customFoods).go();
+      await _db.update(_db.nutritionTargets).write(
+        NutritionTargetsCompanion(
+          caloriesKcal: const Value(2200),
+          proteinGrams: const Value(140.0),
+          carbsGrams: const Value(240.0),
+          fatGrams: const Value(70.0),
+          fiberGrams: const Value(30.0),
+          nutritionApiBaseUrl: const Value(null),
+          updatedAtMs: Value(now),
+        ),
+      );
+
+      final customExercises = await (_db.select(
+        _db.exercises,
+      )..where((t) => t.isCustom.equals(true))).get();
+      final customIds = customExercises.map((e) => e.id).toList();
+      if (customIds.isNotEmpty) {
+        await (_db.delete(
+          _db.exerciseMuscles,
+        )..where((t) => t.exerciseId.isIn(customIds))).go();
+        await (_db.delete(
+          _db.exerciseMedia,
+        )..where((t) => t.exerciseId.isIn(customIds))).go();
+        await (_db.delete(
+          _db.exercises,
+        )..where((t) => t.id.isIn(customIds))).go();
+      }
+
+      await (_db.update(
+        _db.userProfiles,
+      )..where((t) => t.id.equals(AppDatabase.defaultProfileId))).write(
+        UserProfilesCompanion(
+          displayName: const Value('Athlete'),
+          gender: const Value('male'),
+          dobMs: const Value(null),
+          heightMm: const Value(null),
+          currentWeightGrams: const Value(null),
+          targetWeightGrams: const Value(null),
+          weeklyWorkoutGoal: const Value(4),
+          onboardingCompleted: const Value(true),
+          updatedAtMs: Value(now),
+        ),
+      );
+      await (_db.update(
+        _db.userSettings,
+      )..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).write(
+        UserSettingsCompanion(
+          themeMode: const Value('dark'),
+          themeVariant: const Value('obsidian_orange'),
+          weightUnit: const Value('kg'),
+          distanceUnit: const Value('km'),
+          measurementUnit: const Value('cm'),
+          weekStartDay: const Value(1),
+          defaultRestSeconds: const Value(90),
+          betweenExercisesRestSeconds: const Value(150),
+          timerSoundEnabled: const Value(true),
+          timerSoundKey: const Value('cling'),
+          timerVolume: const Value(85),
+          showRpe: const Value(true),
+          previousValueMode: const Value('all_routines'),
+          keepScreenAwake: const Value(true),
+          smartSupersetScrolling: const Value(true),
+          hapticFeedback: const Value(true),
+          prNotifications: const Value(true),
+          includeWarmupsInPr: const Value(false),
+          restTimerEnabled: const Value(true),
+          restTimerMode: const Value('auto'),
+          bodyModel: const Value('male'),
+          restCompletionNotification: const Value(true),
+          vibrationPattern: const Value('pulse'),
+          activeSplitId: const Value(null),
+          activeSplitFolderId: const Value(null),
+          updatedAtMs: Value(now),
+        ),
+      );
+    });
   }
 
   String _csv(String value) {

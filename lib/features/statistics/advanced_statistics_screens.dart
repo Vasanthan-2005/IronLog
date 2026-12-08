@@ -69,6 +69,10 @@ class _SetCountMuscleScreenState extends ConsumerState<SetCountMuscleScreen> {
                       m.volumeGramReps,
                       weightUnit,
                     ).round();
+                    final wkVol = UnitConverter.gramsToWeight(
+                      m.weeklyVolumeGramReps,
+                      weightUnit,
+                    ).round();
                     return Padding(
                       padding: const EdgeInsets.only(bottom: AppSpacing.xs),
                       child: AppCard(
@@ -78,9 +82,11 @@ class _SetCountMuscleScreenState extends ConsumerState<SetCountMuscleScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  m.muscleName,
-                                  style: Theme.of(context).textTheme.titleSmall,
+                                Expanded(
+                                  child: Text(
+                                    m.muscleName,
+                                    style: Theme.of(context).textTheme.titleSmall,
+                                  ),
                                 ),
                                 Text(
                                   '${m.setCount} sets • $vol ${weightUnit.label}',
@@ -90,6 +96,11 @@ class _SetCountMuscleScreenState extends ConsumerState<SetCountMuscleScreen> {
                                   ),
                                 ),
                               ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Weekly (7d): ${m.weeklySetCount} sets • $wkVol ${weightUnit.label}',
+                              style: Theme.of(context).textTheme.labelSmall,
                             ),
                             const SizedBox(height: 6),
                             ClipRRect(
@@ -221,8 +232,31 @@ class _MuscleDistributionChartScreenState
                       height: 240,
                       child: BarChart(
                         BarChartData(
-                          gridData: const FlGridData(show: true),
-                          borderData: FlBorderData(show: false),
+                          gridData: FlGridData(
+                            show: true,
+                            drawVerticalLine: true,
+                            drawHorizontalLine: true,
+                            getDrawingHorizontalLine: (_) => FlLine(
+                              color: theme.colorScheme.outline.withValues(
+                                alpha: 0.48,
+                              ),
+                              strokeWidth: 0.9,
+                            ),
+                            getDrawingVerticalLine: (_) => FlLine(
+                              color: theme.colorScheme.outline.withValues(
+                                alpha: 0.35,
+                              ),
+                              strokeWidth: 0.8,
+                            ),
+                          ),
+                          borderData: FlBorderData(
+                            show: true,
+                            border: Border.all(
+                              color: theme.colorScheme.outline.withValues(
+                                alpha: 0.55,
+                              ),
+                            ),
+                          ),
                           titlesData: FlTitlesData(
                             topTitles: const AxisTitles(
                               sideTitles: SideTitles(showTitles: false),
@@ -343,7 +377,8 @@ class _MuscleDistributionBodyScreenState
                   ? AppErrorView(message: snapshot.error.toString())
                   : const AppLoadingIndicator();
             }
-            final dist = snapshot.data!.muscleDistribution;
+            final stats = snapshot.data!;
+            final dist = stats.muscleDistribution;
             final maxSets = dist.isEmpty
                 ? 1
                 : dist.map((e) => e.setCount).reduce((a, b) => a > b ? a : b);
@@ -351,6 +386,10 @@ class _MuscleDistributionBodyScreenState
               for (final m in dist)
                 if (m.muscleSlug.isNotEmpty)
                   m.muscleSlug: (m.setCount / maxSets).clamp(0.15, 1.0),
+            };
+            final setCounts = {
+              for (final m in dist)
+                if (m.muscleSlug.isNotEmpty) m.muscleSlug: m.setCount,
             };
 
             return ListView(
@@ -370,8 +409,28 @@ class _MuscleDistributionBodyScreenState
                       ),
                       const SizedBox(height: AppSpacing.md),
                       AnatomicalBodyMap(
+                        bodyModel:
+                            ref
+                                .watch(userSettingsProvider)
+                                .asData
+                                ?.value
+                                .bodyModel
+                                .dbValue ??
+                            'male',
+                        profile: stats.anatomyProfile,
                         muscleIntensity: intensity,
-                        height: 240,
+                        muscleSetCounts: setCounts,
+                        weightUnit:
+                            ref
+                                .watch(userSettingsProvider)
+                                .asData
+                                ?.value
+                                .weightUnit ??
+                            WeightUnit.kg,
+                        statsLookup: (subKey, parentSlug) =>
+                            stats.subMuscleStats[subKey] ??
+                            stats.parentMuscleStats[parentSlug],
+                        height: 330,
                       ),
                       if (dist.isEmpty) ...[
                         const SizedBox(height: AppSpacing.xs),
@@ -427,6 +486,7 @@ class _MainExercisesScreenState extends ConsumerState<MainExercisesScreen> {
     TimeFilterRange.sevenDays => 'Last 7 days',
     TimeFilterRange.thirtyDays => 'Last 30 days',
     TimeFilterRange.ninetyDays => 'Last 90 days',
+    TimeFilterRange.sixMonths => 'Last 6 months',
     TimeFilterRange.oneYear => 'Year',
     TimeFilterRange.allTime => 'All time',
     TimeFilterRange.custom => 'Custom',
@@ -567,12 +627,14 @@ class _RangeFilterBar extends StatelessWidget {
             TimeFilterRange.sevenDays,
             TimeFilterRange.thirtyDays,
             TimeFilterRange.ninetyDays,
+            TimeFilterRange.sixMonths,
             TimeFilterRange.oneYear,
           ]
         : const [
             TimeFilterRange.sevenDays,
             TimeFilterRange.thirtyDays,
             TimeFilterRange.ninetyDays,
+            TimeFilterRange.sixMonths,
             TimeFilterRange.oneYear,
             TimeFilterRange.allTime,
           ];

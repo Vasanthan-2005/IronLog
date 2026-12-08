@@ -90,12 +90,12 @@ class AppButton extends StatelessWidget {
       child: Material(
         color: onPressed == null ? bg.withValues(alpha: 0.45) : bg,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           side: BorderSide(color: border),
         ),
         child: InkWell(
           onTap: isLoading ? null : onPressed,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           child: Padding(
             padding: EdgeInsets.symmetric(
               horizontal: compact ? AppSpacing.sm : AppSpacing.md,
@@ -131,10 +131,13 @@ class AppIconButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final button = Material(
       color: backgroundColor ?? scheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        side: BorderSide(color: scheme.outline.withValues(alpha: 0.55)),
+      ),
       child: InkWell(
         onTap: onPressed,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         child: SizedBox(
           width: size,
           height: size,

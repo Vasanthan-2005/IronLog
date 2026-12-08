@@ -3,166 +3,372 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/animations/exercise_sprite_atlas.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
+import 'package:ironlog/core/widgets/anatomical_3d_viewer.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
 
-/// 3D anatomical muscle atlas (Front & Back) rendered via sculpted ZBrush
-/// studio renders with theme-synced per-muscle intensity highlights.
+/// Interactive side-by-side Front & Back anatomical muscle map.
+/// Tapping the anatomy opens the full 360-degree Filament 3D anatomical modal.
 class AnatomicalBodyMap extends StatefulWidget {
   const AnatomicalBodyMap({
     super.key,
-    this.muscleIntensity = const {},
     this.primaryMuscleSlug,
     this.secondaryMuscleSlugs = const [],
-    this.height = 190,
+    this.muscleIntensity = const {},
+    this.muscleSetCounts = const {},
+    this.subMuscleIntensities = const {},
+    this.secondarySubKeys = const {},
+    this.profile,
+    this.bodyModel = 'male',
+    this.weightUnit = WeightUnit.kg,
+    this.statsLookup,
+    this.height = 330,
+    this.compact = false,
+    this.allowExpandModal = true,
+    this.onOpen3DModal,
+    this.onOpen3DViewModal,
+    this.onSubMuscleSelected,
   });
 
-  /// Map of muscle slug (e.g. 'chest', 'back', 'shoulders') -> normalized 0..1 intensity.
-  final Map<String, double> muscleIntensity;
   final String? primaryMuscleSlug;
   final List<String> secondaryMuscleSlugs;
+  final Map<String, double> muscleIntensity;
+  final Map<String, int> muscleSetCounts;
+  final Map<String, double> subMuscleIntensities;
+  final Set<String> secondarySubKeys;
+  final WorkoutAnatomyProfile? profile;
+  final String bodyModel;
+  final WeightUnit weightUnit;
+  final AnatomyMuscleStats? Function(String subKey, String parentSlug)?
+      statsLookup;
   final double height;
+  final bool compact;
+  final bool allowExpandModal;
+  final ValueChanged<String?>? onOpen3DModal;
+  final void Function(String? selectedSubKey, String initialViewPreset)?
+      onOpen3DViewModal;
+  final ValueChanged<String?>? onSubMuscleSelected;
 
   @override
   State<AnatomicalBodyMap> createState() => _AnatomicalBodyMapState();
 }
 
 class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
+  static const Color _heatLowColor = Color(0xFFFFAE52);
+  static const Color _heatMidColor = Color(0xFFFF6C1C);
+  static const Color _heatHighColor = Color(0xFFF22A0E);
+
   @override
   void initState() {
     super.initState();
     unawaited(ExerciseSpriteAtlas.preload());
   }
 
-  Color _highlightAccent(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
-    final hsl = HSLColor.fromColor(primary);
-    // For monochrome white/black theme variants, fall back to warm studio coral for clear muscle readability.
-    if (hsl.saturation < 0.14) return AppColors.ember;
-    return primary;
-  }
+  Map<String, double> _resolvedParentScores() {
+    final scores = <String, double>{};
 
-  Color? _colorFor(BuildContext context, String slug) {
-    final accent = _highlightAccent(context);
-    if (widget.primaryMuscleSlug != null) {
-      if (slug == widget.primaryMuscleSlug) return accent;
-      if (widget.secondaryMuscleSlugs.contains(slug)) {
-        return Color.lerp(accent, AppColors.gold, 0.55);
+    for (final entry in widget.muscleIntensity.entries) {
+      final norm = AnatomyCatalog.normalizeParentSlug(entry.key);
+      final clamped = entry.value.clamp(0.0, 1.0);
+      if (clamped > (scores[norm] ?? 0.0)) {
+        scores[norm] = clamped;
       }
-      return null;
     }
 
-    final intensity = (widget.muscleIntensity[slug] ?? 0.0).clamp(0.0, 1.0);
-    if (intensity <= 0.0) return null;
-    return Color.lerp(accent.withValues(alpha: 0.45), accent, intensity)!;
+    if (widget.profile != null) {
+      for (final entry in widget.profile!.parentScores.entries) {
+        final norm = AnatomyCatalog.normalizeParentSlug(entry.key);
+        final clamped = entry.value.clamp(0.0, 1.0);
+        if (clamped > (scores[norm] ?? 0.0)) {
+          scores[norm] = clamped;
+        }
+      }
+      for (final entry in widget.profile!.subMuscleScores.entries) {
+        final spec = AnatomyCatalog.subMuscleByKey[entry.key];
+        if (spec == null) continue;
+        final clamped = entry.value.clamp(0.0, 1.0);
+        if (clamped > (scores[spec.parentSlug] ?? 0.0)) {
+          scores[spec.parentSlug] = clamped;
+        }
+      }
+    }
+
+    for (final entry in widget.subMuscleIntensities.entries) {
+      final spec = AnatomyCatalog.subMuscleByKey[entry.key];
+      if (spec == null) continue;
+      final clamped = entry.value.clamp(0.0, 1.0);
+      if (clamped > (scores[spec.parentSlug] ?? 0.0)) {
+        scores[spec.parentSlug] = clamped;
+      }
+    }
+
+    if (widget.primaryMuscleSlug != null &&
+        widget.primaryMuscleSlug!.trim().isNotEmpty) {
+      final pNorm = AnatomyCatalog.normalizeParentSlug(
+        widget.primaryMuscleSlug!,
+      );
+      scores[pNorm] = 1.0;
+      for (final sec in widget.secondaryMuscleSlugs) {
+        final sNorm = AnatomyCatalog.normalizeParentSlug(sec);
+        if (sNorm == pNorm) continue;
+        scores.putIfAbsent(sNorm, () => 0.48);
+      }
+    }
+
+    return scores;
+  }
+
+  Color? _colorFor(String slug, Map<String, double> parentScores) {
+    if (widget.primaryMuscleSlug != null &&
+        widget.primaryMuscleSlug!.trim().isNotEmpty) {
+      final pNorm = AnatomyCatalog.normalizeParentSlug(
+        widget.primaryMuscleSlug!,
+      );
+      if (slug == pNorm) return _heatHighColor;
+      final secSet = widget.secondaryMuscleSlugs
+          .map(AnatomyCatalog.normalizeParentSlug)
+          .toSet();
+      if (secSet.contains(slug)) return _heatLowColor;
+    }
+
+    final intensity = (parentScores[slug] ?? 0.0).clamp(0.0, 1.0);
+    if (intensity <= 0.01) return null;
+    if (intensity < 0.38) {
+      return Color.lerp(_heatLowColor, _heatMidColor, intensity / 0.38);
+    }
+    return Color.lerp(_heatMidColor, _heatHighColor, (intensity - 0.38) / 0.62);
+  }
+
+  void _openModal({String? initialSubKey, String initialViewPreset = 'front'}) {
+    if (!widget.allowExpandModal) return;
+    if (widget.onOpen3DViewModal != null) {
+      widget.onOpen3DViewModal!(initialSubKey, initialViewPreset);
+      return;
+    }
+    if (widget.onOpen3DModal != null) {
+      widget.onOpen3DModal!(initialSubKey);
+      return;
+    }
+    showAnatomical3DModal(
+      context,
+      bodyModel: widget.bodyModel,
+      profile: widget.profile,
+      subMuscleIntensities: widget.subMuscleIntensities,
+      muscleIntensity: widget.muscleIntensity,
+      muscleSetCounts: widget.muscleSetCounts,
+      secondarySubKeys: widget.secondarySubKeys,
+      secondaryMuscleSlugs: widget.secondaryMuscleSlugs,
+      primaryMuscleSlug: widget.primaryMuscleSlug,
+      initialSelectedSubKey: initialSubKey,
+      initialViewPreset: initialViewPreset,
+      weightUnit: widget.weightUnit,
+      statsLookup: widget.statsLookup,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final outline = Theme.of(context).colorScheme.outline;
-    final baseNeutral = Theme.of(context).colorScheme.surfaceContainerHighest;
+    final theme = Theme.of(context);
+    final outline = theme.colorScheme.outline;
+    final baseNeutral = theme.colorScheme.surfaceContainerHighest;
+    final parentScores = _resolvedParentScores();
     final slugColors = <String, Color?>{
-      'chest': _colorFor(context, 'chest'),
-      'back': _colorFor(context, 'back'),
-      'shoulders': _colorFor(context, 'shoulders'),
-      'biceps': _colorFor(context, 'biceps'),
-      'triceps': _colorFor(context, 'triceps'),
-      'forearms': _colorFor(context, 'forearms'),
-      'quadriceps': _colorFor(context, 'quadriceps'),
-      'hamstrings': _colorFor(context, 'hamstrings'),
-      'glutes': _colorFor(context, 'glutes'),
-      'calves': _colorFor(context, 'calves'),
-      'core': _colorFor(context, 'core'),
+      'chest': _colorFor('chest', parentScores),
+      'back': _colorFor('back', parentScores),
+      'shoulders': _colorFor('shoulders', parentScores),
+      'biceps': _colorFor('biceps', parentScores),
+      'triceps': _colorFor('triceps', parentScores),
+      'forearms': _colorFor('forearms', parentScores),
+      'quadriceps': _colorFor('quadriceps', parentScores),
+      'hamstrings': _colorFor('hamstrings', parentScores),
+      'glutes': _colorFor('glutes', parentScores),
+      'calves': _colorFor('calves', parentScores),
+      'core': _colorFor('core', parentScores),
     };
+
+    final figureHeight =
+        (widget.compact
+                ? math.min(widget.height, 215.0)
+                : math.min(widget.height, 235.0))
+            .clamp(155.0, 240.0);
+    final modelLabel = widget.bodyModel == 'female' ? 'Female' : 'Male';
 
     return ValueListenableBuilder<int>(
       valueListenable: ExerciseSpriteAtlas.readyVersion,
       builder: (context, _, _) {
-        final frontImg = ExerciseSpriteAtlas.get('body_front');
-        final backImg = ExerciseSpriteAtlas.get('body_back');
-        return SizedBox(
-          height: widget.height,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                          gradient: const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0xFFC5CAD1), Color(0xFFDCE0E6)],
-                          ),
-                        ),
-                        child: CustomPaint(
-                          painter: _AnatomyFigurePainter(
-                            isFront: true,
-                            atlasImage: frontImg,
-                            colors: slugColors,
-                            baseNeutral: baseNeutral,
-                            outlineColor: outline,
-                          ),
-                          size: Size.infinite,
-                        ),
+        final isFemale = widget.bodyModel == 'female';
+        final frontImg = isFemale
+            ? (ExerciseSpriteAtlas.get('body_front_female') ??
+                  ExerciseSpriteAtlas.get('body_front'))
+            : ExerciseSpriteAtlas.get('body_front');
+        final backImg = isFemale
+            ? (ExerciseSpriteAtlas.get('body_back_female') ??
+                  ExerciseSpriteAtlas.get('body_back'))
+            : ExerciseSpriteAtlas.get('body_back');
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: figureHeight,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: _FigureTile(
+                      label: 'Front',
+                      onTap: widget.allowExpandModal
+                          ? () => _openModal(initialViewPreset: 'front')
+                          : null,
+                      painter: _AnatomyFigurePainter(
+                        isFront: true,
+                        isFemale: isFemale,
+                        atlasImage: frontImg,
+                        colors: slugColors,
+                        baseNeutral: baseNeutral,
+                        outlineColor: outline,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Front',
-                      style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: _FigureTile(
+                      label: 'Back',
+                      onTap: widget.allowExpandModal
+                          ? () => _openModal(initialViewPreset: 'back')
+                          : null,
+                      painter: _AnatomyFigurePainter(
+                        isFront: false,
+                        isFemale: isFemale,
+                        atlasImage: backImg,
+                        colors: slugColors,
+                        baseNeutral: baseNeutral,
+                        outlineColor: outline,
+                      ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  children: [
-                    Expanded(
+            ),
+            if (widget.allowExpandModal) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Center(
+                child: Tooltip(
+                  message: 'Fullscreen 3D Anatomy',
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      onTap: () => _openModal(),
                       child: Container(
-                        width: double.infinity,
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
+                          horizontal: 12,
+                          vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                          gradient: const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0xFFC5CAD1), Color(0xFFDCE0E6)],
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.12,
+                          ),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          border: Border.all(
+                            color: theme.colorScheme.primary.withValues(
+                              alpha: 0.35,
+                            ),
                           ),
                         ),
-                        child: CustomPaint(
-                          painter: _AnatomyFigurePainter(
-                            isFront: false,
-                            atlasImage: backImg,
-                            colors: slugColors,
-                            baseNeutral: baseNeutral,
-                            outlineColor: outline,
-                          ),
-                          size: Size.infinite,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.view_in_ar_rounded,
+                              size: 15,
+                              color: theme.colorScheme.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Tap for $modelLabel 3D',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.open_in_full_rounded,
+                              size: 13,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text('Back', style: Theme.of(context).textTheme.labelSmall),
-                  ],
+                  ),
                 ),
               ),
             ],
-          ),
+          ],
         );
       },
+    );
+  }
+}
+
+class _FigureTile extends StatelessWidget {
+  const _FigureTile({
+    required this.label,
+    required this.painter,
+    this.onTap,
+  });
+
+  final String label;
+  final CustomPainter painter;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: Column(
+          children: [
+            Expanded(
+              child: Ink(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFC5CAD1), Color(0xFFDCE0E6)],
+                  ),
+                ),
+                child: CustomPaint(
+                  painter: painter,
+                  size: Size.infinite,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -170,6 +376,7 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
 class _AnatomyFigurePainter extends CustomPainter {
   const _AnatomyFigurePainter({
     required this.isFront,
+    this.isFemale = false,
     required this.atlasImage,
     required this.colors,
     required this.baseNeutral,
@@ -177,6 +384,7 @@ class _AnatomyFigurePainter extends CustomPainter {
   });
 
   final bool isFront;
+  final bool isFemale;
   final ui.Image? atlasImage;
   final Map<String, Color?> colors;
   final Color baseNeutral;
@@ -213,7 +421,6 @@ class _AnatomyFigurePainter extends CustomPainter {
       img.height.toDouble(),
     );
 
-    // Subtle ground contact shadow matching studio render aesthetic
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(dst.center.dx, dst.bottom - 3),
@@ -234,8 +441,6 @@ class _AnatomyFigurePainter extends CustomPainter {
       return;
     }
 
-    // Save layer, paint base 3D figure, shift hue/saturation inside active muscle regions using BlendMode.color,
-    // then mask strictly to the 3D athlete alpha silhouette via BlendMode.dstIn.
     canvas.saveLayer(dst, Paint());
     canvas.drawImageRect(
       img,
@@ -271,7 +476,6 @@ class _AnatomyFigurePainter extends CustomPainter {
         ..blendMode = BlendMode.color
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5);
       canvas.drawOval(local, tint);
-      // Warm coral intensity punch on mid-tone muscle fibers without hiding dark grooves
       canvas.drawOval(
         local,
         Paint()
@@ -285,72 +489,140 @@ class _AnatomyFigurePainter extends CustomPainter {
     if (isFront) {
       final shoulders = colors['shoulders'];
       if (shoulders != null) {
-        tintOval(0.28, 0.16, 0.41, 0.245, shoulders, angleRad: -0.35);
-        tintOval(0.59, 0.16, 0.72, 0.245, shoulders, angleRad: 0.35);
+        if (isFemale) {
+          tintOval(0.245, 0.175, 0.375, 0.255, shoulders, angleRad: -0.35);
+          tintOval(0.635, 0.175, 0.765, 0.255, shoulders, angleRad: 0.35);
+        } else {
+          tintOval(0.28, 0.16, 0.41, 0.245, shoulders, angleRad: -0.35);
+          tintOval(0.59, 0.16, 0.72, 0.245, shoulders, angleRad: 0.35);
+        }
       }
       final chest = colors['chest'];
       if (chest != null) {
-        tintOval(0.355, 0.19, 0.495, 0.285, chest);
-        tintOval(0.505, 0.19, 0.645, 0.285, chest);
+        if (isFemale) {
+          tintOval(0.355, 0.195, 0.50, 0.295, chest);
+          tintOval(0.51, 0.195, 0.655, 0.295, chest);
+        } else {
+          tintOval(0.355, 0.19, 0.495, 0.285, chest);
+          tintOval(0.505, 0.19, 0.645, 0.285, chest);
+        }
       }
       final core = colors['core'];
       if (core != null) {
-        tintOval(0.39, 0.275, 0.61, 0.415, core);
+        if (isFemale) {
+          tintOval(0.40, 0.305, 0.62, 0.435, core);
+        } else {
+          tintOval(0.39, 0.275, 0.61, 0.415, core);
+        }
       }
       final biceps = colors['biceps'];
       if (biceps != null) {
-        tintOval(0.22, 0.23, 0.345, 0.345, biceps, angleRad: 0.42);
-        tintOval(0.655, 0.23, 0.78, 0.345, biceps, angleRad: -0.42);
+        if (isFemale) {
+          tintOval(0.21, 0.245, 0.335, 0.345, biceps, angleRad: 0.36);
+          tintOval(0.675, 0.245, 0.80, 0.345, biceps, angleRad: -0.36);
+        } else {
+          tintOval(0.22, 0.23, 0.345, 0.345, biceps, angleRad: 0.42);
+          tintOval(0.655, 0.23, 0.78, 0.345, biceps, angleRad: -0.42);
+        }
       }
       final forearms = colors['forearms'];
       if (forearms != null) {
-        tintOval(0.12, 0.32, 0.26, 0.445, forearms, angleRad: 0.55);
-        tintOval(0.74, 0.32, 0.88, 0.445, forearms, angleRad: -0.55);
+        if (isFemale) {
+          tintOval(0.115, 0.34, 0.245, 0.46, forearms, angleRad: 0.52);
+          tintOval(0.765, 0.34, 0.895, 0.46, forearms, angleRad: -0.52);
+        } else {
+          tintOval(0.12, 0.32, 0.26, 0.445, forearms, angleRad: 0.55);
+          tintOval(0.74, 0.32, 0.88, 0.445, forearms, angleRad: -0.55);
+        }
       }
       final quads = colors['quadriceps'];
       if (quads != null) {
-        tintOval(0.355, 0.585, 0.495, 0.70, quads);
-        tintOval(0.505, 0.585, 0.645, 0.70, quads);
+        if (isFemale) {
+          tintOval(0.285, 0.515, 0.485, 0.675, quads);
+          tintOval(0.525, 0.515, 0.725, 0.675, quads);
+        } else {
+          tintOval(0.355, 0.585, 0.495, 0.70, quads);
+          tintOval(0.505, 0.585, 0.645, 0.70, quads);
+        }
       }
       final calves = colors['calves'];
       if (calves != null) {
-        tintOval(0.365, 0.72, 0.485, 0.87, calves);
-        tintOval(0.515, 0.72, 0.635, 0.87, calves);
+        if (isFemale) {
+          tintOval(0.29, 0.725, 0.435, 0.875, calves);
+          tintOval(0.575, 0.725, 0.72, 0.875, calves);
+        } else {
+          tintOval(0.365, 0.72, 0.485, 0.87, calves);
+          tintOval(0.515, 0.72, 0.635, 0.87, calves);
+        }
       }
     } else {
       final shoulders = colors['shoulders'];
       if (shoulders != null) {
-        tintOval(0.21, 0.165, 0.35, 0.235, shoulders, angleRad: -0.32);
-        tintOval(0.65, 0.165, 0.79, 0.235, shoulders, angleRad: 0.32);
+        if (isFemale) {
+          tintOval(0.24, 0.18, 0.36, 0.245, shoulders, angleRad: -0.32);
+          tintOval(0.64, 0.18, 0.76, 0.245, shoulders, angleRad: 0.32);
+        } else {
+          tintOval(0.21, 0.165, 0.35, 0.235, shoulders, angleRad: -0.32);
+          tintOval(0.65, 0.165, 0.79, 0.235, shoulders, angleRad: 0.32);
+        }
       }
       final back = colors['back'];
       if (back != null) {
-        tintOval(0.35, 0.135, 0.65, 0.26, back);
-        tintOval(0.30, 0.22, 0.70, 0.39, back);
+        if (isFemale) {
+          tintOval(0.34, 0.155, 0.66, 0.275, back);
+          tintOval(0.32, 0.225, 0.68, 0.38, back);
+        } else {
+          tintOval(0.35, 0.135, 0.65, 0.26, back);
+          tintOval(0.30, 0.22, 0.70, 0.39, back);
+        }
       }
       final triceps = colors['triceps'];
       if (triceps != null) {
-        tintOval(0.15, 0.22, 0.285, 0.345, triceps, angleRad: 0.35);
-        tintOval(0.715, 0.22, 0.85, 0.345, triceps, angleRad: -0.35);
+        if (isFemale) {
+          tintOval(0.20, 0.235, 0.325, 0.345, triceps, angleRad: 0.35);
+          tintOval(0.675, 0.235, 0.80, 0.345, triceps, angleRad: -0.35);
+        } else {
+          tintOval(0.15, 0.22, 0.285, 0.345, triceps, angleRad: 0.35);
+          tintOval(0.715, 0.22, 0.85, 0.345, triceps, angleRad: -0.35);
+        }
       }
       final forearms = colors['forearms'];
       if (forearms != null) {
-        tintOval(0.08, 0.325, 0.215, 0.465, forearms, angleRad: 0.28);
-        tintOval(0.785, 0.325, 0.92, 0.465, forearms, angleRad: -0.28);
+        if (isFemale) {
+          tintOval(0.11, 0.34, 0.24, 0.455, forearms, angleRad: 0.48);
+          tintOval(0.76, 0.34, 0.89, 0.455, forearms, angleRad: -0.48);
+        } else {
+          tintOval(0.08, 0.325, 0.215, 0.465, forearms, angleRad: 0.28);
+          tintOval(0.785, 0.325, 0.92, 0.465, forearms, angleRad: -0.28);
+        }
       }
       final glutes = colors['glutes'];
       if (glutes != null) {
-        tintOval(0.295, 0.435, 0.705, 0.555, glutes);
+        if (isFemale) {
+          tintOval(0.32, 0.46, 0.68, 0.56, glutes);
+        } else {
+          tintOval(0.295, 0.435, 0.705, 0.555, glutes);
+        }
       }
       final hamstrings = colors['hamstrings'];
       if (hamstrings != null) {
-        tintOval(0.30, 0.56, 0.485, 0.695, hamstrings);
-        tintOval(0.515, 0.56, 0.70, 0.695, hamstrings);
+        if (isFemale) {
+          tintOval(0.31, 0.56, 0.485, 0.685, hamstrings);
+          tintOval(0.515, 0.56, 0.69, 0.685, hamstrings);
+        } else {
+          tintOval(0.30, 0.56, 0.485, 0.695, hamstrings);
+          tintOval(0.515, 0.56, 0.70, 0.695, hamstrings);
+        }
       }
       final calves = colors['calves'];
       if (calves != null) {
-        tintOval(0.335, 0.71, 0.47, 0.85, calves);
-        tintOval(0.53, 0.71, 0.665, 0.85, calves);
+        if (isFemale) {
+          tintOval(0.35, 0.71, 0.465, 0.865, calves);
+          tintOval(0.535, 0.71, 0.65, 0.865, calves);
+        } else {
+          tintOval(0.335, 0.71, 0.47, 0.85, calves);
+          tintOval(0.53, 0.71, 0.665, 0.85, calves);
+        }
       }
     }
 
@@ -439,6 +711,7 @@ class _AnatomyFigurePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _AnatomyFigurePainter oldDelegate) {
     return oldDelegate.isFront != isFront ||
+        oldDelegate.isFemale != isFemale ||
         oldDelegate.atlasImage != atlasImage ||
         oldDelegate.colors != colors ||
         oldDelegate.baseNeutral != baseNeutral ||

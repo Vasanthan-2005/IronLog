@@ -148,6 +148,12 @@ abstract final class UnitConverter {
     return weightGrams * reps;
   }
 
+  /// Clamps nullable gram inputs cleanly to non-negative integers.
+  static int nonNegativeGrams(int? grams) {
+    if (grams == null || grams <= 0) return 0;
+    return grams;
+  }
+
   /// Epley estimated 1RM formula: w * (1 + r / 30), valid for reps 1..15.
   /// Returns grams (fixed precision) or null when ineligible.
   static int? calculateEstimated1RmGrams({
@@ -160,6 +166,20 @@ abstract final class UnitConverter {
     if (reps == null || reps < 1 || reps > 15) return null;
     if (reps == 1) return weightGrams;
     return (weightGrams * (1.0 + (reps / 30.0))).round();
+  }
+
+  /// Modality-safe estimated 1RM that also supports weighted bodyweight
+  /// total load (e.g. weighted pull-up/dip with valid effective load).
+  static int? calculateEffective1RmGrams({
+    required int? effectiveLoadGrams,
+    required int? reps,
+    required bool isIsometricOrCardio,
+  }) {
+    if (isIsometricOrCardio) return null;
+    if (effectiveLoadGrams == null || effectiveLoadGrams <= 0) return null;
+    if (reps == null || reps < 1 || reps > 15) return null;
+    if (reps == 1) return effectiveLoadGrams;
+    return (effectiveLoadGrams * (1.0 + (reps / 30.0))).round();
   }
 
   static String _trimTrailingZeros(double value, {required int maxDecimals}) {

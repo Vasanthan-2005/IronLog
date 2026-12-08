@@ -1,4 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
+import 'package:ironlog/core/widgets/anatomical_3d_viewer.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
 @immutable
@@ -22,6 +25,18 @@ class MuscleDistributionEntry {
     this.muscleSlug = '',
     required this.setCount,
     required this.volumeGramReps,
+    this.weeklySetCount = 0,
+    this.weeklyVolumeGramReps = 0,
+    this.previousPeriodVolumeGramReps = 0,
+    this.sessionCount = 0,
+    this.directSets = 0.0,
+    this.indirectSets = 0.0,
+    this.weeklyDirectSets = 0.0,
+    this.weeklyIndirectSets = 0.0,
+    this.stabilizerExposures = 0,
+    this.estimatedEffectiveVolumeGramReps = 0,
+    this.weeklyEstimatedEffectiveVolumeGramReps = 0,
+    this.isometricDurationSeconds = 0,
   });
 
   final String muscleId;
@@ -29,6 +44,42 @@ class MuscleDistributionEntry {
   final String muscleSlug;
   final int setCount;
   final int volumeGramReps;
+  final int weeklySetCount;
+  final int weeklyVolumeGramReps;
+  final int previousPeriodVolumeGramReps;
+  final int sessionCount;
+  final double directSets;
+  final double indirectSets;
+  final double weeklyDirectSets;
+  final double weeklyIndirectSets;
+  final int stabilizerExposures;
+  final int estimatedEffectiveVolumeGramReps;
+  final int weeklyEstimatedEffectiveVolumeGramReps;
+  final int isometricDurationSeconds;
+
+  double get effectiveTotalSets => directSets + indirectSets;
+  double get weeklyEffectiveTotalSets => weeklyDirectSets + weeklyIndirectSets;
+}
+
+@immutable
+class RecentPersonalRecord {
+  const RecentPersonalRecord({
+    required this.id,
+    required this.exerciseId,
+    required this.exerciseName,
+    required this.recordType,
+    required this.valuePrimary,
+    this.valueSecondary,
+    required this.achievedAtMs,
+  });
+
+  final String id;
+  final String exerciseId;
+  final String exerciseName;
+  final PersonalRecordType recordType;
+  final int valuePrimary;
+  final int? valueSecondary;
+  final int achievedAtMs;
 }
 
 @immutable
@@ -39,9 +90,18 @@ class TopExerciseStat {
     this.equipment = EquipmentType.other,
     this.exerciseType = ExerciseType.weightedReps,
     this.muscleSlug = '',
+    this.resistanceMode = ResistanceCalculationMode.externalWeight,
+    this.isUnilateral = false,
     required this.workoutCount,
     required this.setCount,
     required this.totalVolumeGramReps,
+    this.estimatedEffectiveVolumeGramReps = 0,
+    this.bodyweightVolumeGramReps = 0,
+    this.isometricDurationSeconds = 0,
+    this.bestExternalLoadGrams = 0,
+    this.bestEffectiveLoadGrams,
+    this.progressionNote,
+    this.progressionPositive = false,
   });
 
   final String exerciseId;
@@ -49,9 +109,63 @@ class TopExerciseStat {
   final EquipmentType equipment;
   final ExerciseType exerciseType;
   final String muscleSlug;
+  final ResistanceCalculationMode resistanceMode;
+  final bool isUnilateral;
   final int workoutCount;
   final int setCount;
   final int totalVolumeGramReps;
+  final int estimatedEffectiveVolumeGramReps;
+  final int bodyweightVolumeGramReps;
+  final int isometricDurationSeconds;
+  final int bestExternalLoadGrams;
+  final int? bestEffectiveLoadGrams;
+  final String? progressionNote;
+  final bool progressionPositive;
+}
+
+@immutable
+class AnalyticsFilter {
+  const AnalyticsFilter({
+    this.range = TimeFilterRange.thirtyDays,
+    this.todayOnly = false,
+    this.customStartMs,
+    this.customEndMs,
+    this.exerciseId,
+    this.muscleGroupId,
+    this.equipment,
+  });
+
+  final TimeFilterRange range;
+  final bool todayOnly;
+  final int? customStartMs;
+  final int? customEndMs;
+  final String? exerciseId;
+  final String? muscleGroupId;
+  final EquipmentType? equipment;
+
+  bool get hasEntityFilter =>
+      exerciseId != null || muscleGroupId != null || equipment != null;
+
+  AnalyticsFilter copyWith({
+    TimeFilterRange? range,
+    bool? todayOnly,
+    int? Function()? customStartMs,
+    int? Function()? customEndMs,
+    String? Function()? exerciseId,
+    String? Function()? muscleGroupId,
+    EquipmentType? Function()? equipment,
+  }) {
+    return AnalyticsFilter(
+      range: range ?? this.range,
+      todayOnly: todayOnly ?? this.todayOnly,
+      customStartMs: customStartMs != null ? customStartMs() : this.customStartMs,
+      customEndMs: customEndMs != null ? customEndMs() : this.customEndMs,
+      exerciseId: exerciseId != null ? exerciseId() : this.exerciseId,
+      muscleGroupId:
+          muscleGroupId != null ? muscleGroupId() : this.muscleGroupId,
+      equipment: equipment != null ? equipment() : this.equipment,
+    );
+  }
 }
 
 @immutable
@@ -71,6 +185,31 @@ class TrainingDashboardStats {
     required this.frequencySeries,
     required this.muscleDistribution,
     required this.topExercises,
+    this.anatomyProfile = WorkoutAnatomyProfile.empty,
+    this.subMuscleStats = const {},
+    this.parentMuscleStats = const {},
+    this.prCountInRange = 0,
+    this.setsSeries = const [],
+    this.repsSeries = const [],
+    this.durationSeries = const [],
+    this.previousPeriodWorkouts = 0,
+    this.previousPeriodVolumeGramReps = 0,
+    this.previousPeriodSets = 0,
+    this.previousPeriodReps = 0,
+    this.weeklyMuscleStats = const [],
+    this.frequentlyTrainedMuscles = const [],
+    this.undertrainedMuscles = const [],
+    this.recentRecords = const [],
+    this.externalWorkingVolumeGramReps = 0,
+    this.estimatedEffectiveVolumeGramReps = 0,
+    this.bodyweightVolumeGramReps = 0,
+    this.weeklyEstimatedEffectiveVolumeGramReps = 0,
+    this.weeklyWorkingSetCount = 0,
+    this.isometricDurationSeconds = 0,
+    this.isometricSetCount = 0,
+    this.estimatedEffectiveVolumeSeries = const [],
+    this.isometricDurationSeries = const [],
+    this.hasUnresolvedBodyweightWorkouts = false,
   });
 
   final int totalWorkouts;
@@ -87,6 +226,38 @@ class TrainingDashboardStats {
   final List<AnalyticsTimePoint> frequencySeries;
   final List<MuscleDistributionEntry> muscleDistribution;
   final List<TopExerciseStat> topExercises;
+  final WorkoutAnatomyProfile anatomyProfile;
+  final Map<String, AnatomyMuscleStats> subMuscleStats;
+  final Map<String, AnatomyMuscleStats> parentMuscleStats;
+  final int prCountInRange;
+  final List<AnalyticsTimePoint> setsSeries;
+  final List<AnalyticsTimePoint> repsSeries;
+  final List<AnalyticsTimePoint> durationSeries;
+  final int previousPeriodWorkouts;
+  final int previousPeriodVolumeGramReps;
+  final int previousPeriodSets;
+  final int previousPeriodReps;
+  final List<MuscleDistributionEntry> weeklyMuscleStats;
+  final List<MuscleDistributionEntry> frequentlyTrainedMuscles;
+  final List<MuscleDistributionEntry> undertrainedMuscles;
+  final List<RecentPersonalRecord> recentRecords;
+
+  /// Separated calculation-engine metrics:
+  /// - External working tonnage (warm-ups excluded).
+  final int externalWorkingVolumeGramReps;
+
+  /// - Estimated effective resistance volume (external + bodyweight factors).
+  final int estimatedEffectiveVolumeGramReps;
+
+  /// - Portion of estimated effective volume from bodyweight/weighted-BW/assisted exercises.
+  final int bodyweightVolumeGramReps;
+  final int weeklyEstimatedEffectiveVolumeGramReps;
+  final int weeklyWorkingSetCount;
+  final int isometricDurationSeconds;
+  final int isometricSetCount;
+  final List<AnalyticsTimePoint> estimatedEffectiveVolumeSeries;
+  final List<AnalyticsTimePoint> isometricDurationSeries;
+  final bool hasUnresolvedBodyweightWorkouts;
 }
 
 @immutable
@@ -148,25 +319,6 @@ class YearlyReportSummary {
 }
 
 @immutable
-class PlateBreakdown {
-  const PlateBreakdown({
-    required this.barWeightGrams,
-    required this.targetWeightGrams,
-    required this.achievedWeightGrams,
-    required this.differenceGrams,
-    required this.platesPerSideGrams,
-    required this.isExact,
-  });
-
-  final int barWeightGrams;
-  final int targetWeightGrams;
-  final int achievedWeightGrams;
-  final int differenceGrams;
-  final Map<int, int> platesPerSideGrams;
-  final bool isExact;
-}
-
-@immutable
 class WarmupStage {
   const WarmupStage({required this.percentOfWorking, required this.reps});
 
@@ -195,11 +347,21 @@ class OverloadRecommendation {
     required this.shouldIncrease,
     required this.recommendedWeightGrams,
     required this.reason,
+    this.modality = OverloadModality.weightedStrength,
+    this.recommendedReps,
+    this.recommendedDurationSeconds,
+    this.recommendedAssistanceGrams,
+    this.isUnilateral = false,
   });
 
   final bool shouldIncrease;
   final int recommendedWeightGrams;
   final String reason;
+  final OverloadModality modality;
+  final int? recommendedReps;
+  final int? recommendedDurationSeconds;
+  final int? recommendedAssistanceGrams;
+  final bool isUnilateral;
 }
 
 @immutable

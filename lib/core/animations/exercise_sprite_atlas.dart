@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Asynchronous GPU texture cache for 3D-sculpted anatomical atlas & limb sprites.
+/// Asynchronous GPU texture cache for 3D-sculpted Front & Back anatomical atlas images.
 abstract final class ExerciseSpriteAtlas {
   static final Map<String, ui.Image> _images = {};
   static final ValueNotifier<int> readyVersion = ValueNotifier<int>(0);
@@ -14,27 +14,8 @@ abstract final class ExerciseSpriteAtlas {
   static const Map<String, String> _assetMap = {
     'body_front': 'assets/anatomy/body_front.png',
     'body_back': 'assets/anatomy/body_back.png',
-    'f_head': 'assets/anatomy/sprites/f_head.png',
-    'f_torso': 'assets/anatomy/sprites/f_torso.png',
-    'f_shorts': 'assets/anatomy/sprites/f_shorts.png',
-    'f_upper_arm': 'assets/anatomy/sprites/f_upper_arm.png',
-    'f_forearm': 'assets/anatomy/sprites/f_forearm.png',
-    'f_thigh': 'assets/anatomy/sprites/f_thigh.png',
-    'f_calf': 'assets/anatomy/sprites/f_calf.png',
-    'b_head': 'assets/anatomy/sprites/b_head.png',
-    'b_torso': 'assets/anatomy/sprites/b_torso.png',
-    'b_shorts': 'assets/anatomy/sprites/b_shorts.png',
-    'b_upper_arm': 'assets/anatomy/sprites/b_upper_arm.png',
-    'b_forearm': 'assets/anatomy/sprites/b_forearm.png',
-    'b_thigh': 'assets/anatomy/sprites/b_thigh.png',
-    'b_calf': 'assets/anatomy/sprites/b_calf.png',
-    's_head': 'assets/anatomy/sprites/s_head.png',
-    's_torso': 'assets/anatomy/sprites/s_torso.png',
-    's_shorts': 'assets/anatomy/sprites/s_shorts.png',
-    's_upper_arm': 'assets/anatomy/sprites/s_upper_arm.png',
-    's_forearm': 'assets/anatomy/sprites/s_forearm.png',
-    's_thigh': 'assets/anatomy/sprites/s_thigh.png',
-    's_calf': 'assets/anatomy/sprites/s_calf.png',
+    'body_front_female': 'assets/anatomy/body_front_female.png',
+    'body_back_female': 'assets/anatomy/body_back_female.png',
   };
 
   static bool get isLoaded => _loaded && _images.isNotEmpty;

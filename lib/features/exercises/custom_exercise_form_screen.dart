@@ -8,6 +8,7 @@ import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:path/path.dart' as p;
@@ -32,9 +33,12 @@ class _CustomExerciseFormScreenState
   final _instCtrl = TextEditingController();
   final _incCtrl = TextEditingController(text: '2.5');
   final _noteCtrl = TextEditingController();
+  final _bwFactorCtrl = TextEditingController();
 
   EquipmentType _equipment = EquipmentType.barbell;
   ExerciseType _exerciseType = ExerciseType.weightedReps;
+  ResistanceCalculationMode? _resistanceMode;
+  bool _isUnilateral = false;
   String? _primaryMuscleId;
   final Set<String> _secondaryMuscleIds = {};
   String? _uploadedImagePath;
@@ -69,6 +73,11 @@ class _CustomExerciseFormScreenState
       ).toStringAsFixed(1);
       _equipment = ex.equipment;
       _exerciseType = ex.exerciseType;
+      _resistanceMode = ex.resistanceMode;
+      _isUnilateral = ex.isUnilateral ?? false;
+      if (ex.bodyweightFactorBps != null) {
+        _bwFactorCtrl.text = (ex.bodyweightFactorBps! / 100).round().toString();
+      }
       _primaryMuscleId = ex.primaryMuscleId;
       _secondaryMuscleIds
         ..clear()
@@ -124,6 +133,7 @@ class _CustomExerciseFormScreenState
     _instCtrl.dispose();
     _incCtrl.dispose();
     _noteCtrl.dispose();
+    _bwFactorCtrl.dispose();
     super.dispose();
   }
 
@@ -144,6 +154,10 @@ class _CustomExerciseFormScreenState
         incVal <= 0 ? 2.5 : incVal,
         settings.weightUnit,
       );
+      final bwPct = int.tryParse(_bwFactorCtrl.text.trim());
+      final bwFactorBps = (bwPct != null && bwPct > 0 && bwPct <= 200)
+          ? bwPct * 100
+          : null;
 
       final repo = ref.read(exerciseRepositoryProvider);
       if (isEditing) {
@@ -159,6 +173,9 @@ class _CustomExerciseFormScreenState
           defaultIncrementGrams: incGrams,
           imagePath: _uploadedImagePath,
           clearImage: _clearExistingImage,
+          resistanceMode: _resistanceMode,
+          bodyweightFactorBps: bwFactorBps,
+          isUnilateral: _isUnilateral,
         );
       } else {
         await repo.createCustomExercise(
@@ -172,6 +189,9 @@ class _CustomExerciseFormScreenState
           defaultIncrementGrams: incGrams,
           initialNote: _noteCtrl.text.trim(),
           imagePath: _uploadedImagePath,
+          resistanceMode: _resistanceMode,
+          bodyweightFactorBps: bwFactorBps,
+          isUnilateral: _isUnilateral,
         );
       }
       if (!mounted) return;
@@ -353,6 +373,46 @@ class _CustomExerciseFormScreenState
                     },
                   );
                 }).toList(),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              DropdownButtonFormField<ResistanceCalculationMode?>(
+                initialValue: _resistanceMode,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Resistance Formula Mode (Optional)',
+                ),
+                items: [
+                  const DropdownMenuItem<ResistanceCalculationMode?>(
+                    value: null,
+                    child: Text('Auto-detect from Equipment & Type'),
+                  ),
+                  ...ResistanceCalculationMode.values.map(
+                    (m) => DropdownMenuItem<ResistanceCalculationMode?>(
+                      value: m,
+                      child: Text(m.label),
+                    ),
+                  ),
+                ],
+                onChanged: (v) => setState(() => _resistanceMode = v),
+              ),
+              if (_resistanceMode?.usesBodyweight == true ||
+                  _exerciseType == ExerciseType.bodyweightReps) ...[
+                const SizedBox(height: AppSpacing.sm),
+                AppTextField(
+                  controller: _bwFactorCtrl,
+                  label: 'Bodyweight Percentage % (e.g. 65 for Push-Up, 100 for Pull-Up)',
+                  hint: 'Auto-estimated if blank',
+                  keyboardType: TextInputType.number,
+                ),
+              ],
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Unilateral Movement (Single-Arm / Single-Leg)'),
+                subtitle: const Text(
+                  'Prevents automatic double-counting when logging per-side weight.',
+                ),
+                value: _isUnilateral,
+                onChanged: (v) => setState(() => _isUnilateral = v),
               ),
               const SizedBox(height: AppSpacing.md),
               AppTextField(
