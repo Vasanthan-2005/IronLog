@@ -225,7 +225,10 @@ class AnalyticsService {
     var totalBodyweightVolume = 0;
     var totalIsometricDurationSec = 0;
     var totalIsometricSetCount = 0;
+    var totalDurationVolumeSec = 0;
+    var totalDurationExSetCount = 0;
     var hasUnresolvedBodyweight = false;
+    final bwCtx = await _db.loadBodyweightFallbackContext();
 
     var weekWorkoutCount = 0;
     var weekDurationSeconds = 0;
@@ -295,6 +298,14 @@ class AnalyticsService {
       var wBwVol = 0;
       var wIsoDuration = 0;
       var wIsoSets = 0;
+      var wDurVolSec = 0;
+      var wDurExSets = 0;
+      final effectiveBw = AppDatabase.resolveBodyweightForTimestamp(
+        snapshotGrams: w.bodyweightGramsSnapshot,
+        startedAtMs: w.startedAtMs,
+        measurementsAsc: bwCtx.measurementsAsc,
+        profileBwGrams: bwCtx.profileBwGrams,
+      );
 
       for (final pair in matchingWe) {
         final we = pair.we;
@@ -311,7 +322,6 @@ class AnalyticsService {
                 reps: s.reps,
                 durationSeconds: s.durationSeconds,
                 distanceMm: s.distanceMm,
-                rpeTenths: s.rpeTenths,
                 isCompleted: s.isCompleted,
                 completedAtMs: s.completedAtMs,
                 notes: s.notes,
@@ -324,7 +334,7 @@ class AnalyticsService {
         final exSummary = ExerciseCalculationEngine.calculateWorkoutExercise(
           profile: prof,
           sets: setEntities,
-          bodyweightGrams: w.bodyweightGramsSnapshot,
+          bodyweightGrams: effectiveBw,
           loadInputMode: LoadInputMode.fromDb(we.loadInputMode),
           excludeWarmupsFromWorking: true,
         );
@@ -341,6 +351,10 @@ class AnalyticsService {
         wBwVol += exSummary.bodyweightVolumeGramReps;
         wIsoDuration += exSummary.isometricDurationSeconds;
         wIsoSets += exSummary.isometricSetCount;
+        if (prof.isDurationBased) {
+          wDurVolSec += exSummary.totalDurationSeconds;
+          wDurExSets += exSummary.completedSetCount;
+        }
 
         if (inSelected && exSummary.hasUnresolvedBodyweight) {
           hasUnresolvedBodyweight = true;
@@ -400,6 +414,14 @@ class AnalyticsService {
           exBucket.estEffVol += exSummary.estimatedEffectiveVolumeGramReps;
           exBucket.bwVol += exSummary.bodyweightVolumeGramReps;
           exBucket.isoDuration += exSummary.isometricDurationSeconds;
+          if (prof.isDurationBased) {
+            exBucket.totalDurationSec += exSummary.totalDurationSeconds;
+            if (exSummary.bestDurationSeconds >
+                (exBucket.bestDurationSec ?? 0)) {
+              exBucket.bestDurationSec = exSummary.bestDurationSeconds;
+            }
+          }
+          exBucket.totalReps += exSummary.totalReps;
           if (exSummary.peakExternalLoadGrams > exBucket.bestExternalLoad) {
             exBucket.bestExternalLoad = exSummary.peakExternalLoadGrams;
           }
@@ -417,7 +439,9 @@ class AnalyticsService {
                 peakWeightGrams: exSummary.peakExternalLoadGrams,
                 peakEffGrams: exSummary.peakEstimatedEffectiveLoadGrams ?? 0,
                 totalReps: exSummary.totalReps,
-                totalDurationSec: exSummary.isometricDurationSeconds,
+                totalDurationSec: exSummary.totalDurationSeconds > 0
+                    ? exSummary.totalDurationSeconds
+                    : exSummary.isometricDurationSeconds,
                 minAssistanceGrams: setEntities
                     .where((s) => s.isCompleted && s.setType.isWorkingSet)
                     .map((s) => s.assistanceGrams ?? s.weightGrams ?? 0)
@@ -537,6 +561,8 @@ class AnalyticsService {
         totalBodyweightVolume += wBwVol;
         totalIsometricDurationSec += wIsoDuration;
         totalIsometricSetCount += wIsoSets;
+        totalDurationVolumeSec += wDurVolSec;
+        totalDurationExSetCount += wDurExSets;
 
         volumeSeries.add(
           AnalyticsTimePoint(
@@ -555,7 +581,7 @@ class AnalyticsService {
         isometricDurationSeries.add(
           AnalyticsTimePoint(
             timestampMs: w.startedAtMs,
-            value: wIsoDuration,
+            value: wDurVolSec > wIsoDuration ? wDurVolSec : wIsoDuration,
             label: w.name,
           ),
         );
@@ -699,6 +725,10 @@ class AnalyticsService {
             a.estimatedEffectiveVolumeGramReps,
           );
           if (cmpVol != 0) return cmpVol;
+          final cmpDur = b.totalDurationSeconds.compareTo(
+            a.totalDurationSeconds,
+          );
+          if (cmpDur != 0) return cmpDur;
           return b.isometricDurationSeconds.compareTo(a.isometricDurationSeconds);
         });
 
@@ -808,6 +838,8 @@ class AnalyticsService {
       weeklyWorkingSetCount: weekWorkingSets,
       isometricDurationSeconds: totalIsometricDurationSec,
       isometricSetCount: totalIsometricSetCount,
+      totalDurationVolumeSeconds: totalDurationVolumeSec,
+      durationExerciseSetCount: totalDurationExSetCount,
       estimatedEffectiveVolumeSeries: estEffVolumeSeries,
       isometricDurationSeries: isometricDurationSeries,
       hasUnresolvedBodyweightWorkouts: hasUnresolvedBodyweight,
@@ -1130,6 +1162,9 @@ class _ExerciseAccumBucket {
   int estEffVol = 0;
   int bwVol = 0;
   int isoDuration = 0;
+  int totalDurationSec = 0;
+  int? bestDurationSec;
+  int totalReps = 0;
   int bestExternalLoad = 0;
   int? bestEffectiveLoad;
 
@@ -1149,7 +1184,8 @@ class _ExerciseAccumBucket {
               ? '-$diffKg kg assistance'
               : '+$diffKg kg assistance';
         }
-      } else if (resistanceMode == ResistanceCalculationMode.isometricDuration) {
+      } else if (resistanceMode == ResistanceCalculationMode.isometricDuration ||
+          exerciseType == ExerciseType.duration) {
         final dDelta = latest.totalDurationSec - prev.totalDurationSec;
         if (dDelta != 0) {
           progPositive = dDelta > 0;
@@ -1194,6 +1230,9 @@ class _ExerciseAccumBucket {
       estimatedEffectiveVolumeGramReps: estEffVol,
       bodyweightVolumeGramReps: bwVol,
       isometricDurationSeconds: isoDuration,
+      totalDurationSeconds: totalDurationSec,
+      bestDurationSeconds: bestDurationSec,
+      totalReps: totalReps,
       bestExternalLoadGrams: bestExternalLoad,
       bestEffectiveLoadGrams: bestEffectiveLoad,
       progressionNote: progNote,

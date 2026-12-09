@@ -13,6 +13,7 @@ import 'package:ironlog/features/history/workout_detail_screen.dart';
 import 'package:ironlog/features/home/home_screen.dart';
 import 'package:ironlog/features/measurements/measurements_screen.dart';
 import 'package:ironlog/features/measurements/progress_photos_screen.dart';
+import 'package:ironlog/features/nutrition/enter_food_screen.dart';
 import 'package:ironlog/features/nutrition/food_photo_analysis_screen.dart';
 import 'package:ironlog/features/nutrition/nutrition_dashboard_screen.dart';
 import 'package:ironlog/features/onboarding/main_shell_screen.dart';
@@ -181,6 +182,28 @@ GoRouter createIronLogRouter({String initialLocation = '/splash'}) {
         path: '/nutrition',
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, _) => const NutritionDashboardScreen(),
+      ),
+      GoRoute(
+        path: '/nutrition/enter',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) {
+          final extra = state.extra is Map ? state.extra as Map : const {};
+          final dateKey =
+              extra['dateKey'] as String? ?? nutritionDateKey(DateTime.now());
+          final meal = extra['meal'] is MealCategory
+              ? extra['meal'] as MealCategory
+              : MealCategory.lunch;
+          final existingEntry = extra['existingEntry'] is FoodEntryEntity
+              ? extra['existingEntry'] as FoodEntryEntity
+              : null;
+          final initialAiMode = extra['initialAiMode'] == true;
+          return EnterFoodScreen(
+            dateKey: dateKey,
+            initialMeal: meal,
+            existingEntry: existingEntry,
+            initialAiMode: initialAiMode,
+          );
+        },
       ),
       GoRoute(
         path: '/nutrition/scan',

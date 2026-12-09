@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:ironlog/domain/entities/sync_models.dart';
+import 'package:ironlog/features/nutrition/nutrition_sheets.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -112,12 +115,115 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
+  Future<void> _handleGoogleAuthTap(
+    BuildContext context, {
+    required AuthSessionEntity? authSession,
+  }) async {
+    final syncService = ref.read(cloudAuthSyncServiceProvider);
+    if (authSession != null) {
+      final confirm = await AppDialog.confirm(
+        context: context,
+        title: 'Sign Out of Google?',
+        message:
+            'Your local workouts, food logs, and settings stay safely stored offline on this device.',
+        confirmLabel: 'Sign Out',
+      );
+      if (!confirm) return;
+      await syncService.signOut();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Signed out. Local offline tracking continues.'),
+        ),
+      );
+      return;
+    }
+
+    try {
+      final flow = await syncService.beginGoogleSignIn();
+      if (!context.mounted) return;
+      final codeCtrl = TextEditingController();
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Connect Google Account'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                flow.launchedExternalBrowser
+                    ? 'Complete Google Sign-In in your browser. If your device does not automatically return to IRONLOG, paste the authorization code below:'
+                    : 'Open this Google authorization link in a browser and paste the authorization code below:',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              SelectableText(
+                flow.authUrl,
+                maxLines: 2,
+                style: Theme.of(ctx).textTheme.labelSmall,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              AppTextField(
+                controller: codeCtrl,
+                label: 'Authorization Code (if manual)',
+                hint: 'Paste code here...',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Close'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final rawCode = codeCtrl.text.trim();
+                if (rawCode.isEmpty) return;
+                try {
+                  final session = await syncService.completeGoogleSignInWithCode(
+                    code: rawCode,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Signed in as ${session.email}'),
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('$e')),
+                    );
+                  }
+                }
+              },
+              child: const Text('Verify Code'),
+            ),
+          ],
+        ),
+      );
+      codeCtrl.dispose();
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final settingsAsync = ref.watch(userSettingsProvider);
     final profile = ref.watch(userProfileProvider).asData?.value;
+    final authSession = ref.watch(authSessionProvider).asData?.value;
+    final syncStatus =
+        ref.watch(syncStatusProvider).asData?.value ?? const SyncStatusSnapshot();
     final theme = Theme.of(context);
     final feedback = ref.read(feedbackServiceProvider);
+    final syncService = ref.read(cloudAuthSyncServiceProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
@@ -126,6 +232,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           loading: () => const AppLoadingIndicator(),
           error: (e, _) => AppErrorView(message: e.toString()),
           data: (s) {
+            final targets =
+                ref.watch(nutritionTargetsProvider).asData?.value;
             final details = <String>[
               profile?.gender.label ?? s.bodyModel.label,
               if (profile?.dobMs != null) ...[
@@ -157,34 +265,126 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             return ListView(
               padding: const EdgeInsets.all(AppSpacing.md),
               children: [
-                const AppSectionHeader(title: 'General'),
+                const AppSectionHeader(title: 'Account'),
                 const SizedBox(height: AppSpacing.xs),
                 AppCard(
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: theme.colorScheme.primaryContainer,
-                      child: Icon(
-                        Icons.person_outline,
-                        color: theme.colorScheme.primary,
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: theme.colorScheme.primaryContainer,
+                          child: Icon(
+                            Icons.person_outline,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                        title: Text(
+                          authSession?.displayName ??
+                              profile?.displayName ??
+                              'Athlete',
+                        ),
+                        subtitle: Text(
+                          authSession != null
+                              ? '${authSession.email}\n${details.isEmpty ? 'Tap to edit profile' : details.join(' · ')}'
+                              : details.isEmpty
+                              ? 'Local athlete profile · Tap to edit'
+                              : '${details.join(' · ')}\nTap to edit name, gender & body profile',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => context.push('/profile-setup'),
                       ),
-                    ),
-                    title: Text(profile?.displayName ?? 'Athlete'),
-                    subtitle: Text(
-                      details.isEmpty
-                          ? 'Name, gender, date of birth, height & weight'
-                          : '${details.join(' · ')}\nTap to edit name, gender, DOB, height & weight',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/profile-setup'),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: Icon(
+                          authSession != null
+                              ? Icons.verified_user_outlined
+                              : Icons.account_circle_outlined,
+                          color: authSession != null
+                              ? AppColors.success
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                        title: Text(
+                          authSession != null
+                              ? 'Google Connected'
+                              : 'Sign in with Google',
+                        ),
+                        subtitle: Text(
+                          authSession != null
+                              ? '${authSession.email} · Tap to sign out'
+                              : 'Optional cloud backup & multi-device sync · App works offline',
+                        ),
+                        trailing: Icon(
+                          authSession != null
+                              ? Icons.logout_rounded
+                              : Icons.login_rounded,
+                          size: 20,
+                        ),
+                        onTap: () => _handleGoogleAuthTap(
+                          context,
+                          authSession: authSession,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+
                 const SizedBox(height: AppSpacing.lg),
-                const AppSectionHeader(title: 'Workout Preferences'),
+                const AppSectionHeader(title: 'Fitness Preferences'),
                 const SizedBox(height: AppSpacing.xs),
                 AppCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      ListTile(
+                        leading: const Icon(Icons.monitor_weight_outlined),
+                        title: const Text('Weight, Height & Weekly Goal'),
+                        subtitle: Text(
+                          '${profile?.currentWeightGrams != null ? UnitConverter.formatWeight(profile!.currentWeightGrams!, s.weightUnit) : 'Weight not set'}'
+                          ' · ${profile?.heightMm != null ? UnitConverter.formatBodyLength(profile!.heightMm!, s.measurementUnit) : 'Height not set'}'
+                          ' · Goal ${profile?.weeklyWorkoutGoal ?? 4}/wk',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => context.push('/profile-setup'),
+                      ),
+                      const Divider(),
+                      ListTile(
+                        title: const Text('Weight Unit'),
+                        trailing: SegmentedButton<WeightUnit>(
+                          segments: WeightUnit.values
+                              .map(
+                                (u) => ButtonSegment(
+                                  value: u,
+                                  label: Text(u.label.toUpperCase()),
+                                ),
+                              )
+                              .toList(),
+                          selected: {s.weightUnit},
+                          onSelectionChanged: (sel) => _update(
+                            s,
+                            (x) => x.copyWith(weightUnit: sel.first),
+                          ),
+                        ),
+                      ),
+                      const Divider(),
+                      ListTile(
+                        title: const Text('Measurements Unit'),
+                        trailing: SegmentedButton<BodyMeasurementUnit>(
+                          segments: BodyMeasurementUnit.values
+                              .map(
+                                (u) => ButtonSegment(
+                                  value: u,
+                                  label: Text(u.label.toUpperCase()),
+                                ),
+                              )
+                              .toList(),
+                          selected: {s.measurementUnit},
+                          onSelectionChanged: (sel) => _update(
+                            s,
+                            (x) => x.copyWith(measurementUnit: sel.first),
+                          ),
+                        ),
+                      ),
+                      const Divider(),
                       SwitchListTile(
                         title: const Text('Rest Timer'),
                         subtitle: const Text(
@@ -212,7 +412,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                             const SizedBox(height: 4),
                             Text(
                               s.restTimerMode == RestTimerMode.auto
-                                  ? 'Auto (Recommended): assigns 45s-5m recovery based on compound load, intensity, and muscle recovery science.'
+                                  ? 'Auto (Recommended): assigns adaptive recovery from load and exercise demand.'
                                   : 'Manual: uses your custom set and transition durations below.',
                               style: theme.textTheme.bodySmall,
                             ),
@@ -277,7 +477,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${s.betweenExercisesRestSeconds}s when transitioning to the next exercise',
+                                '${s.betweenExercisesRestSeconds}s between exercises',
                                 style: theme.textTheme.bodySmall,
                               ),
                               Slider(
@@ -299,44 +499,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           ),
                         ),
                       ],
-                      const Divider(),
-                      ListTile(
-                        title: const Text('Weight Unit'),
-                        trailing: SegmentedButton<WeightUnit>(
-                          segments: WeightUnit.values
-                              .map(
-                                (u) => ButtonSegment(
-                                  value: u,
-                                  label: Text(u.label.toUpperCase()),
-                                ),
-                              )
-                              .toList(),
-                          selected: {s.weightUnit},
-                          onSelectionChanged: (sel) => _update(
-                            s,
-                            (x) => x.copyWith(weightUnit: sel.first),
-                          ),
-                        ),
-                      ),
-                      const Divider(),
-                      ListTile(
-                        title: const Text('Measurements Unit'),
-                        trailing: SegmentedButton<BodyMeasurementUnit>(
-                          segments: BodyMeasurementUnit.values
-                              .map(
-                                (u) => ButtonSegment(
-                                  value: u,
-                                  label: Text(u.label.toUpperCase()),
-                                ),
-                              )
-                              .toList(),
-                          selected: {s.measurementUnit},
-                          onSelectionChanged: (sel) => _update(
-                            s,
-                            (x) => x.copyWith(measurementUnit: sel.first),
-                          ),
-                        ),
-                      ),
                       const Divider(),
                       ListTile(
                         title: const Text('Previous Values Mode'),
@@ -384,238 +546,119 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 ),
 
                 const SizedBox(height: AppSpacing.lg),
-                const AppSectionHeader(title: 'Rest Timer Alerts'),
+                const AppSectionHeader(title: 'Nutrition'),
                 const SizedBox(height: AppSpacing.xs),
                 AppCard(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (_exactAlarmsAllowed == false ||
-                          _notificationsAllowed == false) ...[
-                        Container(
-                          margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-                          padding: const EdgeInsets.all(AppSpacing.sm),
-                          decoration: BoxDecoration(
-                            color: AppColors.warningSoft,
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                            border: Border.all(color: AppColors.warning),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Background & Lock-Screen Alert Setup',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Grant exact alarms and notifications so IRONLOG plays your rest cling and alert even when the phone is locked.',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: [
-                                  if (_exactAlarmsAllowed == false)
-                                    FilledButton.tonalIcon(
-                                      onPressed: () => feedback
-                                          .requestExactAlarmPermission(),
-                                      icon: const Icon(
-                                        Icons.alarm_on_rounded,
-                                        size: 16,
-                                      ),
-                                      label: const Text('Grant Exact Alarms'),
-                                    ),
-                                  if (_notificationsAllowed == false)
-                                    FilledButton.tonalIcon(
-                                      onPressed: () async {
-                                        await feedback
-                                            .requestNotificationPermission();
-                                        await _refreshPermissions();
-                                      },
-                                      icon: const Icon(
-                                        Icons.notifications_active_outlined,
-                                        size: 16,
-                                      ),
-                                      label: const Text('Enable Notifications'),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      SwitchListTile(
-                        title: const Text('Rest Completion Sound'),
-                        subtitle: const Text(
-                          'Plays crisp alert audio even when locked or backgrounded',
-                        ),
-                        value: s.timerSoundEnabled,
-                        onChanged: (v) => _update(
-                          s,
-                          (x) => x.copyWith(timerSoundEnabled: v),
-                        ),
-                      ),
                       ListTile(
-                        title: const Text('Alert Sound Effect'),
-                        trailing: DropdownButton<String>(
-                          value: const ['cling', 'bell', 'chime']
-                                  .contains(s.timerSoundKey)
-                              ? s.timerSoundKey
-                              : 'cling',
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'cling',
-                              child: Text('Metallic Cling'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'bell',
-                              child: Text('Gym Bell'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'chime',
-                              child: Text('Soft Chime'),
-                            ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) {
-                              _update(s, (x) => x.copyWith(timerSoundKey: v));
-                            }
-                          },
+                        leading: const Icon(Icons.local_fire_department_outlined),
+                        title: const Text('Daily Calorie & Macro Targets'),
+                        subtitle: Text(
+                          targets == null
+                              ? 'Loading targets...'
+                              : '${targets.caloriesKcal} kcal · P ${targets.proteinGrams.round()}g · C ${targets.carbsGrams.round()}g · F ${targets.fatGrams.round()}g',
                         ),
-                      ),
-                      ListTile(
-                        title: Text('Alert Volume (${s.timerVolume}%)'),
-                        subtitle: Slider(
-                          value: s.timerVolume.toDouble(),
-                          min: 0,
-                          max: 100,
-                          divisions: 10,
-                          label: '${s.timerVolume}%',
-                          onChanged: s.timerSoundEnabled
-                              ? (v) => _update(
-                                  s,
-                                  (x) => x.copyWith(timerVolume: v.round()),
-                                )
-                              : null,
-                        ),
-                      ),
-                      const Divider(),
-                      SwitchListTile(
-                        title: const Text('Rest Completion Vibration'),
-                        subtitle: const Text(
-                          'Fires hardware vibration when rest ends',
-                        ),
-                        value: s.hapticFeedback,
-                        onChanged: (v) =>
-                            _update(s, (x) => x.copyWith(hapticFeedback: v)),
-                      ),
-                      ListTile(
-                        title: const Text('Vibration Pattern'),
-                        trailing: DropdownButton<RestVibrationPattern>(
-                          value: s.vibrationPattern,
-                          items: RestVibrationPattern.values
-                              .map(
-                                (vp) => DropdownMenuItem(
-                                  value: vp,
-                                  child: Text(vp.label),
+                        trailing: const Icon(Icons.tune_rounded),
+                        onTap: targets == null
+                            ? null
+                            : () => showNutritionTargetsSheet(
+                                  context,
+                                  currentTargets: targets,
                                 ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              _update(
-                                s,
-                                (x) => x.copyWith(vibrationPattern: v),
-                              );
-                            }
-                          },
-                        ),
-                      ),
-                      const Divider(),
-                      SwitchListTile(
-                        title: const Text('Lock-Screen Notification'),
-                        subtitle: const Text(
-                          'Show "Rest Complete!" banner with Open / Dismiss actions',
-                        ),
-                        value: s.restCompletionNotification,
-                        onChanged: (v) => _update(
-                          s,
-                          (x) => x.copyWith(restCompletionNotification: v),
-                        ),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Personal Record Notifications'),
-                        value: s.prNotifications,
-                        onChanged: (v) =>
-                            _update(s, (x) => x.copyWith(prNotifications: v)),
-                      ),
-                      const Divider(),
-                      Padding(
-                        padding: const EdgeInsets.all(AppSpacing.sm),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Test Completion Alerts',
-                              style: theme.textTheme.labelLarge,
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                OutlinedButton.icon(
-                                  onPressed: () => feedback.testRestSound(
-                                    soundKey: s.timerSoundKey,
-                                    volumePercent: s.timerVolume,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.volume_up_rounded,
-                                    size: 16,
-                                  ),
-                                  label: const Text('Test Sound'),
-                                ),
-                                OutlinedButton.icon(
-                                  onPressed: () => feedback.testRestVibration(
-                                    pattern: s.vibrationPattern.dbValue,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.vibration_rounded,
-                                    size: 16,
-                                  ),
-                                  label: const Text('Test Vibration'),
-                                ),
-                                OutlinedButton.icon(
-                                  onPressed: () =>
-                                      feedback.testRestNotification(
-                                        soundEnabled: s.timerSoundEnabled,
-                                        vibrateEnabled: s.hapticFeedback,
-                                        soundKey: s.timerSoundKey,
-                                        vibratePattern:
-                                            s.vibrationPattern.dbValue,
-                                        volumePercent: s.timerVolume,
-                                      ),
-                                  icon: const Icon(
-                                    Icons.notifications_active_rounded,
-                                    size: 16,
-                                  ),
-                                  label: const Text('Test Notification'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
                       ),
                     ],
                   ),
                 ),
 
                 const SizedBox(height: AppSpacing.lg),
-                const AppSectionHeader(title: 'Workout Experience'),
+                const AppSectionHeader(title: 'Data & Synchronization'),
+                const SizedBox(height: AppSpacing.xs),
+                AppCard(
+                  child: Column(
+                    children: [
+                      const ListTile(
+                        leading: Icon(Icons.storage_rounded),
+                        title: Text('Offline Storage'),
+                        subtitle: Text('Active · Local SQLite database'),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.history_rounded),
+                        title: const Text('Last Successful Sync'),
+                        subtitle: Text(
+                          syncStatus.lastSuccessfulSyncMs == null
+                              ? 'Never synced to cloud'
+                              : DateFormat.yMMMd().add_jm().format(
+                                  DateTime.fromMillisecondsSinceEpoch(
+                                    syncStatus.lastSuccessfulSyncMs!,
+                                    isUtc: true,
+                                  ).toLocal(),
+                                ),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.sync_problem_outlined),
+                        title: const Text('Pending Synchronization'),
+                        subtitle: Text(
+                          '${syncStatus.totalPendingOrFailed} pending record(s)'
+                          '${syncStatus.lastSyncError != null ? ' · ${syncStatus.lastSyncError}' : ''}',
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        title: const Text('Automatic Daily Sync (12:00 PM)'),
+                        subtitle: const Text(
+                          'Syncs queued records daily at noon local time when online',
+                        ),
+                        value: syncStatus.autoSyncNoonEnabled,
+                        onChanged: (v) => syncService.setAutoNoonSyncEnabled(v),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: syncStatus.isSyncing
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.cloud_upload_outlined),
+                        title: Text(
+                          syncStatus.isSyncing ? 'Syncing...' : 'Sync Now',
+                        ),
+                        subtitle: const Text(
+                          'Push pending workouts, nutrition & measurements',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: syncStatus.isSyncing
+                            ? null
+                            : () async {
+                                final res = await syncService.syncNow();
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(res.message)),
+                                );
+                              },
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.backup_outlined),
+                        title: const Text('Backup & CSV Export'),
+                        subtitle: const Text(
+                          'JSON snapshots & spreadsheet CSV exports',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => context.push('/settings/backup'),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: AppSpacing.lg),
+                const AppSectionHeader(title: 'Application'),
                 const SizedBox(height: AppSpacing.xs),
                 AppCard(
                   child: Column(
@@ -741,6 +784,173 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         ),
                       ),
                       const Divider(),
+                      if (_exactAlarmsAllowed == false ||
+                          _notificationsAllowed == false) ...[
+                        Container(
+                          margin: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: AppSpacing.xs,
+                          ),
+                          padding: const EdgeInsets.all(AppSpacing.sm),
+                          decoration: BoxDecoration(
+                            color: AppColors.warningSoft,
+                            borderRadius: BorderRadius.circular(AppRadius.md),
+                            border: Border.all(color: AppColors.warning),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Background & Lock-Screen Alert Setup',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Grant exact alarms and notifications so IRONLOG alerts work reliably even when locked.',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  if (_exactAlarmsAllowed == false)
+                                    FilledButton.tonalIcon(
+                                      onPressed: () => feedback
+                                          .requestExactAlarmPermission(),
+                                      icon: const Icon(
+                                        Icons.alarm_on_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Grant Exact Alarms'),
+                                    ),
+                                  if (_notificationsAllowed == false)
+                                    FilledButton.tonalIcon(
+                                      onPressed: () async {
+                                        await feedback
+                                            .requestNotificationPermission();
+                                        await _refreshPermissions();
+                                      },
+                                      icon: const Icon(
+                                        Icons.notifications_active_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Enable Notifications'),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Divider(),
+                      ],
+                      SwitchListTile(
+                        title: const Text('Rest Completion Sound'),
+                        value: s.timerSoundEnabled,
+                        onChanged: (v) => _update(
+                          s,
+                          (x) => x.copyWith(timerSoundEnabled: v),
+                        ),
+                      ),
+                      if (s.timerSoundEnabled) ...[
+                        ListTile(
+                          title: const Text('Alert Sound Effect'),
+                          trailing: DropdownButton<String>(
+                            value: const ['cling', 'bell', 'chime']
+                                    .contains(s.timerSoundKey)
+                                ? s.timerSoundKey
+                                : 'cling',
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'cling',
+                                child: Text('Metallic Cling'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'bell',
+                                child: Text('Gym Bell'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'chime',
+                                child: Text('Soft Chime'),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) {
+                                _update(s, (x) => x.copyWith(timerSoundKey: v));
+                              }
+                            },
+                          ),
+                        ),
+                        ListTile(
+                          title: Text('Alert Volume (${s.timerVolume}%)'),
+                          subtitle: Slider(
+                            value: s.timerVolume.toDouble(),
+                            min: 0,
+                            max: 100,
+                            divisions: 10,
+                            label: '${s.timerVolume}%',
+                            onChanged: (v) => _update(
+                              s,
+                              (x) => x.copyWith(timerVolume: v.round()),
+                            ),
+                          ),
+                        ),
+                      ],
+                      SwitchListTile(
+                        title: const Text('Rest Completion Vibration'),
+                        value: s.hapticFeedback,
+                        onChanged: (v) =>
+                            _update(s, (x) => x.copyWith(hapticFeedback: v)),
+                      ),
+                      if (s.hapticFeedback)
+                        ListTile(
+                          title: const Text('Vibration Pattern'),
+                          trailing: DropdownButton<RestVibrationPattern>(
+                            value: s.vibrationPattern,
+                            items: RestVibrationPattern.values
+                                .map(
+                                  (vp) => DropdownMenuItem(
+                                    value: vp,
+                                    child: Text(vp.label),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                _update(
+                                  s,
+                                  (x) => x.copyWith(vibrationPattern: v),
+                                );
+                              }
+                            },
+                          ),
+                        ),
+                      SwitchListTile(
+                        title: const Text('Lock-Screen Notification'),
+                        value: s.restCompletionNotification,
+                        onChanged: (v) => _update(
+                          s,
+                          (x) => x.copyWith(restCompletionNotification: v),
+                        ),
+                      ),
+                      SwitchListTile(
+                        title: const Text('Personal Record Notifications'),
+                        value: s.prNotifications,
+                        onChanged: (v) =>
+                            _update(s, (x) => x.copyWith(prNotifications: v)),
+                      ),
+                      SwitchListTile(
+                        title: const Text('Keep Screen Awake'),
+                        subtitle: const Text(
+                          'Prevents lock screen during active workout',
+                        ),
+                        value: s.keepScreenAwake,
+                        onChanged: (v) =>
+                            _update(s, (x) => x.copyWith(keepScreenAwake: v)),
+                      ),
+                      const Divider(),
                       ListTile(
                         title: const Text('Week Starts On'),
                         trailing: SegmentedButton<int>(
@@ -756,30 +966,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         ),
                       ),
                       const Divider(),
-                      SwitchListTile(
-                        title: const Text('Show RPE Column'),
-                        value: s.showRpe,
-                        onChanged: (v) =>
-                            _update(s, (x) => x.copyWith(showRpe: v)),
+                      const ListTile(
+                        leading: Icon(Icons.info_outline_rounded),
+                        title: Text('App Information'),
+                        subtitle: Text('IRONLOG · Version 1.0.0'),
                       ),
-                      SwitchListTile(
-                        title: const Text('Keep Screen Awake'),
-                        subtitle: const Text(
-                          'Prevents lock screen during active workout',
-                        ),
-                        value: s.keepScreenAwake,
-                        onChanged: (v) =>
-                            _update(s, (x) => x.copyWith(keepScreenAwake: v)),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Smart Superset Scrolling'),
-                        value: s.smartSupersetScrolling,
-                        onChanged: (v) => _update(
-                          s,
-                          (x) => x.copyWith(smartSupersetScrolling: v),
-                        ),
-                      ),
-                      const Divider(),
                       ListTile(
                         leading: const Icon(Icons.attribution_outlined),
                         title: const Text('3D Anatomy Assets Attribution'),
@@ -794,13 +985,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 ),
 
                 const SizedBox(height: AppSpacing.lg),
-                AppButton(
-                  label: 'Backup & Data Portability',
-                  icon: Icons.backup_outlined,
-                  variant: AppButtonVariant.secondary,
-                  onPressed: () => context.push('/settings/backup'),
-                ),
-                const SizedBox(height: AppSpacing.sm),
                 AppButton(
                   label: 'Clear All Data',
                   icon: Icons.delete_forever_outlined,

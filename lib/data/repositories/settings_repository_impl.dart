@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
@@ -101,7 +102,26 @@ class SettingsRepositoryImpl implements SettingsRepository {
                 ),
               );
         }
+
+        // Attach bodyweight snapshot to any active in-progress workout that started without one,
+        // while keeping completed historical snapshots untouched.
+        await (_db.update(_db.workouts)..where(
+              (t) =>
+                  t.status.equals(WorkoutStatus.inProgress.dbValue) &
+                  t.bodyweightGramsSnapshot.isNull(),
+            ))
+            .write(
+              WorkoutsCompanion(
+                bodyweightGramsSnapshot: Value(profile.currentWeightGrams),
+              ),
+            );
       }
+      await SyncOutboxWriter(_db).enqueueUpsert(
+        entityType: 'profile',
+        entityId: profile.id,
+        payload: SyncOutboxWriter.serializeProfile(profile),
+        recordUpdatedAtMs: now,
+      );
     });
   }
 
@@ -164,7 +184,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
               timerSoundEnabled: Value(settings.timerSoundEnabled),
               timerSoundKey: Value(settings.timerSoundKey),
               timerVolume: Value(settings.timerVolume.clamp(0, 100)),
-              showRpe: Value(settings.showRpe),
+              showRpe: const Value(false),
               previousValueMode: Value(settings.previousValueMode.dbValue),
               keepScreenAwake: Value(settings.keepScreenAwake),
               smartSupersetScrolling: Value(settings.smartSupersetScrolling),
@@ -223,7 +243,6 @@ class SettingsRepositoryImpl implements SettingsRepository {
       timerSoundEnabled: row.timerSoundEnabled,
       timerSoundKey: row.timerSoundKey,
       timerVolume: row.timerVolume,
-      showRpe: row.showRpe,
       previousValueMode: PreviousValueMode.fromDb(row.previousValueMode),
       keepScreenAwake: row.keepScreenAwake,
       smartSupersetScrolling: row.smartSupersetScrolling,

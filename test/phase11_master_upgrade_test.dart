@@ -335,7 +335,6 @@ void main() {
         exerciseType: ExerciseType.weightedReps,
         primaryMuscleSlug: 'back',
         reps: 5,
-        rpeTenths: 90,
       );
       expect(deadliftHeavyRest, inInclusiveRange(180, 300));
 
@@ -843,18 +842,18 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
-        expect(find.text('General'), findsOneWidget);
+        expect(find.text('Account'), findsOneWidget);
         expect(find.text('Athlete'), findsOneWidget);
         expect(find.textContaining('Female'), findsOneWidget);
         expect(find.text('Body Model'), findsNothing);
         expect(find.text('3D Anatomical Body Type'), findsNothing);
-        expect(find.text('Workout Preferences'), findsOneWidget);
+        expect(find.text('Fitness Preferences'), findsOneWidget);
         await tester.scrollUntilVisible(
-          find.text('Rest Timer Alerts'),
+          find.text('Nutrition'),
           250,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.text('Rest Timer Alerts'), findsOneWidget);
+        expect(find.text('Nutrition'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Rest Timer Mode'),
           -200,

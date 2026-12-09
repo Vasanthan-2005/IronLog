@@ -34,6 +34,7 @@ class WorkoutDetailScreen extends ConsumerWidget {
     final detailAsync = ref.watch(workoutDetailProvider(workoutId));
     final summaryAsync = ref.watch(workoutDetailSummaryProvider(workoutId));
     final settings = ref.watch(userSettingsProvider).asData?.value;
+    final profile = ref.watch(userProfileProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
     final distanceUnit = settings?.distanceUnit ?? DistanceUnit.km;
     final bodyModel = settings?.bodyModel.dbValue ?? 'male';
@@ -59,16 +60,23 @@ class WorkoutDetailScreen extends ConsumerWidget {
           isUtc: true,
         ).toLocal();
 
-        final calcSummary = detail.calculateSummary();
+        final calcSummary = detail.calculateSummary(
+          overrideBodyweightGrams: profile?.currentWeightGrams,
+        );
+        final volGramReps = detail.effectiveTotalVolumeGramReps(
+          overrideBodyweightGrams: profile?.currentWeightGrams,
+        );
         final vol = UnitConverter.gramsToWeight(
-          detail.totalVolumeGramReps,
+          volGramReps,
           weightUnit,
         ).round();
         final estEffVol = UnitConverter.gramsToWeight(
           calcSummary.estimatedEffectiveVolumeGramReps,
           weightUnit,
         ).round();
-        final isoSeconds = calcSummary.isometricDurationSeconds;
+        final isoSeconds = calcSummary.totalDurationVolumeSeconds > 0
+            ? calcSummary.totalDurationVolumeSeconds
+            : calcSummary.isometricDurationSeconds;
         final totalReps = summary?.totalReps ??
             detail.exercises.fold<int>(
               0,
@@ -486,7 +494,7 @@ class WorkoutDetailScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.md),
                   _HistoricalRoutineComparisonCard(
                     currentDurationSec: w.durationSeconds,
-                    currentVolumeGramReps: detail.totalVolumeGramReps,
+                    currentVolumeGramReps: volGramReps,
                     currentSets: detail.completedSetCount,
                     previous: routineComp,
                     weightUnit: weightUnit,
@@ -570,13 +578,23 @@ class WorkoutDetailScreen extends ConsumerWidget {
                   final exCompletedSets = ex.sets
                       .where((s) => s.isCompleted)
                       .toList();
-                  final exVolGramReps = ex.exerciseType ==
-                          ExerciseType.weightedReps
+                  final exCalc = calcSummary.exerciseSummaries[ex.id];
+                  final isDurationEx = ex.calculationProfile.isDurationBased;
+                  final exVolGramReps = isDurationEx
+                      ? 0
+                      : (exCalc?.combinedDisplayVolumeGramReps ??
+                            summaryLine?.totalVolumeGramReps ??
+                            0);
+                  final exTotalDurSec = isDurationEx
                       ? exCompletedSets.fold<int>(
                           0,
-                          (sum, s) =>
-                              sum + ((s.weightGrams ?? 0) * (s.reps ?? 0)),
+                          (sum, s) => sum + (s.durationSeconds ?? 0),
                         )
+                      : 0;
+                  final exBestDurSec = isDurationEx
+                      ? exCompletedSets
+                            .map((s) => s.durationSeconds ?? 0)
+                            .fold<int>(0, (a, b) => a > b ? a : b)
                       : 0;
                   final exTotalReps = exCompletedSets.fold<int>(
                     0,
@@ -589,10 +607,14 @@ class WorkoutDetailScreen extends ConsumerWidget {
 
                   int? bestWeight = summaryLine?.bestWeightGrams;
                   int? bestReps = summaryLine?.bestSetReps;
-                  if (bestWeight == null && exCompletedSets.isNotEmpty) {
+                  if (bestWeight == null &&
+                      !isDurationEx &&
+                      exCompletedSets.isNotEmpty) {
                     for (final s in exCompletedSets) {
                       if ((s.weightGrams ?? 0) > (bestWeight ?? -1)) {
                         bestWeight = s.weightGrams;
+                        bestReps = s.reps;
+                      } else if ((s.reps ?? 0) > (bestReps ?? -1)) {
                         bestReps = s.reps;
                       }
                     }
@@ -698,6 +720,7 @@ class WorkoutDetailScreen extends ConsumerWidget {
                                   currentBestWeightGrams: bestWeight,
                                   currentVolumeGramReps: exVolGramReps,
                                   currentReps: exTotalReps,
+                                  currentDurationSeconds: exTotalDurSec,
                                 ),
                               ),
                             ],
@@ -708,16 +731,58 @@ class WorkoutDetailScreen extends ConsumerWidget {
                             spacing: AppSpacing.sm,
                             runSpacing: 4,
                             children: [
-                              if (exVolGramReps > 0)
+                              if (isDurationEx && exTotalDurSec > 0) ...[
+                                Text(
+                                  'Duration: ${UnitConverter.formatDuration(exTotalDurSec)} (${exTotalDurSec}s)',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontFeatures: AppTypography.tabular,
+                                  ),
+                                ),
+                                if (exBestDurSec > 0)
+                                  Text(
+                                    'Longest Set: ${UnitConverter.formatDuration(exBestDurSec)}',
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      fontFeatures: AppTypography.tabular,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                              ] else if (exVolGramReps > 0) ...[
                                 Text(
                                   'Volume: $exVolDisplay ${weightUnit.label}',
                                   style: theme.textTheme.labelMedium?.copyWith(
                                     fontFeatures: AppTypography.tabular,
                                   ),
                                 ),
-                              if (bestWeight != null && bestWeight > 0)
+                                if (exTotalReps > 0)
+                                  Text(
+                                    '$exTotalReps reps',
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      fontFeatures: AppTypography.tabular,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                              ] else if (exTotalReps > 0)
+                                Text(
+                                  'Total Reps: $exTotalReps',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontFeatures: AppTypography.tabular,
+                                  ),
+                                ),
+                              if (!isDurationEx &&
+                                  bestWeight != null &&
+                                  bestWeight > 0)
                                 Text(
                                   'Best Set: ${UnitConverter.formatWeight(bestWeight, weightUnit)}${bestReps != null ? ' × $bestReps' : ''}',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontFeatures: AppTypography.tabular,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                )
+                              else if (!isDurationEx &&
+                                  bestReps != null &&
+                                  bestReps > 0)
+                                Text(
+                                  'Best Set: $bestReps reps',
                                   style: theme.textTheme.labelMedium?.copyWith(
                                     fontFeatures: AppTypography.tabular,
                                     color: scheme.onSurfaceVariant,
@@ -773,11 +838,6 @@ class WorkoutDetailScreen extends ConsumerWidget {
                                   s.distanceMm!,
                                   distanceUnit,
                                 ),
-                              );
-                            }
-                            if (s.rpeTenths != null) {
-                              parts.add(
-                                'RPE ${(s.rpeTenths! / 10).toStringAsFixed(1)}',
                               );
                             }
                             final badge = s.setType.shortBadge.isNotEmpty

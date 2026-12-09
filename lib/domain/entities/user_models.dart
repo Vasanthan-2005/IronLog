@@ -79,7 +79,6 @@ class UserSettingsEntity {
     this.timerSoundEnabled = true,
     this.timerSoundKey = 'cling',
     this.timerVolume = 85,
-    this.showRpe = true,
     this.previousValueMode = PreviousValueMode.allRoutines,
     this.keepScreenAwake = true,
     this.smartSupersetScrolling = true,
@@ -108,7 +107,6 @@ class UserSettingsEntity {
   final bool timerSoundEnabled;
   final String timerSoundKey;
   final int timerVolume; // 0..100 integer
-  final bool showRpe;
   final PreviousValueMode previousValueMode;
   final bool keepScreenAwake;
   final bool smartSupersetScrolling;
@@ -136,7 +134,6 @@ class UserSettingsEntity {
     bool? timerSoundEnabled,
     String? timerSoundKey,
     int? timerVolume,
-    bool? showRpe,
     PreviousValueMode? previousValueMode,
     bool? keepScreenAwake,
     bool? smartSupersetScrolling,
@@ -166,7 +163,6 @@ class UserSettingsEntity {
       timerSoundEnabled: timerSoundEnabled ?? this.timerSoundEnabled,
       timerSoundKey: timerSoundKey ?? this.timerSoundKey,
       timerVolume: timerVolume ?? this.timerVolume,
-      showRpe: showRpe ?? this.showRpe,
       previousValueMode: previousValueMode ?? this.previousValueMode,
       keepScreenAwake: keepScreenAwake ?? this.keepScreenAwake,
       smartSupersetScrolling:

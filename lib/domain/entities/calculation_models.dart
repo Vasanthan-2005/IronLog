@@ -159,6 +159,11 @@ class ExerciseCalculationProfile {
       (resistanceMode == ResistanceCalculationMode.isometricDuration &&
           bodyweightFactor != null &&
           bodyweightFactor! > 0);
+
+  /// True for isometric holds and pure duration exercises (never forced into kg volume).
+  bool get isDurationBased =>
+      exerciseType == ExerciseType.duration ||
+      resistanceMode == ResistanceCalculationMode.isometricDuration;
 }
 
 @immutable
@@ -197,6 +202,7 @@ class SetCalculationResult {
     required this.estimatedEffectiveVolumeGramReps,
     required this.bodyweightVolumeGramReps,
     required this.isometricDurationSeconds,
+    this.completedDurationSeconds = 0,
     required this.isometricExternalLoadGrams,
     required this.isometricEffectiveLoadGrams,
     required this.isEstimated,
@@ -242,6 +248,9 @@ class SetCalculationResult {
 
   /// Isometric duration tracked separately without converting seconds to reps.
   final int isometricDurationSeconds;
+
+  /// Completed set duration in seconds (populated for all duration-based / cardio sets).
+  final int completedDurationSeconds;
   final int isometricExternalLoadGrams;
   final int? isometricEffectiveLoadGrams;
 
@@ -270,6 +279,9 @@ class ExerciseVolumeSummary {
     required this.bodyweightVolumeGramReps,
     required this.isometricDurationSeconds,
     required this.isometricSetCount,
+    this.totalDurationSeconds = 0,
+    this.rawAllSetsDurationSeconds = 0,
+    this.bestDurationSeconds = 0,
     required this.peakExternalLoadGrams,
     required this.peakEstimatedEffectiveLoadGrams,
     required this.hasUnresolvedBodyweight,
@@ -299,18 +311,29 @@ class ExerciseVolumeSummary {
   final int bodyweightVolumeGramReps;
   final int isometricDurationSeconds;
   final int isometricSetCount;
+
+  /// Completed duration volume in seconds across all duration-based exercises (Plank, Dead Hang, Jump Rope, etc.).
+  final int totalDurationSeconds;
+
+  /// Completed duration across all sets (including warm-ups if logged).
+  final int rawAllSetsDurationSeconds;
+
+  /// Longest single completed set duration in seconds (for PR & summary display).
+  final int bestDurationSeconds;
   final int peakExternalLoadGrams;
   final int? peakEstimatedEffectiveLoadGrams;
   final bool hasUnresolvedBodyweight;
   final bool requiresConfiguration;
   final List<SetCalculationResult> setResults;
 
-  int get combinedDisplayVolumeGramReps => profile.dependsOnBodyweight
-      ? (rawAllSetsEstimatedEffectiveVolumeGramReps >
-                rawAllSetsExternalVolumeGramReps
-            ? rawAllSetsEstimatedEffectiveVolumeGramReps
-            : rawAllSetsExternalVolumeGramReps)
-      : rawAllSetsExternalVolumeGramReps;
+  int get combinedDisplayVolumeGramReps => profile.isDurationBased
+      ? 0
+      : (profile.dependsOnBodyweight
+            ? (rawAllSetsEstimatedEffectiveVolumeGramReps >
+                      rawAllSetsExternalVolumeGramReps
+                  ? rawAllSetsEstimatedEffectiveVolumeGramReps
+                  : rawAllSetsExternalVolumeGramReps)
+            : rawAllSetsExternalVolumeGramReps);
 }
 
 @immutable
@@ -349,6 +372,8 @@ class WorkoutCalculationSummary {
     required this.bodyweightVolumeGramReps,
     required this.isometricDurationSeconds,
     required this.isometricSetCount,
+    this.totalDurationVolumeSeconds = 0,
+    this.durationExerciseSetCount = 0,
     required this.hasUnresolvedBodyweight,
     required this.exercisesWithConfigurationHints,
     required this.exerciseSummaries,
@@ -365,6 +390,12 @@ class WorkoutCalculationSummary {
   final int bodyweightVolumeGramReps;
   final int isometricDurationSeconds;
   final int isometricSetCount;
+
+  /// Total completed set duration across all duration-based exercises in the workout (seconds).
+  final int totalDurationVolumeSeconds;
+
+  /// Total completed sets for duration-based exercises in the workout.
+  final int durationExerciseSetCount;
   final bool hasUnresolvedBodyweight;
   final int exercisesWithConfigurationHints;
   final Map<String, ExerciseVolumeSummary> exerciseSummaries;

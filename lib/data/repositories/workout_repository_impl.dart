@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -255,16 +256,23 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
                 .get();
 
         if (rSets.isEmpty) {
-          await _db
-              .into(_db.workoutSets)
-              .insert(
-                WorkoutSetsCompanion.insert(
-                  id: _uuid.v4(),
-                  workoutExerciseId: weId,
-                  sortOrder: 0,
-                  setType: Value(SetType.normal.dbValue),
-                ),
-              );
+          final defaults = TrainingCalculators.buildDefaultSetSpecs(
+            ExerciseType.fromDb(ex.exerciseType),
+          );
+          for (var j = 0; j < defaults.length; j++) {
+            await _db
+                .into(_db.workoutSets)
+                .insert(
+                  WorkoutSetsCompanion.insert(
+                    id: _uuid.v4(),
+                    workoutExerciseId: weId,
+                    sortOrder: j,
+                    setType: Value(SetType.normal.dbValue),
+                    reps: Value(defaults[j].reps),
+                    durationSeconds: Value(defaults[j].durationSeconds),
+                  ),
+                );
+          }
         } else {
           for (var j = 0; j < rSets.length; j++) {
             final rs = rSets[j];
@@ -511,9 +519,11 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               1;
 
     final weId = _uuid.v4();
-    final setId = _uuid.v4();
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     final calcProfile = _profileFromExerciseRow(ex);
+    final defaultSpecs = TrainingCalculators.buildDefaultSetSpecs(
+      ExerciseType.fromDb(ex.exerciseType),
+    );
 
     await _db.transaction(() async {
       await _db
@@ -546,16 +556,20 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               isUnilateralSnapshot: Value(calcProfile.isUnilateral),
             ),
           );
-      await _db
-          .into(_db.workoutSets)
-          .insert(
-            WorkoutSetsCompanion.insert(
-              id: setId,
-              workoutExerciseId: weId,
-              sortOrder: 0,
-              setType: Value(SetType.normal.dbValue),
-            ),
-          );
+      for (var j = 0; j < defaultSpecs.length; j++) {
+        await _db
+            .into(_db.workoutSets)
+            .insert(
+              WorkoutSetsCompanion.insert(
+                id: _uuid.v4(),
+                workoutExerciseId: weId,
+                sortOrder: j,
+                setType: Value(SetType.normal.dbValue),
+                reps: Value(defaultSpecs[j].reps),
+                durationSeconds: Value(defaultSpecs[j].durationSeconds),
+              ),
+            );
+      }
       await (_db.update(_db.workouts)..where((t) => t.id.equals(workoutId)))
           .write(WorkoutsCompanion(updatedAtMs: Value(now)));
     });
@@ -826,7 +840,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
             reps: Value(src.reps),
             durationSeconds: Value(src.durationSeconds),
             distanceMm: Value(src.distanceMm),
-            rpeTenths: Value(src.rpeTenths),
             isCompleted: const Value(false),
             notes: Value(src.notes),
             assistanceGrams: Value(src.assistanceGrams),
@@ -843,7 +856,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       reps: src.reps,
       durationSeconds: src.durationSeconds,
       distanceMm: src.distanceMm,
-      rpeTenths: src.rpeTenths,
       isCompleted: false,
       notes: src.notes,
       assistanceGrams: src.assistanceGrams,
@@ -931,7 +943,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         reps: Value(set.reps),
         durationSeconds: Value(set.durationSeconds),
         distanceMm: Value(set.distanceMm),
-        rpeTenths: Value(set.rpeTenths),
         isCompleted: Value(set.isCompleted),
         completedAtMs: Value(completedAt),
         notes: Value(set.notes),
@@ -992,8 +1003,10 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         effectiveDuration = elapsedMs <= 0 ? 1 : (elapsedMs ~/ 1000);
       }
 
-      final bwSnapshot =
-          row.bodyweightGramsSnapshot ?? await _resolveCurrentBodyweightGrams();
+      final bwSnapshot = await _db.resolveEffectiveWorkoutBodyweight(
+        snapshotGrams: row.bodyweightGramsSnapshot,
+        startedAtMs: row.startedAtMs,
+      );
 
       await (_db.update(
         _db.workouts,
@@ -1023,6 +1036,12 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       }, now);
 
       final detail = await getWorkoutDetail(workoutId);
+      await SyncOutboxWriter(_db).enqueueUpsert(
+        entityType: 'workout',
+        entityId: workoutId,
+        payload: SyncOutboxWriter.serializeWorkoutDetail(detail),
+        recordUpdatedAtMs: detail.workout.updatedAtMs,
+      );
       return _buildWorkoutSummary(
         detail: detail,
         records: records,
@@ -1265,6 +1284,10 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               exCalc?.estimatedEffectiveVolumeGramReps ?? 0,
           bodyweightVolumeGramReps: exCalc?.bodyweightVolumeGramReps ?? 0,
           isometricDurationSeconds: exCalc?.isometricDurationSeconds ?? 0,
+          totalDurationSeconds: exCalc?.totalDurationSeconds ?? 0,
+          bestDurationSeconds: (exCalc?.bestDurationSeconds ?? 0) > 0
+              ? exCalc!.bestDurationSeconds
+              : null,
           workingSets: exCalc?.workingSetCount ?? 0,
           peakEffectiveLoadGrams: exCalc?.peakEstimatedEffectiveLoadGrams,
           isUnilateral: exCalc?.profile.isUnilateral ?? false,
@@ -1308,6 +1331,8 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       bodyweightVolumeGramReps: calcSummary.bodyweightVolumeGramReps,
       isometricDurationSeconds: calcSummary.isometricDurationSeconds,
       isometricSetCount: calcSummary.isometricSetCount,
+      totalDurationVolumeSeconds: calcSummary.totalDurationVolumeSeconds,
+      durationExerciseSetCount: calcSummary.durationExerciseSetCount,
       hasUnresolvedBodyweight: calcSummary.hasUnresolvedBodyweight,
       exercisesWithConfigurationHints:
           calcSummary.exercisesWithConfigurationHints,
@@ -1576,7 +1601,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
           reps: s.reps,
           durationSeconds: s.durationSeconds,
           distanceMm: s.distanceMm,
-          rpeTenths: s.rpeTenths,
           isCompleted: s.isCompleted,
           completedAtMs: s.completedAtMs,
           notes: s.notes,
@@ -1642,8 +1666,16 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       _db.workoutTagLinks,
     )..where((t) => t.workoutId.equals(workoutId))).get();
 
+    final mappedWorkout = _mapWorkoutRow(row);
+    final resolvedBw = await _db.resolveEffectiveWorkoutBodyweight(
+      snapshotGrams: mappedWorkout.bodyweightGramsSnapshot,
+      startedAtMs: mappedWorkout.startedAtMs,
+    );
+
     return WorkoutDetailEntity(
-      workout: _mapWorkoutRow(row),
+      workout: resolvedBw == mappedWorkout.bodyweightGramsSnapshot
+          ? mappedWorkout
+          : mappedWorkout.copyWith(bodyweightGramsSnapshot: () => resolvedBw),
       exercises: exercises,
       personalRecords: prs,
       tagIds: tagRows.map((t) => t.tagId).toList(),
@@ -1673,8 +1705,13 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         we.exercise_type_snapshot,
         we.primary_muscle_id_snapshot,
         we.resistance_mode_snapshot,
+        we.bodyweight_factor_bps_snapshot,
+        we.resistance_ratio_bps_snapshot,
+        we.machine_base_weight_grams_snapshot,
         we.is_unilateral_snapshot,
-        we.load_input_mode
+        we.load_input_mode,
+        w.started_at_ms,
+        w.bodyweight_grams_snapshot
       FROM workout_exercises we
       INNER JOIN workouts w ON w.id = we.workout_id
       WHERE we.exercise_id = ?
@@ -1700,6 +1737,17 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       resistanceModeOverride: ResistanceCalculationMode.fromDbOrNull(
         prevRow.readNullable<String>('resistance_mode_snapshot'),
       ),
+      bodyweightFactorOverride:
+          prevRow.readNullable<int>('bodyweight_factor_bps_snapshot') != null
+              ? prevRow.read<int>('bodyweight_factor_bps_snapshot') / 10000.0
+              : null,
+      resistanceRatioOverride:
+          prevRow.readNullable<int>('resistance_ratio_bps_snapshot') != null
+              ? prevRow.read<int>('resistance_ratio_bps_snapshot') / 10000.0
+              : null,
+      machineBaseWeightGramsOverride: prevRow.readNullable<int>(
+        'machine_base_weight_grams_snapshot',
+      ),
       isUnilateralOverride:
           prevRow.readNullable<int>('is_unilateral_snapshot') == null
           ? null
@@ -1711,6 +1759,10 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
             !profile.isUnilateral)
         ? 2
         : 1;
+    final prevBw = await _db.resolveEffectiveWorkoutBodyweight(
+      snapshotGrams: prevRow.readNullable<int>('bodyweight_grams_snapshot'),
+      startedAtMs: prevRow.read<int>('started_at_ms'),
+    );
 
     final prevSets =
         await (_db.select(_db.workoutSets)
@@ -1722,8 +1774,34 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
             .get();
 
+    final setEntities = prevSets
+        .map(
+          (s) => WorkoutSetEntity(
+            id: s.id,
+            workoutExerciseId: s.workoutExerciseId,
+            sortOrder: s.sortOrder,
+            setType: SetType.fromDb(s.setType),
+            weightGrams: s.weightGrams,
+            reps: s.reps,
+            durationSeconds: s.durationSeconds,
+            distanceMm: s.distanceMm,
+            isCompleted: s.isCompleted,
+            completedAtMs: s.completedAtMs,
+            notes: s.notes,
+            assistanceGrams: s.assistanceGrams,
+            manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
+          ),
+        )
+        .toList();
+    final prevCalc = ExerciseCalculationEngine.calculateWorkoutExercise(
+      profile: profile,
+      sets: setEntities,
+      bodyweightGrams: prevBw,
+      loadInputMode: loadMode,
+      excludeWarmupsFromWorking: false,
+    );
+
     final result = <int, PreviousSetData>{};
-    var totalVol = 0;
     var bestWeight = 0;
     for (var i = 0; i < prevSets.length; i++) {
       final s = prevSets[i];
@@ -1731,19 +1809,17 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       if ((effWeight ?? 0) > bestWeight) {
         bestWeight = effWeight!;
       }
-      totalVol += (effWeight ?? 0) * (s.reps ?? 0);
       result[i] = PreviousSetData(
         weightGrams: s.weightGrams,
         reps: s.reps,
         durationSeconds: s.durationSeconds,
         distanceMm: s.distanceMm,
-        rpeTenths: s.rpeTenths,
       );
     }
     return _PreviousExerciseSnapshot(
       setsMap: result,
       completedSetCount: prevSets.length,
-      totalVolumeGramReps: totalVol,
+      totalVolumeGramReps: prevCalc.combinedDisplayVolumeGramReps,
       bestWeightGrams: bestWeight,
     );
   }
@@ -1752,6 +1828,10 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
   Future<void> saveEditedCompletedWorkout(WorkoutDetailEntity detail) async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
+      final resolvedBw = await _db.resolveEffectiveWorkoutBodyweight(
+        snapshotGrams: detail.workout.bodyweightGramsSnapshot,
+        startedAtMs: detail.workout.startedAtMs,
+      );
       await (_db.update(
         _db.workouts,
       )..where((t) => t.id.equals(detail.workout.id))).write(
@@ -1766,6 +1846,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
           durationSeconds: Value(
             detail.workout.durationSeconds.clamp(1, 864000),
           ),
+          bodyweightGramsSnapshot: Value(resolvedBw),
           updatedAtMs: Value(now),
         ),
       );
@@ -1800,7 +1881,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
                   reps: Value(s.reps),
                   durationSeconds: Value(s.durationSeconds),
                   distanceMm: Value(s.distanceMm),
-                  rpeTenths: Value(s.rpeTenths),
                   isCompleted: Value(s.isCompleted),
                   completedAtMs: Value(s.completedAtMs),
                   notes: Value(s.notes),
@@ -1814,6 +1894,13 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       await _logEvent(detail.workout.id, 'edited', const {}, now);
       await _prRepository.recalculateAllRecords();
     });
+    final updated = await getWorkoutDetail(detail.workout.id);
+    await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'workout',
+      entityId: detail.workout.id,
+      payload: SyncOutboxWriter.serializeWorkoutDetail(updated),
+      recordUpdatedAtMs: updated.workout.updatedAtMs,
+    );
   }
 
   @override
@@ -1823,6 +1910,10 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         _db.workouts,
       )..where((t) => t.id.equals(workoutId))).go();
       await _prRepository.recalculateAllRecords();
+      await SyncOutboxWriter(_db).enqueueDelete(
+        entityType: 'workout',
+        entityId: workoutId,
+      );
     });
   }
 
@@ -1903,7 +1994,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
                   reps: Value(s.reps),
                   durationSeconds: Value(s.durationSeconds),
                   distanceMm: Value(s.distanceMm),
-                  rpeTenths: Value(s.rpeTenths),
                   isCompleted: Value(s.isCompleted),
                   completedAtMs: Value(s.isCompleted ? now : null),
                   notes: Value(s.notes),
@@ -1921,6 +2011,13 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     final created = await (_db.select(
       _db.workouts,
     )..where((t) => t.id.equals(newId))).getSingle();
+    final createdDetail = await getWorkoutDetail(newId);
+    await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'workout',
+      entityId: newId,
+      payload: SyncOutboxWriter.serializeWorkoutDetail(createdDetail),
+      recordUpdatedAtMs: created.updatedAtMs,
+    );
     return _mapWorkoutRow(created);
   }
 
@@ -1931,7 +2028,27 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     return backfilled;
   }
 
+  @override
+  Future<Map<String, WorkoutHistoryMetrics>> getCompletedWorkoutHistoryMetrics(
+    List<String> workoutIds,
+  ) async {
+    if (workoutIds.isEmpty) return const {};
+    final workoutRows = await (_db.select(_db.workouts)
+          ..where((t) => t.id.isIn(workoutIds)))
+        .get();
+    return _computeMetricsForWorkouts(workoutRows);
+  }
+
   Future<Map<String, int>> _computeExternalVolumesForWorkouts(
+    List<Workout> workouts,
+  ) async {
+    final metrics = await _computeMetricsForWorkouts(workouts);
+    return {
+      for (final e in metrics.entries) e.key: e.value.totalVolumeGramReps,
+    };
+  }
+
+  Future<Map<String, WorkoutHistoryMetrics>> _computeMetricsForWorkouts(
     List<Workout> workouts,
   ) async {
     if (workouts.isEmpty) return const {};
@@ -1958,10 +2075,21 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
 
     final exRows = await _db.select(_db.exercises).get();
     final exById = {for (final e in exRows) e.id: e};
+    final bwCtx = await _db.loadBodyweightFallbackContext();
 
-    final result = <String, int>{};
+    final result = <String, WorkoutHistoryMetrics>{};
     for (final w in workouts) {
+      final effectiveBw = AppDatabase.resolveBodyweightForTimestamp(
+        snapshotGrams: w.bodyweightGramsSnapshot,
+        startedAtMs: w.startedAtMs,
+        measurementsAsc: bwCtx.measurementsAsc,
+        profileBwGrams: bwCtx.profileBwGrams,
+      );
       var vol = 0;
+      var completedSets = 0;
+      var totalReps = 0;
+      var durationExSec = 0;
+      var unresolvedBw = false;
       for (final we in weByWorkout[w.id] ?? const <WorkoutExercise>[]) {
         final meta = exById[we.exerciseId];
         final profile = ExerciseCalculationEngine.resolveProfile(
@@ -1999,7 +2127,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
                 reps: s.reps,
                 durationSeconds: s.durationSeconds,
                 distanceMm: s.distanceMm,
-                rpeTenths: s.rpeTenths,
                 isCompleted: s.isCompleted,
                 completedAtMs: s.completedAtMs,
                 notes: s.notes,
@@ -2011,13 +2138,27 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         final summary = ExerciseCalculationEngine.calculateWorkoutExercise(
           profile: profile,
           sets: setEntities,
-          bodyweightGrams: w.bodyweightGramsSnapshot,
+          bodyweightGrams: effectiveBw,
           loadInputMode: LoadInputMode.fromDb(we.loadInputMode),
           excludeWarmupsFromWorking: false,
         );
         vol += summary.combinedDisplayVolumeGramReps;
+        completedSets += summary.completedSetCount;
+        totalReps += summary.totalReps;
+        if (profile.isDurationBased) {
+          durationExSec += summary.totalDurationSeconds;
+        }
+        if (summary.hasUnresolvedBodyweight) {
+          unresolvedBw = true;
+        }
       }
-      result[w.id] = vol;
+      result[w.id] = WorkoutHistoryMetrics(
+        completedSetCount: completedSets,
+        totalReps: totalReps,
+        totalVolumeGramReps: vol,
+        durationExerciseSeconds: durationExSec,
+        hasUnresolvedBodyweight: unresolvedBw,
+      );
     }
     return result;
   }

@@ -17219,6 +17219,1878 @@ class FoodEntriesCompanion extends UpdateCompanion<FoodEntry> {
   }
 }
 
+class $AuthSessionsTable extends AuthSessions
+    with TableInfo<$AuthSessionsTable, AuthSession> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AuthSessionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _emailMeta = const VerificationMeta('email');
+  @override
+  late final GeneratedColumn<String> email = GeneratedColumn<String>(
+    'email',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _displayNameMeta = const VerificationMeta(
+    'displayName',
+  );
+  @override
+  late final GeneratedColumn<String> displayName = GeneratedColumn<String>(
+    'display_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _photoUrlMeta = const VerificationMeta(
+    'photoUrl',
+  );
+  @override
+  late final GeneratedColumn<String> photoUrl = GeneratedColumn<String>(
+    'photo_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _roleMeta = const VerificationMeta('role');
+  @override
+  late final GeneratedColumn<String> role = GeneratedColumn<String>(
+    'role',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('user'),
+  );
+  static const VerificationMeta _accessTokenMeta = const VerificationMeta(
+    'accessToken',
+  );
+  @override
+  late final GeneratedColumn<String> accessToken = GeneratedColumn<String>(
+    'access_token',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _refreshTokenMeta = const VerificationMeta(
+    'refreshToken',
+  );
+  @override
+  late final GeneratedColumn<String> refreshToken = GeneratedColumn<String>(
+    'refresh_token',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _expiresAtMsMeta = const VerificationMeta(
+    'expiresAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> expiresAtMs = GeneratedColumn<int>(
+    'expires_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _signedInAtMsMeta = const VerificationMeta(
+    'signedInAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> signedInAtMs = GeneratedColumn<int>(
+    'signed_in_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    userId,
+    email,
+    displayName,
+    photoUrl,
+    role,
+    accessToken,
+    refreshToken,
+    expiresAtMs,
+    signedInAtMs,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'auth_sessions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AuthSession> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('email')) {
+      context.handle(
+        _emailMeta,
+        email.isAcceptableOrUnknown(data['email']!, _emailMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_emailMeta);
+    }
+    if (data.containsKey('display_name')) {
+      context.handle(
+        _displayNameMeta,
+        displayName.isAcceptableOrUnknown(
+          data['display_name']!,
+          _displayNameMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_displayNameMeta);
+    }
+    if (data.containsKey('photo_url')) {
+      context.handle(
+        _photoUrlMeta,
+        photoUrl.isAcceptableOrUnknown(data['photo_url']!, _photoUrlMeta),
+      );
+    }
+    if (data.containsKey('role')) {
+      context.handle(
+        _roleMeta,
+        role.isAcceptableOrUnknown(data['role']!, _roleMeta),
+      );
+    }
+    if (data.containsKey('access_token')) {
+      context.handle(
+        _accessTokenMeta,
+        accessToken.isAcceptableOrUnknown(
+          data['access_token']!,
+          _accessTokenMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_accessTokenMeta);
+    }
+    if (data.containsKey('refresh_token')) {
+      context.handle(
+        _refreshTokenMeta,
+        refreshToken.isAcceptableOrUnknown(
+          data['refresh_token']!,
+          _refreshTokenMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_refreshTokenMeta);
+    }
+    if (data.containsKey('expires_at_ms')) {
+      context.handle(
+        _expiresAtMsMeta,
+        expiresAtMs.isAcceptableOrUnknown(
+          data['expires_at_ms']!,
+          _expiresAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_expiresAtMsMeta);
+    }
+    if (data.containsKey('signed_in_at_ms')) {
+      context.handle(
+        _signedInAtMsMeta,
+        signedInAtMs.isAcceptableOrUnknown(
+          data['signed_in_at_ms']!,
+          _signedInAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_signedInAtMsMeta);
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AuthSession map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AuthSession(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      email: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}email'],
+      )!,
+      displayName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}display_name'],
+      )!,
+      photoUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}photo_url'],
+      ),
+      role: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}role'],
+      )!,
+      accessToken: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}access_token'],
+      )!,
+      refreshToken: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}refresh_token'],
+      )!,
+      expiresAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}expires_at_ms'],
+      )!,
+      signedInAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}signed_in_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $AuthSessionsTable createAlias(String alias) {
+    return $AuthSessionsTable(attachedDatabase, alias);
+  }
+}
+
+class AuthSession extends DataClass implements Insertable<AuthSession> {
+  final String id;
+  final String userId;
+  final String email;
+  final String displayName;
+  final String? photoUrl;
+  final String role;
+  final String accessToken;
+  final String refreshToken;
+  final int expiresAtMs;
+  final int signedInAtMs;
+  final int updatedAtMs;
+  const AuthSession({
+    required this.id,
+    required this.userId,
+    required this.email,
+    required this.displayName,
+    this.photoUrl,
+    required this.role,
+    required this.accessToken,
+    required this.refreshToken,
+    required this.expiresAtMs,
+    required this.signedInAtMs,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['user_id'] = Variable<String>(userId);
+    map['email'] = Variable<String>(email);
+    map['display_name'] = Variable<String>(displayName);
+    if (!nullToAbsent || photoUrl != null) {
+      map['photo_url'] = Variable<String>(photoUrl);
+    }
+    map['role'] = Variable<String>(role);
+    map['access_token'] = Variable<String>(accessToken);
+    map['refresh_token'] = Variable<String>(refreshToken);
+    map['expires_at_ms'] = Variable<int>(expiresAtMs);
+    map['signed_in_at_ms'] = Variable<int>(signedInAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  AuthSessionsCompanion toCompanion(bool nullToAbsent) {
+    return AuthSessionsCompanion(
+      id: Value(id),
+      userId: Value(userId),
+      email: Value(email),
+      displayName: Value(displayName),
+      photoUrl: photoUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(photoUrl),
+      role: Value(role),
+      accessToken: Value(accessToken),
+      refreshToken: Value(refreshToken),
+      expiresAtMs: Value(expiresAtMs),
+      signedInAtMs: Value(signedInAtMs),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory AuthSession.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AuthSession(
+      id: serializer.fromJson<String>(json['id']),
+      userId: serializer.fromJson<String>(json['userId']),
+      email: serializer.fromJson<String>(json['email']),
+      displayName: serializer.fromJson<String>(json['displayName']),
+      photoUrl: serializer.fromJson<String?>(json['photoUrl']),
+      role: serializer.fromJson<String>(json['role']),
+      accessToken: serializer.fromJson<String>(json['accessToken']),
+      refreshToken: serializer.fromJson<String>(json['refreshToken']),
+      expiresAtMs: serializer.fromJson<int>(json['expiresAtMs']),
+      signedInAtMs: serializer.fromJson<int>(json['signedInAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'userId': serializer.toJson<String>(userId),
+      'email': serializer.toJson<String>(email),
+      'displayName': serializer.toJson<String>(displayName),
+      'photoUrl': serializer.toJson<String?>(photoUrl),
+      'role': serializer.toJson<String>(role),
+      'accessToken': serializer.toJson<String>(accessToken),
+      'refreshToken': serializer.toJson<String>(refreshToken),
+      'expiresAtMs': serializer.toJson<int>(expiresAtMs),
+      'signedInAtMs': serializer.toJson<int>(signedInAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  AuthSession copyWith({
+    String? id,
+    String? userId,
+    String? email,
+    String? displayName,
+    Value<String?> photoUrl = const Value.absent(),
+    String? role,
+    String? accessToken,
+    String? refreshToken,
+    int? expiresAtMs,
+    int? signedInAtMs,
+    int? updatedAtMs,
+  }) => AuthSession(
+    id: id ?? this.id,
+    userId: userId ?? this.userId,
+    email: email ?? this.email,
+    displayName: displayName ?? this.displayName,
+    photoUrl: photoUrl.present ? photoUrl.value : this.photoUrl,
+    role: role ?? this.role,
+    accessToken: accessToken ?? this.accessToken,
+    refreshToken: refreshToken ?? this.refreshToken,
+    expiresAtMs: expiresAtMs ?? this.expiresAtMs,
+    signedInAtMs: signedInAtMs ?? this.signedInAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  AuthSession copyWithCompanion(AuthSessionsCompanion data) {
+    return AuthSession(
+      id: data.id.present ? data.id.value : this.id,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      email: data.email.present ? data.email.value : this.email,
+      displayName: data.displayName.present
+          ? data.displayName.value
+          : this.displayName,
+      photoUrl: data.photoUrl.present ? data.photoUrl.value : this.photoUrl,
+      role: data.role.present ? data.role.value : this.role,
+      accessToken: data.accessToken.present
+          ? data.accessToken.value
+          : this.accessToken,
+      refreshToken: data.refreshToken.present
+          ? data.refreshToken.value
+          : this.refreshToken,
+      expiresAtMs: data.expiresAtMs.present
+          ? data.expiresAtMs.value
+          : this.expiresAtMs,
+      signedInAtMs: data.signedInAtMs.present
+          ? data.signedInAtMs.value
+          : this.signedInAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AuthSession(')
+          ..write('id: $id, ')
+          ..write('userId: $userId, ')
+          ..write('email: $email, ')
+          ..write('displayName: $displayName, ')
+          ..write('photoUrl: $photoUrl, ')
+          ..write('role: $role, ')
+          ..write('accessToken: $accessToken, ')
+          ..write('refreshToken: $refreshToken, ')
+          ..write('expiresAtMs: $expiresAtMs, ')
+          ..write('signedInAtMs: $signedInAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    userId,
+    email,
+    displayName,
+    photoUrl,
+    role,
+    accessToken,
+    refreshToken,
+    expiresAtMs,
+    signedInAtMs,
+    updatedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AuthSession &&
+          other.id == this.id &&
+          other.userId == this.userId &&
+          other.email == this.email &&
+          other.displayName == this.displayName &&
+          other.photoUrl == this.photoUrl &&
+          other.role == this.role &&
+          other.accessToken == this.accessToken &&
+          other.refreshToken == this.refreshToken &&
+          other.expiresAtMs == this.expiresAtMs &&
+          other.signedInAtMs == this.signedInAtMs &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class AuthSessionsCompanion extends UpdateCompanion<AuthSession> {
+  final Value<String> id;
+  final Value<String> userId;
+  final Value<String> email;
+  final Value<String> displayName;
+  final Value<String?> photoUrl;
+  final Value<String> role;
+  final Value<String> accessToken;
+  final Value<String> refreshToken;
+  final Value<int> expiresAtMs;
+  final Value<int> signedInAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const AuthSessionsCompanion({
+    this.id = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.email = const Value.absent(),
+    this.displayName = const Value.absent(),
+    this.photoUrl = const Value.absent(),
+    this.role = const Value.absent(),
+    this.accessToken = const Value.absent(),
+    this.refreshToken = const Value.absent(),
+    this.expiresAtMs = const Value.absent(),
+    this.signedInAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AuthSessionsCompanion.insert({
+    required String id,
+    required String userId,
+    required String email,
+    required String displayName,
+    this.photoUrl = const Value.absent(),
+    this.role = const Value.absent(),
+    required String accessToken,
+    required String refreshToken,
+    required int expiresAtMs,
+    required int signedInAtMs,
+    required int updatedAtMs,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       userId = Value(userId),
+       email = Value(email),
+       displayName = Value(displayName),
+       accessToken = Value(accessToken),
+       refreshToken = Value(refreshToken),
+       expiresAtMs = Value(expiresAtMs),
+       signedInAtMs = Value(signedInAtMs),
+       updatedAtMs = Value(updatedAtMs);
+  static Insertable<AuthSession> custom({
+    Expression<String>? id,
+    Expression<String>? userId,
+    Expression<String>? email,
+    Expression<String>? displayName,
+    Expression<String>? photoUrl,
+    Expression<String>? role,
+    Expression<String>? accessToken,
+    Expression<String>? refreshToken,
+    Expression<int>? expiresAtMs,
+    Expression<int>? signedInAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (userId != null) 'user_id': userId,
+      if (email != null) 'email': email,
+      if (displayName != null) 'display_name': displayName,
+      if (photoUrl != null) 'photo_url': photoUrl,
+      if (role != null) 'role': role,
+      if (accessToken != null) 'access_token': accessToken,
+      if (refreshToken != null) 'refresh_token': refreshToken,
+      if (expiresAtMs != null) 'expires_at_ms': expiresAtMs,
+      if (signedInAtMs != null) 'signed_in_at_ms': signedInAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AuthSessionsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? userId,
+    Value<String>? email,
+    Value<String>? displayName,
+    Value<String?>? photoUrl,
+    Value<String>? role,
+    Value<String>? accessToken,
+    Value<String>? refreshToken,
+    Value<int>? expiresAtMs,
+    Value<int>? signedInAtMs,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return AuthSessionsCompanion(
+      id: id ?? this.id,
+      userId: userId ?? this.userId,
+      email: email ?? this.email,
+      displayName: displayName ?? this.displayName,
+      photoUrl: photoUrl ?? this.photoUrl,
+      role: role ?? this.role,
+      accessToken: accessToken ?? this.accessToken,
+      refreshToken: refreshToken ?? this.refreshToken,
+      expiresAtMs: expiresAtMs ?? this.expiresAtMs,
+      signedInAtMs: signedInAtMs ?? this.signedInAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (email.present) {
+      map['email'] = Variable<String>(email.value);
+    }
+    if (displayName.present) {
+      map['display_name'] = Variable<String>(displayName.value);
+    }
+    if (photoUrl.present) {
+      map['photo_url'] = Variable<String>(photoUrl.value);
+    }
+    if (role.present) {
+      map['role'] = Variable<String>(role.value);
+    }
+    if (accessToken.present) {
+      map['access_token'] = Variable<String>(accessToken.value);
+    }
+    if (refreshToken.present) {
+      map['refresh_token'] = Variable<String>(refreshToken.value);
+    }
+    if (expiresAtMs.present) {
+      map['expires_at_ms'] = Variable<int>(expiresAtMs.value);
+    }
+    if (signedInAtMs.present) {
+      map['signed_in_at_ms'] = Variable<int>(signedInAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AuthSessionsCompanion(')
+          ..write('id: $id, ')
+          ..write('userId: $userId, ')
+          ..write('email: $email, ')
+          ..write('displayName: $displayName, ')
+          ..write('photoUrl: $photoUrl, ')
+          ..write('role: $role, ')
+          ..write('accessToken: $accessToken, ')
+          ..write('refreshToken: $refreshToken, ')
+          ..write('expiresAtMs: $expiresAtMs, ')
+          ..write('signedInAtMs: $signedInAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncQueueTable extends SyncQueue
+    with TableInfo<$SyncQueueTable, SyncQueueData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncQueueTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityIdMeta = const VerificationMeta(
+    'entityId',
+  );
+  @override
+  late final GeneratedColumn<String> entityId = GeneratedColumn<String>(
+    'entity_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _operationMeta = const VerificationMeta(
+    'operation',
+  );
+  @override
+  late final GeneratedColumn<String> operation = GeneratedColumn<String>(
+    'operation',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadJsonMeta = const VerificationMeta(
+    'payloadJson',
+  );
+  @override
+  late final GeneratedColumn<String> payloadJson = GeneratedColumn<String>(
+    'payload_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _recordUpdatedAtMsMeta = const VerificationMeta(
+    'recordUpdatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> recordUpdatedAtMs = GeneratedColumn<int>(
+    'record_updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _attemptCountMeta = const VerificationMeta(
+    'attemptCount',
+  );
+  @override
+  late final GeneratedColumn<int> attemptCount = GeneratedColumn<int>(
+    'attempt_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _nextRetryAtMsMeta = const VerificationMeta(
+    'nextRetryAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> nextRetryAtMs = GeneratedColumn<int>(
+    'next_retry_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    entityType,
+    entityId,
+    operation,
+    payloadJson,
+    recordUpdatedAtMs,
+    createdAtMs,
+    attemptCount,
+    nextRetryAtMs,
+    lastError,
+    status,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_queue';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncQueueData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityTypeMeta);
+    }
+    if (data.containsKey('entity_id')) {
+      context.handle(
+        _entityIdMeta,
+        entityId.isAcceptableOrUnknown(data['entity_id']!, _entityIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityIdMeta);
+    }
+    if (data.containsKey('operation')) {
+      context.handle(
+        _operationMeta,
+        operation.isAcceptableOrUnknown(data['operation']!, _operationMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_operationMeta);
+    }
+    if (data.containsKey('payload_json')) {
+      context.handle(
+        _payloadJsonMeta,
+        payloadJson.isAcceptableOrUnknown(
+          data['payload_json']!,
+          _payloadJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('record_updated_at_ms')) {
+      context.handle(
+        _recordUpdatedAtMsMeta,
+        recordUpdatedAtMs.isAcceptableOrUnknown(
+          data['record_updated_at_ms']!,
+          _recordUpdatedAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_recordUpdatedAtMsMeta);
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMsMeta);
+    }
+    if (data.containsKey('attempt_count')) {
+      context.handle(
+        _attemptCountMeta,
+        attemptCount.isAcceptableOrUnknown(
+          data['attempt_count']!,
+          _attemptCountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('next_retry_at_ms')) {
+      context.handle(
+        _nextRetryAtMsMeta,
+        nextRetryAtMs.isAcceptableOrUnknown(
+          data['next_retry_at_ms']!,
+          _nextRetryAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncQueueData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncQueueData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      entityId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_id'],
+      )!,
+      operation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}operation'],
+      )!,
+      payloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_json'],
+      )!,
+      recordUpdatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}record_updated_at_ms'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      attemptCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}attempt_count'],
+      )!,
+      nextRetryAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}next_retry_at_ms'],
+      )!,
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncQueueTable createAlias(String alias) {
+    return $SyncQueueTable(attachedDatabase, alias);
+  }
+}
+
+class SyncQueueData extends DataClass implements Insertable<SyncQueueData> {
+  final String id;
+  final String entityType;
+  final String entityId;
+  final String operation;
+  final String payloadJson;
+  final int recordUpdatedAtMs;
+  final int createdAtMs;
+  final int attemptCount;
+  final int nextRetryAtMs;
+  final String? lastError;
+  final String status;
+  const SyncQueueData({
+    required this.id,
+    required this.entityType,
+    required this.entityId,
+    required this.operation,
+    required this.payloadJson,
+    required this.recordUpdatedAtMs,
+    required this.createdAtMs,
+    required this.attemptCount,
+    required this.nextRetryAtMs,
+    this.lastError,
+    required this.status,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['entity_type'] = Variable<String>(entityType);
+    map['entity_id'] = Variable<String>(entityId);
+    map['operation'] = Variable<String>(operation);
+    map['payload_json'] = Variable<String>(payloadJson);
+    map['record_updated_at_ms'] = Variable<int>(recordUpdatedAtMs);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['attempt_count'] = Variable<int>(attemptCount);
+    map['next_retry_at_ms'] = Variable<int>(nextRetryAtMs);
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    map['status'] = Variable<String>(status);
+    return map;
+  }
+
+  SyncQueueCompanion toCompanion(bool nullToAbsent) {
+    return SyncQueueCompanion(
+      id: Value(id),
+      entityType: Value(entityType),
+      entityId: Value(entityId),
+      operation: Value(operation),
+      payloadJson: Value(payloadJson),
+      recordUpdatedAtMs: Value(recordUpdatedAtMs),
+      createdAtMs: Value(createdAtMs),
+      attemptCount: Value(attemptCount),
+      nextRetryAtMs: Value(nextRetryAtMs),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
+      status: Value(status),
+    );
+  }
+
+  factory SyncQueueData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncQueueData(
+      id: serializer.fromJson<String>(json['id']),
+      entityType: serializer.fromJson<String>(json['entityType']),
+      entityId: serializer.fromJson<String>(json['entityId']),
+      operation: serializer.fromJson<String>(json['operation']),
+      payloadJson: serializer.fromJson<String>(json['payloadJson']),
+      recordUpdatedAtMs: serializer.fromJson<int>(json['recordUpdatedAtMs']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      attemptCount: serializer.fromJson<int>(json['attemptCount']),
+      nextRetryAtMs: serializer.fromJson<int>(json['nextRetryAtMs']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+      status: serializer.fromJson<String>(json['status']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'entityType': serializer.toJson<String>(entityType),
+      'entityId': serializer.toJson<String>(entityId),
+      'operation': serializer.toJson<String>(operation),
+      'payloadJson': serializer.toJson<String>(payloadJson),
+      'recordUpdatedAtMs': serializer.toJson<int>(recordUpdatedAtMs),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'attemptCount': serializer.toJson<int>(attemptCount),
+      'nextRetryAtMs': serializer.toJson<int>(nextRetryAtMs),
+      'lastError': serializer.toJson<String?>(lastError),
+      'status': serializer.toJson<String>(status),
+    };
+  }
+
+  SyncQueueData copyWith({
+    String? id,
+    String? entityType,
+    String? entityId,
+    String? operation,
+    String? payloadJson,
+    int? recordUpdatedAtMs,
+    int? createdAtMs,
+    int? attemptCount,
+    int? nextRetryAtMs,
+    Value<String?> lastError = const Value.absent(),
+    String? status,
+  }) => SyncQueueData(
+    id: id ?? this.id,
+    entityType: entityType ?? this.entityType,
+    entityId: entityId ?? this.entityId,
+    operation: operation ?? this.operation,
+    payloadJson: payloadJson ?? this.payloadJson,
+    recordUpdatedAtMs: recordUpdatedAtMs ?? this.recordUpdatedAtMs,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    attemptCount: attemptCount ?? this.attemptCount,
+    nextRetryAtMs: nextRetryAtMs ?? this.nextRetryAtMs,
+    lastError: lastError.present ? lastError.value : this.lastError,
+    status: status ?? this.status,
+  );
+  SyncQueueData copyWithCompanion(SyncQueueCompanion data) {
+    return SyncQueueData(
+      id: data.id.present ? data.id.value : this.id,
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      entityId: data.entityId.present ? data.entityId.value : this.entityId,
+      operation: data.operation.present ? data.operation.value : this.operation,
+      payloadJson: data.payloadJson.present
+          ? data.payloadJson.value
+          : this.payloadJson,
+      recordUpdatedAtMs: data.recordUpdatedAtMs.present
+          ? data.recordUpdatedAtMs.value
+          : this.recordUpdatedAtMs,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      attemptCount: data.attemptCount.present
+          ? data.attemptCount.value
+          : this.attemptCount,
+      nextRetryAtMs: data.nextRetryAtMs.present
+          ? data.nextRetryAtMs.value
+          : this.nextRetryAtMs,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+      status: data.status.present ? data.status.value : this.status,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncQueueData(')
+          ..write('id: $id, ')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('operation: $operation, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('recordUpdatedAtMs: $recordUpdatedAtMs, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('attemptCount: $attemptCount, ')
+          ..write('nextRetryAtMs: $nextRetryAtMs, ')
+          ..write('lastError: $lastError, ')
+          ..write('status: $status')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    entityType,
+    entityId,
+    operation,
+    payloadJson,
+    recordUpdatedAtMs,
+    createdAtMs,
+    attemptCount,
+    nextRetryAtMs,
+    lastError,
+    status,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncQueueData &&
+          other.id == this.id &&
+          other.entityType == this.entityType &&
+          other.entityId == this.entityId &&
+          other.operation == this.operation &&
+          other.payloadJson == this.payloadJson &&
+          other.recordUpdatedAtMs == this.recordUpdatedAtMs &&
+          other.createdAtMs == this.createdAtMs &&
+          other.attemptCount == this.attemptCount &&
+          other.nextRetryAtMs == this.nextRetryAtMs &&
+          other.lastError == this.lastError &&
+          other.status == this.status);
+}
+
+class SyncQueueCompanion extends UpdateCompanion<SyncQueueData> {
+  final Value<String> id;
+  final Value<String> entityType;
+  final Value<String> entityId;
+  final Value<String> operation;
+  final Value<String> payloadJson;
+  final Value<int> recordUpdatedAtMs;
+  final Value<int> createdAtMs;
+  final Value<int> attemptCount;
+  final Value<int> nextRetryAtMs;
+  final Value<String?> lastError;
+  final Value<String> status;
+  final Value<int> rowid;
+  const SyncQueueCompanion({
+    this.id = const Value.absent(),
+    this.entityType = const Value.absent(),
+    this.entityId = const Value.absent(),
+    this.operation = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.recordUpdatedAtMs = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.attemptCount = const Value.absent(),
+    this.nextRetryAtMs = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.status = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncQueueCompanion.insert({
+    required String id,
+    required String entityType,
+    required String entityId,
+    required String operation,
+    this.payloadJson = const Value.absent(),
+    required int recordUpdatedAtMs,
+    required int createdAtMs,
+    this.attemptCount = const Value.absent(),
+    this.nextRetryAtMs = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.status = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       entityType = Value(entityType),
+       entityId = Value(entityId),
+       operation = Value(operation),
+       recordUpdatedAtMs = Value(recordUpdatedAtMs),
+       createdAtMs = Value(createdAtMs);
+  static Insertable<SyncQueueData> custom({
+    Expression<String>? id,
+    Expression<String>? entityType,
+    Expression<String>? entityId,
+    Expression<String>? operation,
+    Expression<String>? payloadJson,
+    Expression<int>? recordUpdatedAtMs,
+    Expression<int>? createdAtMs,
+    Expression<int>? attemptCount,
+    Expression<int>? nextRetryAtMs,
+    Expression<String>? lastError,
+    Expression<String>? status,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (entityType != null) 'entity_type': entityType,
+      if (entityId != null) 'entity_id': entityId,
+      if (operation != null) 'operation': operation,
+      if (payloadJson != null) 'payload_json': payloadJson,
+      if (recordUpdatedAtMs != null) 'record_updated_at_ms': recordUpdatedAtMs,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (attemptCount != null) 'attempt_count': attemptCount,
+      if (nextRetryAtMs != null) 'next_retry_at_ms': nextRetryAtMs,
+      if (lastError != null) 'last_error': lastError,
+      if (status != null) 'status': status,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncQueueCompanion copyWith({
+    Value<String>? id,
+    Value<String>? entityType,
+    Value<String>? entityId,
+    Value<String>? operation,
+    Value<String>? payloadJson,
+    Value<int>? recordUpdatedAtMs,
+    Value<int>? createdAtMs,
+    Value<int>? attemptCount,
+    Value<int>? nextRetryAtMs,
+    Value<String?>? lastError,
+    Value<String>? status,
+    Value<int>? rowid,
+  }) {
+    return SyncQueueCompanion(
+      id: id ?? this.id,
+      entityType: entityType ?? this.entityType,
+      entityId: entityId ?? this.entityId,
+      operation: operation ?? this.operation,
+      payloadJson: payloadJson ?? this.payloadJson,
+      recordUpdatedAtMs: recordUpdatedAtMs ?? this.recordUpdatedAtMs,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      attemptCount: attemptCount ?? this.attemptCount,
+      nextRetryAtMs: nextRetryAtMs ?? this.nextRetryAtMs,
+      lastError: lastError ?? this.lastError,
+      status: status ?? this.status,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (entityId.present) {
+      map['entity_id'] = Variable<String>(entityId.value);
+    }
+    if (operation.present) {
+      map['operation'] = Variable<String>(operation.value);
+    }
+    if (payloadJson.present) {
+      map['payload_json'] = Variable<String>(payloadJson.value);
+    }
+    if (recordUpdatedAtMs.present) {
+      map['record_updated_at_ms'] = Variable<int>(recordUpdatedAtMs.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (attemptCount.present) {
+      map['attempt_count'] = Variable<int>(attemptCount.value);
+    }
+    if (nextRetryAtMs.present) {
+      map['next_retry_at_ms'] = Variable<int>(nextRetryAtMs.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncQueueCompanion(')
+          ..write('id: $id, ')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('operation: $operation, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('recordUpdatedAtMs: $recordUpdatedAtMs, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('attemptCount: $attemptCount, ')
+          ..write('nextRetryAtMs: $nextRetryAtMs, ')
+          ..write('lastError: $lastError, ')
+          ..write('status: $status, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncMetadataTable extends SyncMetadata
+    with TableInfo<$SyncMetadataTable, SyncMetadataData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncMetadataTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastSyncAttemptMsMeta = const VerificationMeta(
+    'lastSyncAttemptMs',
+  );
+  @override
+  late final GeneratedColumn<int> lastSyncAttemptMs = GeneratedColumn<int>(
+    'last_sync_attempt_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastSuccessfulSyncMsMeta =
+      const VerificationMeta('lastSuccessfulSyncMs');
+  @override
+  late final GeneratedColumn<int> lastSuccessfulSyncMs = GeneratedColumn<int>(
+    'last_successful_sync_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastSyncErrorMeta = const VerificationMeta(
+    'lastSyncError',
+  );
+  @override
+  late final GeneratedColumn<String> lastSyncError = GeneratedColumn<String>(
+    'last_sync_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _autoSyncNoonEnabledMeta =
+      const VerificationMeta('autoSyncNoonEnabled');
+  @override
+  late final GeneratedColumn<bool> autoSyncNoonEnabled = GeneratedColumn<bool>(
+    'auto_sync_noon_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("auto_sync_noon_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _lastScheduledDateKeyMeta =
+      const VerificationMeta('lastScheduledDateKey');
+  @override
+  late final GeneratedColumn<String> lastScheduledDateKey =
+      GeneratedColumn<String>(
+        'last_scheduled_date_key',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    lastSyncAttemptMs,
+    lastSuccessfulSyncMs,
+    lastSyncError,
+    autoSyncNoonEnabled,
+    lastScheduledDateKey,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_metadata';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncMetadataData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('last_sync_attempt_ms')) {
+      context.handle(
+        _lastSyncAttemptMsMeta,
+        lastSyncAttemptMs.isAcceptableOrUnknown(
+          data['last_sync_attempt_ms']!,
+          _lastSyncAttemptMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_successful_sync_ms')) {
+      context.handle(
+        _lastSuccessfulSyncMsMeta,
+        lastSuccessfulSyncMs.isAcceptableOrUnknown(
+          data['last_successful_sync_ms']!,
+          _lastSuccessfulSyncMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_sync_error')) {
+      context.handle(
+        _lastSyncErrorMeta,
+        lastSyncError.isAcceptableOrUnknown(
+          data['last_sync_error']!,
+          _lastSyncErrorMeta,
+        ),
+      );
+    }
+    if (data.containsKey('auto_sync_noon_enabled')) {
+      context.handle(
+        _autoSyncNoonEnabledMeta,
+        autoSyncNoonEnabled.isAcceptableOrUnknown(
+          data['auto_sync_noon_enabled']!,
+          _autoSyncNoonEnabledMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_scheduled_date_key')) {
+      context.handle(
+        _lastScheduledDateKeyMeta,
+        lastScheduledDateKey.isAcceptableOrUnknown(
+          data['last_scheduled_date_key']!,
+          _lastScheduledDateKeyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncMetadataData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncMetadataData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      lastSyncAttemptMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_sync_attempt_ms'],
+      ),
+      lastSuccessfulSyncMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_successful_sync_ms'],
+      ),
+      lastSyncError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_sync_error'],
+      ),
+      autoSyncNoonEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}auto_sync_noon_enabled'],
+      )!,
+      lastScheduledDateKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_scheduled_date_key'],
+      ),
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncMetadataTable createAlias(String alias) {
+    return $SyncMetadataTable(attachedDatabase, alias);
+  }
+}
+
+class SyncMetadataData extends DataClass
+    implements Insertable<SyncMetadataData> {
+  final String id;
+  final int? lastSyncAttemptMs;
+  final int? lastSuccessfulSyncMs;
+  final String? lastSyncError;
+  final bool autoSyncNoonEnabled;
+  final String? lastScheduledDateKey;
+  final int updatedAtMs;
+  const SyncMetadataData({
+    required this.id,
+    this.lastSyncAttemptMs,
+    this.lastSuccessfulSyncMs,
+    this.lastSyncError,
+    required this.autoSyncNoonEnabled,
+    this.lastScheduledDateKey,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    if (!nullToAbsent || lastSyncAttemptMs != null) {
+      map['last_sync_attempt_ms'] = Variable<int>(lastSyncAttemptMs);
+    }
+    if (!nullToAbsent || lastSuccessfulSyncMs != null) {
+      map['last_successful_sync_ms'] = Variable<int>(lastSuccessfulSyncMs);
+    }
+    if (!nullToAbsent || lastSyncError != null) {
+      map['last_sync_error'] = Variable<String>(lastSyncError);
+    }
+    map['auto_sync_noon_enabled'] = Variable<bool>(autoSyncNoonEnabled);
+    if (!nullToAbsent || lastScheduledDateKey != null) {
+      map['last_scheduled_date_key'] = Variable<String>(lastScheduledDateKey);
+    }
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  SyncMetadataCompanion toCompanion(bool nullToAbsent) {
+    return SyncMetadataCompanion(
+      id: Value(id),
+      lastSyncAttemptMs: lastSyncAttemptMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastSyncAttemptMs),
+      lastSuccessfulSyncMs: lastSuccessfulSyncMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastSuccessfulSyncMs),
+      lastSyncError: lastSyncError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastSyncError),
+      autoSyncNoonEnabled: Value(autoSyncNoonEnabled),
+      lastScheduledDateKey: lastScheduledDateKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastScheduledDateKey),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory SyncMetadataData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncMetadataData(
+      id: serializer.fromJson<String>(json['id']),
+      lastSyncAttemptMs: serializer.fromJson<int?>(json['lastSyncAttemptMs']),
+      lastSuccessfulSyncMs: serializer.fromJson<int?>(
+        json['lastSuccessfulSyncMs'],
+      ),
+      lastSyncError: serializer.fromJson<String?>(json['lastSyncError']),
+      autoSyncNoonEnabled: serializer.fromJson<bool>(
+        json['autoSyncNoonEnabled'],
+      ),
+      lastScheduledDateKey: serializer.fromJson<String?>(
+        json['lastScheduledDateKey'],
+      ),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'lastSyncAttemptMs': serializer.toJson<int?>(lastSyncAttemptMs),
+      'lastSuccessfulSyncMs': serializer.toJson<int?>(lastSuccessfulSyncMs),
+      'lastSyncError': serializer.toJson<String?>(lastSyncError),
+      'autoSyncNoonEnabled': serializer.toJson<bool>(autoSyncNoonEnabled),
+      'lastScheduledDateKey': serializer.toJson<String?>(lastScheduledDateKey),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  SyncMetadataData copyWith({
+    String? id,
+    Value<int?> lastSyncAttemptMs = const Value.absent(),
+    Value<int?> lastSuccessfulSyncMs = const Value.absent(),
+    Value<String?> lastSyncError = const Value.absent(),
+    bool? autoSyncNoonEnabled,
+    Value<String?> lastScheduledDateKey = const Value.absent(),
+    int? updatedAtMs,
+  }) => SyncMetadataData(
+    id: id ?? this.id,
+    lastSyncAttemptMs: lastSyncAttemptMs.present
+        ? lastSyncAttemptMs.value
+        : this.lastSyncAttemptMs,
+    lastSuccessfulSyncMs: lastSuccessfulSyncMs.present
+        ? lastSuccessfulSyncMs.value
+        : this.lastSuccessfulSyncMs,
+    lastSyncError: lastSyncError.present
+        ? lastSyncError.value
+        : this.lastSyncError,
+    autoSyncNoonEnabled: autoSyncNoonEnabled ?? this.autoSyncNoonEnabled,
+    lastScheduledDateKey: lastScheduledDateKey.present
+        ? lastScheduledDateKey.value
+        : this.lastScheduledDateKey,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  SyncMetadataData copyWithCompanion(SyncMetadataCompanion data) {
+    return SyncMetadataData(
+      id: data.id.present ? data.id.value : this.id,
+      lastSyncAttemptMs: data.lastSyncAttemptMs.present
+          ? data.lastSyncAttemptMs.value
+          : this.lastSyncAttemptMs,
+      lastSuccessfulSyncMs: data.lastSuccessfulSyncMs.present
+          ? data.lastSuccessfulSyncMs.value
+          : this.lastSuccessfulSyncMs,
+      lastSyncError: data.lastSyncError.present
+          ? data.lastSyncError.value
+          : this.lastSyncError,
+      autoSyncNoonEnabled: data.autoSyncNoonEnabled.present
+          ? data.autoSyncNoonEnabled.value
+          : this.autoSyncNoonEnabled,
+      lastScheduledDateKey: data.lastScheduledDateKey.present
+          ? data.lastScheduledDateKey.value
+          : this.lastScheduledDateKey,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncMetadataData(')
+          ..write('id: $id, ')
+          ..write('lastSyncAttemptMs: $lastSyncAttemptMs, ')
+          ..write('lastSuccessfulSyncMs: $lastSuccessfulSyncMs, ')
+          ..write('lastSyncError: $lastSyncError, ')
+          ..write('autoSyncNoonEnabled: $autoSyncNoonEnabled, ')
+          ..write('lastScheduledDateKey: $lastScheduledDateKey, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    lastSyncAttemptMs,
+    lastSuccessfulSyncMs,
+    lastSyncError,
+    autoSyncNoonEnabled,
+    lastScheduledDateKey,
+    updatedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncMetadataData &&
+          other.id == this.id &&
+          other.lastSyncAttemptMs == this.lastSyncAttemptMs &&
+          other.lastSuccessfulSyncMs == this.lastSuccessfulSyncMs &&
+          other.lastSyncError == this.lastSyncError &&
+          other.autoSyncNoonEnabled == this.autoSyncNoonEnabled &&
+          other.lastScheduledDateKey == this.lastScheduledDateKey &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class SyncMetadataCompanion extends UpdateCompanion<SyncMetadataData> {
+  final Value<String> id;
+  final Value<int?> lastSyncAttemptMs;
+  final Value<int?> lastSuccessfulSyncMs;
+  final Value<String?> lastSyncError;
+  final Value<bool> autoSyncNoonEnabled;
+  final Value<String?> lastScheduledDateKey;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const SyncMetadataCompanion({
+    this.id = const Value.absent(),
+    this.lastSyncAttemptMs = const Value.absent(),
+    this.lastSuccessfulSyncMs = const Value.absent(),
+    this.lastSyncError = const Value.absent(),
+    this.autoSyncNoonEnabled = const Value.absent(),
+    this.lastScheduledDateKey = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncMetadataCompanion.insert({
+    required String id,
+    this.lastSyncAttemptMs = const Value.absent(),
+    this.lastSuccessfulSyncMs = const Value.absent(),
+    this.lastSyncError = const Value.absent(),
+    this.autoSyncNoonEnabled = const Value.absent(),
+    this.lastScheduledDateKey = const Value.absent(),
+    required int updatedAtMs,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       updatedAtMs = Value(updatedAtMs);
+  static Insertable<SyncMetadataData> custom({
+    Expression<String>? id,
+    Expression<int>? lastSyncAttemptMs,
+    Expression<int>? lastSuccessfulSyncMs,
+    Expression<String>? lastSyncError,
+    Expression<bool>? autoSyncNoonEnabled,
+    Expression<String>? lastScheduledDateKey,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (lastSyncAttemptMs != null) 'last_sync_attempt_ms': lastSyncAttemptMs,
+      if (lastSuccessfulSyncMs != null)
+        'last_successful_sync_ms': lastSuccessfulSyncMs,
+      if (lastSyncError != null) 'last_sync_error': lastSyncError,
+      if (autoSyncNoonEnabled != null)
+        'auto_sync_noon_enabled': autoSyncNoonEnabled,
+      if (lastScheduledDateKey != null)
+        'last_scheduled_date_key': lastScheduledDateKey,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncMetadataCompanion copyWith({
+    Value<String>? id,
+    Value<int?>? lastSyncAttemptMs,
+    Value<int?>? lastSuccessfulSyncMs,
+    Value<String?>? lastSyncError,
+    Value<bool>? autoSyncNoonEnabled,
+    Value<String?>? lastScheduledDateKey,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return SyncMetadataCompanion(
+      id: id ?? this.id,
+      lastSyncAttemptMs: lastSyncAttemptMs ?? this.lastSyncAttemptMs,
+      lastSuccessfulSyncMs: lastSuccessfulSyncMs ?? this.lastSuccessfulSyncMs,
+      lastSyncError: lastSyncError ?? this.lastSyncError,
+      autoSyncNoonEnabled: autoSyncNoonEnabled ?? this.autoSyncNoonEnabled,
+      lastScheduledDateKey: lastScheduledDateKey ?? this.lastScheduledDateKey,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (lastSyncAttemptMs.present) {
+      map['last_sync_attempt_ms'] = Variable<int>(lastSyncAttemptMs.value);
+    }
+    if (lastSuccessfulSyncMs.present) {
+      map['last_successful_sync_ms'] = Variable<int>(
+        lastSuccessfulSyncMs.value,
+      );
+    }
+    if (lastSyncError.present) {
+      map['last_sync_error'] = Variable<String>(lastSyncError.value);
+    }
+    if (autoSyncNoonEnabled.present) {
+      map['auto_sync_noon_enabled'] = Variable<bool>(autoSyncNoonEnabled.value);
+    }
+    if (lastScheduledDateKey.present) {
+      map['last_scheduled_date_key'] = Variable<String>(
+        lastScheduledDateKey.value,
+      );
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncMetadataCompanion(')
+          ..write('id: $id, ')
+          ..write('lastSyncAttemptMs: $lastSyncAttemptMs, ')
+          ..write('lastSuccessfulSyncMs: $lastSuccessfulSyncMs, ')
+          ..write('lastSyncError: $lastSyncError, ')
+          ..write('autoSyncNoonEnabled: $autoSyncNoonEnabled, ')
+          ..write('lastScheduledDateKey: $lastScheduledDateKey, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -17261,6 +19133,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $CustomFoodsTable customFoods = $CustomFoodsTable(this);
   late final $FoodEntriesTable foodEntries = $FoodEntriesTable(this);
+  late final $AuthSessionsTable authSessions = $AuthSessionsTable(this);
+  late final $SyncQueueTable syncQueue = $SyncQueueTable(this);
+  late final $SyncMetadataTable syncMetadata = $SyncMetadataTable(this);
   late final Index idxMuscleGroupsSlug = Index(
     'idx_muscle_groups_slug',
     'CREATE UNIQUE INDEX idx_muscle_groups_slug ON muscle_groups (slug)',
@@ -17365,6 +19240,14 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_food_entries_request_key',
     'CREATE INDEX idx_food_entries_request_key ON food_entries (ai_request_key)',
   );
+  late final Index idxSyncQueueStatusNext = Index(
+    'idx_sync_queue_status_next',
+    'CREATE INDEX idx_sync_queue_status_next ON sync_queue (status, next_retry_at_ms)',
+  );
+  late final Index idxSyncQueueEntity = Index(
+    'idx_sync_queue_entity',
+    'CREATE INDEX idx_sync_queue_entity ON sync_queue (entity_type, entity_id)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -17395,6 +19278,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     nutritionTargets,
     customFoods,
     foodEntries,
+    authSessions,
+    syncQueue,
+    syncMetadata,
     idxMuscleGroupsSlug,
     idxExercisesName,
     idxExercisesPrimaryMuscle,
@@ -17421,6 +19307,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxCustomFoodsName,
     idxFoodEntriesDateMeal,
     idxFoodEntriesRequestKey,
+    idxSyncQueueStatusNext,
+    idxSyncQueueEntity,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -30063,6 +31951,933 @@ typedef $$FoodEntriesTableProcessedTableManager =
       FoodEntry,
       PrefetchHooks Function()
     >;
+typedef $$AuthSessionsTableCreateCompanionBuilder =
+    AuthSessionsCompanion Function({
+      required String id,
+      required String userId,
+      required String email,
+      required String displayName,
+      Value<String?> photoUrl,
+      Value<String> role,
+      required String accessToken,
+      required String refreshToken,
+      required int expiresAtMs,
+      required int signedInAtMs,
+      required int updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$AuthSessionsTableUpdateCompanionBuilder =
+    AuthSessionsCompanion Function({
+      Value<String> id,
+      Value<String> userId,
+      Value<String> email,
+      Value<String> displayName,
+      Value<String?> photoUrl,
+      Value<String> role,
+      Value<String> accessToken,
+      Value<String> refreshToken,
+      Value<int> expiresAtMs,
+      Value<int> signedInAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+class $$AuthSessionsTableFilterComposer
+    extends Composer<_$AppDatabase, $AuthSessionsTable> {
+  $$AuthSessionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get email => $composableBuilder(
+    column: $table.email,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get photoUrl => $composableBuilder(
+    column: $table.photoUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get role => $composableBuilder(
+    column: $table.role,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get accessToken => $composableBuilder(
+    column: $table.accessToken,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get refreshToken => $composableBuilder(
+    column: $table.refreshToken,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get expiresAtMs => $composableBuilder(
+    column: $table.expiresAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get signedInAtMs => $composableBuilder(
+    column: $table.signedInAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AuthSessionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $AuthSessionsTable> {
+  $$AuthSessionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get email => $composableBuilder(
+    column: $table.email,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get photoUrl => $composableBuilder(
+    column: $table.photoUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get role => $composableBuilder(
+    column: $table.role,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get accessToken => $composableBuilder(
+    column: $table.accessToken,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get refreshToken => $composableBuilder(
+    column: $table.refreshToken,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get expiresAtMs => $composableBuilder(
+    column: $table.expiresAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get signedInAtMs => $composableBuilder(
+    column: $table.signedInAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AuthSessionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AuthSessionsTable> {
+  $$AuthSessionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get email =>
+      $composableBuilder(column: $table.email, builder: (column) => column);
+
+  GeneratedColumn<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get photoUrl =>
+      $composableBuilder(column: $table.photoUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get role =>
+      $composableBuilder(column: $table.role, builder: (column) => column);
+
+  GeneratedColumn<String> get accessToken => $composableBuilder(
+    column: $table.accessToken,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get refreshToken => $composableBuilder(
+    column: $table.refreshToken,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get expiresAtMs => $composableBuilder(
+    column: $table.expiresAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get signedInAtMs => $composableBuilder(
+    column: $table.signedInAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$AuthSessionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AuthSessionsTable,
+          AuthSession,
+          $$AuthSessionsTableFilterComposer,
+          $$AuthSessionsTableOrderingComposer,
+          $$AuthSessionsTableAnnotationComposer,
+          $$AuthSessionsTableCreateCompanionBuilder,
+          $$AuthSessionsTableUpdateCompanionBuilder,
+          (
+            AuthSession,
+            BaseReferences<_$AppDatabase, $AuthSessionsTable, AuthSession>,
+          ),
+          AuthSession,
+          PrefetchHooks Function()
+        > {
+  $$AuthSessionsTableTableManager(_$AppDatabase db, $AuthSessionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AuthSessionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AuthSessionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AuthSessionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> email = const Value.absent(),
+                Value<String> displayName = const Value.absent(),
+                Value<String?> photoUrl = const Value.absent(),
+                Value<String> role = const Value.absent(),
+                Value<String> accessToken = const Value.absent(),
+                Value<String> refreshToken = const Value.absent(),
+                Value<int> expiresAtMs = const Value.absent(),
+                Value<int> signedInAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AuthSessionsCompanion(
+                id: id,
+                userId: userId,
+                email: email,
+                displayName: displayName,
+                photoUrl: photoUrl,
+                role: role,
+                accessToken: accessToken,
+                refreshToken: refreshToken,
+                expiresAtMs: expiresAtMs,
+                signedInAtMs: signedInAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String userId,
+                required String email,
+                required String displayName,
+                Value<String?> photoUrl = const Value.absent(),
+                Value<String> role = const Value.absent(),
+                required String accessToken,
+                required String refreshToken,
+                required int expiresAtMs,
+                required int signedInAtMs,
+                required int updatedAtMs,
+                Value<int> rowid = const Value.absent(),
+              }) => AuthSessionsCompanion.insert(
+                id: id,
+                userId: userId,
+                email: email,
+                displayName: displayName,
+                photoUrl: photoUrl,
+                role: role,
+                accessToken: accessToken,
+                refreshToken: refreshToken,
+                expiresAtMs: expiresAtMs,
+                signedInAtMs: signedInAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AuthSessionsTable, AuthSession>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $AuthSessionsTable,
+                    AuthSession
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AuthSessionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AuthSessionsTable,
+      AuthSession,
+      $$AuthSessionsTableFilterComposer,
+      $$AuthSessionsTableOrderingComposer,
+      $$AuthSessionsTableAnnotationComposer,
+      $$AuthSessionsTableCreateCompanionBuilder,
+      $$AuthSessionsTableUpdateCompanionBuilder,
+      (
+        AuthSession,
+        BaseReferences<_$AppDatabase, $AuthSessionsTable, AuthSession>,
+      ),
+      AuthSession,
+      PrefetchHooks Function()
+    >;
+typedef $$SyncQueueTableCreateCompanionBuilder = SyncQueueCompanion Function({
+  required String id,
+  required String entityType,
+  required String entityId,
+  required String operation,
+  Value<String> payloadJson,
+  required int recordUpdatedAtMs,
+  required int createdAtMs,
+  Value<int> attemptCount,
+  Value<int> nextRetryAtMs,
+  Value<String?> lastError,
+  Value<String> status,
+  Value<int> rowid,
+});
+typedef $$SyncQueueTableUpdateCompanionBuilder = SyncQueueCompanion Function({
+  Value<String> id,
+  Value<String> entityType,
+  Value<String> entityId,
+  Value<String> operation,
+  Value<String> payloadJson,
+  Value<int> recordUpdatedAtMs,
+  Value<int> createdAtMs,
+  Value<int> attemptCount,
+  Value<int> nextRetryAtMs,
+  Value<String?> lastError,
+  Value<String> status,
+  Value<int> rowid,
+});
+
+class $$SyncQueueTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncQueueTable> {
+  $$SyncQueueTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get operation => $composableBuilder(
+    column: $table.operation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get recordUpdatedAtMs => $composableBuilder(
+    column: $table.recordUpdatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get attemptCount => $composableBuilder(
+    column: $table.attemptCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get nextRetryAtMs => $composableBuilder(
+    column: $table.nextRetryAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncQueueTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncQueueTable> {
+  $$SyncQueueTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get operation => $composableBuilder(
+    column: $table.operation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get recordUpdatedAtMs => $composableBuilder(
+    column: $table.recordUpdatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get attemptCount => $composableBuilder(
+    column: $table.attemptCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get nextRetryAtMs => $composableBuilder(
+    column: $table.nextRetryAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncQueueTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncQueueTable> {
+  $$SyncQueueTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityId =>
+      $composableBuilder(column: $table.entityId, builder: (column) => column);
+
+  GeneratedColumn<String> get operation =>
+      $composableBuilder(column: $table.operation, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get recordUpdatedAtMs => $composableBuilder(
+    column: $table.recordUpdatedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get attemptCount => $composableBuilder(
+    column: $table.attemptCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get nextRetryAtMs => $composableBuilder(
+    column: $table.nextRetryAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+}
+
+class $$SyncQueueTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncQueueTable,
+          SyncQueueData,
+          $$SyncQueueTableFilterComposer,
+          $$SyncQueueTableOrderingComposer,
+          $$SyncQueueTableAnnotationComposer,
+          $$SyncQueueTableCreateCompanionBuilder,
+          $$SyncQueueTableUpdateCompanionBuilder,
+          (
+            SyncQueueData,
+            BaseReferences<_$AppDatabase, $SyncQueueTable, SyncQueueData>,
+          ),
+          SyncQueueData,
+          PrefetchHooks Function()
+        > {
+  $$SyncQueueTableTableManager(_$AppDatabase db, $SyncQueueTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncQueueTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncQueueTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncQueueTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> entityType = const Value.absent(),
+                Value<String> entityId = const Value.absent(),
+                Value<String> operation = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<int> recordUpdatedAtMs = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> attemptCount = const Value.absent(),
+                Value<int> nextRetryAtMs = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncQueueCompanion(
+                id: id,
+                entityType: entityType,
+                entityId: entityId,
+                operation: operation,
+                payloadJson: payloadJson,
+                recordUpdatedAtMs: recordUpdatedAtMs,
+                createdAtMs: createdAtMs,
+                attemptCount: attemptCount,
+                nextRetryAtMs: nextRetryAtMs,
+                lastError: lastError,
+                status: status,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String entityType,
+                required String entityId,
+                required String operation,
+                Value<String> payloadJson = const Value.absent(),
+                required int recordUpdatedAtMs,
+                required int createdAtMs,
+                Value<int> attemptCount = const Value.absent(),
+                Value<int> nextRetryAtMs = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncQueueCompanion.insert(
+                id: id,
+                entityType: entityType,
+                entityId: entityId,
+                operation: operation,
+                payloadJson: payloadJson,
+                recordUpdatedAtMs: recordUpdatedAtMs,
+                createdAtMs: createdAtMs,
+                attemptCount: attemptCount,
+                nextRetryAtMs: nextRetryAtMs,
+                lastError: lastError,
+                status: status,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncQueueTable, SyncQueueData>(table),
+                  BaseReferences<_$AppDatabase, $SyncQueueTable, SyncQueueData>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncQueueTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncQueueTable,
+      SyncQueueData,
+      $$SyncQueueTableFilterComposer,
+      $$SyncQueueTableOrderingComposer,
+      $$SyncQueueTableAnnotationComposer,
+      $$SyncQueueTableCreateCompanionBuilder,
+      $$SyncQueueTableUpdateCompanionBuilder,
+      (
+        SyncQueueData,
+        BaseReferences<_$AppDatabase, $SyncQueueTable, SyncQueueData>,
+      ),
+      SyncQueueData,
+      PrefetchHooks Function()
+    >;
+typedef $$SyncMetadataTableCreateCompanionBuilder =
+    SyncMetadataCompanion Function({
+      required String id,
+      Value<int?> lastSyncAttemptMs,
+      Value<int?> lastSuccessfulSyncMs,
+      Value<String?> lastSyncError,
+      Value<bool> autoSyncNoonEnabled,
+      Value<String?> lastScheduledDateKey,
+      required int updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$SyncMetadataTableUpdateCompanionBuilder =
+    SyncMetadataCompanion Function({
+      Value<String> id,
+      Value<int?> lastSyncAttemptMs,
+      Value<int?> lastSuccessfulSyncMs,
+      Value<String?> lastSyncError,
+      Value<bool> autoSyncNoonEnabled,
+      Value<String?> lastScheduledDateKey,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+class $$SyncMetadataTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncMetadataTable> {
+  $$SyncMetadataTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastSyncAttemptMs => $composableBuilder(
+    column: $table.lastSyncAttemptMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastSuccessfulSyncMs => $composableBuilder(
+    column: $table.lastSuccessfulSyncMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastSyncError => $composableBuilder(
+    column: $table.lastSyncError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get autoSyncNoonEnabled => $composableBuilder(
+    column: $table.autoSyncNoonEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastScheduledDateKey => $composableBuilder(
+    column: $table.lastScheduledDateKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncMetadataTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncMetadataTable> {
+  $$SyncMetadataTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastSyncAttemptMs => $composableBuilder(
+    column: $table.lastSyncAttemptMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastSuccessfulSyncMs => $composableBuilder(
+    column: $table.lastSuccessfulSyncMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastSyncError => $composableBuilder(
+    column: $table.lastSyncError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get autoSyncNoonEnabled => $composableBuilder(
+    column: $table.autoSyncNoonEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastScheduledDateKey => $composableBuilder(
+    column: $table.lastScheduledDateKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncMetadataTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncMetadataTable> {
+  $$SyncMetadataTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get lastSyncAttemptMs => $composableBuilder(
+    column: $table.lastSyncAttemptMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastSuccessfulSyncMs => $composableBuilder(
+    column: $table.lastSuccessfulSyncMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastSyncError => $composableBuilder(
+    column: $table.lastSyncError,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get autoSyncNoonEnabled => $composableBuilder(
+    column: $table.autoSyncNoonEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastScheduledDateKey => $composableBuilder(
+    column: $table.lastScheduledDateKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$SyncMetadataTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncMetadataTable,
+          SyncMetadataData,
+          $$SyncMetadataTableFilterComposer,
+          $$SyncMetadataTableOrderingComposer,
+          $$SyncMetadataTableAnnotationComposer,
+          $$SyncMetadataTableCreateCompanionBuilder,
+          $$SyncMetadataTableUpdateCompanionBuilder,
+          (
+            SyncMetadataData,
+            BaseReferences<_$AppDatabase, $SyncMetadataTable, SyncMetadataData>,
+          ),
+          SyncMetadataData,
+          PrefetchHooks Function()
+        > {
+  $$SyncMetadataTableTableManager(_$AppDatabase db, $SyncMetadataTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncMetadataTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncMetadataTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncMetadataTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<int?> lastSyncAttemptMs = const Value.absent(),
+                Value<int?> lastSuccessfulSyncMs = const Value.absent(),
+                Value<String?> lastSyncError = const Value.absent(),
+                Value<bool> autoSyncNoonEnabled = const Value.absent(),
+                Value<String?> lastScheduledDateKey = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncMetadataCompanion(
+                id: id,
+                lastSyncAttemptMs: lastSyncAttemptMs,
+                lastSuccessfulSyncMs: lastSuccessfulSyncMs,
+                lastSyncError: lastSyncError,
+                autoSyncNoonEnabled: autoSyncNoonEnabled,
+                lastScheduledDateKey: lastScheduledDateKey,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<int?> lastSyncAttemptMs = const Value.absent(),
+                Value<int?> lastSuccessfulSyncMs = const Value.absent(),
+                Value<String?> lastSyncError = const Value.absent(),
+                Value<bool> autoSyncNoonEnabled = const Value.absent(),
+                Value<String?> lastScheduledDateKey = const Value.absent(),
+                required int updatedAtMs,
+                Value<int> rowid = const Value.absent(),
+              }) => SyncMetadataCompanion.insert(
+                id: id,
+                lastSyncAttemptMs: lastSyncAttemptMs,
+                lastSuccessfulSyncMs: lastSuccessfulSyncMs,
+                lastSyncError: lastSyncError,
+                autoSyncNoonEnabled: autoSyncNoonEnabled,
+                lastScheduledDateKey: lastScheduledDateKey,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncMetadataTable, SyncMetadataData>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncMetadataTable,
+                    SyncMetadataData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncMetadataTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncMetadataTable,
+      SyncMetadataData,
+      $$SyncMetadataTableFilterComposer,
+      $$SyncMetadataTableOrderingComposer,
+      $$SyncMetadataTableAnnotationComposer,
+      $$SyncMetadataTableCreateCompanionBuilder,
+      $$SyncMetadataTableUpdateCompanionBuilder,
+      (
+        SyncMetadataData,
+        BaseReferences<_$AppDatabase, $SyncMetadataTable, SyncMetadataData>,
+      ),
+      SyncMetadataData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -30117,4 +32932,10 @@ class $AppDatabaseManager {
       $$CustomFoodsTableTableManager(_db, _db.customFoods);
   $$FoodEntriesTableTableManager get foodEntries =>
       $$FoodEntriesTableTableManager(_db, _db.foodEntries);
+  $$AuthSessionsTableTableManager get authSessions =>
+      $$AuthSessionsTableTableManager(_db, _db.authSessions);
+  $$SyncQueueTableTableManager get syncQueue =>
+      $$SyncQueueTableTableManager(_db, _db.syncQueue);
+  $$SyncMetadataTableTableManager get syncMetadata =>
+      $$SyncMetadataTableTableManager(_db, _db.syncMetadata);
 }

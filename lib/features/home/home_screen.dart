@@ -95,11 +95,6 @@ class HomeScreen extends ConsumerWidget {
             icon: const Icon(Icons.restaurant_menu_rounded),
             onPressed: () => context.push('/nutrition'),
           ),
-          IconButton(
-            tooltip: 'Exercise Library',
-            icon: const Icon(Icons.menu_book_outlined),
-            onPressed: () => context.push('/exercises'),
-          ),
         ],
       ),
       body: SafeArea(
@@ -226,7 +221,7 @@ class HomeScreen extends ConsumerWidget {
                               ),
                               const SizedBox(height: 1),
                               Text(
-                                'Adaptive rest timer & live set progression',
+                                'Track weighted, bodyweight & timed exercises',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodySmall,
@@ -424,7 +419,7 @@ class HomeScreen extends ConsumerWidget {
                             Text(
                               activeSplit != null
                                   ? '${activeSplit.trainingDayCount} training days · ${activeSplit.goal}'
-                                  : 'PPL, Upper/Lower, Full Body, Bro, Arnold, PHUL, PHAT & custom programs',
+                                  : 'Choose a structured multi-day workout split',
                               style: theme.textTheme.bodySmall,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,

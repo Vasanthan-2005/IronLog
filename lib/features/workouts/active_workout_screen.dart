@@ -346,7 +346,6 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
     final settings = ref.watch(userSettingsProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
     final distanceUnit = settings?.distanceUnit ?? DistanceUnit.km;
-    final showRpe = settings?.showRpe ?? true;
     final theme = Theme.of(context);
 
     return activeAsync.when(
@@ -901,7 +900,6 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                                   supersetColor: ssColor,
                                   weightUnit: weightUnit,
                                   distanceUnit: distanceUnit,
-                                  showRpe: showRpe,
                                   hapticEnabled:
                                       settings?.hapticFeedback ?? true,
                                   onLongPressHeader: () {
@@ -1192,7 +1190,6 @@ class _WorkoutExerciseCard extends ConsumerWidget {
     required this.supersetColor,
     required this.weightUnit,
     required this.distanceUnit,
-    required this.showRpe,
     required this.hapticEnabled,
     required this.onLongPressHeader,
     required this.onToggleSet,
@@ -1206,7 +1203,6 @@ class _WorkoutExerciseCard extends ConsumerWidget {
   final Color? supersetColor;
   final WeightUnit weightUnit;
   final DistanceUnit distanceUnit;
-  final bool showRpe;
   final bool hapticEnabled;
   final VoidCallback onLongPressHeader;
   final ValueChanged<WorkoutSetEntity> onToggleSet;
@@ -1486,8 +1482,37 @@ class _WorkoutExerciseCard extends ConsumerWidget {
                                 excludeWarmupsFromWorking: false,
                               );
                           final liveExVol = exCalc.combinedDisplayVolumeGramReps;
+                          final liveExDur = exCalc.rawAllSetsDurationSeconds > 0
+                              ? exCalc.rawAllSetsDurationSeconds
+                              : exCalc.totalDurationSeconds;
                           final chips = <Widget>[];
-                          if (liveExVol > 0) {
+                          if (profile.isDurationBased) {
+                            if (liveExDur > 0 || exCalc.completedSetCount > 0) {
+                              final bestSuffix = exCalc.bestDurationSeconds > 0
+                                  ? ' · Best ${UnitConverter.formatDuration(exCalc.bestDurationSeconds)}'
+                                  : '';
+                              chips.add(
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.primaryContainer,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    'Hold: ${UnitConverter.formatDuration(liveExDur)}$bestSuffix',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.primary,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: AppTypography.tabular,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+                          } else if (liveExVol > 0) {
                             chips.add(
                               Container(
                                 padding: const EdgeInsets.symmetric(
@@ -1500,6 +1525,28 @@ class _WorkoutExerciseCard extends ConsumerWidget {
                                 ),
                                 child: Text(
                                   'Vol: ${UnitConverter.gramsToWeight(liveExVol, weightUnit).round()} ${weightUnit.label}',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.primary,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: AppTypography.tabular,
+                                  ),
+                                ),
+                              ),
+                            );
+                          } else if (profile.dependsOnBodyweight &&
+                              exCalc.totalReps > 0) {
+                            chips.add(
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '${exCalc.completedSetCount} sets · ${exCalc.totalReps} reps',
                                   style: theme.textTheme.labelSmall?.copyWith(
                                     color: theme.colorScheme.primary,
                                     fontWeight: FontWeight.w700,
@@ -1756,8 +1803,6 @@ class _WorkoutExerciseCard extends ConsumerWidget {
                   flex: 2,
                   child: Text(distanceUnit.label.toUpperCase()),
                 ),
-              if (showRpe && exercise.exerciseType.tracksReps)
-                const SizedBox(width: 44, child: Text('RPE')),
               const SizedBox(width: 46),
             ],
           ),
@@ -1773,7 +1818,6 @@ class _WorkoutExerciseCard extends ConsumerWidget {
               exercise: exercise,
               weightUnit: weightUnit,
               distanceUnit: distanceUnit,
-              showRpe: showRpe,
               hapticEnabled: hapticEnabled,
               onToggleComplete: (latestSet) => onToggleSet(latestSet),
             );
@@ -1829,8 +1873,13 @@ class _WorkoutExerciseCard extends ConsumerWidget {
       return 'Last: $parts reps';
     }
     if (exercise.exerciseType.tracksDuration) {
-      final d = sets.first.durationSeconds ?? 0;
-      return 'Last: ${UnitConverter.formatDuration(d)} (${sets.length} sets)';
+      final parts = sets
+          .take(3)
+          .map((s) => UnitConverter.formatDuration(s.durationSeconds ?? 0))
+          .join(' • ');
+      final tot = sets.fold<int>(0, (sum, s) => sum + (s.durationSeconds ?? 0));
+      final extra = sets.length > 3 ? ' (+${sets.length - 3})' : '';
+      return 'Last: $parts$extra (${UnitConverter.formatDuration(tot)} total)';
     }
     return null;
   }
@@ -1845,7 +1894,6 @@ class _WorkoutSetRow extends ConsumerStatefulWidget {
     required this.exercise,
     required this.weightUnit,
     required this.distanceUnit,
-    required this.showRpe,
     required this.hapticEnabled,
     required this.onToggleComplete,
   });
@@ -1856,7 +1904,6 @@ class _WorkoutSetRow extends ConsumerStatefulWidget {
   final WorkoutExerciseEntity exercise;
   final WeightUnit weightUnit;
   final DistanceUnit distanceUnit;
-  final bool showRpe;
   final bool hapticEnabled;
   final ValueChanged<WorkoutSetEntity> onToggleComplete;
 
@@ -1870,6 +1917,8 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
   late final TextEditingController _durCtrl;
   late final TextEditingController _distCtrl;
   final FocusNode _weightFocus = FocusNode();
+  final FocusNode _repsFocus = FocusNode();
+  final FocusNode _durFocus = FocusNode();
 
   @override
   void initState() {
@@ -1889,8 +1938,12 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
         !_weightFocus.hasFocus) {
       _weightCtrl.text = _formatWeightInput();
     }
-    if (oldWidget.set.reps != widget.set.reps && !_repsCtrl.selection.isValid) {
+    if (oldWidget.set.reps != widget.set.reps && !_repsFocus.hasFocus) {
       _repsCtrl.text = widget.set.reps?.toString() ?? '';
+    }
+    if (oldWidget.set.durationSeconds != widget.set.durationSeconds &&
+        !_durFocus.hasFocus) {
+      _durCtrl.text = widget.set.durationSeconds?.toString() ?? '';
     }
   }
 
@@ -1915,6 +1968,8 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
   @override
   void dispose() {
     _weightFocus.dispose();
+    _repsFocus.dispose();
+    _durFocus.dispose();
     _weightCtrl.dispose();
     _repsCtrl.dispose();
     _durCtrl.dispose();
@@ -2151,6 +2206,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                 padding: const EdgeInsets.only(right: 4),
                 child: TextField(
                   controller: _repsCtrl,
+                  focusNode: _repsFocus,
                   textAlign: TextAlign.center,
                   keyboardType: TextInputType.number,
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -2183,6 +2239,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                 padding: const EdgeInsets.only(right: 4),
                 child: TextField(
                   controller: _durCtrl,
+                  focusNode: _durFocus,
                   textAlign: TextAlign.center,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
@@ -2240,39 +2297,6 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                       ),
                     );
                   },
-                ),
-              ),
-            ),
-          if (widget.showRpe && widget.exercise.exerciseType.tracksReps)
-            PopupMenuButton<int?>(
-              onSelected: (rpeTenths) =>
-                  _persist(s.copyWith(rpeTenths: () => rpeTenths)),
-              itemBuilder: (_) => [
-                const PopupMenuItem<int?>(
-                  value: null,
-                  child: Text('Clear RPE'),
-                ),
-                ...const [60, 65, 70, 75, 80, 85, 90, 95, 100].map(
-                  (r) => PopupMenuItem<int?>(
-                    value: r,
-                    child: Text('RPE ${(r / 10).toStringAsFixed(1)}'),
-                  ),
-                ),
-              ],
-              child: Container(
-                width: 40,
-                height: 36,
-                alignment: Alignment.center,
-                margin: const EdgeInsets.only(right: 4),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(AppRadius.xs),
-                ),
-                child: Text(
-                  s.rpeTenths == null
-                      ? 'RPE'
-                      : (s.rpeTenths! / 10).toStringAsFixed(1),
-                  style: theme.textTheme.labelSmall,
                 ),
               ),
             ),

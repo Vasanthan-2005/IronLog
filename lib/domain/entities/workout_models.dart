@@ -11,14 +11,12 @@ class PreviousSetData {
     this.reps,
     this.durationSeconds,
     this.distanceMm,
-    this.rpeTenths,
   });
 
   final int? weightGrams;
   final int? reps;
   final int? durationSeconds;
   final int? distanceMm;
-  final int? rpeTenths;
 }
 
 @immutable
@@ -32,7 +30,6 @@ class WorkoutSetEntity {
     this.reps,
     this.durationSeconds,
     this.distanceMm,
-    this.rpeTenths,
     this.isCompleted = false,
     this.completedAtMs,
     this.notes = '',
@@ -49,7 +46,6 @@ class WorkoutSetEntity {
   final int? reps;
   final int? durationSeconds;
   final int? distanceMm;
-  final int? rpeTenths;
   final bool isCompleted;
   final int? completedAtMs;
   final String notes;
@@ -64,7 +60,6 @@ class WorkoutSetEntity {
     int? Function()? reps,
     int? Function()? durationSeconds,
     int? Function()? distanceMm,
-    int? Function()? rpeTenths,
     bool? isCompleted,
     int? Function()? completedAtMs,
     String? notes,
@@ -83,7 +78,6 @@ class WorkoutSetEntity {
           ? durationSeconds()
           : this.durationSeconds,
       distanceMm: distanceMm != null ? distanceMm() : this.distanceMm,
-      rpeTenths: rpeTenths != null ? rpeTenths() : this.rpeTenths,
       isCompleted: isCompleted ?? this.isCompleted,
       completedAtMs: completedAtMs != null
           ? completedAtMs()
@@ -323,6 +317,44 @@ class WorkoutEntity {
     }
     return null;
   }
+
+  WorkoutEntity copyWith({
+    String? Function()? routineId,
+    String? name,
+    int? startedAtMs,
+    int? Function()? endedAtMs,
+    int? Function()? pausedAtMs,
+    int? accumulatedPausedMs,
+    int? durationSeconds,
+    WorkoutStatus? status,
+    String? notes,
+    int? Function()? bodyweightGramsSnapshot,
+    int? updatedAtMs,
+  }) {
+    return WorkoutEntity(
+      id: id,
+      routineId: routineId != null ? routineId() : this.routineId,
+      name: name ?? this.name,
+      startedAtMs: startedAtMs ?? this.startedAtMs,
+      endedAtMs: endedAtMs != null ? endedAtMs() : this.endedAtMs,
+      pausedAtMs: pausedAtMs != null ? pausedAtMs() : this.pausedAtMs,
+      accumulatedPausedMs: accumulatedPausedMs ?? this.accumulatedPausedMs,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+      status: status ?? this.status,
+      notes: notes ?? this.notes,
+      activeTimerStartedAtMs: activeTimerStartedAtMs,
+      activeTimerTargetAtMs: activeTimerTargetAtMs,
+      activeTimerDurationSeconds: activeTimerDurationSeconds,
+      activeTimerRemainingSeconds: activeTimerRemainingSeconds,
+      activeTimerPaused: activeTimerPaused,
+      activeTimerExerciseId: activeTimerExerciseId,
+      bodyweightGramsSnapshot: bodyweightGramsSnapshot != null
+          ? bodyweightGramsSnapshot()
+          : this.bodyweightGramsSnapshot,
+      createdAtMs: createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    );
+  }
 }
 
 @immutable
@@ -422,6 +454,8 @@ class ExerciseSummaryLine {
     this.estimatedEffectiveVolumeGramReps = 0,
     this.bodyweightVolumeGramReps = 0,
     this.isometricDurationSeconds = 0,
+    this.totalDurationSeconds = 0,
+    this.bestDurationSeconds,
     this.workingSets = 0,
     this.peakEffectiveLoadGrams,
     this.isUnilateral = false,
@@ -448,6 +482,8 @@ class ExerciseSummaryLine {
   final int estimatedEffectiveVolumeGramReps;
   final int bodyweightVolumeGramReps;
   final int isometricDurationSeconds;
+  final int totalDurationSeconds;
+  final int? bestDurationSeconds;
   final int workingSets;
   final int? peakEffectiveLoadGrams;
   final bool isUnilateral;
@@ -500,6 +536,8 @@ class WorkoutSummaryResult {
     this.bodyweightVolumeGramReps = 0,
     this.isometricDurationSeconds = 0,
     this.isometricSetCount = 0,
+    this.totalDurationVolumeSeconds = 0,
+    this.durationExerciseSetCount = 0,
     this.hasUnresolvedBodyweight = false,
     this.exercisesWithConfigurationHints = 0,
     this.muscleStimulation = const {},
@@ -526,9 +564,28 @@ class WorkoutSummaryResult {
   final int bodyweightVolumeGramReps;
   final int isometricDurationSeconds;
   final int isometricSetCount;
+  final int totalDurationVolumeSeconds;
+  final int durationExerciseSetCount;
   final bool hasUnresolvedBodyweight;
   final int exercisesWithConfigurationHints;
   final Map<String, MuscleStimulationBucket> muscleStimulation;
+}
+
+@immutable
+class WorkoutHistoryMetrics {
+  const WorkoutHistoryMetrics({
+    this.completedSetCount = 0,
+    this.totalReps = 0,
+    this.totalVolumeGramReps = 0,
+    this.durationExerciseSeconds = 0,
+    this.hasUnresolvedBodyweight = false,
+  });
+
+  final int completedSetCount;
+  final int totalReps;
+  final int totalVolumeGramReps;
+  final int durationExerciseSeconds;
+  final bool hasUnresolvedBodyweight;
 }
 
 @immutable

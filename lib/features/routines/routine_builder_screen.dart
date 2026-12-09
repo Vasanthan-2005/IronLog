@@ -7,6 +7,7 @@ import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/training_calculators.dart';
 import 'package:ironlog/features/exercises/exercise_library_screen.dart';
 import 'package:uuid/uuid.dart';
 
@@ -85,6 +86,9 @@ class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
     for (final exId in picked) {
       final detail = await exRepo.getExerciseDetail(exId);
       final reId = _uuid.v4();
+      final defaultSpecs = TrainingCalculators.buildDefaultSetSpecs(
+        detail.exercise.exerciseType,
+      );
       newItems.add(
         RoutineExerciseEntity(
           id: reId,
@@ -94,33 +98,15 @@ class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
           sortOrder: _exercises.length + newItems.length,
           restSeconds: settings.defaultRestSeconds,
           sets: [
-            RoutineSetEntity(
-              id: _uuid.v4(),
-              routineExerciseId: reId,
-              sortOrder: 0,
-              setType: SetType.normal,
-              targetReps: 10,
-              minReps: 8,
-              maxReps: 12,
-            ),
-            RoutineSetEntity(
-              id: _uuid.v4(),
-              routineExerciseId: reId,
-              sortOrder: 1,
-              setType: SetType.normal,
-              targetReps: 10,
-              minReps: 8,
-              maxReps: 12,
-            ),
-            RoutineSetEntity(
-              id: _uuid.v4(),
-              routineExerciseId: reId,
-              sortOrder: 2,
-              setType: SetType.normal,
-              targetReps: 10,
-              minReps: 8,
-              maxReps: 12,
-            ),
+            for (var i = 0; i < defaultSpecs.length; i++)
+              RoutineSetEntity(
+                id: _uuid.v4(),
+                routineExerciseId: reId,
+                sortOrder: i,
+                setType: SetType.normal,
+                targetReps: defaultSpecs[i].reps,
+                targetDurationSeconds: defaultSpecs[i].durationSeconds,
+              ),
           ],
         ),
       );
@@ -545,7 +531,15 @@ class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
                                           setType: SetType.normal,
                                           targetWeightGrams:
                                               last?.targetWeightGrams,
-                                          targetReps: last?.targetReps ?? 10,
+                                          targetReps:
+                                              re.exercise.exerciseType.tracksReps
+                                                  ? (last?.targetReps ?? 8)
+                                                  : null,
+                                          targetDurationSeconds:
+                                              re.exercise.exerciseType.tracksDuration
+                                                  ? (last?.targetDurationSeconds ??
+                                                      30)
+                                                  : null,
                                           minReps: last?.minReps,
                                           maxReps: last?.maxReps,
                                         ),
@@ -570,7 +564,14 @@ class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
                                             routineExerciseId: re.id,
                                             sortOrder: 0,
                                             setType: SetType.warmup,
-                                            targetReps: 10,
+                                            targetReps: re.exercise.exerciseType
+                                                    .tracksReps
+                                                ? 10
+                                                : null,
+                                            targetDurationSeconds: re.exercise
+                                                    .exerciseType.tracksDuration
+                                                ? 20
+                                                : null,
                                           ),
                                         );
                                   setState(() {

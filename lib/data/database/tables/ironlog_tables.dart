@@ -550,3 +550,55 @@ class FoodEntries extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+/// 26. AuthSessions (persisted signed-in Google identity & tokens for offline-first auth)
+class AuthSessions extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get email => text()();
+  TextColumn get displayName => text()();
+  TextColumn get photoUrl => text().nullable()();
+  TextColumn get role => text().withDefault(const Constant('user'))();
+  TextColumn get accessToken => text()();
+  TextColumn get refreshToken => text()();
+  IntColumn get expiresAtMs => integer()();
+  IntColumn get signedInAtMs => integer()();
+  IntColumn get updatedAtMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 27. SyncQueue (coalesced transactional outbox for offline-first cloud sync)
+@TableIndex(name: 'idx_sync_queue_status_next', columns: {#status, #nextRetryAtMs})
+@TableIndex(name: 'idx_sync_queue_entity', columns: {#entityType, #entityId})
+class SyncQueue extends Table {
+  TextColumn get id => text()();
+  TextColumn get entityType => text()();
+  TextColumn get entityId => text()();
+  TextColumn get operation => text()();
+  TextColumn get payloadJson => text().withDefault(const Constant('{}'))();
+  IntColumn get recordUpdatedAtMs => integer()();
+  IntColumn get createdAtMs => integer()();
+  IntColumn get attemptCount => integer().withDefault(const Constant(0))();
+  IntColumn get nextRetryAtMs => integer().withDefault(const Constant(0))();
+  TextColumn get lastError => text().nullable()();
+  TextColumn get status => text().withDefault(const Constant('pending'))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 28. SyncMetadata (tracks last cloud sync, schedule state & auto-noon toggle)
+class SyncMetadata extends Table {
+  TextColumn get id => text()();
+  IntColumn get lastSyncAttemptMs => integer().nullable()();
+  IntColumn get lastSuccessfulSyncMs => integer().nullable()();
+  TextColumn get lastSyncError => text().nullable()();
+  BoolColumn get autoSyncNoonEnabled => boolean().withDefault(const Constant(true))();
+  TextColumn get lastScheduledDateKey => text().nullable()();
+  IntColumn get updatedAtMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}

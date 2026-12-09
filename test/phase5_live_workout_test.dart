@@ -16,7 +16,7 @@ import 'package:path/path.dart' as p;
 
 void main() {
   group('Phase 5 Live Workout Engine & Recovery', () {
-    test('full workout lifecycle: 3 exercises, superset, warmup, drop set, RPE, timer & app restart recovery', () async {
+    test('full workout lifecycle: 3 exercises, superset, warmup, drop set, default sets, timer & app restart recovery', () async {
       final tempDir = await Directory.systemTemp.createTemp('ironlog_live_');
       addTearDown(() => tempDir.delete(recursive: true));
       final dbFile = File(p.join(tempDir.path, 'ironlog_live.sqlite'));
@@ -55,33 +55,32 @@ void main() {
         supersetGroupId: 'ss-bench-row',
       );
 
-      // Add warm-up + working set on ex1, drop set sequence on ex3.
-      final we1Set2 = await repo.addSet(we1.id);
+      // Configure ex1 warmup + working set (80kg x 8) and ex3 drop sets using default sets.
       await repo.updateSet(
-        we1.sets.first.copyWith(
+        we1.sets[0].copyWith(
           setType: SetType.warmup,
           weightGrams: () => 40000,
           reps: () => 10,
         ),
       );
       await repo.updateSet(
-        we1Set2.copyWith(
+        we1.sets[1].copyWith(
           weightGrams: () => 80000,
           reps: () => 8,
-          rpeTenths: () => 85,
         ),
       );
 
-      final we3Set2 = await repo.addSet(we3.id);
+      // Trim 3rd default set on ex3 so completing 2 drop sets tests last-set transition rest timer cleanly.
+      await repo.deleteSet(we3.sets[2].id);
       await repo.updateSet(
-        we3.sets.first.copyWith(
+        we3.sets[0].copyWith(
           setType: SetType.dropSet,
           weightGrams: () => 12000,
           reps: () => 12,
         ),
       );
       await repo.updateSet(
-        we3Set2.copyWith(
+        we3.sets[1].copyWith(
           setType: SetType.dropSet,
           weightGrams: () => 8000,
           reps: () => 15,
@@ -130,7 +129,7 @@ void main() {
       detail = await repo.getWorkoutDetail(started.workout.id);
       expect(detail.workout.activeTimerDurationSeconds, 150);
 
-      // Also complete working set on ex1 with RPE 8.5.
+      // Also complete working set on ex1.
       await repo.updateSet(
         detail.exercises[0].sets[1].copyWith(
           isCompleted: true,
@@ -151,8 +150,9 @@ void main() {
       expect(recovered.exercises.length, 3);
       expect(recovered.exercises[0].supersetGroupId, 'ss-bench-row');
       expect(recovered.exercises[1].supersetGroupId, 'ss-bench-row');
+      expect(recovered.exercises[0].sets.length, 3);
       expect(recovered.exercises[0].sets[0].setType, SetType.warmup);
-      expect(recovered.exercises[0].sets[1].rpeTenths, 85);
+      expect(recovered.exercises[0].sets[2].reps, 8);
       expect(recovered.exercises[2].sets[0].setType, SetType.dropSet);
       expect(recovered.workout.activeTimerDurationSeconds, 150);
       expect(recovered.completedSetCount, 4);
@@ -283,11 +283,14 @@ void main() {
         workoutId: started.workout.id,
         exerciseId: ExerciseSeedCatalog.exercises[16].id,
       );
+      for (var idx = 0; idx < we.sets.length - 1; idx++) {
+        await repo.updateSet(we.sets[idx].copyWith(isCompleted: true));
+      }
       detail = await repo.getWorkoutDetail(started.workout.id);
       await coordinator.toggleSetCompletion(
         detail: detail,
         exercise: detail.exercises.first,
-        set: detail.exercises.first.sets.first,
+        set: detail.exercises.first.sets.last,
         smartSupersetScrolling: true,
         hapticEnabled: false,
         restTimerEnabled: true,

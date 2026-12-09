@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/measurement_models.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
 import 'package:uuid/uuid.dart';
@@ -91,7 +92,24 @@ class MeasurementRepositoryImpl implements MeasurementRepository {
     final row = await (_db.select(
       _db.bodyMeasurements,
     )..where((t) => t.id.equals(id))).getSingle();
-    return _mapMeasurement(row);
+    final saved = _mapMeasurement(row);
+    final measuredLocal = DateTime.fromMillisecondsSinceEpoch(
+      saved.measuredAtMs,
+      isUtc: true,
+    ).toLocal();
+    final dateKey =
+        '${measuredLocal.year.toString().padLeft(4, '0')}-${measuredLocal.month.toString().padLeft(2, '0')}-${measuredLocal.day.toString().padLeft(2, '0')}';
+    await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'daily_activity',
+      entityId: dateKey,
+      payload: {
+        'dateKey': dateKey,
+        'bodyWeightGrams': saved.bodyWeightGrams,
+        'notes': saved.notes,
+      },
+      recordUpdatedAtMs: saved.updatedAtMs,
+    );
+    return saved;
   }
 
   @override

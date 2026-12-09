@@ -178,7 +178,6 @@ class ExerciseHistorySetItem {
     this.reps,
     this.durationSeconds,
     this.distanceMm,
-    this.rpeTenths,
   });
 
   final int setOrder;
@@ -187,7 +186,6 @@ class ExerciseHistorySetItem {
   final int? reps;
   final int? durationSeconds;
   final int? distanceMm;
-  final int? rpeTenths;
 }
 
 @immutable
@@ -202,6 +200,9 @@ class ExerciseHistoryEntry {
     this.estimatedEffectiveVolumeGramReps = 0,
     this.bodyweightVolumeGramReps = 0,
     this.isometricDurationSeconds = 0,
+    this.totalDurationSeconds = 0,
+    this.bestDurationSeconds,
+    this.totalReps = 0,
   });
 
   final String workoutId;
@@ -213,6 +214,9 @@ class ExerciseHistoryEntry {
   final int estimatedEffectiveVolumeGramReps;
   final int bodyweightVolumeGramReps;
   final int isometricDurationSeconds;
+  final int totalDurationSeconds;
+  final int? bestDurationSeconds;
+  final int totalReps;
 }
 
 @immutable
@@ -279,6 +283,8 @@ class ExerciseDetailEntity {
     this.estimatedEffectiveVolumeGramReps = 0,
     this.bodyweightVolumeGramReps = 0,
     this.isometricDurationSeconds = 0,
+    this.totalDurationSeconds = 0,
+    this.totalReps = 0,
     this.heaviestWeightGrams,
     this.bestEstimated1RmGrams,
     this.bestSetWeightGrams,
@@ -298,6 +304,8 @@ class ExerciseDetailEntity {
   final int estimatedEffectiveVolumeGramReps;
   final int bodyweightVolumeGramReps;
   final int isometricDurationSeconds;
+  final int totalDurationSeconds;
+  final int totalReps;
   final int? heaviestWeightGrams;
   final int? bestEstimated1RmGrams;
   final int? bestSetWeightGrams;

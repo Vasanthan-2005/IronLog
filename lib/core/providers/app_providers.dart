@@ -10,11 +10,13 @@ import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
 import 'package:ironlog/data/repositories/routine_repository_impl.dart';
 import 'package:ironlog/data/repositories/settings_repository_impl.dart';
 import 'package:ironlog/data/repositories/workout_repository_impl.dart';
+import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
 import 'package:ironlog/data/services/nutrition_vision_service.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/measurement_models.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
+import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
@@ -78,6 +80,18 @@ final nutritionRepositoryProvider = Provider<NutritionRepository>((ref) {
 
 final nutritionVisionClientProvider = Provider<NutritionVisionClient>((ref) {
   return HttpNutritionVisionService();
+});
+
+final cloudAuthSyncServiceProvider = Provider<CloudAuthSyncService>((ref) {
+  return CloudAuthSyncService(ref.watch(appDatabaseProvider));
+});
+
+final authSessionProvider = StreamProvider<AuthSessionEntity?>((ref) {
+  return ref.watch(cloudAuthSyncServiceProvider).watchCurrentSession();
+});
+
+final syncStatusProvider = StreamProvider<SyncStatusSnapshot>((ref) {
+  return ref.watch(cloudAuthSyncServiceProvider).watchSyncStatus();
 });
 
 // Core reactive streams

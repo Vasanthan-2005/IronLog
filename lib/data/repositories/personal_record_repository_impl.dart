@@ -93,6 +93,11 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
       return const [];
     }
 
+    final effectiveWorkoutBw = await _db.resolveEffectiveWorkoutBodyweight(
+      snapshotGrams: workoutRow.bodyweightGramsSnapshot,
+      startedAtMs: workoutRow.startedAtMs,
+    );
+
     final weRows = await (_db.select(
       _db.workoutExercises,
     )..where((t) => t.workoutId.equals(workoutId))).get();
@@ -121,8 +126,9 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
         isUnilateralOverride: we.isUnilateralSnapshot,
       );
       final exMode = resolvedProfile.resistanceMode;
+      final loadMode = LoadInputMode.fromDb(we.loadInputMode);
       final pairMult =
-          (LoadInputMode.fromDb(we.loadInputMode) == LoadInputMode.perHand &&
+          (loadMode == LoadInputMode.perHand &&
                   resolvedProfile.supportsPerHandPairInput &&
                   !resolvedProfile.isUnilateral)
               ? 2
@@ -234,6 +240,16 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
         final d = (s.durationSeconds ?? 0) < 0 ? 0 : (s.durationSeconds ?? 0);
         final dist = (s.distanceMm ?? 0) < 0 ? 0 : (s.distanceMm ?? 0);
 
+        if (resolvedProfile.isDurationBased) {
+          // Duration-based exercises ONLY track longest single-set duration PR — never kg tonnage.
+          if (d > 0 &&
+              (longestDurSet == null ||
+                  d > (longestDurSet.durationSeconds ?? 0))) {
+            longestDurSet = s;
+          }
+          continue;
+        }
+
         final isWeightedOrLoadedBw =
             exType == ExerciseType.weightedReps ||
             (exMode == ResistanceCalculationMode.bodyweightPlusExternal &&
@@ -241,7 +257,6 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
             (exMode == ResistanceCalculationMode.bodyweightPercent && w > 0);
 
         if (isWeightedOrLoadedBw &&
-            exMode != ResistanceCalculationMode.isometricDuration &&
             exMode != ResistanceCalculationMode.cardioOrDistance &&
             w > 0) {
           if (heaviestSet == null || w > heaviestSetLoad) {
@@ -258,16 +273,55 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
             best1RmSet = s;
             best1RmLoad = w;
           }
-          final setVol = UnitConverter.calculateSetVolumeGramReps(
-            exerciseType: ExerciseType.weightedReps,
-            weightGrams: w,
-            reps: r,
-          );
-          workoutVolume += setVol;
-          if (setVol > bestSetVol) {
-            bestSetVol = setVol;
-            bestSetVolSet = s;
-            bestSetVolLoad = w;
+        }
+
+        // Compute set volume consistently for BOTH weighted exercises and bodyweight exercises.
+        if (exMode != ResistanceCalculationMode.cardioOrDistance && r > 0) {
+          var setVol = 0;
+          var setVolLoad = 0;
+          if (resolvedProfile.dependsOnBodyweight) {
+            final calc = ExerciseCalculationEngine.calculateSet(
+              profile: resolvedProfile,
+              bodyweightGrams: effectiveWorkoutBw,
+              loadInputMode: loadMode,
+              set: WorkoutSetEntity(
+                id: s.id,
+                workoutExerciseId: s.workoutExerciseId,
+                sortOrder: s.sortOrder,
+                setType: SetType.fromDb(s.setType),
+                weightGrams: s.weightGrams,
+                reps: s.reps,
+                durationSeconds: s.durationSeconds,
+                distanceMm: s.distanceMm,
+                isCompleted: s.isCompleted,
+                completedAtMs: s.completedAtMs,
+                notes: s.notes,
+                assistanceGrams: s.assistanceGrams,
+                manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
+              ),
+              excludeWarmupsFromWorking: !includeWarmups,
+            );
+            setVol = calc.estimatedEffectiveVolumeGramReps > calc.externalVolumeGramReps
+                ? calc.estimatedEffectiveVolumeGramReps
+                : calc.externalVolumeGramReps;
+            setVolLoad =
+                calc.estimatedEffectiveLoadGrams ?? calc.externalLoadGrams;
+          } else if (exType == ExerciseType.weightedReps && w > 0) {
+            setVol = UnitConverter.calculateSetVolumeGramReps(
+              exerciseType: ExerciseType.weightedReps,
+              weightGrams: w,
+              reps: r,
+            );
+            setVolLoad = w;
+          }
+
+          if (setVol > 0) {
+            workoutVolume += setVol;
+            if (setVol > bestSetVol) {
+              bestSetVol = setVol;
+              bestSetVolSet = s;
+              bestSetVolLoad = setVolLoad;
+            }
           }
         }
 
@@ -277,12 +331,14 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
           }
         }
         if (exType.tracksDuration && d > 0) {
-          if (longestDurSet == null || d > (longestDurSet.durationSeconds ?? 0)) {
+          if (longestDurSet == null ||
+              d > (longestDurSet.durationSeconds ?? 0)) {
             longestDurSet = s;
           }
         }
         if (exType.tracksDistance && dist > 0) {
-          if (greatestDistSet == null || dist > (greatestDistSet.distanceMm ?? 0)) {
+          if (greatestDistSet == null ||
+              dist > (greatestDistSet.distanceMm ?? 0)) {
             greatestDistSet = s;
           }
         }

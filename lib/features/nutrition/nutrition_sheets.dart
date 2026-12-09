@@ -160,9 +160,26 @@ class _AddEditFoodEntrySheetState
   }
 
   void _recalculateFromCatalog() {
-    final item = _selectedCatalogItem;
-    if (item == null) return;
     final qty = double.tryParse(_qtyCtrl.text.trim()) ?? 0;
+    final item = _selectedCatalogItem;
+    if (item == null) {
+      if (_isEditing &&
+          widget.existingEntry != null &&
+          widget.existingEntry!.quantity > 0 &&
+          qty > 0) {
+        final orig = widget.existingEntry!;
+        final ratio = qty / orig.quantity;
+        double r1(double v) => (v * 10).roundToDouble() / 10.0;
+        _calCtrl.text = (orig.caloriesKcal * ratio).round().toString();
+        _proteinCtrl.text = _fmtDec(r1(orig.proteinGrams * ratio));
+        _carbsCtrl.text = _fmtDec(r1(orig.carbsGrams * ratio));
+        _fatCtrl.text = _fmtDec(r1(orig.fatGrams * ratio));
+        _fiberCtrl.text = orig.fiberGrams == null
+            ? ''
+            : _fmtDec(r1(orig.fiberGrams! * ratio));
+      }
+      return;
+    }
     final breakdown = item.calculateMacros(
       qty,
       _unit,
@@ -248,18 +265,29 @@ class _AddEditFoodEntrySheetState
 
       if (_isEditing) {
         final orig = widget.existingEntry!;
+        double? nextEstimatedGrams = estGrams ?? orig.estimatedGrams;
+        if (estGrams == null &&
+            orig.estimatedGrams != null &&
+            orig.quantity > 0) {
+          nextEstimatedGrams =
+              ((orig.estimatedGrams! * (qty / orig.quantity)) * 10)
+                  .roundToDouble() /
+              10.0;
+        }
         await repo.updateFoodEntry(
           orig.copyWith(
             mealCategory: _meal,
             foodName: foodName,
             quantity: qty,
             unit: _unit,
-            estimatedGrams: () => estGrams ?? orig.estimatedGrams,
-            caloriesKcal: cal,
-            proteinGrams: prot,
-            carbsGrams: carbs,
-            fatGrams: fat,
-            fiberGrams: () => fiber,
+            estimatedGrams: () => nextEstimatedGrams,
+            caloriesKcal: cal.roundToDouble(),
+            proteinGrams: (prot * 10).roundToDouble() / 10.0,
+            carbsGrams: (carbs * 10).roundToDouble() / 10.0,
+            fatGrams: (fat * 10).roundToDouble() / 10.0,
+            fiberGrams: () => fiber == null
+                ? null
+                : (fiber * 10).roundToDouble() / 10.0,
             notes: _notesCtrl.text.trim(),
             updatedAtMs: now,
           ),
@@ -378,6 +406,20 @@ class _AddEditFoodEntrySheetState
                 controller: scrollCtrl,
                 padding: const EdgeInsets.all(AppSpacing.md),
                 children: [
+                  Text('Meal Category', style: theme.textTheme.labelLarge),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: AppSpacing.xs,
+                    runSpacing: AppSpacing.xs,
+                    children: MealCategory.values.map((m) {
+                      return AppChip(
+                        label: m.label,
+                        selected: _meal == m,
+                        onTap: () => setState(() => _meal = m),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
                   if (!_isEditing) ...[
                     Row(
                       children: [

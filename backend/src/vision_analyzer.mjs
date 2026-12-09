@@ -1,4 +1,7 @@
-import { normalizeAnalyzedItem } from './nutrition_reference.mjs';
+import {
+  deduplicateAnalyzedItems,
+  normalizeAnalyzedItem,
+} from './nutrition_reference.mjs';
 import { CATALOG_PROMPT_GUIDE } from './verified_food_densities.mjs';
 
 const SYSTEM_PROMPT = `You are a clinical dietitian and Indian & international spatial food photometrist analyzing a meal photograph.
@@ -6,20 +9,24 @@ const SYSTEM_PROMPT = `You are a clinical dietitian and Indian & international s
 VERIFIED REFERENCE CATALOG (ID: Name · per 100g/100ml + typical unit weight):
 ${CATALOG_PROMPT_GUIDE}
 
-SPATIAL PORTION ESTIMATION & PIECE-COUNTING RULES (CRITICAL):
-1. COUNT DISCRETE OBJECTS FIRST: Before estimating grams, count every visible piece, slice, wedge, or chunk.
-2. NEVER DOUBLE-COUNT HALVED OR CUT PIECES:
-   - Two egg yolk halves sitting side-by-side = 1 whole boiled egg (~50g edible), NOT 2 eggs (100g), unless 3-4 halves are clearly present.
-   - 3-4 fruit wedges (e.g., white-flesh guava quarters) = ~1 whole small/medium fruit (~80-100g edible), NOT 4 whole fruits.
-3. USE METRIC VISUAL ANCHORS IN THE PHOTO:
-   - 1 halved boiled egg (~5cm, ~25g per half / 50g whole), standard steel katori (~150ml volume, ~9-10cm diameter), standard dinner plate (~25-27cm diameter), 1 tbsp = 15ml.
-   - Typical single-item slice/chunk weights: thin cucumber round ~5-8g, thick carrot coin ~5-8g, raw/sliced okra/bhindi piece ~3-4g, boneless pan-roasted chicken bite ~12-16g, 1 home idli ~45g, 1 thin phulka ~35g, 1 plain dosa ~80g, 1 Malabar parotta ~95g.
-4. DO NOT OVER-ESTIMATE BULK RICE OR MEAT:
-   - A modest single-layer portion of cooked chicken pieces next to salad on a standard plate is usually 110-160g cooked unless visibly mounded high or filling most of the plate.
-   - A standard 150ml Indian katori of cooked white rice holds ~115-125g, NOT 250g.
-5. EXCLUDE INEDIBLE REFUSE: Estimate edible weight only (exclude eggshell, fruit peel/rind, mango/sapota seeds, chicken bones).
-6. GROUNDING: Set "referenceId" to the closest ID from the Verified Reference Catalog above (or "custom" if not represented) AND report accurate "caloriesPer100", "proteinPer100", "carbsPer100", "fatPer100", "fiberPer100". Put your exact counting & scaling rationale in "visualBasis" (e.g., "2 halves = 1 whole egg (~50g); ~10 medium boneless pan-roasted chicken pieces (~140g)").
-7. HONEST UNCERTAINTY: Mention unseen frying oil/ghee, bone fraction, marinade, or hidden stack depth clearly in "uncertaintyNote" and "uncertaintyNotes". If no food is visible, return {"items": [], "uncertaintyNotes": ["No food items could be clearly identified in this photo."]}.`;
+SPATIAL PORTION ESTIMATION, RAW-VS-COOKED & MULTI-ITEM RULES (CRITICAL):
+1. SCAN ALL REGIONS WITHOUT MISSING OR DUPLICATING:
+   - Inspect the entire plate, bowls/katoris, side cups (chutney, sambar, raita, salad), and glasses systematically.
+   - List every distinct food item present so no side item or garnish macro is dropped.
+   - NEVER output duplicate rows for the same food/preparation on one plate (e.g., two cut egg halves = ONE item "Whole Egg (Boiled)" with quantity 1 and ~50g; multiple pieces of identical chicken dry roast = ONE combined item).
+2. DISTINGUISH RAW vs COOKED PREPARATION STATES STRICTLY:
+   - Never apply dry/raw calorie densities to hydrated cooked grains/legumes/soya or vice versa (cooked rice ~130 kcal/100g vs raw ~356 kcal/100g; boiled & squeezed soya chunks ~104 kcal/100g vs dry ~345 kcal/100g; cooked dal ~112 kcal/100g vs dry ~343 kcal/100g).
+   - Always specify the preparationState: raw, steamed, boiled, grilled, pan_roasted, curry, gravy, stir_fried_poriyal, deep_fried, mixed_cooked.
+   - Account accurately for regional South/North Indian cooking fat & coconut in Tamil dishes (poriyal, kootu, varuval/roast, coconut chutney, sambar, kozhi kulambu, biryani, kothu parotta, dosa/uttapam ghee/oil, pongal).
+3. COUNT DISCRETE PIECES & USE VISUAL METRIC ANCHORS:
+   - 2 egg yolk halves = 1 whole boiled egg (~50g edible); 3-4 guava/apple quarters = 1 small/medium fruit (~90g edible).
+   - Reference scales: dinner plate (~25-27cm diameter), 1 steel katori (~150ml volume; holds ~115-125g cooked white rice, ~140-150g dal/sambar/curd rice), 1 tbsp = 15ml, thin cucumber round ~6g, carrot coin ~6g, sliced bhindi ~3.5g, boneless roasted chicken bite ~12-16g, home idli ~45g, thin chapati/phulka ~35g, plain dosa ~80g, parotta ~95g.
+4. DO NOT HALLUCINATE OR INFLATE WEIGHTS:
+   - Single-layer cooked chicken next to salad on a plate is typically 110-160g cooked unless stacked high.
+   - Exclude inedible refuse (peel, seeds, eggshell, bones) when estimating edible grams.
+5. GROUNDING & HONEST UNCERTAINTY:
+   - Set "referenceId" to the closest ID from the Verified Reference Catalog above (or "custom" if absent), report accurate "caloriesPer100", "proteinPer100", "carbsPer100", "fatPer100", "fiberPer100", and show counting rationale in "visualBasis".
+   - State uncertainties explicitly in "uncertaintyNote" and "uncertaintyNotes" whenever hidden oil/ghee, bone-in meat share, coconut thickness, raw-vs-cooked ambiguity, or pile depth cannot be observed; mark confidence "low" or "medium" when ambiguous. If no food is visible, return {"items": [], "uncertaintyNotes": ["No food items could be clearly identified in this photo."]}.`;
 
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
@@ -31,6 +38,7 @@ const RESPONSE_SCHEMA = {
         properties: {
           name: { type: 'STRING' },
           referenceId: { type: 'STRING' },
+          preparationState: { type: 'STRING' },
           visualBasis: { type: 'STRING' },
           quantity: { type: 'NUMBER' },
           unit: {
@@ -228,7 +236,8 @@ export async function analyzeFoodPhotoWithGemini({
   }
 
   const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
-  const normalizedItems = rawItems.map((item, idx) => normalizeAnalyzedItem(item, idx));
+  const normalizedRaw = rawItems.map((item, idx) => normalizeAnalyzedItem(item, idx));
+  const { items: normalizedItems, totals } = deduplicateAnalyzedItems(normalizedRaw);
   const rawNotes = Array.isArray(parsed?.uncertaintyNotes)
     ? parsed.uncertaintyNotes.map((n) => String(n).trim()).filter(Boolean)
     : [];
@@ -240,6 +249,7 @@ export async function analyzeFoodPhotoWithGemini({
     estimateDisclaimer:
       'AI estimates only: portion sizes, hidden cooking oil/ghee, and recipe variations affect true nutrition. Verify and adjust quantities before saving.',
     uncertaintyNotes: rawNotes,
+    totals,
     items: normalizedItems,
   };
 }

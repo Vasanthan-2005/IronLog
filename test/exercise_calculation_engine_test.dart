@@ -6,6 +6,7 @@ import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/data/repositories/backup_repository_impl.dart';
+import 'package:ironlog/data/repositories/exercise_repository_impl.dart';
 import 'package:ironlog/data/repositories/measurement_repository_impl.dart';
 import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
 import 'package:ironlog/data/repositories/settings_repository_impl.dart';
@@ -706,6 +707,182 @@ void main() {
         confirmedOverwrite: true,
       );
       expect(res.importedRecords['exercises'], ExerciseSeedCatalog.exercises.length);
+    });
+  });
+
+  group('Duration Volume, Longest Hold PRs & Historical Bodyweight Fallback', () {
+    test('tracks duration volume in seconds across all duration exercises without kg conversion and records longest-hold PRs', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+      final exRepo = ExerciseRepositoryImpl(db);
+      final analytics = AnalyticsService(db);
+
+      final plankId = idByName('Forearm Plank');
+      final hangId = idByName('Dead Hang');
+      final jumpRopeId = idByName('Jump Rope');
+
+      // Session 1: Plank 45s + 60s (=105s, PR 60s), Dead Hang 30s + 40s (=70s, PR 40s), Jump Rope 120s
+      final w1 = await workoutRepo.startEmptyWorkout(name: 'Core & Holds 1');
+      final wePlank1 = await workoutRepo.addExerciseToWorkout(
+        workoutId: w1.workout.id,
+        exerciseId: plankId,
+      );
+      final sPlank1b = await workoutRepo.addSet(wePlank1.id);
+      await workoutRepo.updateSet(
+        wePlank1.sets.first.copyWith(durationSeconds: () => 45, isCompleted: true),
+      );
+      await workoutRepo.updateSet(
+        sPlank1b.copyWith(durationSeconds: () => 60, isCompleted: true),
+      );
+
+      final weHang1 = await workoutRepo.addExerciseToWorkout(
+        workoutId: w1.workout.id,
+        exerciseId: hangId,
+      );
+      final sHang1b = await workoutRepo.addSet(weHang1.id);
+      await workoutRepo.updateSet(
+        weHang1.sets.first.copyWith(durationSeconds: () => 30, isCompleted: true),
+      );
+      await workoutRepo.updateSet(
+        sHang1b.copyWith(durationSeconds: () => 40, isCompleted: true),
+      );
+
+      final weRope1 = await workoutRepo.addExerciseToWorkout(
+        workoutId: w1.workout.id,
+        exerciseId: jumpRopeId,
+      );
+      await workoutRepo.updateSet(
+        weRope1.sets.first.copyWith(durationSeconds: () => 120, isCompleted: true),
+      );
+
+      final summary1 = await workoutRepo.finishWorkout(w1.workout.id);
+      // Duration exercises NEVER produce kg tonnage volume
+      expect(summary1.totalVolumeGramReps, 0);
+      expect(summary1.externalWorkingVolumeGramReps, 0);
+      expect(summary1.estimatedEffectiveVolumeGramReps, 0);
+      expect(summary1.totalDurationVolumeSeconds, 295);
+      expect(summary1.durationExerciseSetCount, 5);
+
+      final plankSummaryLine = summary1.exercises.firstWhere(
+        (e) => e.exerciseId == plankId,
+      );
+      expect(plankSummaryLine.totalDurationSeconds, 105);
+      expect(plankSummaryLine.bestDurationSeconds, 60);
+
+      // Longest Duration PRs stored accurately per exercise
+      final plankPr1 = summary1.newRecords.firstWhere(
+        (r) => r.exerciseId == plankId && r.recordType == PersonalRecordType.longestDuration,
+      );
+      expect(plankPr1.valuePrimary, 60);
+      final ropePr1 = summary1.newRecords.firstWhere(
+        (r) => r.exerciseId == jumpRopeId && r.recordType == PersonalRecordType.longestDuration,
+      );
+      expect(ropePr1.valuePrimary, 120);
+
+      // History metrics reflect duration hold seconds cleanly with 0 kg
+      final histMetrics = await workoutRepo.getCompletedWorkoutHistoryMetrics([w1.workout.id]);
+      expect(histMetrics[w1.workout.id]!.totalVolumeGramReps, 0);
+      expect(histMetrics[w1.workout.id]!.durationExerciseSeconds, 295);
+
+      // Session 2: Forearm Plank 90s set -> updates longestDuration PR to 90s
+      final w2 = await workoutRepo.startEmptyWorkout(name: 'Core & Holds 2');
+      final wePlank2 = await workoutRepo.addExerciseToWorkout(
+        workoutId: w2.workout.id,
+        exerciseId: plankId,
+      );
+      await workoutRepo.updateSet(
+        wePlank2.sets.first.copyWith(durationSeconds: () => 90, isCompleted: true),
+      );
+      final summary2 = await workoutRepo.finishWorkout(w2.workout.id);
+      expect(
+        summary2.newRecords.singleWhere((r) => r.exerciseId == plankId).valuePrimary,
+        90,
+      );
+
+      // Exercise Detail & Analytics accumulate duration consistently with 0 kg
+      final plankDetail = await exRepo.getExerciseDetail(plankId);
+      expect(plankDetail.totalDurationSeconds, 195);
+      expect(plankDetail.bestDurationSeconds, 90);
+      expect(plankDetail.totalVolumeGramReps, 0);
+
+      final stats = await analytics.getDashboardStats(range: TimeFilterRange.allTime);
+      expect(stats.totalDurationVolumeSeconds, 385);
+      expect(stats.totalVolumeGramReps, 0);
+      final plankStat = stats.topExercises.firstWhere((e) => e.exerciseId == plankId);
+      expect(plankStat.totalDurationSeconds, 195);
+      expect(plankStat.bestDurationSeconds, 90);
+
+      // Editing historical completed duration set recalculates longest-hold PR
+      final w2Detail = await workoutRepo.getWorkoutDetail(w2.workout.id);
+      final editedEx = w2Detail.exercises.single.copyWith(
+        sets: [
+          w2Detail.exercises.single.sets.first.copyWith(
+            durationSeconds: () => 110,
+            isCompleted: true,
+          ),
+        ],
+      );
+      await workoutRepo.saveEditedCompletedWorkout(
+        WorkoutDetailEntity(workout: w2Detail.workout, exercises: [editedEx]),
+      );
+      final updatedPrs = await prRepo.getRecordsForExercise(plankId);
+      expect(updatedPrs.first.valuePrimary, 110);
+    });
+
+    test('resolves historical bodyweight workout volume when profile weight is added afterwards without duplicating', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final settingsRepo = SettingsRepositoryImpl(db);
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+      final exRepo = ExerciseRepositoryImpl(db);
+      final analytics = AnalyticsService(db);
+
+      final pushUpId = idByName('Push-Up');
+
+      // Log historical workout BEFORE entering profile bodyweight
+      final w = await workoutRepo.startEmptyWorkout(name: 'No-BW Pushups');
+      final we = await workoutRepo.addExerciseToWorkout(
+        workoutId: w.workout.id,
+        exerciseId: pushUpId,
+      );
+      final s2 = await workoutRepo.addSet(we.id);
+      await workoutRepo.updateSet(
+        we.sets.first.copyWith(reps: () => 10, isCompleted: true),
+      );
+      await workoutRepo.updateSet(
+        s2.copyWith(reps: () => 10, isCompleted: true),
+      );
+      await workoutRepo.finishWorkout(w.workout.id);
+
+      // Now user adds 75 kg bodyweight in Profile Settings
+      final profile = await settingsRepo.ensureProfile();
+      await settingsRepo.saveProfile(profile.copyWith(currentWeightGrams: 75000));
+
+      // 75 kg * 0.65 * 20 reps = 975 kg (975,000 g-reps) everywhere without double-counting!
+      final detail = await workoutRepo.getWorkoutDetail(w.workout.id);
+      expect(detail.workout.bodyweightGramsSnapshot, 75000);
+      expect(detail.totalVolumeGramReps, 975000);
+
+      final summary = await workoutRepo.getWorkoutSummary(w.workout.id);
+      expect(summary.totalVolumeGramReps, 975000);
+      expect(summary.exercises.single.totalVolumeGramReps, 975000);
+
+      final metrics = await workoutRepo.getCompletedWorkoutHistoryMetrics([w.workout.id]);
+      expect(metrics[w.workout.id]!.totalVolumeGramReps, 975000);
+      expect(metrics[w.workout.id]!.completedSetCount, 2);
+
+      final exDetail = await exRepo.getExerciseDetail(pushUpId);
+      expect(exDetail.totalVolumeGramReps, 975000);
+      expect(exDetail.totalReps, 20);
+
+      final stats = await analytics.getDashboardStats(range: TimeFilterRange.allTime);
+      expect(stats.totalVolumeGramReps, 975000);
+      expect(stats.estimatedEffectiveVolumeGramReps, 975000);
     });
   });
 }

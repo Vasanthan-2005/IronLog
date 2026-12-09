@@ -23,7 +23,11 @@ import 'package:ironlog/data/services/nutrition_vision_service.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/exercises/exercise_detail_screen.dart';
+import 'package:ironlog/features/history/history_screen.dart';
+import 'package:ironlog/features/history/workout_detail_screen.dart';
 import 'package:ironlog/features/home/home_screen.dart';
+import 'package:ironlog/features/nutrition/enter_food_screen.dart';
 import 'package:ironlog/features/nutrition/food_photo_analysis_screen.dart';
 import 'package:ironlog/features/nutrition/nutrition_dashboard_screen.dart';
 import 'package:ironlog/features/profile/profile_screen.dart';
@@ -812,7 +816,7 @@ void main() {
     );
 
     testWidgets(
-      'NutritionDashboardScreen blocks future dates, uses flat daily eating log (no Breakfast/Dinner slots), and adds Tamil/Indian foods offline cleanly',
+      'NutritionDashboardScreen shows Meal-Wise Summary, blocks future dates, navigates via + Enter Food to EnterFoodScreen, and logs foods offline',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(360, 740);
         tester.view.devicePixelRatio = 1.0;
@@ -835,12 +839,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
 
         expect(find.text('Nutrition & Macros'), findsOneWidget);
-        // No Breakfast / Lunch / Evening Snacks / Dinner compartments
-        expect(find.text('Breakfast'), findsNothing);
-        expect(find.text('Lunch'), findsNothing);
-        expect(find.text('Evening Snacks'), findsNothing);
-        expect(find.text('Dinner'), findsNothing);
-        expect(find.textContaining("Today's Foods"), findsOneWidget);
+        expect(find.text('Meal-Wise Summary'), findsOneWidget);
+        expect(find.text('Breakfast'), findsOneWidget);
+        expect(find.text('Lunch'), findsOneWidget);
+        expect(find.text('Snacks'), findsOneWidget);
+        expect(find.text('Dinner'), findsOneWidget);
 
         // Next Day button is disabled on Today (future dates blocked)
         final nextBtn = tester.widget<IconButton>(
@@ -848,14 +851,29 @@ void main() {
         );
         expect(nextBtn.onPressed, isNull);
 
-        // Open manual Add Food sheet offline
-        await tester.tap(find.text('Add Food'));
+        final dashScroll = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.textContaining("Today's Foods"),
+          160,
+          scrollable: dashScroll,
+        );
+        expect(find.textContaining("Today's Foods"), findsOneWidget);
+
+        // Open separate Enter Food screen offline
+        await tester.tap(find.text('+ Enter Food'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        expect(find.text('Add Food Entry'), findsOneWidget);
-        // No meal slot chips inside the entry sheet either
-        expect(find.text('Breakfast'), findsNothing);
+        expect(find.text('Enter Food'), findsOneWidget);
+        expect(find.text('Meal Category'), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(EnterFoodScreen),
+            matching: find.text('Breakfast'),
+          ),
+        );
+        await tester.pump();
+
         await tester.enterText(
           find.byType(TextField).first,
           'Idli',
@@ -867,17 +885,17 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
-        final sheetVerticalScroll = find
+        final entryScroll = find
             .byWidgetPredicate(
               (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
             )
             .last;
         await tester.scrollUntilVisible(
-          find.text('Add to Daily Log'),
+          find.text('Confirm & Save Meal'),
           200,
-          scrollable: sheetVerticalScroll,
+          scrollable: entryScroll,
         );
-        await tester.tap(find.text('Add to Daily Log'));
+        await tester.tap(find.text('Confirm & Save Meal'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 150)),
         );
@@ -931,6 +949,11 @@ void main() {
           ),
         );
         await tester.pump();
+        await tester.scrollUntilVisible(
+          find.text('Analyze Food Photo'),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.tap(find.text('Analyze Food Photo'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -938,6 +961,11 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
+        await tester.scrollUntilVisible(
+          find.text('Internet Connection Required'),
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Internet Connection Required'), findsOneWidget);
         expect(find.text('Add Manually Offline'), findsOneWidget);
 
@@ -1002,6 +1030,11 @@ void main() {
           ),
         );
         await tester.pump();
+        await tester.scrollUntilVisible(
+          find.text('Analyze Food Photo'),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.tap(find.text('Analyze Food Photo'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 120)),
@@ -1044,11 +1077,11 @@ void main() {
         expect(find.textContaining('384 kcal'), findsWidgets);
 
         await tester.scrollUntilVisible(
-          find.text('Save 2 Estimated Items'),
+          find.text('Confirm & Save Meal (2)'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(find.text('Save 2 Estimated Items'));
+        await tester.tap(find.text('Confirm & Save Meal (2)'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 150)),
         );
@@ -1485,11 +1518,17 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
 
         // Legacy record still renders preserved values
+        final dashScroll2 = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.text('Fish (Legacy Log)'),
+          160,
+          scrollable: dashScroll2,
+        );
         expect(find.text('Fish (Legacy Log)'), findsOneWidget);
         expect(find.textContaining('221 kcal'), findsWidgets);
 
-        // Open Add Food and pick Carrot (Verified IFCT reference)
-        await tester.tap(find.text('Add Food'));
+        // Open + Enter Food and pick Carrot (Verified IFCT reference)
+        await tester.tap(find.text('+ Enter Food'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         await tester.enterText(find.byType(TextField).first, 'Carrot');
@@ -1503,7 +1542,7 @@ void main() {
         expect(find.text('Verified reference'), findsOneWidget);
         expect(find.textContaining('IFCT 2017'), findsOneWidget);
 
-        final sheetVerticalScroll = find
+        final entryScroll = find
             .byWidgetPredicate(
               (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
             )
@@ -1511,7 +1550,7 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('Total: 65 g'),
           120,
-          scrollable: sheetVerticalScroll,
+          scrollable: entryScroll,
         );
         expect(find.text('Total: 65 g'), findsOneWidget);
 
@@ -1524,13 +1563,13 @@ void main() {
         expect(find.widgetWithText(TextFormField, '33'), findsOneWidget);
 
         await tester.scrollUntilVisible(
-          find.text('Add to Daily Log'),
+          find.text('Confirm & Save Meal'),
           200,
-          scrollable: sheetVerticalScroll,
+          scrollable: entryScroll,
         );
-        await tester.ensureVisible(find.text('Add to Daily Log'));
+        await tester.ensureVisible(find.text('Confirm & Save Meal'));
         await tester.pump();
-        await tester.tap(find.text('Add to Daily Log'));
+        await tester.tap(find.text('Confirm & Save Meal'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 250)),
         );
@@ -1543,6 +1582,11 @@ void main() {
         );
         expect(midSummary!.entries.length, 2);
         expect(midSummary.totalCaloriesKcal, 254);
+        await tester.scrollUntilVisible(
+          find.text('Carrot (Orange / Red, Raw)'),
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Carrot (Orange / Red, Raw)'), findsOneWidget);
         expect(find.textContaining('33 kcal'), findsWidgets);
 
@@ -1604,6 +1648,172 @@ void main() {
           container.dispose();
           await db.close();
         });
+      },
+    );
+
+    testWidgets(
+      'Redesigned NutritionDashboardScreen shows Consumed/Target/Remaining hierarchy, collapsible Micronutrients & works on desktop & mobile',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1024, 768);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = AppDatabase(NativeDatabase.memory());
+        await tester.runAsync(() => db.select(db.muscleGroups).get());
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [appDatabaseProvider.overrideWithValue(db)],
+            child: const MaterialApp(home: NutritionDashboardScreen()),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(find.text('Consumed'), findsOneWidget);
+        expect(find.text('Target'), findsOneWidget);
+        expect(find.text('Remaining'), findsOneWidget);
+        expect(find.text('Micronutrients & Energy Split'), findsOneWidget);
+
+        // Expand collapsible Micronutrients & Energy Split card
+        await tester.scrollUntilVisible(
+          find.text('Micronutrients & Energy Split'),
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Micronutrients & Energy Split'));
+        await tester.pump();
+        await tester.tap(find.text('Micronutrients & Energy Split'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Dietary Fiber'), findsOneWidget);
+        expect(find.text('Calorie Share by Macro'), findsOneWidget);
+        expect(find.textContaining('Net Carbs:'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(db.close);
+      },
+    );
+
+    testWidgets(
+      'WorkoutDetailScreen, HistoryScreen & ExerciseDetailScreen display Bodyweight volume accurately and track Duration-Based exercises in seconds without forcing kg volume',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(360, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = AppDatabase(NativeDatabase.memory());
+        await tester.runAsync(() => db.select(db.muscleGroups).get());
+
+        final settingsRepo = SettingsRepositoryImpl(db);
+        final prRepo = PersonalRecordRepositoryImpl(db);
+        final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+        final pushUp = ExerciseSeedCatalog.exercises.firstWhere(
+          (e) => e.name == 'Push-Up',
+        );
+        final plank = ExerciseSeedCatalog.exercises.firstWhere(
+          (e) => e.name == 'Forearm Plank',
+        );
+
+        String? workoutId;
+        await tester.runAsync(() async {
+          final prof = await settingsRepo.ensureProfile();
+          await settingsRepo.saveProfile(prof.copyWith(currentWeightGrams: 70000));
+          final w = await workoutRepo.startEmptyWorkout(name: 'BW + Duration Day');
+          final wePush = await workoutRepo.addExerciseToWorkout(
+            workoutId: w.workout.id,
+            exerciseId: pushUp.id,
+          );
+          await workoutRepo.updateSet(
+            wePush.sets.first.copyWith(reps: () => 10, isCompleted: true),
+          );
+          final wePlank = await workoutRepo.addExerciseToWorkout(
+            workoutId: w.workout.id,
+            exerciseId: plank.id,
+          );
+          final sPlank2 = await workoutRepo.addSet(wePlank.id);
+          await workoutRepo.updateSet(
+            wePlank.sets.first.copyWith(durationSeconds: () => 45, isCompleted: true),
+          );
+          await workoutRepo.updateSet(
+            sPlank2.copyWith(durationSeconds: () => 60, isCompleted: true),
+          );
+          await workoutRepo.finishWorkout(w.workout.id);
+          workoutId = w.workout.id;
+        });
+
+        // 1. HistoryScreen displays 455 kg (from Push-Up BW) + hold duration summary
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [appDatabaseProvider.overrideWithValue(db)],
+            child: const MaterialApp(home: HistoryScreen()),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 180)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('BW + Duration Day'), findsOneWidget);
+        expect(find.textContaining('455 kg'), findsOneWidget);
+
+        // 2. WorkoutDetailScreen displays Push-Up BW volume (455 kg) AND Plank duration (105s / 1m 45s)
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [appDatabaseProvider.overrideWithValue(db)],
+            child: MaterialApp(home: WorkoutDetailScreen(workoutId: workoutId!)),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 180)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('455 kg'), findsWidgets);
+        await tester.scrollUntilVisible(
+          find.textContaining('Duration: 1:45 (105s)'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.textContaining('Duration: 1:45 (105s)'), findsOneWidget);
+        expect(find.textContaining('Longest Set: 1:00'), findsOneWidget);
+
+        // 3. ExerciseDetailScreen for Forearm Plank shows Longest Hold PR & Total Duration Vol (NO kg boxes)
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [appDatabaseProvider.overrideWithValue(db)],
+            child: MaterialApp(home: ExerciseDetailScreen(exerciseId: plank.id)),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 180)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.scrollUntilVisible(
+          find.text('Longest Hold (PR)'),
+          200,
+          scrollable: find
+              .byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              )
+              .first,
+        );
+        expect(find.text('Longest Hold (PR)'), findsOneWidget);
+        expect(find.text('1:00 (60s)'), findsOneWidget);
+        expect(find.text('Total Duration Vol.'), findsOneWidget);
+        expect(find.text('1:45 (105s)'), findsOneWidget);
+        expect(find.text('Heaviest Weight'), findsNothing);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(db.close);
       },
     );
   });

@@ -27,6 +27,7 @@ Future<void> showActivityProgressSheet(
   int? currentBestWeightGrams,
   int? currentVolumeGramReps,
   int currentReps = 0,
+  int? currentDurationSeconds,
 }) {
   return AppBottomSheet.show<void>(
     context: context,
@@ -42,6 +43,7 @@ Future<void> showActivityProgressSheet(
       currentBestWeightGrams: currentBestWeightGrams,
       currentVolumeGramReps: currentVolumeGramReps,
       currentReps: currentReps,
+      currentDurationSeconds: currentDurationSeconds,
     ),
   );
 }
@@ -88,6 +90,7 @@ class _ActivityProgressSheetBody extends ConsumerStatefulWidget {
     this.currentBestWeightGrams,
     this.currentVolumeGramReps,
     this.currentReps = 0,
+    this.currentDurationSeconds,
   });
 
   final String exerciseId;
@@ -100,6 +103,7 @@ class _ActivityProgressSheetBody extends ConsumerStatefulWidget {
   final int? currentBestWeightGrams;
   final int? currentVolumeGramReps;
   final int currentReps;
+  final int? currentDurationSeconds;
 
   @override
   ConsumerState<_ActivityProgressSheetBody> createState() =>
@@ -130,6 +134,7 @@ class _ActivityProgressSheetBodyState
       ExerciseType.bodyweightReps || ExerciseType.assistedBodyweight => const [
         _TrendMetric.mostRepsSet,
         _TrendMetric.totalReps,
+        _TrendMetric.sessionVolume,
       ],
       ExerciseType.duration => const [
         _TrendMetric.longestDuration,
@@ -282,6 +287,14 @@ class _ActivityProgressSheetBodyState
       } else if (metric == _TrendMetric.totalReps && widget.currentReps > 0) {
         fallbackVal = widget.currentReps.toDouble();
         fallbackFormatted = '${widget.currentReps} reps';
+      } else if ((metric == _TrendMetric.longestDuration ||
+              metric == _TrendMetric.totalDuration) &&
+          widget.currentDurationSeconds != null &&
+          widget.currentDurationSeconds! > 0) {
+        fallbackVal = widget.currentDurationSeconds!.toDouble();
+        fallbackFormatted = UnitConverter.formatDuration(
+          widget.currentDurationSeconds!,
+        );
       }
       if (fallbackVal != null && fallbackFormatted != null) {
         points.add(
@@ -623,11 +636,6 @@ class _ActivityProgressSheetBodyState
                             s.distanceMm!,
                             widget.distanceUnit,
                           ),
-                        );
-                      }
-                      if (s.rpeTenths != null) {
-                        parts.add(
-                          'RPE ${(s.rpeTenths! / 10).toStringAsFixed(1)}',
                         );
                       }
                       final badge = s.setType.shortBadge.isNotEmpty

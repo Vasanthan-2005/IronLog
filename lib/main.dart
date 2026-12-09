@@ -1,13 +1,40 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/router/app_router.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/theme/app_theme.dart';
+import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+
+/// Background isolate entrypoint invoked on Android by JobScheduler around or after
+/// the daily 12:00 PM schedule when internet connectivity is present.
+@pragma('vm:entry-point')
+Future<void> dailySyncBackgroundMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const bgChannel = MethodChannel('com.ironlog.app/daily_sync_bg');
+  final db = AppDatabase();
+  var ok = false;
+  try {
+    final service = CloudAuthSyncService(db);
+    final res = await service.runDueSyncIfNeeded(
+      triggerSource: 'daily_noon_schedule',
+    );
+    ok = res.success;
+  } catch (_) {
+    ok = false;
+  } finally {
+    await db.close();
+  }
+  try {
+    await bgChannel.invokeMethod<void>('bgSyncDone', {'ok': ok});
+  } catch (_) {}
+}
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,11 +65,13 @@ class IronLogApp extends ConsumerStatefulWidget {
   ConsumerState<IronLogApp> createState() => _IronLogAppState();
 }
 
-class _IronLogAppState extends ConsumerState<IronLogApp> {
+class _IronLogAppState extends ConsumerState<IronLogApp>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    // Run notification setup asynchronously after the first frame paints so startup stays snappy.
+    WidgetsBinding.instance.addObserver(this);
+    // Run notification & offline-first sync scheduling after the first frame paints so startup stays snappy.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final GoRouter router =
@@ -55,7 +84,25 @@ class _IronLogAppState extends ConsumerState<IronLogApp> {
         },
       );
       unawaited(service.initialize());
+
+      final syncService = ref.read(cloudAuthSyncServiceProvider);
+      syncService.attachIncomingAuthCallbackListener();
+      unawaited(syncService.configurePlatformNoonSync());
+      unawaited(syncService.runDueSyncIfNeeded());
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(ref.read(cloudAuthSyncServiceProvider).runDueSyncIfNeeded());
+    }
   }
 
   @override

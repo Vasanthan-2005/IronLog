@@ -202,6 +202,9 @@ abstract interface class WorkoutRepository {
   Stream<List<WorkoutEntity>> watchCompletedWorkouts(
     WorkoutHistoryFilter filter,
   );
+  Future<Map<String, WorkoutHistoryMetrics>> getCompletedWorkoutHistoryMetrics(
+    List<String> workoutIds,
+  );
   Future<WorkoutDetailEntity> getWorkoutDetail(String workoutId);
   Future<void> saveEditedCompletedWorkout(WorkoutDetailEntity detail);
   Future<void> deleteCompletedWorkout(String workoutId);

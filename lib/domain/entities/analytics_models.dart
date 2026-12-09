@@ -98,6 +98,9 @@ class TopExerciseStat {
     this.estimatedEffectiveVolumeGramReps = 0,
     this.bodyweightVolumeGramReps = 0,
     this.isometricDurationSeconds = 0,
+    this.totalDurationSeconds = 0,
+    this.bestDurationSeconds,
+    this.totalReps = 0,
     this.bestExternalLoadGrams = 0,
     this.bestEffectiveLoadGrams,
     this.progressionNote,
@@ -117,6 +120,9 @@ class TopExerciseStat {
   final int estimatedEffectiveVolumeGramReps;
   final int bodyweightVolumeGramReps;
   final int isometricDurationSeconds;
+  final int totalDurationSeconds;
+  final int? bestDurationSeconds;
+  final int totalReps;
   final int bestExternalLoadGrams;
   final int? bestEffectiveLoadGrams;
   final String? progressionNote;
@@ -207,6 +213,8 @@ class TrainingDashboardStats {
     this.weeklyWorkingSetCount = 0,
     this.isometricDurationSeconds = 0,
     this.isometricSetCount = 0,
+    this.totalDurationVolumeSeconds = 0,
+    this.durationExerciseSetCount = 0,
     this.estimatedEffectiveVolumeSeries = const [],
     this.isometricDurationSeries = const [],
     this.hasUnresolvedBodyweightWorkouts = false,
@@ -255,6 +263,8 @@ class TrainingDashboardStats {
   final int weeklyWorkingSetCount;
   final int isometricDurationSeconds;
   final int isometricSetCount;
+  final int totalDurationVolumeSeconds;
+  final int durationExerciseSetCount;
   final List<AnalyticsTimePoint> estimatedEffectiveVolumeSeries;
   final List<AnalyticsTimePoint> isometricDurationSeries;
   final bool hasUnresolvedBodyweightWorkouts;

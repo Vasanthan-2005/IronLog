@@ -802,7 +802,6 @@ class ExerciseCalculationEngine {
     int? reps,
     int? durationSeconds,
     int? distanceMm,
-    int? rpeTenths,
     bool isCompleted = false,
     int? bodyweightGrams,
   }) {
@@ -827,17 +826,14 @@ class ExerciseCalculationEngine {
     if (distanceMm != null && distanceMm < 0) {
       errors.add('Distance cannot be negative.');
     }
-    if (rpeTenths != null && (rpeTenths < 50 || rpeTenths > 100)) {
-      errors.add('RPE must be between 5.0 and 10.0.');
-    }
 
     if (isCompleted) {
-      if (profile.resistanceMode.isRepetitionResistance && (reps ?? 0) <= 0) {
+      if (profile.isDurationBased && (durationSeconds ?? 0) <= 0) {
+        errors.add('Completed duration set must have duration > 0 seconds.');
+      } else if (profile.resistanceMode.isRepetitionResistance &&
+          !profile.isDurationBased &&
+          (reps ?? 0) <= 0) {
         errors.add('Completed strength set must have at least 1 rep.');
-      }
-      if (profile.resistanceMode == ResistanceCalculationMode.isometricDuration &&
-          (durationSeconds ?? 0) <= 0) {
-        errors.add('Completed isometric hold must have duration > 0 seconds.');
       }
     }
 
@@ -1014,19 +1010,29 @@ class ExerciseCalculationEngine {
     var effVol = 0;
     var bwVol = 0;
     var isoDur = 0;
+    var completedDur = 0;
     var isoExtLoad = 0;
     int? isoEffLoad;
 
     if (set.isCompleted) {
-      if (profile.resistanceMode == ResistanceCalculationMode.isometricDuration) {
-        // Track isometric duration and load separately — NEVER convert seconds to reps!
+      if (profile.isDurationBased) {
+        // Duration-based exercises (Plank, Dead Hang, Jump Rope, Custom Holds, etc.)
+        // accumulate completed seconds and NEVER convert duration into kg tonnage.
         if (!excludeWarmupsFromWorking || set.setType.isWorkingSet) {
-          isoDur = safeDuration;
-          isoExtLoad = externalLoadGrams;
-          isoEffLoad = estimatedEffectiveLoadGrams;
+          completedDur = safeDuration;
+          if (profile.resistanceMode ==
+              ResistanceCalculationMode.isometricDuration) {
+            isoDur = safeDuration;
+            isoExtLoad = externalLoadGrams;
+            isoEffLoad = estimatedEffectiveLoadGrams;
+          }
         }
-      } else if (profile.resistanceMode != ResistanceCalculationMode.cardioOrDistance &&
-          safeReps > 0) {
+      } else if (profile.resistanceMode ==
+          ResistanceCalculationMode.cardioOrDistance) {
+        if (!excludeWarmupsFromWorking || set.setType.isWorkingSet) {
+          completedDur = safeDuration;
+        }
+      } else if (safeReps > 0) {
         if (!excludeWarmupsFromWorking || set.setType.isWorkingSet) {
           extVol = externalLoadGrams * safeReps;
           if (estimatedEffectiveLoadGrams != null) {
@@ -1058,6 +1064,7 @@ class ExerciseCalculationEngine {
       estimatedEffectiveVolumeGramReps: effVol,
       bodyweightVolumeGramReps: bwVol,
       isometricDurationSeconds: isoDur,
+      completedDurationSeconds: completedDur,
       isometricExternalLoadGrams: isoExtLoad,
       isometricEffectiveLoadGrams: isoEffLoad,
       isEstimated: isEstimated,
@@ -1089,6 +1096,9 @@ class ExerciseCalculationEngine {
     var bwVol = 0;
     var isoDuration = 0;
     var isoSets = 0;
+    var totalDurVol = 0;
+    var rawAllDur = 0;
+    var bestDur = 0;
     var peakExt = 0;
     int? peakEff;
     var unresolvedBw = false;
@@ -1105,13 +1115,29 @@ class ExerciseCalculationEngine {
 
       if (res.isCompleted) {
         completedCount++;
-        if (profile.resistanceMode.isRepetitionResistance) {
+        if (profile.isDurationBased) {
+          rawAllDur += res.durationSeconds;
+          if (!excludeWarmupsFromWorking || res.setType.isWorkingSet) {
+            totalDurVol += res.completedDurationSeconds;
+            if (res.durationSeconds > bestDur) {
+              bestDur = res.durationSeconds;
+            }
+          }
+        } else if (profile.resistanceMode.isRepetitionResistance) {
           totalReps += res.reps;
           if (profile.resistanceMode != ResistanceCalculationMode.cardioOrDistance) {
             rawAllExtVol += res.externalLoadGrams * res.reps;
             final setEffLoad =
                 res.estimatedEffectiveLoadGrams ?? res.externalLoadGrams;
             rawAllEffVol += setEffLoad * res.reps;
+          }
+        } else if (profile.resistanceMode ==
+                ResistanceCalculationMode.cardioOrDistance &&
+            res.durationSeconds > 0) {
+          rawAllDur += res.durationSeconds;
+          totalDurVol += res.completedDurationSeconds;
+          if (res.durationSeconds > bestDur) {
+            bestDur = res.durationSeconds;
           }
         }
         if (res.qualifiesAsWorkingSet) {
@@ -1153,6 +1179,9 @@ class ExerciseCalculationEngine {
       bodyweightVolumeGramReps: bwVol,
       isometricDurationSeconds: isoDuration,
       isometricSetCount: isoSets,
+      totalDurationSeconds: totalDurVol,
+      rawAllSetsDurationSeconds: rawAllDur,
+      bestDurationSeconds: bestDur,
       peakExternalLoadGrams: peakExt,
       peakEstimatedEffectiveLoadGrams: peakEff,
       hasUnresolvedBodyweight: unresolvedBw,
@@ -1182,6 +1211,8 @@ class ExerciseCalculationEngine {
     var bwVol = 0;
     var isoDuration = 0;
     var isoSets = 0;
+    var durVolSec = 0;
+    var durSetCount = 0;
     var unresolvedBw = false;
     var configHints = 0;
     final exMap = <String, ExerciseVolumeSummary>{};
@@ -1207,6 +1238,10 @@ class ExerciseCalculationEngine {
       bwVol += exSummary.bodyweightVolumeGramReps;
       isoDuration += exSummary.isometricDurationSeconds;
       isoSets += exSummary.isometricSetCount;
+      if (item.profile.isDurationBased) {
+        durVolSec += exSummary.totalDurationSeconds;
+        durSetCount += exSummary.completedSetCount;
+      }
       if (exSummary.hasUnresolvedBodyweight) unresolvedBw = true;
       if (exSummary.requiresConfiguration && exSummary.completedSetCount > 0) {
         configHints++;
@@ -1286,6 +1321,8 @@ class ExerciseCalculationEngine {
       bodyweightVolumeGramReps: bwVol,
       isometricDurationSeconds: isoDuration,
       isometricSetCount: isoSets,
+      totalDurationVolumeSeconds: durVolSec,
+      durationExerciseSetCount: durSetCount,
       hasUnresolvedBodyweight: unresolvedBw,
       exercisesWithConfigurationHints: configHints,
       exerciseSummaries: exMap,

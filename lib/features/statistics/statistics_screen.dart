@@ -505,6 +505,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                     ),
                     if (stats.estimatedEffectiveVolumeGramReps > 0 ||
                         stats.bodyweightVolumeGramReps > 0 ||
+                        stats.totalDurationVolumeSeconds > 0 ||
                         stats.isometricDurationSeconds > 0 ||
                         stats.hasUnresolvedBodyweightWorkouts) ...[
                       const SizedBox(height: AppSpacing.sm),
@@ -537,14 +538,15 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                                   'Bodyweight Vol: ${UnitConverter.gramsToWeight(stats.bodyweightVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
                                 ),
                               ),
-                            if (stats.isometricDurationSeconds > 0)
+                            if (stats.totalDurationVolumeSeconds > 0 ||
+                                stats.isometricDurationSeconds > 0)
                               Chip(
                                 avatar: const Icon(
                                   Icons.hourglass_bottom_rounded,
                                   size: 15,
                                 ),
                                 label: Text(
-                                  'Isometrics: ${UnitConverter.formatDuration(stats.isometricDurationSeconds)} (${stats.isometricSetCount} sets)',
+                                  'Duration Holds: ${UnitConverter.formatDuration(stats.totalDurationVolumeSeconds > stats.isometricDurationSeconds ? stats.totalDurationVolumeSeconds : stats.isometricDurationSeconds)} (${stats.durationExerciseSetCount > stats.isometricSetCount ? stats.durationExerciseSetCount : stats.isometricSetCount} sets)',
                                 ),
                               ),
                             if (stats.hasUnresolvedBodyweightWorkouts)
@@ -962,7 +964,9 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                               children: [
                                 Expanded(child: Text(ex.exerciseName)),
                                 Text(
-                                  '${ex.workoutCount} sessions • ${ex.setCount} sets',
+                                  ex.exerciseType == ExerciseType.duration
+                                      ? '${ex.workoutCount} sessions • ${ex.setCount} sets · ${UnitConverter.formatDuration(ex.totalDurationSeconds > 0 ? ex.totalDurationSeconds : ex.isometricDurationSeconds)}'
+                                      : '${ex.workoutCount} sessions • ${ex.setCount} sets',
                                   style: theme.textTheme.bodySmall,
                                 ),
                               ],
@@ -1138,7 +1142,9 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                                   children: [
                                     Expanded(child: Text(ex.exerciseName)),
                                     Text(
-                                      '${ex.workoutCount} sessions • ${ex.setCount} sets',
+                                      ex.exerciseType == ExerciseType.duration
+                                          ? '${ex.workoutCount} sessions • ${ex.setCount} sets · ${UnitConverter.formatDuration(ex.totalDurationSeconds > 0 ? ex.totalDurationSeconds : ex.isometricDurationSeconds)}'
+                                          : '${ex.workoutCount} sessions • ${ex.setCount} sets',
                                       style: theme.textTheme.bodySmall,
                                     ),
                                   ],
