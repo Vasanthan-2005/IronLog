@@ -1106,6 +1106,80 @@ void main() {
         expect(res.visionConfigured, isTrue);
       },
     );
+
+    test(
+      'HttpNutritionVisionService follows HTTP 307 redirect on analyze-image POST cleanly',
+      () async {
+        final targetServer =
+            await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => targetServer.close(force: true));
+        targetServer.listen((req) async {
+          if (req.method == 'POST' &&
+              req.uri.path == '/api/v1/nutrition/analyze-image') {
+            req.response
+              ..statusCode = 200
+              ..headers.contentType = ContentType.json
+              ..write(
+                jsonEncode({
+                  'requestId': 'r-307',
+                  'provider': 'mock',
+                  'analyzedAtMs': 1700000000000,
+                  'estimateDisclaimer': 'Estimates only.',
+                  'uncertaintyNotes': [],
+                  'items': [
+                    {
+                      'id': 'i1',
+                      'name': 'Idli',
+                      'quantity': 2,
+                      'unit': 'piece',
+                      'estimatedGrams': 90,
+                      'caloriesKcal': 131,
+                      'proteinGrams': 4.1,
+                      'carbsGrams': 27.0,
+                      'fatGrams': 0.5,
+                      'fiberGrams': 2.0,
+                      'confidence': 'high',
+                    },
+                  ],
+                }),
+              );
+          } else {
+            req.response.statusCode = 404;
+          }
+          await req.response.close();
+        });
+
+        final redirectServer =
+            await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => redirectServer.close(force: true));
+        redirectServer.listen((req) async {
+          req.response
+            ..statusCode = 307
+            ..headers.set(
+              HttpHeaders.locationHeader,
+              'http://127.0.0.1:${targetServer.port}/api/v1/nutrition/analyze-image',
+            );
+          await req.response.close();
+        });
+
+        final service = HttpNutritionVisionService(
+          connectivityProbe: () async => true,
+          httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
+            () => HttpClient(),
+            _DirectHttpOverrides(),
+          ),
+        );
+        final res = await service.analyzeFoodImage(
+          imageBytes: [1, 2, 3, 4],
+          mimeType: 'image/jpeg',
+          mealHint: MealCategory.breakfast,
+          requestId: 'r-307',
+          customBackendBaseUrl: 'http://127.0.0.1:${redirectServer.port}',
+        );
+        expect(res.items.length, 1);
+        expect(res.items.single.name, 'Idli');
+      },
+    );
   });
 
   group('6. Bodyweight Exercise Volume Live & Summary Integration', () {
@@ -1357,6 +1431,24 @@ void main() {
         final todayKey = nutritionDateKey(DateTime.now());
         final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
         // Historical entry referencing legacy combined ID
+        final pantryItem = VisionAnalyzedFoodItem(
+          tempId: 'v-grams',
+          name: 'Grilled Chicken Breast',
+          quantity: 1,
+          unit: FoodMeasurementUnit.serving,
+          estimatedGrams: 100,
+          caloriesKcal: 165,
+          proteinGrams: 31.0,
+          carbsGrams: 0.0,
+          fatGrams: 3.6,
+          fiberGrams: 0.0,
+        );
+        final scaledByGrams = pantryItem.scaleToGrams(150);
+        expect(scaledByGrams.estimatedGrams, 150.0);
+        expect(scaledByGrams.quantity, 1.5);
+        expect(scaledByGrams.caloriesKcal, 248);
+        expect(scaledByGrams.proteinGrams, 46.5);
+
         await tester.runAsync(
           () => nutRepo.addFoodEntry(
             FoodEntryEntity(

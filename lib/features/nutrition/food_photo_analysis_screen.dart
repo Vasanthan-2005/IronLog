@@ -71,9 +71,9 @@ class _FoodPhotoAnalysisScreenState
       final picker = ImagePicker();
       final picked = await picker.pickImage(
         source: source,
-        maxWidth: 1280,
-        maxHeight: 1280,
-        imageQuality: 85,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 90,
       );
       if (picked == null) return;
 
@@ -350,7 +350,7 @@ class _FoodPhotoAnalysisScreenState
                     AppTextField(
                       controller: _contextCtrl,
                       label: 'Helpful Context (optional)',
-                      hint: 'e.g. Boiled chicken breast, ghee brushed on rotis',
+                      hint: 'e.g. 150g chicken roast, 1 boiled egg, 1 tsp oil (optional scale hint)',
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     Row(
@@ -644,6 +644,32 @@ class _FoodPhotoAnalysisScreenState
                               ],
                             ),
                           ),
+                          if (item.visualBasis != null &&
+                              item.visualBasis!.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 12),
+                              child: Text(
+                                item.visualBasis!,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (item.referenceSource != null &&
+                              item.referenceSource!.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 12),
+                              child: Text(
+                                'Ref: ${item.referenceSource!}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: AppColors.success,
+                                ),
+                              ),
+                            ),
+                          ],
                           if (item.uncertaintyNote != null &&
                               item.uncertaintyNote!.isNotEmpty) ...[
                             const SizedBox(height: 4),
@@ -712,6 +738,7 @@ class _EditDetectedFoodDialog extends StatefulWidget {
 class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _qtyCtrl;
+  late final TextEditingController _gramsCtrl;
   late final TextEditingController _calCtrl;
   late final TextEditingController _pCtrl;
   late final TextEditingController _cCtrl;
@@ -730,6 +757,13 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
           ? item.quantity.toInt().toString()
           : item.quantity.toStringAsFixed(1),
     );
+    _gramsCtrl = TextEditingController(
+      text: item.estimatedGrams == null
+          ? ''
+          : (item.estimatedGrams! == item.estimatedGrams!.roundToDouble()
+              ? item.estimatedGrams!.toInt().toString()
+              : item.estimatedGrams!.toStringAsFixed(1)),
+    );
     _calCtrl = TextEditingController(
       text: item.caloriesKcal.round().toString(),
     );
@@ -745,12 +779,31 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
   void dispose() {
     _nameCtrl.dispose();
     _qtyCtrl.dispose();
+    _gramsCtrl.dispose();
     _calCtrl.dispose();
     _pCtrl.dispose();
     _cCtrl.dispose();
     _fCtrl.dispose();
     _fibCtrl.dispose();
     super.dispose();
+  }
+
+  void _applyScaledMacros(VisionAnalyzedFoodItem scaled, {required bool updateQty, required bool updateGrams}) {
+    if (updateQty) {
+      _qtyCtrl.text = scaled.quantity == scaled.quantity.roundToDouble()
+          ? scaled.quantity.toInt().toString()
+          : scaled.quantity.toStringAsFixed(1);
+    }
+    if (updateGrams && scaled.estimatedGrams != null) {
+      _gramsCtrl.text = scaled.estimatedGrams!.round().toString();
+    }
+    _calCtrl.text = scaled.caloriesKcal.round().toString();
+    _pCtrl.text = scaled.proteinGrams.toStringAsFixed(1);
+    _cCtrl.text = scaled.carbsGrams.toStringAsFixed(1);
+    _fCtrl.text = scaled.fatGrams.toStringAsFixed(1);
+    _fibCtrl.text = scaled.fiberGrams != null
+        ? scaled.fiberGrams!.toStringAsFixed(1)
+        : '';
   }
 
   @override
@@ -777,14 +830,11 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                     onChanged: (val) {
                       final nextQ = double.tryParse(val.trim());
                       if (nextQ != null && nextQ > 0) {
-                        final scaled = item.scaleToQuantity(nextQ);
-                        _calCtrl.text = scaled.caloriesKcal.round().toString();
-                        _pCtrl.text = scaled.proteinGrams.toStringAsFixed(1);
-                        _cCtrl.text = scaled.carbsGrams.toStringAsFixed(1);
-                        _fCtrl.text = scaled.fatGrams.toStringAsFixed(1);
-                        _fibCtrl.text = scaled.fiberGrams != null
-                            ? scaled.fiberGrams!.toStringAsFixed(1)
-                            : '';
+                        _applyScaledMacros(
+                          item.scaleToQuantity(nextQ),
+                          updateQty: false,
+                          updateGrams: true,
+                        );
                       }
                     },
                   ),
@@ -813,6 +863,26 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                 ),
               ],
             ),
+            if (item.estimatedGrams != null) ...[
+              const SizedBox(height: AppSpacing.xs),
+              AppTextField(
+                controller: _gramsCtrl,
+                label: 'Estimated Weight (g)',
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                onChanged: (val) {
+                  final nextG = double.tryParse(val.trim());
+                  if (nextG != null && nextG > 0) {
+                    _applyScaledMacros(
+                      item.scaleToGrams(nextG),
+                      updateQty: true,
+                      updateGrams: false,
+                    );
+                  }
+                },
+              ),
+            ],
             const SizedBox(height: AppSpacing.xs),
             Row(
               children: [
@@ -880,6 +950,9 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
         FilledButton(
           onPressed: () {
             final q = double.tryParse(_qtyCtrl.text.trim()) ?? item.quantity;
+            final estG = _gramsCtrl.text.trim().isEmpty
+                ? item.estimatedGrams
+                : double.tryParse(_gramsCtrl.text.trim()) ?? item.estimatedGrams;
             final cal =
                 double.tryParse(_calCtrl.text.trim()) ?? item.caloriesKcal;
             final p = double.tryParse(_pCtrl.text.trim()) ?? item.proteinGrams;
@@ -895,6 +968,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                     : _nameCtrl.text.trim(),
                 quantity: q <= 0 ? item.quantity : q,
                 unit: _unit,
+                estimatedGrams: () => estG != null && estG >= 0 ? estG : item.estimatedGrams,
                 caloriesKcal: cal < 0 ? 0 : cal,
                 proteinGrams: p < 0 ? 0 : p,
                 carbsGrams: c < 0 ? 0 : c,

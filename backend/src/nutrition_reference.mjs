@@ -1,3 +1,5 @@
+import { findVerifiedReferenceFood } from './verified_food_densities.mjs';
+
 /**
  * Validates macro consistency and queries server-side external nutrition APIs
  * (USDA FoodData Central / Open Food Facts) without exposing credentials to clients.
@@ -9,31 +11,112 @@ export function sanitizeMacroNumber(val, fallback = 0) {
   return Math.round(num * 10) / 10;
 }
 
+const r1 = (n) => Math.round(n * 10) / 10;
+
+// Categories where whole/unmodified foods should strictly use verified reference macro densities
+const STRICT_REFERENCE_CATEGORIES = new Set([
+  'Fruits, Nuts & Fats',
+  'Vegetables & Salad',
+  'Dairy & Protein',
+]);
+
 /**
- * Normalizes a detected food item and flags macro/portion plausibility checks.
- * Ensures calories stay consistent with (4*P + 4*C + 9*F) when an item deviates strongly.
+ * Normalizes a detected food item, grounds macros against IronLog's verified
+ * IFCT 2017 / USDA / Recipe reference table when matched, and validates (4*P + 4*C + 9*F).
  */
 export function normalizeAnalyzedItem(raw, index = 0) {
   const name = typeof raw?.name === 'string' && raw.name.trim()
     ? raw.name.trim().slice(0, 120)
     : `Detected Food Item #${index + 1}`;
-  const quantity = Math.max(0.1, Number(raw?.quantity) || 1);
+  let quantity = Math.max(0.1, Number(raw?.quantity) || 1);
   const unit = normalizeUnit(raw?.unit);
-  const estimatedGrams =
+  let estimatedGrams =
     raw?.estimatedGrams == null ? null : Math.max(0, sanitizeMacroNumber(raw.estimatedGrams));
 
-  const proteinGrams = sanitizeMacroNumber(raw?.proteinGrams);
-  const carbsGrams = sanitizeMacroNumber(raw?.carbsGrams);
-  const fatGrams = sanitizeMacroNumber(raw?.fatGrams);
-  const fiberGrams =
-    raw?.fiberGrams == null ? null : sanitizeMacroNumber(raw.fiberGrams);
+  const visualBasis = typeof raw?.visualBasis === 'string' && raw.visualBasis.trim()
+    ? raw.visualBasis.trim().slice(0, 220)
+    : null;
 
-  const rawKcal = Math.round(sanitizeMacroNumber(raw?.caloriesKcal));
+  const matchedRef = findVerifiedReferenceFood(raw?.referenceId, name);
+  if ((estimatedGrams == null || estimatedGrams <= 0) && matchedRef) {
+    const unitKey = unit === 'g' || unit === 'ml' ? null : unit;
+    const perUnit =
+      (unitKey && matchedRef.gramsPerUnit?.[unitKey]) ||
+      matchedRef.gramsPerUnit?.[matchedRef.defaultUnit];
+    if (perUnit) {
+      estimatedGrams = r1(quantity * perUnit);
+    } else if (unit === 'g' || unit === 'ml') {
+      estimatedGrams = r1(quantity);
+    }
+  }
+
+  let proteinGrams = sanitizeMacroNumber(raw?.proteinGrams);
+  let carbsGrams = sanitizeMacroNumber(raw?.carbsGrams);
+  let fatGrams = sanitizeMacroNumber(raw?.fatGrams);
+  let fiberGrams =
+    raw?.fiberGrams == null ? null : sanitizeMacroNumber(raw.fiberGrams);
+  let caloriesKcal = Math.round(sanitizeMacroNumber(raw?.caloriesKcal));
+  let referenceSource = null;
+
+  if (matchedRef && estimatedGrams != null && estimatedGrams > 0) {
+    const factor = estimatedGrams / 100.0;
+    const rawHasCustomOilOrPrep =
+      !STRICT_REFERENCE_CATEGORIES.has(matchedRef.category) &&
+      Number.isFinite(Number(raw?.fatPer100)) &&
+      Number(raw.fatPer100) > matchedRef.f + 2.0;
+
+    if (!rawHasCustomOilOrPrep) {
+      caloriesKcal = Math.round(matchedRef.kcal * factor);
+      proteinGrams = r1(matchedRef.p * factor);
+      carbsGrams = r1(matchedRef.c * factor);
+      fatGrams = r1(matchedRef.f * factor);
+      fiberGrams = matchedRef.fib == null ? null : r1(matchedRef.fib * factor);
+      referenceSource = `${matchedRef.sourceName} (${matchedRef.id})`;
+    } else {
+      // Keep visible frying/curry fat while grounding protein density if wildly off
+      const llmP100 = Number(raw?.proteinPer100);
+      if (Number.isFinite(llmP100) && llmP100 > 0) {
+        proteinGrams = r1(Math.min(matchedRef.p + 2, Math.max(matchedRef.p * 0.75, llmP100)) * factor);
+      } else {
+        proteinGrams = r1(matchedRef.p * factor);
+      }
+      const c100 = Number.isFinite(Number(raw?.carbsPer100)) ? Number(raw.carbsPer100) : matchedRef.c;
+      const f100 = Number(raw.fatPer100);
+      carbsGrams = r1(Math.max(0, c100) * factor);
+      fatGrams = r1(Math.max(0, f100) * factor);
+      fiberGrams = matchedRef.fib == null ? null : r1(matchedRef.fib * factor);
+      caloriesKcal = Math.round(proteinGrams * 4 + carbsGrams * 4 + fatGrams * 9);
+      referenceSource = `${matchedRef.sourceName} (${matchedRef.id}, cooking-fat adjusted)`;
+    }
+  } else if (
+    estimatedGrams != null &&
+    estimatedGrams > 0 &&
+    Number(raw?.caloriesPer100) > 0 &&
+    (Number(raw?.proteinPer100) > 0 || Number(raw?.carbsPer100) > 0 || Number(raw?.fatPer100) > 0)
+  ) {
+    // Re-compute strictly from per100 * estimatedGrams / 100 so LLM arithmetic errors cannot occur
+    const factor = estimatedGrams / 100.0;
+    proteinGrams = r1(sanitizeMacroNumber(raw.proteinPer100) * factor);
+    carbsGrams = r1(sanitizeMacroNumber(raw.carbsPer100) * factor);
+    fatGrams = r1(sanitizeMacroNumber(raw.fatPer100) * factor);
+    if (raw.fiberPer100 != null) {
+      fiberGrams = r1(sanitizeMacroNumber(raw.fiberPer100) * factor);
+    }
+    caloriesKcal = Math.round(sanitizeMacroNumber(raw.caloriesPer100) * factor);
+  }
+
   const atwaterKcal = Math.round(proteinGrams * 4 + carbsGrams * 4 + fatGrams * 9);
-  const caloriesKcal =
-    rawKcal <= 0 && atwaterKcal > 0
-      ? atwaterKcal
-      : rawKcal;
+  if (caloriesKcal <= 0 && atwaterKcal > 0) {
+    caloriesKcal = atwaterKcal;
+  } else if (
+    !referenceSource &&
+    caloriesKcal > 0 &&
+    atwaterKcal > 0 &&
+    Math.abs(caloriesKcal - atwaterKcal) > Math.max(50, atwaterKcal * 0.3)
+  ) {
+    // Repair severe calorie hallucination when not grounded to a curated IFCT/USDA entry
+    caloriesKcal = atwaterKcal;
+  }
 
   const validConfidences = new Set(['high', 'medium', 'low']);
   const confRaw = typeof raw?.confidence === 'string' ? raw.confidence.toLowerCase().trim() : 'medium';
@@ -43,7 +126,7 @@ export function normalizeAnalyzedItem(raw, index = 0) {
   if (typeof raw?.uncertaintyNote === 'string' && raw.uncertaintyNote.trim()) {
     uncertaintyParts.push(raw.uncertaintyNote.trim());
   }
-  if (rawKcal > 0 && atwaterKcal > 0 && Math.abs(rawKcal - atwaterKcal) > Math.max(45, atwaterKcal * 0.25)) {
+  if (!referenceSource && caloriesKcal > 0 && atwaterKcal > 0 && Math.abs(caloriesKcal - atwaterKcal) > Math.max(45, atwaterKcal * 0.25)) {
     uncertaintyParts.push('Calories vs macro sum shows slight estimation spread; verify portion weight.');
   }
 
@@ -59,6 +142,8 @@ export function normalizeAnalyzedItem(raw, index = 0) {
     fatGrams,
     fiberGrams,
     confidence,
+    visualBasis,
+    referenceSource,
     uncertaintyNote: uncertaintyParts.length > 0 ? uncertaintyParts.join(' ') : null,
   };
 }
