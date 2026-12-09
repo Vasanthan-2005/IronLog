@@ -265,6 +265,7 @@ class ExerciseVolumeSummary {
     required this.totalReps,
     required this.externalVolumeGramReps,
     required this.rawAllSetsExternalVolumeGramReps,
+    this.rawAllSetsEstimatedEffectiveVolumeGramReps = 0,
     required this.estimatedEffectiveVolumeGramReps,
     required this.bodyweightVolumeGramReps,
     required this.isometricDurationSeconds,
@@ -290,6 +291,9 @@ class ExerciseVolumeSummary {
   /// Legacy-compatible completed sets external volume (includes warm-ups if logged).
   final int rawAllSetsExternalVolumeGramReps;
 
+  /// All completed sets estimated effective volume (includes bodyweight factor & warm-ups if logged).
+  final int rawAllSetsEstimatedEffectiveVolumeGramReps;
+
   /// Qualifying working sets estimated effective volume (excludes warm-ups).
   final int estimatedEffectiveVolumeGramReps;
   final int bodyweightVolumeGramReps;
@@ -300,6 +304,13 @@ class ExerciseVolumeSummary {
   final bool hasUnresolvedBodyweight;
   final bool requiresConfiguration;
   final List<SetCalculationResult> setResults;
+
+  int get combinedDisplayVolumeGramReps => profile.dependsOnBodyweight
+      ? (rawAllSetsEstimatedEffectiveVolumeGramReps >
+                rawAllSetsExternalVolumeGramReps
+            ? rawAllSetsEstimatedEffectiveVolumeGramReps
+            : rawAllSetsExternalVolumeGramReps)
+      : rawAllSetsExternalVolumeGramReps;
 }
 
 @immutable
@@ -333,6 +344,7 @@ class WorkoutCalculationSummary {
     required this.totalReps,
     required this.externalVolumeGramReps,
     required this.rawAllSetsExternalVolumeGramReps,
+    this.rawAllSetsEstimatedEffectiveVolumeGramReps = 0,
     required this.estimatedEffectiveVolumeGramReps,
     required this.bodyweightVolumeGramReps,
     required this.isometricDurationSeconds,
@@ -348,6 +360,7 @@ class WorkoutCalculationSummary {
   final int totalReps;
   final int externalVolumeGramReps;
   final int rawAllSetsExternalVolumeGramReps;
+  final int rawAllSetsEstimatedEffectiveVolumeGramReps;
   final int estimatedEffectiveVolumeGramReps;
   final int bodyweightVolumeGramReps;
   final int isometricDurationSeconds;
@@ -356,4 +369,9 @@ class WorkoutCalculationSummary {
   final int exercisesWithConfigurationHints;
   final Map<String, ExerciseVolumeSummary> exerciseSummaries;
   final Map<String, MuscleStimulationBucket> muscleStimulation;
+
+  int get combinedDisplayVolumeGramReps => exerciseSummaries.values.fold<int>(
+    0,
+    (sum, ex) => sum + ex.combinedDisplayVolumeGramReps,
+  );
 }

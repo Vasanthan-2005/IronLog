@@ -36,12 +36,14 @@ abstract interface class NutritionVisionClient {
 /// - Sends ZERO third-party AI API keys from the mobile client.
 class HttpNutritionVisionService implements NutritionVisionClient {
   HttpNutritionVisionService({
-    this.timeout = const Duration(seconds: 25),
+    this.timeout = const Duration(seconds: 60),
     this.connectivityProbe,
+    this.httpClientFactory,
   });
 
   final Duration timeout;
   final Future<bool> Function()? connectivityProbe;
+  final HttpClient Function()? httpClientFactory;
 
   final Set<String> _inFlightRequestKeys = <String>{};
 
@@ -64,13 +66,131 @@ class HttpNutritionVisionService implements NutritionVisionClient {
     }
   }
 
-  String _resolveBaseUrl(String? customBackendBaseUrl) {
-    final override = customBackendBaseUrl?.trim() ?? '';
-    if (override.isNotEmpty) return override.replaceAll(RegExp(r'/+$'), '');
-    if (kCompiledNutritionApiBaseUrl.trim().isNotEmpty) {
-      return kCompiledNutritionApiBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  static bool _isPrivateOrLocalHost(String host) {
+    final h = host.toLowerCase();
+    if (h == 'localhost' ||
+        h == '127.0.0.1' ||
+        h == '10.0.2.2' ||
+        h.endsWith('.local')) {
+      return true;
     }
-    return '';
+    if (h.startsWith('192.168.') || h.startsWith('10.')) {
+      return true;
+    }
+    final m172 = RegExp(r'^172\.(\d+)\.').firstMatch(h);
+    if (m172 != null) {
+      final second = int.tryParse(m172.group(1)!) ?? 0;
+      if (second >= 16 && second <= 31) return true;
+    }
+    return false;
+  }
+
+  String _resolveBaseUrl(String? customBackendBaseUrl) {
+    final raw = (customBackendBaseUrl?.trim().isNotEmpty == true)
+        ? customBackendBaseUrl!.trim()
+        : kCompiledNutritionApiBaseUrl.trim();
+    if (raw.isEmpty) return '';
+    var normalized = raw.replaceAll(RegExp(r'/+$'), '');
+    if (!normalized.startsWith('http://') &&
+        !normalized.startsWith('https://')) {
+      final hostPart = normalized.split('/').first.split(':').first;
+      final scheme = _isPrivateOrLocalHost(hostPart) ? 'http://' : 'https://';
+      normalized = '$scheme$normalized';
+    }
+    return normalized;
+  }
+
+  /// Checks `/health` directly so users can verify Wi-Fi/tunnel reachability
+  /// and whether `GEMINI_API_KEY` is active on the server.
+  Future<({bool ok, bool visionConfigured, String message})> checkServerHealth({
+    String? customBackendBaseUrl,
+  }) async {
+    final baseUrl = _resolveBaseUrl(customBackendBaseUrl);
+    if (baseUrl.isEmpty) {
+      return (
+        ok: false,
+        visionConfigured: false,
+        message: 'Enter a Backend Server URL (e.g. http://192.168.x.x:8787).',
+      );
+    }
+    final uri = Uri.tryParse('$baseUrl/health');
+    if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
+      return (
+        ok: false,
+        visionConfigured: false,
+        message: 'Invalid URL format. Include http:// or https:// and port.',
+      );
+    }
+
+    final isLocalHost = _isPrivateOrLocalHost(uri.host);
+    final connectTimeout = isLocalHost
+        ? const Duration(seconds: 8)
+        : const Duration(seconds: 20);
+    final healthReadTimeout = isLocalHost
+        ? const Duration(seconds: 10)
+        : const Duration(seconds: 50);
+
+    final client = (httpClientFactory ?? () => HttpClient())()
+      ..connectionTimeout = connectTimeout;
+    try {
+      final req = await client.getUrl(uri).timeout(healthReadTimeout);
+      req.headers.set('Accept', 'application/json');
+      final res = await req.close().timeout(healthReadTimeout);
+      final raw = await utf8.decodeStream(res).timeout(healthReadTimeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return (
+          ok: false,
+          visionConfigured: false,
+          message: 'Server returned HTTP ${res.statusCode} on /health.',
+        );
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final visionOk = decoded['visionConfigured'] == true;
+        if (!visionOk) {
+          return (
+            ok: false,
+            visionConfigured: false,
+            message:
+                'Server reached ($baseUrl), but visionConfigured=false. Check backend/.env GEMINI_API_KEY and restart the server.',
+          );
+        }
+        return (
+          ok: true,
+          visionConfigured: true,
+          message: 'Connected to $baseUrl — Gemini Vision is ready!',
+        );
+      }
+      return (
+        ok: false,
+        visionConfigured: false,
+        message: 'Unexpected response from $baseUrl/health.',
+      );
+    } on SocketException catch (e) {
+      return (
+        ok: false,
+        visionConfigured: false,
+        message: isLocalHost
+            ? 'Cannot reach $baseUrl (${e.message}). Ensure server is running, phone & PC share Wi-Fi, and port 8787 is allowed in Windows Firewall.'
+            : 'Cannot reach $baseUrl (${e.message}). Verify the hosted server URL and internet connection.',
+      );
+    } on TimeoutException {
+      return (
+        ok: false,
+        visionConfigured: false,
+        message: isLocalHost
+            ? 'Timed out reaching $baseUrl. Check Windows Firewall on port 8787 or verify your PC IP.'
+            : 'Timed out reaching $baseUrl. If hosted on Render free tier, wait ~30-50s for cold wake-up and tap Test again.',
+      );
+    } catch (e) {
+      return (
+        ok: false,
+        visionConfigured: false,
+        message: 'Connection check failed: $e',
+      );
+    } finally {
+      client.close(force: true);
+    }
   }
 
   @override
@@ -112,11 +232,8 @@ class HttpNutritionVisionService implements NutritionVisionClient {
       );
     }
 
-    // Only enforce external DNS internet check when contacting non-loopback hosts.
-    final isLocalHost =
-        uri.host == 'localhost' ||
-        uri.host == '127.0.0.1' ||
-        uri.host == '10.0.2.2';
+    // Only enforce external DNS internet check when contacting public hosts.
+    final isLocalHost = _isPrivateOrLocalHost(uri.host);
     if (!isLocalHost) {
       final online = await hasInternetConnection();
       if (!online) {
@@ -127,7 +244,8 @@ class HttpNutritionVisionService implements NutritionVisionClient {
     }
 
     _inFlightRequestKeys.add(requestId);
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    final client = (httpClientFactory ?? () => HttpClient())()
+      ..connectionTimeout = const Duration(seconds: 10);
 
     try {
       final req = await client.postUrl(uri).timeout(timeout);
@@ -174,7 +292,9 @@ class HttpNutritionVisionService implements NutritionVisionClient {
       );
     } on SocketException catch (e) {
       throw OfflineConnectivityFailure(
-        'Could not reach the nutrition analysis server. Verify internet access and backend availability.',
+        isLocalHost
+            ? 'Could not reach nutrition analysis server at $baseUrl (${e.message}). Verify the backend is running on your PC, phone & PC are on the same Wi-Fi, and TCP port ${uri.port} is allowed in Windows Firewall.'
+            : 'Could not reach nutrition analysis server at $baseUrl (${e.message}). Verify the hosted backend URL and internet connection.',
         cause: e,
       );
     } catch (e) {

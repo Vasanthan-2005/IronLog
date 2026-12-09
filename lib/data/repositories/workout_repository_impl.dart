@@ -1108,16 +1108,11 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         var prevRoutineSets = 0;
         var prevRoutineReps = 0;
         for (final ex in prevRoutineWorkout.exercises) {
-          final exSummary = prevCalcSummary.exerciseSummaries[ex.id];
-          final compSets = ex.sets.where((s) => s.isCompleted).toList();
-          prevRoutineSets += compSets.length;
-          prevRoutineReps += exSummary?.totalReps ?? 0;
-          final exVol =
-              exSummary != null
-                  ? (exSummary.estimatedEffectiveVolumeGramReps > 0
-                        ? exSummary.estimatedEffectiveVolumeGramReps
-                        : exSummary.rawAllSetsExternalVolumeGramReps)
-                  : 0;
+        final exSummary = prevCalcSummary.exerciseSummaries[ex.id];
+        final compSets = ex.sets.where((s) => s.isCompleted).toList();
+        prevRoutineSets += compSets.length;
+        prevRoutineReps += exSummary?.totalReps ?? 0;
+        final exVol = exSummary?.combinedDisplayVolumeGramReps ?? 0;
           final profile = ex.calculationProfile;
           final pairMult =
               (ex.loadInputMode == LoadInputMode.perHand &&
@@ -1197,8 +1192,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         exReps += s.reps ?? 0;
         totalReps += s.reps ?? 0;
         if (ex.exerciseType == ExerciseType.weightedReps) {
-          final setVol = (s.weightGrams ?? 0) * (s.reps ?? 0);
-          exVol += setVol;
           final score = s.weightGrams ?? 0;
           if (score > bestScore ||
               (score == bestScore && (s.reps ?? 0) > (bestSetReps ?? 0))) {
@@ -1213,6 +1206,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
           }
         }
       }
+      exVol = exCalc?.combinedDisplayVolumeGramReps ?? 0;
       final primSlug =
           primarySlugByEx[ex.exerciseId] ?? ex.primaryMuscleSlug ?? '';
       final primName = primaryNameByEx[ex.exerciseId] ?? '';
@@ -1994,12 +1988,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
           isUnilateralOverride: we.isUnilateralSnapshot ?? meta?.isUnilateral,
           supportsPerHandPairInputOverride: meta?.supportsPerHandPair,
         );
-        final exType = ExerciseType.fromDb(we.exerciseTypeSnapshot);
-        if (exType != ExerciseType.weightedReps &&
-            profile.resistanceMode !=
-                ResistanceCalculationMode.bodyweightPlusExternal) {
-          continue;
-        }
         final setEntities = (setsByWe[we.id] ?? const <WorkoutSet>[])
             .map(
               (s) => WorkoutSetEntity(
@@ -2027,7 +2015,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
           loadInputMode: LoadInputMode.fromDb(we.loadInputMode),
           excludeWarmupsFromWorking: false,
         );
-        vol += summary.rawAllSetsExternalVolumeGramReps;
+        vol += summary.combinedDisplayVolumeGramReps;
       }
       result[w.id] = vol;
     }

@@ -15,6 +15,7 @@ import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/data/repositories/backup_repository_impl.dart';
 import 'package:ironlog/data/repositories/exercise_repository_impl.dart';
 import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
+import 'package:ironlog/data/repositories/settings_repository_impl.dart';
 import 'package:ironlog/data/repositories/workout_repository_impl.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/data/seed/nutrition_food_catalog.dart';
@@ -26,6 +27,7 @@ import 'package:ironlog/features/home/home_screen.dart';
 import 'package:ironlog/features/nutrition/food_photo_analysis_screen.dart';
 import 'package:ironlog/features/nutrition/nutrition_dashboard_screen.dart';
 import 'package:ironlog/features/profile/profile_screen.dart';
+import 'package:ironlog/features/workouts/active_workout_screen.dart';
 import 'package:ironlog/main.dart';
 import 'package:path/path.dart' as p;
 
@@ -651,10 +653,34 @@ void main() {
         final analytics = AnalyticsService(db);
         final backupRepo = BackupRepositoryImpl(db, prRepo, analytics);
 
-        // Search Indian staples
+        // Search Tamil, Indian, vegetable & fruit staples offline
         final riceHits = await nutRepo.searchFoods('rice');
         expect(
           riceHits.any((f) => f.id == 'food-white-rice-cooked'),
+          isTrue,
+        );
+        expect(
+          (await nutRepo.searchFoods('pongal')).any(
+            (f) => f.id == 'food-ven-pongal',
+          ),
+          isTrue,
+        );
+        expect(
+          (await nutRepo.searchFoods('murungakkai')).any(
+            (f) => f.id == 'food-drumstick-raw',
+          ),
+          isTrue,
+        );
+        expect(
+          (await nutRepo.searchFoods('watermelon')).any(
+            (f) => f.id == 'food-watermelon',
+          ),
+          isTrue,
+        );
+        expect(
+          (await nutRepo.searchFoods('kothu parotta')).any(
+            (f) => f.id == 'food-kothu-parotta',
+          ),
           isTrue,
         );
         final idli = NutritionFoodCatalog.itemsById['food-idli']!;
@@ -786,7 +812,7 @@ void main() {
     );
 
     testWidgets(
-      'NutritionDashboardScreen renders all 4 meals, manual entry sheet adds Indian food offline cleanly',
+      'NutritionDashboardScreen blocks future dates, uses flat daily eating log (no Breakfast/Dinner slots), and adds Tamil/Indian foods offline cleanly',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(360, 740);
         tester.view.devicePixelRatio = 1.0;
@@ -809,27 +835,27 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
 
         expect(find.text('Nutrition & Macros'), findsOneWidget);
-        expect(find.text('Breakfast'), findsOneWidget);
-        expect(find.text('Lunch'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Dinner'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        // No Breakfast / Lunch / Evening Snacks / Dinner compartments
+        expect(find.text('Breakfast'), findsNothing);
+        expect(find.text('Lunch'), findsNothing);
+        expect(find.text('Evening Snacks'), findsNothing);
+        expect(find.text('Dinner'), findsNothing);
+        expect(find.textContaining("Today's Foods"), findsOneWidget);
+
+        // Next Day button is disabled on Today (future dates blocked)
+        final nextBtn = tester.widget<IconButton>(
+          find.widgetWithIcon(IconButton, Icons.chevron_right_rounded),
         );
-        expect(find.text('Evening Snacks'), findsOneWidget);
-        expect(find.text('Dinner'), findsOneWidget);
+        expect(nextBtn.onPressed, isNull);
 
         // Open manual Add Food sheet offline
-        await tester.scrollUntilVisible(
-          find.text('Add Food'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
-        );
         await tester.tap(find.text('Add Food'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
         expect(find.text('Add Food Entry'), findsOneWidget);
+        // No meal slot chips inside the entry sheet either
+        expect(find.text('Breakfast'), findsNothing);
         await tester.enterText(
           find.byType(TextField).first,
           'Idli',
@@ -847,11 +873,11 @@ void main() {
             )
             .last;
         await tester.scrollUntilVisible(
-          find.text('Add to Breakfast'),
+          find.text('Add to Daily Log'),
           200,
           scrollable: sheetVerticalScroll,
         );
-        await tester.tap(find.text('Add to Breakfast'));
+        await tester.tap(find.text('Add to Daily Log'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 150)),
         );
@@ -1018,11 +1044,11 @@ void main() {
         expect(find.textContaining('384 kcal'), findsWidgets);
 
         await tester.scrollUntilVisible(
-          find.text('Save 2 Estimated Items to Lunch'),
+          find.text('Save 2 Estimated Items'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(find.text('Save 2 Estimated Items to Lunch'));
+        await tester.tap(find.text('Save 2 Estimated Items'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 150)),
         );
@@ -1044,5 +1070,451 @@ void main() {
         await tester.runAsync(db.close);
       },
     );
+
+    test(
+      'HttpNutritionVisionService health check works cleanly with local LAN HTTP server',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((req) async {
+          if (req.uri.path == '/health') {
+            req.response
+              ..statusCode = 200
+              ..headers.contentType = ContentType.json
+              ..write(
+                jsonEncode({
+                  'status': 'ok',
+                  'visionConfigured': true,
+                }),
+              );
+          } else {
+            req.response.statusCode = 404;
+          }
+          await req.response.close();
+        });
+
+        final service = HttpNutritionVisionService(
+          httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
+            () => HttpClient(),
+            _DirectHttpOverrides(),
+          ),
+        );
+        final res = await service.checkServerHealth(
+          customBackendBaseUrl: '127.0.0.1:${server.port}',
+        );
+        expect(res.ok, isTrue);
+        expect(res.visionConfigured, isTrue);
+      },
+    );
+  });
+
+  group('6. Bodyweight Exercise Volume Live & Summary Integration', () {
+    testWidgets(
+      'Push-Up adds up volume live in ActiveWorkoutScreen and across WorkoutSummary, ExerciseDetail & Analytics',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(360, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = AppDatabase(NativeDatabase.memory());
+        await tester.runAsync(() => db.select(db.muscleGroups).get());
+
+        final settingsRepo = SettingsRepositoryImpl(db);
+        final prRepo = PersonalRecordRepositoryImpl(db);
+        final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+        final exRepo = ExerciseRepositoryImpl(db);
+        final analytics = AnalyticsService(db);
+        final pushUp = ExerciseSeedCatalog.exercises.firstWhere(
+          (e) => e.name == 'Push-Up',
+        );
+
+        late String workoutId;
+        await tester.runAsync(() async {
+          final p = await settingsRepo.ensureProfile();
+          await settingsRepo.saveProfile(
+            p.copyWith(currentWeightGrams: 70000),
+          );
+          final w = await workoutRepo.startEmptyWorkout(name: 'BW Volume Test');
+          workoutId = w.workout.id;
+          final we = await workoutRepo.addExerciseToWorkout(
+            workoutId: workoutId,
+            exerciseId: pushUp.id,
+          );
+          await workoutRepo.updateSet(
+            we.sets.first.copyWith(reps: () => 10, isCompleted: true),
+          );
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [appDatabaseProvider.overrideWithValue(db)],
+            child: const MaterialApp(home: ActiveWorkoutScreen()),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 150)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        // 70 kg * 0.65 * 10 = 455 kg live Volume shown in telemetry bar & card!
+        expect(find.text('455 kg'), findsOneWidget);
+        expect(find.text('Vol: 455 kg'), findsOneWidget);
+
+        // Dispose widget tree so watchActiveWorkout stream unsubscribes cleanly
+        // before running non-FakeAsync DB transaction in test harness.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 50));
+
+        await tester.runAsync(() async {
+          final summary = await workoutRepo.finishWorkout(workoutId);
+          expect(summary.totalVolumeGramReps, 455000);
+          expect(summary.exercises.single.totalVolumeGramReps, 455000);
+
+          final stats = await analytics.getDashboardStats(
+            range: TimeFilterRange.sevenDays,
+            todayOnly: true,
+          );
+          expect(stats.totalVolumeGramReps, 455000);
+
+          final puDetail = await exRepo.getExerciseDetail(pushUp.id);
+          expect(puDetail.totalVolumeGramReps, 455000);
+        });
+
+        await tester.runAsync(db.close);
+      },
+    );
+  });
+
+  group('7. Audited Nutrition Database Integrity, Separations & Editable Servings', () {
+    test(
+      'every food item passes schema, source metadata, macro consistency, search & separation rules',
+      () {
+        final items = NutritionFoodCatalog.items;
+        expect(items.length, 151);
+
+        final ids = <String>{};
+        final names = <String>{};
+        for (final item in items) {
+          expect(ids.add(item.id), isTrue, reason: 'Duplicate ID: ${item.id}');
+          expect(
+            names.add(item.name),
+            isTrue,
+            reason: 'Duplicate name: ${item.name}',
+          );
+          expect(item.caloriesPer100.isFinite && item.caloriesPer100 >= 0, isTrue);
+          expect(item.proteinPer100.isFinite && item.proteinPer100 >= 0, isTrue);
+          expect(item.carbsPer100.isFinite && item.carbsPer100 >= 0, isTrue);
+          expect(item.fatPer100.isFinite && item.fatPer100 >= 0, isTrue);
+          expect(
+            item.fiberPer100 != null && item.fiberPer100! >= 0,
+            isTrue,
+            reason: 'Missing/negative fiber on ${item.id}',
+          );
+          expect(
+            item.proteinPer100 + item.carbsPer100 + item.fatPer100,
+            lessThanOrEqualTo(100.5),
+            reason: 'Impossible macro sum >100g on ${item.id}',
+          );
+          expect(item.gramsPerUnit, isNotEmpty);
+          for (final g in item.gramsPerUnit.values) {
+            expect(g > 0, isTrue, reason: 'Non-positive serving weight on ${item.id}');
+          }
+          expect(item.sourceName.isNotEmpty, isTrue, reason: 'Missing sourceName on ${item.id}');
+          expect(item.sourceReference.isNotEmpty, isTrue, reason: 'Missing sourceReference on ${item.id}');
+          expect(item.preparationState.isNotEmpty, isTrue, reason: 'Missing preparationState on ${item.id}');
+          expect(item.lastVerifiedDate, '2026-12-08');
+
+          final atwater = (item.proteinPer100 * 4) +
+              (item.carbsPer100 * 4) +
+              (item.fatPer100 * 9);
+          final diff = item.caloriesPer100 - atwater;
+          if (item.dataType == FoodNutritionDataType.estimatedRecipe) {
+            expect(
+              diff,
+              inInclusiveRange(-3.0, 8.0),
+              reason: 'Recipe calorie consistency failed on ${item.id}',
+            );
+          } else {
+            // Accounts for USDA total carbs (including fiber), oil 8.84 factor & poultry 4.27 protein factor.
+            expect(
+              diff,
+              inInclusiveRange(-45.0, 12.0),
+              reason: 'Reference calorie consistency failed on ${item.id}',
+            );
+          }
+        }
+
+        // Verify required preparation state & species separations
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-white-rice-raw'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-white-rice-cooked'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-brown-rice-raw'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-brown-rice-cooked'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-chicken-breast-raw'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-chicken-breast-cooked'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-chicken-thigh-cooked'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-chicken-with-skin-cooked'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-whole-egg-raw'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-boiled-egg'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-egg-white'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-toor-dal-dry'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-toor-dal-cooked'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-moong-dal-dry'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-moong-dal-cooked'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-soya-chunks-dry'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-soya-chunks-boiled'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-orange'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-sweet-lime-mosambi'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-rohu-raw'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-rohu-cooked'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-salmon-raw'), isTrue);
+        expect(NutritionFoodCatalog.itemsById.containsKey('food-salmon-cooked'), isTrue);
+
+        // Legacy combined ID backward compatibility
+        expect(
+          NutritionFoodCatalog.findById('food-grilled-fish')?.id,
+          'food-rohu-cooked',
+        );
+
+        // Core searches & cleaned misleading aliases
+        for (final q in [
+          'Chicken',
+          'Rice',
+          'Egg',
+          'Soya',
+          'Chapati',
+          'Idli',
+          'Dosa',
+          'Kozhi kulambu',
+          'Thayir sadam',
+          'Murungakkai',
+          'Orange',
+          'Mosambi',
+          'Rohu',
+          'Salmon',
+        ]) {
+          expect(
+            NutritionFoodCatalog.search(q),
+            isNotEmpty,
+            reason: 'Expected search hits for "$q"',
+          );
+        }
+        expect(
+          NutritionFoodCatalog.search('naan')
+              .any((i) => i.id == 'food-tandoori-roti'),
+          isFalse,
+        );
+        expect(
+          NutritionFoodCatalog.search('daliya')
+              .any((i) => i.id == 'food-rolled-oats'),
+          isFalse,
+        );
+        expect(
+          NutritionFoodCatalog.search('lassi')
+              .any((i) => i.id == 'food-buttermilk-chaas'),
+          isFalse,
+        );
+        expect(
+          NutritionFoodCatalog.search('mosambi')
+              .any((i) => i.id == 'food-orange'),
+          isFalse,
+        );
+
+        // Serving weight & editable customGramsPerUnit math
+        final idli = NutritionFoodCatalog.itemsById['food-idli']!;
+        final custom2Idli = idli.calculateMacros(
+          2,
+          FoodMeasurementUnit.piece,
+          customGramsPerUnit: 60,
+        );
+        expect(custom2Idli.estimatedGrams, 120.0);
+        expect(custom2Idli.caloriesKcal, 175); // 120/100 * 146 = 175.2 -> 175
+
+        final paneer = NutritionFoodCatalog.itemsById['food-paneer-raw']!;
+        final p100g = paneer.calculateMacros(100, FoodMeasurementUnit.grams);
+        expect(p100g.caloriesKcal, 305);
+        expect(p100g.proteinGrams, 18.9);
+        expect(p100g.fatGrams, 24.8);
+      },
+    );
+
+    testWidgets(
+      'shows provenance badge, edits serving weight per piece, logs custom food, and edits legacy records cleanly',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(360, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = AppDatabase(NativeDatabase.memory());
+        await tester.runAsync(() => db.select(db.muscleGroups).get());
+        final container = ProviderContainer(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+        );
+        final nutRepo = container.read(nutritionRepositoryProvider);
+
+        final todayKey = nutritionDateKey(DateTime.now());
+        final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+        // Historical entry referencing legacy combined ID
+        await tester.runAsync(
+          () => nutRepo.addFoodEntry(
+            FoodEntryEntity(
+              id: '',
+              loggedDateKey: todayKey,
+              loggedAtMs: nowMs,
+              mealCategory: MealCategory.lunch,
+              foodId: 'food-grilled-fish',
+              foodName: 'Fish (Legacy Log)',
+              quantity: 1,
+              unit: FoodMeasurementUnit.serving,
+              estimatedGrams: 140,
+              caloriesKcal: 221,
+              proteinGrams: 30.8,
+              carbsGrams: 0,
+              fatGrams: 10.4,
+              fiberGrams: 0,
+              createdAtMs: nowMs,
+              updatedAtMs: nowMs,
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [appDatabaseProvider.overrideWithValue(db)],
+            child: const MaterialApp(home: NutritionDashboardScreen()),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // Legacy record still renders preserved values
+        expect(find.text('Fish (Legacy Log)'), findsOneWidget);
+        expect(find.textContaining('221 kcal'), findsWidgets);
+
+        // Open Add Food and pick Carrot (Verified IFCT reference)
+        await tester.tap(find.text('Add Food'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.enterText(find.byType(TextField).first, 'Carrot');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.tap(find.text('Carrot (Orange / Red, Raw)'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+
+        // Provenance badge + editable serving weight per pc shown
+        expect(find.text('Verified reference'), findsOneWidget);
+        expect(find.textContaining('IFCT 2017'), findsOneWidget);
+
+        final sheetVerticalScroll = find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .last;
+        await tester.scrollUntilVisible(
+          find.text('Total: 65 g'),
+          120,
+          scrollable: sheetVerticalScroll,
+        );
+        expect(find.text('Total: 65 g'), findsOneWidget);
+
+        // Change Weight per pc from 65g to 100g -> recalculates calories from 21 to 33 kcal
+        final weightField = find.widgetWithText(TextFormField, 'Weight per pc (g)');
+        expect(weightField, findsOneWidget);
+        await tester.enterText(weightField, '100');
+        await tester.pump();
+        expect(find.text('Total: 100 g'), findsOneWidget);
+        expect(find.widgetWithText(TextFormField, '33'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.text('Add to Daily Log'),
+          200,
+          scrollable: sheetVerticalScroll,
+        );
+        await tester.ensureVisible(find.text('Add to Daily Log'));
+        await tester.pump();
+        await tester.tap(find.text('Add to Daily Log'));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 250)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        // Verify persisted Carrot entry (100g edited serving = 33 kcal) + legacy entry (221 + 33 = 254 kcal)
+        final midSummary = await tester.runAsync(
+          () => nutRepo.getDailySummary(todayKey),
+        );
+        expect(midSummary!.entries.length, 2);
+        expect(midSummary.totalCaloriesKcal, 254);
+        expect(find.text('Carrot (Orange / Red, Raw)'), findsOneWidget);
+        expect(find.textContaining('33 kcal'), findsWidgets);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 50));
+
+        // Save custom food & log by direct grams through repository cleanly
+        await tester.runAsync(() async {
+          final savedCustom = await nutRepo.saveCustomFood(
+            const FoodCatalogItem(
+              id: '',
+              name: 'Home Protein Shake Mix',
+              category: 'Custom',
+              defaultUnit: FoodMeasurementUnit.grams,
+              gramsPerUnit: {FoodMeasurementUnit.grams: 100},
+              caloriesPer100: 380,
+              proteinPer100: 76,
+              carbsPer100: 10,
+              fatPer100: 4,
+              fiberPer100: 2,
+              isCustom: true,
+            ),
+          );
+          final customHits = await nutRepo.searchFoods('Protein Shake Mix');
+          expect(customHits.any((f) => f.id == savedCustom.id), isTrue);
+
+          final customCalc = savedCustom.calculateMacros(
+            50,
+            FoodMeasurementUnit.grams,
+          );
+          expect(customCalc.caloriesKcal, 190);
+          expect(customCalc.proteinGrams, 38.0);
+          expect(customCalc.estimatedGrams, 50.0);
+
+          await nutRepo.addFoodEntry(
+            FoodEntryEntity(
+              id: '',
+              loggedDateKey: todayKey,
+              loggedAtMs: nowMs + 5000,
+              mealCategory: MealCategory.eveningSnacks,
+              foodId: savedCustom.id,
+              foodName: savedCustom.name,
+              quantity: 50,
+              unit: FoodMeasurementUnit.grams,
+              estimatedGrams: customCalc.estimatedGrams,
+              caloriesKcal: customCalc.caloriesKcal,
+              proteinGrams: customCalc.proteinGrams,
+              carbsGrams: customCalc.carbsGrams,
+              fatGrams: customCalc.fatGrams,
+              fiberGrams: customCalc.fiberGrams,
+              source: FoodEntrySource.manualCustom,
+              createdAtMs: nowMs + 5000,
+              updatedAtMs: nowMs + 5000,
+            ),
+          );
+          final finalSummary = await nutRepo.getDailySummary(todayKey);
+          expect(finalSummary.totalCaloriesKcal, 444);
+
+          container.dispose();
+          await db.close();
+        });
+      },
+    );
   });
 }
+
+class _DirectHttpOverrides extends HttpOverrides {}

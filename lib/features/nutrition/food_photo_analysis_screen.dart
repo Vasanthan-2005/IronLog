@@ -213,7 +213,7 @@ class _FoodPhotoAnalysisScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Saved ${entries.length} estimated item(s) to ${_meal.label}.',
+              'Saved ${entries.length} estimated item(s) to daily log.',
             ),
           ),
         );
@@ -272,25 +272,6 @@ class _FoodPhotoAnalysisScreenState
                     ),
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-
-            Text('Log to Meal', style: theme.textTheme.labelMedium),
-            const SizedBox(height: 6),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: MealCategory.values.map((m) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.xs),
-                    child: AppChip(
-                      label: m.label,
-                      selected: _meal == m,
-                      onTap: () => setState(() => _meal = m),
-                    ),
-                  );
-                }).toList(),
               ),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -473,6 +454,24 @@ class _FoodPhotoAnalysisScreenState
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          final current = await ref
+                              .read(nutritionRepositoryProvider)
+                              .getNutritionTargets();
+                          if (!context.mounted) return;
+                          await showNutritionTargetsSheet(
+                            context,
+                            currentTargets: current,
+                          );
+                        },
+                        icon: const Icon(Icons.settings_ethernet_rounded, size: 16),
+                        label: const Text('Server Settings & Test'),
+                      ),
                     ),
                   ],
                 ),
@@ -686,7 +685,7 @@ class _FoodPhotoAnalysisScreenState
                 AppButton(
                   label: _saving
                       ? 'Saving...'
-                      : 'Save ${selectedItems.length} Estimated Items to ${_meal.label}',
+                      : 'Save ${selectedItems.length} Estimated Items',
                   icon: Icons.check_circle_outline_rounded,
                     onPressed:
                       (_saving || selectedItems.isEmpty) ? null : _saveSelected,

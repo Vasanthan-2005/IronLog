@@ -1,12 +1,44 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
-import { pathToFileURL } from 'node:url';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { analyzeFoodPhotoWithGemini } from './vision_analyzer.mjs';
 import { searchOnlineNutritionFoods } from './nutrition_reference.mjs';
+
+/**
+ * Loads backend/.env into process.env when launched directly with `node src/server.mjs`.
+ * Does not override environment variables already set by the host/shell.
+ */
+export function loadLocalEnvFile() {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const envPath = path.resolve(__dirname, '../.env');
+  if (!fs.existsSync(envPath)) return;
+  const raw = fs.readFileSync(envPath, 'utf8');
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIdx = line.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = line.slice(0, eqIdx).trim();
+    let val = line.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (!Object.prototype.hasOwnProperty.call(process.env, key) || process.env[key] === '') {
+      process.env[key] = val;
+    }
+  }
+}
 
 const DEFAULT_MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+const MAX_IDEMPOTENCY_ENTRIES = 200;
 
 function readJsonBody(req, maxBytes = 9 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -39,14 +71,29 @@ function readJsonBody(req, maxBytes = 9 * 1024 * 1024) {
   });
 }
 
+function resolveCorsOrigin(allowedOrigins, reqOrigin) {
+  if (!allowedOrigins || allowedOrigins.trim() === '*') return '*';
+  const list = allowedOrigins
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (list.length === 0) return '*';
+  if (reqOrigin && list.includes(reqOrigin)) return reqOrigin;
+  return list[0];
+}
+
 function sendJson(res, statusCode, body, corsOrigin = '*') {
-  res.writeHead(statusCode, {
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': corsOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-Ironlog-Client-Token',
-  });
+  };
+  if (corsOrigin !== '*') {
+    headers.Vary = 'Origin';
+  }
+  res.writeHead(statusCode, headers);
   res.end(JSON.stringify(body));
 }
 
@@ -74,14 +121,16 @@ export function createNutritionBackendServer({
   }
 
   return http.createServer(async (req, res) => {
+    const origin = resolveCorsOrigin(allowedOrigins, req.headers.origin);
     try {
-      const origin = allowedOrigins === '*' ? '*' : allowedOrigins.split(',')[0].trim();
       if (req.method === 'OPTIONS') {
-        res.writeHead(204, {
+        const preflightHeaders = {
           'Access-Control-Allow-Origin': origin,
           'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type, X-Ironlog-Client-Token',
-        });
+        };
+        if (origin !== '*') preflightHeaders.Vary = 'Origin';
+        res.writeHead(204, preflightHeaders);
         res.end();
         return;
       }
@@ -95,6 +144,24 @@ export function createNutritionBackendServer({
       }
 
       const url = new URL(req.url || '/', 'http://localhost');
+
+      if (req.method === 'GET' && url.pathname === '/') {
+        sendJson(
+          res,
+          200,
+          {
+            status: 'ok',
+            service: 'ironlog-nutrition-backend',
+            endpoints: [
+              '/health',
+              '/api/v1/nutrition/analyze-image',
+              '/api/v1/nutrition/foods/search',
+            ],
+          },
+          origin,
+        );
+        return;
+      }
 
       if (req.method === 'GET' && url.pathname === '/health') {
         sendJson(
@@ -130,7 +197,11 @@ export function createNutritionBackendServer({
 
       if (req.method === 'POST' && url.pathname === '/api/v1/nutrition/analyze-image') {
         const body = await readJsonBody(req);
-        const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+        let imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+        if (imageBase64.startsWith('data:')) {
+          const commaIdx = imageBase64.indexOf(',');
+          if (commaIdx > 0) imageBase64 = imageBase64.slice(commaIdx + 1).trim();
+        }
         const mimeType = typeof body.mimeType === 'string'
           ? body.mimeType.toLowerCase().trim()
           : 'image/jpeg';
@@ -187,10 +258,19 @@ export function createNutritionBackendServer({
             expiresAt: Date.now() + IDEMPOTENCY_TTL_MS,
             promise,
           };
+          if (idempotencyCache.size >= MAX_IDEMPOTENCY_ENTRIES) {
+            const oldestKey = idempotencyCache.keys().next().value;
+            if (oldestKey !== undefined) idempotencyCache.delete(oldestKey);
+          }
           idempotencyCache.set(dedupKey, cached);
         }
 
         const analysis = await cached.promise;
+        if (process.env.NODE_ENV !== 'test') {
+          console.log(
+            `[nutrition] POST /analyze-image req=${requestId.slice(0, 8)} bytes=${decodedBytes.length} items=${analysis?.items?.length ?? 0}`,
+          );
+        }
         sendJson(res, 200, analysis, origin);
         return;
       }
@@ -199,10 +279,15 @@ export function createNutritionBackendServer({
     } catch (err) {
       const status = Number(err?.statusCode) || 500;
       const code = err?.code || 'INTERNAL_ERROR';
-      sendJson(res, status, {
-        error: err?.message || 'Internal server error.',
-        code,
-      });
+      sendJson(
+        res,
+        status,
+        {
+          error: err?.message || 'Internal server error.',
+          code,
+        },
+        origin,
+      );
     }
   });
 }
@@ -210,10 +295,41 @@ export function createNutritionBackendServer({
 const isEntrypoint =
   process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isEntrypoint) {
+  loadLocalEnvFile();
   const port = Number(process.env.PORT || 8787);
   const host = process.env.HOST || '0.0.0.0';
   const server = createNutritionBackendServer();
+  server.on('error', (err) => {
+    if (err?.code === 'EADDRNOTAVAIL' && host !== '0.0.0.0') {
+      console.warn(
+        `Host ${host} is unavailable; falling back to 0.0.0.0:${port} so Wi-Fi/local connections work.`,
+      );
+      server.listen(port, '0.0.0.0');
+      return;
+    }
+    if (err?.code === 'EADDRINUSE') {
+      console.error(
+        `Port ${port} is already in use. Stop the existing server process holding port ${port} and retry.`,
+      );
+      process.exit(1);
+    }
+    throw err;
+  });
   server.listen(port, host, () => {
-    console.log(`IRONLOG Nutrition Backend listening on http://${host}:${port}`);
+    const visionReady = Boolean(
+      process.env.GEMINI_API_KEY &&
+      process.env.GEMINI_API_KEY !== 'your_gemini_api_key_here',
+    );
+    console.log(
+      `IRONLOG Nutrition Backend listening on http://${host}:${port} (visionConfigured=${visionReady})`,
+    );
+    const nets = os.networkInterfaces();
+    for (const [ifaceName, addrs] of Object.entries(nets)) {
+      for (const addr of addrs || []) {
+        if (addr.family === 'IPv4' && !addr.internal) {
+          console.log(`  Phone Wi-Fi URL (${ifaceName}): http://${addr.address}:${port}`);
+        }
+      }
+    }
   });
 }

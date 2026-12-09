@@ -398,9 +398,13 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           exerciseType == ExerciseType.weightedReps ||
           profile.resistanceMode ==
               ResistanceCalculationMode.bodyweightPlusExternal;
-      final legacySetVol = isWeightedVolType
-          ? (calc.externalLoadGrams * calc.reps)
-          : 0;
+      final rawExtSetVol = calc.externalLoadGrams * calc.reps;
+      final rawEffSetVol =
+          (calc.estimatedEffectiveLoadGrams ?? calc.externalLoadGrams) *
+          calc.reps;
+      final legacySetVol = profile.dependsOnBodyweight
+          ? (rawEffSetVol > rawExtSetVol ? rawEffSetVol : rawExtSetVol)
+          : (isWeightedVolType ? rawExtSetVol : 0);
       totalVolume += legacySetVol;
       extWorkingVolume += calc.externalVolumeGramReps;
       estEffectiveVolume += calc.estimatedEffectiveVolumeGramReps;

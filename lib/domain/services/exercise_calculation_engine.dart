@@ -1084,6 +1084,7 @@ class ExerciseCalculationEngine {
     var totalReps = 0;
     var extVol = 0;
     var rawAllExtVol = 0;
+    var rawAllEffVol = 0;
     var effVol = 0;
     var bwVol = 0;
     var isoDuration = 0;
@@ -1108,6 +1109,9 @@ class ExerciseCalculationEngine {
           totalReps += res.reps;
           if (profile.resistanceMode != ResistanceCalculationMode.cardioOrDistance) {
             rawAllExtVol += res.externalLoadGrams * res.reps;
+            final setEffLoad =
+                res.estimatedEffectiveLoadGrams ?? res.externalLoadGrams;
+            rawAllEffVol += setEffLoad * res.reps;
           }
         }
         if (res.qualifiesAsWorkingSet) {
@@ -1144,6 +1148,7 @@ class ExerciseCalculationEngine {
       totalReps: totalReps,
       externalVolumeGramReps: extVol,
       rawAllSetsExternalVolumeGramReps: rawAllExtVol,
+      rawAllSetsEstimatedEffectiveVolumeGramReps: rawAllEffVol,
       estimatedEffectiveVolumeGramReps: effVol,
       bodyweightVolumeGramReps: bwVol,
       isometricDurationSeconds: isoDuration,
@@ -1172,6 +1177,7 @@ class ExerciseCalculationEngine {
     var totalReps = 0;
     var extVol = 0;
     var rawAllExtVol = 0;
+    var rawAllEffVol = 0;
     var effVol = 0;
     var bwVol = 0;
     var isoDuration = 0;
@@ -1196,6 +1202,7 @@ class ExerciseCalculationEngine {
       totalReps += exSummary.totalReps;
       extVol += exSummary.externalVolumeGramReps;
       rawAllExtVol += exSummary.rawAllSetsExternalVolumeGramReps;
+      rawAllEffVol += exSummary.rawAllSetsEstimatedEffectiveVolumeGramReps;
       effVol += exSummary.estimatedEffectiveVolumeGramReps;
       bwVol += exSummary.bodyweightVolumeGramReps;
       isoDuration += exSummary.isometricDurationSeconds;
@@ -1274,6 +1281,7 @@ class ExerciseCalculationEngine {
       totalReps: totalReps,
       externalVolumeGramReps: extVol,
       rawAllSetsExternalVolumeGramReps: rawAllExtVol,
+      rawAllSetsEstimatedEffectiveVolumeGramReps: rawAllEffVol,
       estimatedEffectiveVolumeGramReps: effVol,
       bodyweightVolumeGramReps: bwVol,
       isometricDurationSeconds: isoDuration,

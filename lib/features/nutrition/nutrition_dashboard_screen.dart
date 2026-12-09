@@ -19,36 +19,38 @@ class NutritionDashboardScreen extends ConsumerStatefulWidget {
 
 class _NutritionDashboardScreenState
     extends ConsumerState<NutritionDashboardScreen> {
-  DateTime _selectedDate = DateTime.now();
+  late DateTime _selectedDate = _todayLocal;
+
+  DateTime get _todayLocal {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
 
   String get _dateKey => nutritionDateKey(_selectedDate);
 
   bool get _isToday {
-    final now = DateTime.now();
-    return _selectedDate.year == now.year &&
-        _selectedDate.month == now.month &&
-        _selectedDate.day == now.day;
+    final today = _todayLocal;
+    return _selectedDate.year == today.year &&
+        _selectedDate.month == today.month &&
+        _selectedDate.day == today.day;
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
+    final today = _todayLocal;
+    final initial = _selectedDate.isAfter(today) ? today : _selectedDate;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
+      initialDate: initial,
       firstDate: DateTime(2020),
-      lastDate: now.add(const Duration(days: 30)),
+      lastDate: today,
     );
     if (picked != null && mounted) {
-      setState(() => _selectedDate = picked);
+      final normalized = DateTime(picked.year, picked.month, picked.day);
+      setState(
+        () => _selectedDate = normalized.isAfter(today) ? today : normalized,
+      );
     }
   }
-
-  IconData _mealIcon(MealCategory meal) => switch (meal) {
-    MealCategory.breakfast => Icons.wb_sunny_outlined,
-    MealCategory.lunch => Icons.lunch_dining_outlined,
-    MealCategory.eveningSnacks => Icons.coffee_outlined,
-    MealCategory.dinner => Icons.nightlight_round_outlined,
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -135,11 +137,20 @@ class _NutritionDashboardScreenState
                       IconButton(
                         tooltip: 'Next Day',
                         icon: const Icon(Icons.chevron_right_rounded),
-                        onPressed: () => setState(() {
-                          _selectedDate = _selectedDate.add(
-                            const Duration(days: 1),
-                          );
-                        }),
+                        onPressed: _isToday
+                            ? null
+                            : () {
+                                final next = DateTime(
+                                  _selectedDate.year,
+                                  _selectedDate.month,
+                                  _selectedDate.day + 1,
+                                );
+                                final today = _todayLocal;
+                                setState(() {
+                                  _selectedDate =
+                                      next.isAfter(today) ? today : next;
+                                });
+                              },
                       ),
                     ],
                   ),
@@ -338,98 +349,59 @@ class _NutritionDashboardScreenState
                 ),
                 const SizedBox(height: AppSpacing.lg),
 
-                // Meal Compartments
-                ...MealCategory.values.map((meal) {
-                  final items = summary.entriesByMeal[meal] ?? const [];
-                  final mealKcal = summary.mealCalories(meal);
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: AppCard(
-                      padding: const EdgeInsets.all(AppSpacing.sm),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: scheme.primary.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.sm,
-                                  ),
-                                ),
-                                child: Icon(
-                                  _mealIcon(meal),
-                                  size: 18,
-                                  color: scheme.primary,
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      meal.label,
-                                      style: theme.textTheme.titleMedium,
-                                    ),
-                                    Text(
-                                      items.isEmpty
-                                          ? 'No entries logged'
-                                          : '${items.length} item(s) · $mealKcal kcal',
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Scan Photo for ${meal.label}',
-                                icon: const Icon(
-                                  Icons.photo_camera_outlined,
-                                  size: 19,
-                                ),
-                                onPressed: () => context.push(
-                                  '/nutrition/scan',
-                                  extra: {'dateKey': _dateKey, 'meal': meal},
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Add to ${meal.label}',
-                                icon: Icon(
-                                  Icons.add_circle_outline_rounded,
-                                  color: scheme.primary,
-                                ),
-                                onPressed: () => showAddEditFoodEntrySheet(
-                                  context,
-                                  dateKey: _dateKey,
-                                  initialMeal: meal,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (items.isNotEmpty) ...[
-                            const Divider(height: AppSpacing.sm),
-                            ...items.map(
-                              (entry) => _FoodEntryTile(
-                                entry: entry,
-                                onTap: () => showAddEditFoodEntrySheet(
-                                  context,
-                                  dateKey: _dateKey,
-                                  existingEntry: entry,
-                                ),
-                                onDelete: () => ref
-                                    .read(nutritionRepositoryProvider)
-                                    .deleteFoodEntry(entry.id),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+                // Unified Daily Food Log (no fixed meal compartments)
+                AppSectionHeader(
+                  title: _isToday
+                      ? "Today's Foods (${summary.entries.length})"
+                      : 'Daily Food Log (${summary.entries.length})',
+                  subtitle: 'Every item logged for this day contributes to totals above',
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                if (summary.entries.isEmpty)
+                  AppCard(
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.restaurant_menu_outlined,
+                          size: 36,
+                          color: scheme.primary.withValues(alpha: 0.75),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'No foods logged yet for this day',
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Tap Add Food for offline South Indian, Tamil, veg, fruit & fitness foods or scan a meal photo.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
                     ),
-                  );
-                }),
+                  )
+                else
+                  AppCard(
+                    padding: const EdgeInsets.all(AppSpacing.sm),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < summary.entries.length; i++) ...[
+                          if (i > 0) const Divider(height: AppSpacing.xs),
+                          _FoodEntryTile(
+                            entry: summary.entries[i],
+                            onTap: () => showAddEditFoodEntrySheet(
+                              context,
+                              dateKey: _dateKey,
+                              existingEntry: summary.entries[i],
+                            ),
+                            onDelete: () => ref
+                                .read(nutritionRepositoryProvider)
+                                .deleteFoodEntry(summary.entries[i].id),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
               ],
             );
           },
