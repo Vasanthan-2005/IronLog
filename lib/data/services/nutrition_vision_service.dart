@@ -36,7 +36,7 @@ abstract interface class NutritionVisionClient {
 /// - Sends ZERO third-party AI API keys from the mobile client.
 class HttpNutritionVisionService implements NutritionVisionClient {
   HttpNutritionVisionService({
-    this.timeout = const Duration(seconds: 60),
+    this.timeout = const Duration(seconds: 85),
     this.connectivityProbe,
     this.httpClientFactory,
   });
@@ -91,11 +91,21 @@ class HttpNutritionVisionService implements NutritionVisionClient {
         : kCompiledNutritionApiBaseUrl.trim();
     if (raw.isEmpty) return '';
     var normalized = raw.replaceAll(RegExp(r'/+$'), '');
-    if (!normalized.startsWith('http://') &&
-        !normalized.startsWith('https://')) {
+    normalized = normalized.replaceFirst(RegExp(r'/health$', caseSensitive: false), '');
+    final lower = normalized.toLowerCase();
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
       final hostPart = normalized.split('/').first.split(':').first;
       final scheme = _isPrivateOrLocalHost(hostPart) ? 'http://' : 'https://';
       normalized = '$scheme$normalized';
+    } else if (lower.startsWith('http://')) {
+      final parsed = Uri.tryParse(normalized);
+      if (parsed != null && !_isPrivateOrLocalHost(parsed.host)) {
+        // Cloud hosts such as Render redirect HTTP -> HTTPS with 307, which breaks POST if kept as http://
+        if (parsed.host.toLowerCase().endsWith('.onrender.com') ||
+            !parsed.hasPort) {
+          normalized = parsed.replace(scheme: 'https').toString();
+        }
+      }
     }
     return normalized;
   }
@@ -245,24 +255,45 @@ class HttpNutritionVisionService implements NutritionVisionClient {
 
     _inFlightRequestKeys.add(requestId);
     final client = (httpClientFactory ?? () => HttpClient())()
-      ..connectionTimeout = const Duration(seconds: 10);
+      ..connectionTimeout = isLocalHost
+          ? const Duration(seconds: 10)
+          : const Duration(seconds: 20);
 
     try {
-      final req = await client.postUrl(uri).timeout(timeout);
-      req.headers.contentType = ContentType.json;
-      req.headers.set('Accept', 'application/json');
+      final encodedPayload = utf8.encode(
+        jsonEncode({
+          'requestId': requestId,
+          'imageBase64': base64Encode(imageBytes),
+          'mimeType': mimeType,
+          'mealHint': mealHint.dbValue,
+          'contextNote': contextNote.trim(),
+        }),
+      );
 
-      final body = jsonEncode({
-        'requestId': requestId,
-        'imageBase64': base64Encode(imageBytes),
-        'mimeType': mimeType,
-        'mealHint': mealHint.dbValue,
-        'contextNote': contextNote.trim(),
-      });
-      req.add(utf8.encode(body));
+      var targetUri = uri;
+      late HttpClientResponse res;
+      late String rawText;
+      for (var hop = 0; hop < 3; hop++) {
+        final req = await client.postUrl(targetUri).timeout(timeout);
+        req.followRedirects = false;
+        req.headers.contentType = ContentType.json;
+        req.headers.set('Accept', 'application/json');
+        req.add(encodedPayload);
 
-      final res = await req.close().timeout(timeout);
-      final rawText = await utf8.decodeStream(res).timeout(timeout);
+        res = await req.close().timeout(timeout);
+        rawText = await utf8.decodeStream(res).timeout(timeout);
+
+        if ((res.statusCode == 307 || res.statusCode == 308) && hop < 2) {
+          final location = res.headers.value(HttpHeaders.locationHeader);
+          final redirected = location != null ? targetUri.resolve(location) : null;
+          if (redirected != null &&
+              (redirected.scheme == 'https' || redirected.scheme == 'http')) {
+            targetUri = redirected;
+            continue;
+          }
+        }
+        break;
+      }
 
       Map<String, dynamic> jsonMap = const {};
       try {

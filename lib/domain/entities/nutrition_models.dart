@@ -440,6 +440,8 @@ class VisionAnalyzedFoodItem {
     required this.fatGrams,
     this.fiberGrams,
     this.confidence = EstimateConfidence.medium,
+    this.visualBasis,
+    this.referenceSource,
     this.uncertaintyNote,
     this.selected = true,
   });
@@ -455,6 +457,8 @@ class VisionAnalyzedFoodItem {
   final double fatGrams;
   final double? fiberGrams;
   final EstimateConfidence confidence;
+  final String? visualBasis;
+  final String? referenceSource;
   final String? uncertaintyNote;
   final bool selected;
 
@@ -478,6 +482,37 @@ class VisionAnalyzedFoodItem {
       fatGrams: r1(fatGrams * ratio),
       fiberGrams: fiberGrams == null ? null : r1(fiberGrams! * ratio),
       confidence: confidence,
+      visualBasis: visualBasis,
+      referenceSource: referenceSource,
+      uncertaintyNote: uncertaintyNote,
+      selected: selected,
+    );
+  }
+
+  /// Returns a scaled copy when the user directly enters [newGrams] for the food portion.
+  VisionAnalyzedFoodItem scaleToGrams(double newGrams) {
+    final safeGrams = newGrams <= 0 ? 0.0 : newGrams;
+    final baseG = estimatedGrams;
+    if (baseG == null || baseG <= 0) {
+      return copyWith(estimatedGrams: () => safeGrams);
+    }
+    final ratio = safeGrams / baseG;
+    double r1(double v) => (v * 10).roundToDouble() / 10.0;
+    double r2(double v) => (v * 100).roundToDouble() / 100.0;
+    return VisionAnalyzedFoodItem(
+      tempId: tempId,
+      name: name,
+      quantity: unit == FoodMeasurementUnit.grams ? r1(safeGrams) : r2(quantity * ratio),
+      unit: unit,
+      estimatedGrams: r1(safeGrams),
+      caloriesKcal: (caloriesKcal * ratio).roundToDouble(),
+      proteinGrams: r1(proteinGrams * ratio),
+      carbsGrams: r1(carbsGrams * ratio),
+      fatGrams: r1(fatGrams * ratio),
+      fiberGrams: fiberGrams == null ? null : r1(fiberGrams! * ratio),
+      confidence: confidence,
+      visualBasis: visualBasis,
+      referenceSource: referenceSource,
       uncertaintyNote: uncertaintyNote,
       selected: selected,
     );
@@ -494,6 +529,8 @@ class VisionAnalyzedFoodItem {
     double? fatGrams,
     double? Function()? fiberGrams,
     EstimateConfidence? confidence,
+    String? Function()? visualBasis,
+    String? Function()? referenceSource,
     String? Function()? uncertaintyNote,
     bool? selected,
   }) {
@@ -511,6 +548,10 @@ class VisionAnalyzedFoodItem {
       fatGrams: fatGrams ?? this.fatGrams,
       fiberGrams: fiberGrams != null ? fiberGrams() : this.fiberGrams,
       confidence: confidence ?? this.confidence,
+      visualBasis: visualBasis != null ? visualBasis() : this.visualBasis,
+      referenceSource: referenceSource != null
+          ? referenceSource()
+          : this.referenceSource,
       uncertaintyNote: uncertaintyNote != null
           ? uncertaintyNote()
           : this.uncertaintyNote,
@@ -542,6 +583,8 @@ class VisionAnalyzedFoodItem {
     }
 
     final qty = asNum(json['quantity'], 1.0);
+    final rawBasis = (json['visualBasis'] as String?)?.trim();
+    final rawRef = (json['referenceSource'] as String?)?.trim();
     return VisionAnalyzedFoodItem(
       tempId: (json['id'] as String?) ?? fallbackId,
       name: ((json['name'] as String?) ?? 'Unknown Food').trim(),
@@ -558,6 +601,8 @@ class VisionAnalyzedFoodItem {
       confidence:
           EstimateConfidence.fromDbOrNull(json['confidence'] as String?) ??
           EstimateConfidence.medium,
+      visualBasis: (rawBasis != null && rawBasis.isNotEmpty) ? rawBasis : null,
+      referenceSource: (rawRef != null && rawRef.isNotEmpty) ? rawRef : null,
       uncertaintyNote: (json['uncertaintyNote'] as String?)?.trim(),
     );
   }

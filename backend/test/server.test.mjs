@@ -247,3 +247,115 @@ test('analyzeFoodPhotoWithGemini handles corrupted JSON braces gracefully withou
   assert.deepEqual(result.items, []);
   assert.ok(result.uncertaintyNotes.length >= 1);
 });
+
+test('normalizeAnalyzedItem grounds IFCT/USDA items accurately and preserves cooking oil adjustments', () => {
+  const boiledEgg = normalizeAnalyzedItem({
+    name: 'Boiled Egg',
+    referenceId: 'food-boiled-egg',
+    visualBasis: '2 halves side by side = 1 whole egg',
+    quantity: 1,
+    unit: 'piece',
+    estimatedGrams: 50,
+    caloriesKcal: 140, // deliberately off LLM number to confirm grounding overrides it
+    proteinPer100: 10,
+    fatPer100: 8,
+    confidence: 'high',
+  });
+  assert.equal(boiledEgg.caloriesKcal, 78);
+  assert.equal(boiledEgg.proteinGrams, 6.3);
+  assert.equal(boiledEgg.fatGrams, 5.3);
+  assert.ok(boiledEgg.referenceSource.includes('food-boiled-egg'));
+  assert.ok(boiledEgg.visualBasis.includes('2 halves'));
+
+  const guava = normalizeAnalyzedItem({
+    name: 'Guava Wedges',
+    referenceId: 'food-guava',
+    quantity: 1,
+    unit: 'piece',
+    estimatedGrams: 100,
+    caloriesKcal: 68,
+    confidence: 'high',
+  });
+  assert.equal(guava.caloriesKcal, 32);
+  assert.equal(guava.fiberGrams, 8.6);
+
+  const pepperChicken = normalizeAnalyzedItem({
+    name: 'Pepper Pan-Fried Chicken Chunks',
+    referenceId: 'food-chicken-breast-cooked',
+    quantity: 1,
+    unit: 'serving',
+    estimatedGrams: 140,
+    proteinPer100: 30,
+    carbsPer100: 2.0,
+    fatPer100: 8.5,
+    caloriesPer100: 205,
+    caloriesKcal: 287,
+    confidence: 'medium',
+  });
+  assert.ok(pepperChicken.fatGrams > 10);
+  assert.ok(pepperChicken.referenceSource.includes('cooking-fat adjusted'));
+});
+
+test('analyzeFoodPhotoWithGemini uses high-res thinking budget and falls back cleanly on unsupported 400', async () => {
+  const calls = [];
+  const fakeFetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body.generationConfig);
+    if (calls.length === 1) {
+      return {
+        ok: false,
+        status: 400,
+        text: async () => 'Invalid JSON payload received. Unknown name "thinkingConfig"',
+      };
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    items: [
+                      {
+                        name: 'Cucumber',
+                        referenceId: 'food-cucumber',
+                        visualBasis: '8 thin slices ~50g',
+                        quantity: 50,
+                        unit: 'g',
+                        estimatedGrams: 50,
+                        caloriesKcal: 8,
+                        proteinGrams: 0.4,
+                        carbsGrams: 1.8,
+                        fatGrams: 0.1,
+                        confidence: 'high',
+                      },
+                    ],
+                    uncertaintyNotes: [],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    };
+  };
+
+  const res = await analyzeFoodPhotoWithGemini({
+    imageBase64: Buffer.from('img').toString('base64'),
+    mimeType: 'image/jpeg',
+    requestId: 'req-fallback-1',
+    apiKey: 'test-key-server-only',
+    model: 'gemini-2.5-flash',
+    fetchImpl: fakeFetch,
+  });
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].thinkingConfig.thinkingBudget, 2048);
+  assert.equal(calls[0].mediaResolution, 'MEDIA_RESOLUTION_HIGH');
+  assert.equal(calls[1].thinkingConfig, undefined);
+  assert.equal(res.items.length, 1);
+  assert.equal(res.items[0].caloriesKcal, 8);
+});
