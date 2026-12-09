@@ -562,7 +562,6 @@ class BackupRepositoryImpl implements BackupRepository {
                 reps: s.reps,
                 durationSeconds: s.durationSeconds,
                 distanceMm: s.distanceMm,
-                rpeTenths: s.rpeTenths,
                 isCompleted: true,
                 assistanceGrams: s.assistanceGrams,
                 manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
@@ -642,8 +641,7 @@ class BackupRepositoryImpl implements BackupRepository {
         ws.weight_grams,
         ws.reps,
         ws.duration_seconds,
-        ws.distance_mm,
-        ws.rpe_tenths
+        ws.distance_mm
       FROM workout_sets ws
       INNER JOIN workout_exercises we ON we.id = ws.workout_exercise_id
       INNER JOIN workouts w ON w.id = we.workout_id
@@ -653,7 +651,7 @@ class BackupRepositoryImpl implements BackupRepository {
 
     final buf = StringBuffer()
       ..writeln(
-        'date_utc,workout_name,exercise_name,set_index,set_type,weight_kg,reps,duration_seconds,distance_m,rpe',
+        'date_utc,workout_name,exercise_name,set_index,set_type,weight_kg,reps,duration_seconds,distance_m',
       );
     for (final r in rows) {
       final dt = DateTime.fromMillisecondsSinceEpoch(
@@ -662,7 +660,6 @@ class BackupRepositoryImpl implements BackupRepository {
       ).toIso8601String();
       final wg = r.readNullable<int>('weight_grams');
       final dist = r.readNullable<int>('distance_mm');
-      final rpe = r.readNullable<int>('rpe_tenths');
       buf.writeln(
         [
           _csv(dt),
@@ -674,7 +671,6 @@ class BackupRepositoryImpl implements BackupRepository {
           r.readNullable<int>('reps') ?? '',
           r.readNullable<int>('duration_seconds') ?? '',
           dist == null ? '' : (dist / 1000.0).toStringAsFixed(1),
-          rpe == null ? '' : (rpe / 10.0).toStringAsFixed(1),
         ].join(','),
       );
     }
@@ -766,6 +762,7 @@ class BackupRepositoryImpl implements BackupRepository {
       await _db.delete(_db.backupMetadata).go();
       await _db.delete(_db.foodEntries).go();
       await _db.delete(_db.customFoods).go();
+      await _db.delete(_db.syncQueue).go();
       await _db.update(_db.nutritionTargets).write(
         NutritionTargetsCompanion(
           caloriesKcal: const Value(2200),
@@ -824,7 +821,7 @@ class BackupRepositoryImpl implements BackupRepository {
           timerSoundEnabled: const Value(true),
           timerSoundKey: const Value('cling'),
           timerVolume: const Value(85),
-          showRpe: const Value(true),
+          showRpe: const Value(false),
           previousValueMode: const Value('all_routines'),
           keepScreenAwake: const Value(true),
           smartSupersetScrolling: const Value(true),

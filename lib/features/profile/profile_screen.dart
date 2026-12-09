@@ -168,27 +168,17 @@ class ProfileScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.lg),
-            const AppSectionHeader(title: 'Preferences & Data'),
+            const AppSectionHeader(title: 'Preferences'),
             const SizedBox(height: AppSpacing.xs),
             AppCard(
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.settings_outlined),
-                    title: const Text('App Settings'),
-                    subtitle: const Text('Theme, units, timers, PR rules'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/settings'),
-                  ),
-                  const Divider(),
-                  ListTile(
-                    leading: const Icon(Icons.backup_outlined),
-                    title: const Text('Backup & CSV Export'),
-                    subtitle: const Text('Offline JSON backup & restore'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/settings/backup'),
-                  ),
-                ],
+              child: ListTile(
+                leading: const Icon(Icons.settings_outlined),
+                title: const Text('Settings & Cloud Sync'),
+                subtitle: const Text(
+                  'Account, fitness targets, nutrition, sync & backup',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings'),
               ),
             ),
           ],

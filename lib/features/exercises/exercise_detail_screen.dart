@@ -389,13 +389,33 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
     final prescription = TrainingCalculators.recommendExercisePrescription(ex);
 
     final bestSetLabel =
-        detail.bestSetWeightGrams != null && detail.bestSetReps != null
+        detail.bestSetWeightGrams != null &&
+            detail.bestSetWeightGrams! > 0 &&
+            detail.bestSetReps != null
         ? '${UnitConverter.formatWeight(detail.bestSetWeightGrams!, weightUnit)} × ${detail.bestSetReps}'
         : detail.bestDurationSeconds != null
         ? UnitConverter.formatDuration(detail.bestDurationSeconds!)
+        : detail.bestSetReps != null && detail.bestSetReps! > 0
+        ? '${detail.bestSetReps} reps'
         : detail.bestDistanceMm != null
         ? UnitConverter.formatDistance(detail.bestDistanceMm!, distanceUnit)
         : '—';
+    final isDurationEx =
+        ex.calculationProfile.isDurationBased ||
+        ex.exerciseType == ExerciseType.duration;
+    final isRepOnlyBwEx =
+        ex.exerciseType == ExerciseType.bodyweightReps ||
+        ex.exerciseType == ExerciseType.assistedBodyweight;
+    final totalLoggedSets = detail.history.fold<int>(
+      0,
+      (sum, h) => sum + h.sets.length,
+    );
+    final totalDurSec = detail.totalDurationSeconds > 0
+        ? detail.totalDurationSeconds
+        : detail.isometricDurationSeconds;
+    final displayBwVol = detail.totalVolumeGramReps > 0
+        ? detail.totalVolumeGramReps
+        : detail.estimatedEffectiveVolumeGramReps;
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -683,35 +703,82 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
           mainAxisSpacing: AppSpacing.xs,
           crossAxisSpacing: AppSpacing.xs,
           childAspectRatio: 1.75,
-          children: [
-            _StatBox(
-              label: 'Heaviest Weight',
-              value: detail.heaviestWeightGrams != null
-                  ? UnitConverter.formatWeight(
-                      detail.heaviestWeightGrams!,
-                      weightUnit,
-                    )
-                  : '—',
-            ),
-            _StatBox(
-              label: 'Estimated 1RM',
-              value: detail.bestEstimated1RmGrams != null
-                  ? UnitConverter.formatWeight(
-                      detail.bestEstimated1RmGrams!,
-                      weightUnit,
-                    )
-                  : '—',
-            ),
-            _StatBox(label: 'Best Set', value: bestSetLabel),
-            _StatBox(
-              label: detail.totalVolumeGramReps == 0 &&
-                      detail.estimatedEffectiveVolumeGramReps > 0
-                  ? 'Est. Effective Vol.'
-                  : 'Total Volume',
-              value:
-                  '${UnitConverter.gramsToWeight(detail.totalVolumeGramReps == 0 && detail.estimatedEffectiveVolumeGramReps > 0 ? detail.estimatedEffectiveVolumeGramReps : detail.totalVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
-            ),
-          ],
+          children: isDurationEx
+              ? [
+                  _StatBox(
+                    label: 'Longest Hold (PR)',
+                    value: detail.bestDurationSeconds != null
+                        ? '${UnitConverter.formatDuration(detail.bestDurationSeconds!)} (${detail.bestDurationSeconds}s)'
+                        : '—',
+                  ),
+                  _StatBox(
+                    label: 'Total Duration Vol.',
+                    value: totalDurSec > 0
+                        ? '${UnitConverter.formatDuration(totalDurSec)} (${totalDurSec}s)'
+                        : '—',
+                  ),
+                  _StatBox(
+                    label: 'Logged Sessions',
+                    value: '${detail.totalWorkouts}',
+                  ),
+                  _StatBox(
+                    label: 'Completed Sets',
+                    value: '$totalLoggedSets',
+                  ),
+                ]
+              : isRepOnlyBwEx
+              ? [
+                  _StatBox(label: 'Best Set', value: bestSetLabel),
+                  _StatBox(
+                    label: 'Total Reps',
+                    value: '${detail.totalReps} reps',
+                  ),
+                  _StatBox(
+                    label: 'Effective Volume',
+                    value:
+                        '${UnitConverter.gramsToWeight(displayBwVol, weightUnit).round()} ${weightUnit.label}',
+                  ),
+                  _StatBox(
+                    label: detail.heaviestWeightGrams != null
+                        ? 'Best Added Load'
+                        : 'Logged Sessions',
+                    value: detail.heaviestWeightGrams != null
+                        ? UnitConverter.formatWeight(
+                            detail.heaviestWeightGrams!,
+                            weightUnit,
+                          )
+                        : '${detail.totalWorkouts}',
+                  ),
+                ]
+              : [
+                  _StatBox(
+                    label: 'Heaviest Weight',
+                    value: detail.heaviestWeightGrams != null
+                        ? UnitConverter.formatWeight(
+                            detail.heaviestWeightGrams!,
+                            weightUnit,
+                          )
+                        : '—',
+                  ),
+                  _StatBox(
+                    label: 'Estimated 1RM',
+                    value: detail.bestEstimated1RmGrams != null
+                        ? UnitConverter.formatWeight(
+                            detail.bestEstimated1RmGrams!,
+                            weightUnit,
+                          )
+                        : '—',
+                  ),
+                  _StatBox(label: 'Best Set', value: bestSetLabel),
+                  _StatBox(
+                    label: detail.totalVolumeGramReps == 0 &&
+                            detail.estimatedEffectiveVolumeGramReps > 0
+                        ? 'Est. Effective Vol.'
+                        : 'Total Volume',
+                    value:
+                        '${UnitConverter.gramsToWeight(detail.totalVolumeGramReps == 0 && detail.estimatedEffectiveVolumeGramReps > 0 ? detail.estimatedEffectiveVolumeGramReps : detail.totalVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
+                  ),
+                ],
         ),
       ],
     );
@@ -742,6 +809,25 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
           item.performedAtMs,
           isUtc: true,
         ).toLocal();
+        final isDurEx =
+            detail.exercise.calculationProfile.isDurationBased ||
+            detail.exercise.exerciseType == ExerciseType.duration;
+        final sessionDur = item.totalDurationSeconds > 0
+            ? item.totalDurationSeconds
+            : item.isometricDurationSeconds;
+        final sessionVol = UnitConverter.gramsToWeight(
+          item.totalVolumeGramReps > 0
+              ? item.totalVolumeGramReps
+              : item.estimatedEffectiveVolumeGramReps,
+          weightUnit,
+        ).round();
+        final summaryBadgeText = isDurEx && sessionDur > 0
+            ? 'Total: ${UnitConverter.formatDuration(sessionDur)}${item.bestDurationSeconds != null ? ' · Best ${UnitConverter.formatDuration(item.bestDurationSeconds!)}' : ''}'
+            : sessionVol > 0
+            ? 'Volume: $sessionVol ${weightUnit.label}${item.totalReps > 0 ? ' · ${item.totalReps} reps' : ''}'
+            : item.totalReps > 0
+            ? 'Total: ${item.totalReps} reps'
+            : null;
         return AppCard(
           onTap: () => context.push('/history/${item.workoutId}'),
           child: Column(
@@ -762,6 +848,17 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
                   ),
                 ],
               ),
+              if (summaryBadgeText != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  summaryBadgeText,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: AppTypography.tabular,
+                  ),
+                ),
+              ],
               const SizedBox(height: AppSpacing.xs),
               ...item.sets.asMap().entries.map((entry) {
                 final idx = entry.key + 1;
@@ -780,9 +877,6 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
                   parts.add(
                     UnitConverter.formatDistance(s.distanceMm!, distanceUnit),
                   );
-                }
-                if (s.rpeTenths != null) {
-                  parts.add('RPE ${(s.rpeTenths! / 10).toStringAsFixed(1)}');
                 }
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2),

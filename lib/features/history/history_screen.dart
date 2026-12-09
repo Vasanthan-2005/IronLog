@@ -8,6 +8,7 @@ import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
 
 class HistoryFilterNotifier extends Notifier<WorkoutHistoryFilter> {
   @override
@@ -107,6 +108,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             ?.value ??
         const [];
     final muscles = ref.watch(muscleGroupsProvider).asData?.value ?? const [];
+    final weightUnit =
+        ref.watch(userSettingsProvider).asData?.value.weightUnit ??
+        WeightUnit.kg;
     final theme = Theme.of(context);
 
     final activeDateKeys = <String>{};
@@ -231,86 +235,121 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       message: 'Completed workouts will appear here with full set telemetry and PR history.',
                     );
                   }
-                  return ListView.separated(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    itemCount: workouts.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: AppSpacing.xs),
-                    itemBuilder: (context, index) {
-                      final w = workouts[index];
-                      final local = DateTime.fromMillisecondsSinceEpoch(
-                        w.startedAtMs,
-                        isUtc: true,
-                      ).toLocal();
-                      return AppCard(
-                        onTap: () => context.push('/history/${w.id}'),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.sm,
-                                ),
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    DateFormat.MMM()
-                                        .format(local)
-                                        .toUpperCase(),
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: theme.colorScheme.primary,
-                                      fontSize: 10,
+                  return FutureBuilder<Map<String, WorkoutHistoryMetrics>>(
+                    future: ref
+                        .read(workoutRepositoryProvider)
+                        .getCompletedWorkoutHistoryMetrics(
+                          workouts.map((w) => w.id).toList(),
+                        ),
+                    builder: (context, metricsSnap) {
+                      final metricsById = metricsSnap.data ?? const {};
+                      return ListView.separated(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        itemCount: workouts.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: AppSpacing.xs),
+                        itemBuilder: (context, index) {
+                          final w = workouts[index];
+                          final metrics = metricsById[w.id];
+                          final local = DateTime.fromMillisecondsSinceEpoch(
+                            w.startedAtMs,
+                            isUtc: true,
+                          ).toLocal();
+                          final volRounded = metrics != null
+                              ? UnitConverter.gramsToWeight(
+                                  metrics.totalVolumeGramReps,
+                                  weightUnit,
+                                ).round()
+                              : 0;
+                          final subParts = <String>[
+                            DateFormat.jm().format(local),
+                            if (metrics != null && metrics.completedSetCount > 0)
+                              '${metrics.completedSetCount} sets',
+                            if (volRounded > 0) '$volRounded ${weightUnit.label}',
+                            if (metrics != null &&
+                                metrics.durationExerciseSeconds > 0)
+                              '${UnitConverter.formatDuration(metrics.durationExerciseSeconds)} hold',
+                          ];
+                          return AppCard(
+                            onTap: () => context.push('/history/${w.id}'),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.primaryContainer,
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.sm,
                                     ),
                                   ),
-                                  Text(
-                                    '${local.day}',
-                                    style: theme.textTheme.titleSmall,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        DateFormat.MMM()
+                                            .format(local)
+                                            .toUpperCase(),
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: theme.colorScheme.primary,
+                                              fontSize: 10,
+                                            ),
+                                      ),
+                                      Text(
+                                        '${local.day}',
+                                        style: theme.textTheme.titleSmall,
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    w.name,
-                                    style: theme.textTheme.titleMedium,
-                                  ),
-                                  Text(
-                                    DateFormat.jm().format(local),
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xs,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color:
-                                    theme.colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.sm,
                                 ),
-                              ),
-                              child: Text(
-                                UnitConverter.formatDuration(w.durationSeconds),
-                                style: AppTypography.metric(context, size: 13),
-                              ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        w.name,
+                                        style: theme.textTheme.titleMedium,
+                                      ),
+                                      Text(
+                                        subParts.join(' · '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.xs,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        theme.colorScheme.surfaceContainerHighest,
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.sm,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    UnitConverter.formatDuration(
+                                      w.durationSeconds,
+                                    ),
+                                    style: AppTypography.metric(
+                                      context,
+                                      size: 13,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.chevron_right),
+                              ],
                             ),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.chevron_right),
-                          ],
-                        ),
+                          );
+                        },
                       );
                     },
                   );

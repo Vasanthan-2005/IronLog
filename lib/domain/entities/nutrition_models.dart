@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 enum MealCategory {
   breakfast('breakfast', 'Breakfast'),
   lunch('lunch', 'Lunch'),
-  eveningSnacks('evening_snacks', 'Evening Snacks'),
+  eveningSnacks('evening_snacks', 'Snacks'),
   dinner('dinner', 'Dinner');
 
   const MealCategory(this.dbValue, this.label);
@@ -12,10 +12,16 @@ enum MealCategory {
   final String dbValue;
   final String label;
 
-  static MealCategory fromDb(String value) => MealCategory.values.firstWhere(
-    (e) => e.dbValue == value,
-    orElse: () => MealCategory.breakfast,
-  );
+  static MealCategory fromDb(String value) {
+    final normalized = value.toLowerCase().trim();
+    if (normalized == 'snacks' || normalized == 'evening_snacks') {
+      return MealCategory.eveningSnacks;
+    }
+    return MealCategory.values.firstWhere(
+      (e) => e.dbValue == normalized,
+      orElse: () => MealCategory.breakfast,
+    );
+  }
 }
 
 /// Supported units for manual and AI-assisted food portions.
@@ -157,7 +163,6 @@ class NutritionTargetsEntity {
 }
 
 /// Offline-first food reference entry (per 100g/ml + household unit conversions).
-@immutable
 enum FoodNutritionDataType {
   verifiedReference,
   estimatedRecipe,

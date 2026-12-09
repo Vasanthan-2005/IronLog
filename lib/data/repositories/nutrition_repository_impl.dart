@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/seed/nutrition_food_catalog.dart';
+import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
 import 'package:uuid/uuid.dart';
@@ -206,6 +207,13 @@ class NutritionRepositoryImpl implements NutritionRepository {
             updatedAtMs: Value(now),
           ),
         );
+    final updatedTargets = await getNutritionTargets();
+    await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'nutrition_targets',
+      entityId: updatedTargets.id,
+      payload: SyncOutboxWriter.serializeNutritionTargets(updatedTargets),
+      recordUpdatedAtMs: updatedTargets.updatedAtMs,
+    );
   }
 
   @override
@@ -365,7 +373,14 @@ class NutritionRepositoryImpl implements NutritionRepository {
     final row = await (_db.select(
       _db.foodEntries,
     )..where((t) => t.id.equals(id))).getSingle();
-    return _mapEntry(row);
+    final created = _mapEntry(row);
+    await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'food_entry',
+      entityId: created.id,
+      payload: SyncOutboxWriter.serializeFoodEntry(created),
+      recordUpdatedAtMs: created.updatedAtMs,
+    );
+    return created;
   }
 
   @override
@@ -423,7 +438,14 @@ class NutritionRepositoryImpl implements NutritionRepository {
         final row = await (_db.select(
           _db.foodEntries,
         )..where((t) => t.id.equals(id))).getSingle();
-        created.add(_mapEntry(row));
+        final mapped = _mapEntry(row);
+        created.add(mapped);
+        await SyncOutboxWriter(_db).enqueueUpsert(
+          entityType: 'food_entry',
+          entityId: mapped.id,
+          payload: SyncOutboxWriter.serializeFoodEntry(mapped),
+          recordUpdatedAtMs: mapped.updatedAtMs,
+        );
       }
       return created;
     });
@@ -461,7 +483,14 @@ class NutritionRepositoryImpl implements NutritionRepository {
     final row = await (_db.select(
       _db.foodEntries,
     )..where((t) => t.id.equals(entry.id))).getSingle();
-    return _mapEntry(row);
+    final updated = _mapEntry(row);
+    await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'food_entry',
+      entityId: updated.id,
+      payload: SyncOutboxWriter.serializeFoodEntry(updated),
+      recordUpdatedAtMs: updated.updatedAtMs,
+    );
+    return updated;
   }
 
   @override
@@ -469,5 +498,9 @@ class NutritionRepositoryImpl implements NutritionRepository {
     await (_db.delete(
       _db.foodEntries,
     )..where((t) => t.id.equals(entryId))).go();
+    await SyncOutboxWriter(_db).enqueueDelete(
+      entityType: 'food_entry',
+      entityId: entryId,
+    );
   }
 }

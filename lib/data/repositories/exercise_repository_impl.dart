@@ -280,7 +280,6 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         ws.reps,
         ws.duration_seconds,
         ws.distance_mm,
-        ws.rpe_tenths,
         ws.assistance_grams,
         ws.manual_effective_load_grams
       FROM workout_exercises we
@@ -293,12 +292,15 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         )
         .get();
 
+    final bwCtx = await _db.loadBodyweightFallbackContext();
     final grouped = <String, _MutableHistoryBucket>{};
     var totalVolume = 0;
     var extWorkingVolume = 0;
     var estEffectiveVolume = 0;
     var bodyweightVolume = 0;
     var totalIsoDuration = 0;
+    var totalDurationSec = 0;
+    var totalReps = 0;
     int? heaviestWeight;
     int? best1Rm;
     int? bestSetWeight;
@@ -315,6 +317,12 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       final workoutName = row.read<String>('workout_name');
       final startedAt = row.read<int>('started_at_ms');
       final bwSnapshot = row.readNullable<int>('bodyweight_grams_snapshot');
+      final effectiveBw = AppDatabase.resolveBodyweightForTimestamp(
+        snapshotGrams: bwSnapshot,
+        startedAtMs: startedAt,
+        measurementsAsc: bwCtx.measurementsAsc,
+        profileBwGrams: bwCtx.profileBwGrams,
+      );
       final weId = row.read<String>('we_id');
       final setId = row.read<String>('set_id');
       final resModeSnap = row.readNullable<String>('resistance_mode_snapshot');
@@ -369,13 +377,12 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       final reps = row.readNullable<int>('reps');
       final dur = row.readNullable<int>('duration_seconds');
       final dist = row.readNullable<int>('distance_mm');
-      final rpe = row.readNullable<int>('rpe_tenths');
       final assist = row.readNullable<int>('assistance_grams');
       final manualEff = row.readNullable<int>('manual_effective_load_grams');
 
       final calc = ExerciseCalculationEngine.calculateSet(
         profile: profile,
-        bodyweightGrams: bwSnapshot,
+        bodyweightGrams: effectiveBw,
         loadInputMode: loadMode,
         set: WorkoutSetEntity(
           id: setId,
@@ -386,7 +393,6 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           reps: reps,
           durationSeconds: dur,
           distanceMm: dist,
-          rpeTenths: rpe,
           isCompleted: true,
           assistanceGrams: assist,
           manualEffectiveLoadGrams: manualEff,
@@ -402,27 +408,38 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       final rawEffSetVol =
           (calc.estimatedEffectiveLoadGrams ?? calc.externalLoadGrams) *
           calc.reps;
-      final legacySetVol = profile.dependsOnBodyweight
-          ? (rawEffSetVol > rawExtSetVol ? rawEffSetVol : rawExtSetVol)
-          : (isWeightedVolType ? rawExtSetVol : 0);
+      final legacySetVol = profile.isDurationBased
+          ? 0
+          : (profile.dependsOnBodyweight
+                ? (rawEffSetVol > rawExtSetVol ? rawEffSetVol : rawExtSetVol)
+                : (isWeightedVolType ? rawExtSetVol : 0));
       totalVolume += legacySetVol;
       extWorkingVolume += calc.externalVolumeGramReps;
       estEffectiveVolume += calc.estimatedEffectiveVolumeGramReps;
       bodyweightVolume += calc.bodyweightVolumeGramReps;
       totalIsoDuration += calc.isometricDurationSeconds;
+      final setCompletedDur =
+          (profile.isDurationBased || exerciseType == ExerciseType.duration)
+              ? (dur ?? 0)
+              : calc.isometricDurationSeconds;
+      totalDurationSec += setCompletedDur;
+      totalReps += reps ?? 0;
 
       final effWeight = weight == null ? null : weight * pairMult;
       if (setType != SetType.warmup) {
-        if (effWeight != null &&
+        if (!profile.isDurationBased &&
+            effWeight != null &&
             effWeight > 0 &&
             (heaviestWeight == null || effWeight > heaviestWeight)) {
           heaviestWeight = effWeight;
         }
-        final est = UnitConverter.calculateEstimated1RmGrams(
-          exerciseType: exerciseType,
-          weightGrams: effWeight,
-          reps: reps,
-        );
+        final est = !profile.isDurationBased
+            ? UnitConverter.calculateEstimated1RmGrams(
+                exerciseType: exerciseType,
+                weightGrams: effWeight,
+                reps: reps,
+              )
+            : null;
         if (est != null && (best1Rm == null || est > best1Rm)) {
           best1Rm = est;
         }
@@ -430,8 +447,15 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           bestSetVolume = legacySetVol;
           bestSetWeight = effWeight;
           bestSetReps = reps;
-        } else if (bestSetWeight == null && effWeight != null && reps != null) {
+        } else if (bestSetWeight == null &&
+            effWeight != null &&
+            reps != null &&
+            !profile.isDurationBased) {
           bestSetWeight = effWeight;
+          bestSetReps = reps;
+        } else if (profile.exerciseType.tracksReps &&
+            (effWeight == null || effWeight == 0) &&
+            (reps ?? 0) > (bestSetReps ?? 0)) {
           bestSetReps = reps;
         }
         if (dur != null &&
@@ -459,6 +483,13 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       bucket.estEffVolume += calc.estimatedEffectiveVolumeGramReps;
       bucket.bwVolume += calc.bodyweightVolumeGramReps;
       bucket.isoDuration += calc.isometricDurationSeconds;
+      bucket.totalDuration += setCompletedDur;
+      bucket.totalReps += reps ?? 0;
+      if (dur != null &&
+          dur > 0 &&
+          (bucket.bestDuration == null || dur > bucket.bestDuration!)) {
+        bucket.bestDuration = dur;
+      }
       bucket.sets.add(
         ExerciseHistorySetItem(
           setOrder: sortOrder,
@@ -467,7 +498,6 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           reps: reps,
           durationSeconds: dur,
           distanceMm: dist,
-          rpeTenths: rpe,
         ),
       );
     }
@@ -483,6 +513,9 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
             estimatedEffectiveVolumeGramReps: b.estEffVolume,
             bodyweightVolumeGramReps: b.bwVolume,
             isometricDurationSeconds: b.isoDuration,
+            totalDurationSeconds: b.totalDuration,
+            bestDurationSeconds: b.bestDuration,
+            totalReps: b.totalReps,
             sets: b.sets,
           ),
         )
@@ -526,6 +559,8 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       estimatedEffectiveVolumeGramReps: estEffectiveVolume,
       bodyweightVolumeGramReps: bodyweightVolume,
       isometricDurationSeconds: totalIsoDuration,
+      totalDurationSeconds: totalDurationSec,
+      totalReps: totalReps,
       heaviestWeightGrams: heaviestWeight,
       bestEstimated1RmGrams: best1Rm,
       bestSetWeightGrams: bestSetWeight,
@@ -1025,5 +1060,8 @@ class _MutableHistoryBucket {
   int estEffVolume = 0;
   int bwVolume = 0;
   int isoDuration = 0;
+  int totalDuration = 0;
+  int? bestDuration;
+  int totalReps = 0;
   final List<ExerciseHistorySetItem> sets = [];
 }

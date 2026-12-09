@@ -9,6 +9,7 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
@@ -368,6 +369,7 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
                     summary.estimatedEffectiveVolumeGramReps !=
                         summary.totalVolumeGramReps) ||
                 summary.isometricDurationSeconds > 0 ||
+                summary.totalDurationVolumeSeconds > 0 ||
                 summary.hasUnresolvedBodyweight) ...[
               const SizedBox(height: AppSpacing.xs),
               Wrap(
@@ -392,14 +394,15 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
                         'Est. Effective: ${UnitConverter.gramsToWeight(summary.estimatedEffectiveVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
                       ),
                     ),
-                  if (summary.isometricDurationSeconds > 0)
+                  if (summary.totalDurationVolumeSeconds > 0 ||
+                      summary.isometricDurationSeconds > 0)
                     Chip(
                       avatar: const Icon(
                         Icons.hourglass_bottom_rounded,
                         size: 15,
                       ),
                       label: Text(
-                        'Isometric Hold: ${UnitConverter.formatDuration(summary.isometricDurationSeconds)} (${summary.isometricSetCount} sets)',
+                        'Duration Hold: ${UnitConverter.formatDuration(summary.totalDurationVolumeSeconds > 0 ? summary.totalDurationVolumeSeconds : summary.isometricDurationSeconds)} (${summary.durationExerciseSetCount > 0 ? summary.durationExerciseSetCount : summary.isometricSetCount} sets)',
                       ),
                     ),
                   if (summary.hasUnresolvedBodyweight)
@@ -894,19 +897,35 @@ class _ExerciseSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final vol = UnitConverter.gramsToWeight(
-      ex.totalVolumeGramReps,
-      weightUnit,
-    ).round();
-    final volRatio = maxSessionExVol > 0
+    final isDurationEx =
+        ex.exerciseType == ExerciseType.duration ||
+        ex.resistanceMode == ResistanceCalculationMode.isometricDuration;
+    final durTotal = ex.totalDurationSeconds > 0
+        ? ex.totalDurationSeconds
+        : ex.isometricDurationSeconds;
+    final vol = isDurationEx
+        ? 0
+        : UnitConverter.gramsToWeight(
+            ex.totalVolumeGramReps,
+            weightUnit,
+          ).round();
+    final volRatio = (!isDurationEx && maxSessionExVol > 0)
         ? (ex.totalVolumeGramReps / maxSessionExVol).clamp(0.0, 1.0)
         : 0.0;
-    final bestLabel = ex.bestWeightGrams != null && ex.bestSetReps != null
-        ? 'Best: ${UnitConverter.formatWeight(ex.bestWeightGrams!, weightUnit, includeUnit: false)} × ${ex.bestSetReps} ${weightUnit.label}'
-        : null;
+    final bestLabel = isDurationEx
+        ? (ex.bestDurationSeconds != null && ex.bestDurationSeconds! > 0
+              ? 'Longest: ${UnitConverter.formatDuration(ex.bestDurationSeconds!)}'
+              : null)
+        : (ex.bestWeightGrams != null && ex.bestWeightGrams! > 0 && ex.bestSetReps != null
+              ? 'Best: ${UnitConverter.formatWeight(ex.bestWeightGrams!, weightUnit, includeUnit: false)} × ${ex.bestSetReps} ${weightUnit.label}'
+              : (ex.bestSetReps != null && ex.bestSetReps! > 0
+                    ? 'Best: ${ex.bestSetReps} reps'
+                    : null));
 
     int? volDelta;
-    if (ex.previousVolumeGramReps != null && ex.previousVolumeGramReps! > 0) {
+    if (!isDurationEx &&
+        ex.previousVolumeGramReps != null &&
+        ex.previousVolumeGramReps! > 0) {
       volDelta =
           vol -
           UnitConverter.gramsToWeight(
@@ -948,7 +967,15 @@ class _ExerciseSummaryCard extends StatelessWidget {
                   style: theme.textTheme.titleSmall,
                 ),
               ),
-              if (vol > 0)
+              if (isDurationEx && durTotal > 0)
+                Text(
+                  UnitConverter.formatDuration(durTotal),
+                  style: AppTypography.metric(
+                    context,
+                    size: 14,
+                  ).copyWith(color: scheme.primary),
+                )
+              else if (vol > 0)
                 Text(
                   '$vol ${weightUnit.label}',
                   style: AppTypography.metric(
@@ -982,7 +1009,9 @@ class _ExerciseSummaryCard extends StatelessWidget {
                   ),
                 ),
               Text(
-                '${ex.completedSets} sets • ${ex.totalReps} reps',
+                isDurationEx
+                    ? '${ex.completedSets} sets • ${UnitConverter.formatDuration(durTotal)} (${durTotal}s total)'
+                    : '${ex.completedSets} sets • ${ex.totalReps} reps',
                 style: theme.textTheme.bodySmall,
               ),
               if (bestLabel != null)

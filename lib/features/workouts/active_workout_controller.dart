@@ -134,7 +134,6 @@ class WorkoutInteractionCoordinator {
         exerciseType: exercise.exerciseType,
         primaryMuscleSlug: exercise.primaryMuscleSlug,
         reps: updated.reps,
-        rpeTenths: updated.rpeTenths,
       );
 
       final int restDur;

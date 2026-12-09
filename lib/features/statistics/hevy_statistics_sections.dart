@@ -112,7 +112,11 @@ class _StatisticsProgressGraphsCardState
       ProgressGraphMetric.duration =>
         UnitConverter.formatDuration(stats.averageWorkoutDurationSeconds),
       ProgressGraphMetric.isometricHold =>
-        UnitConverter.formatDuration(stats.isometricDurationSeconds),
+        UnitConverter.formatDuration(
+          stats.totalDurationVolumeSeconds > stats.isometricDurationSeconds
+              ? stats.totalDurationVolumeSeconds
+              : stats.isometricDurationSeconds,
+        ),
     };
 
     final deltaLabel = _computePeriodDeltaLabel(stats, _metric, widget.range);
@@ -222,7 +226,9 @@ class _StatisticsProgressGraphsCardState
         'workouts',
       ),
       ProgressGraphMetric.isometricHold => (
-        stats.isometricDurationSeconds,
+        stats.totalDurationVolumeSeconds > stats.isometricDurationSeconds
+            ? stats.totalDurationVolumeSeconds
+            : stats.isometricDurationSeconds,
         0,
         'hold sec',
       ),
@@ -691,7 +697,9 @@ enum ExerciseStatsChartType {
   weight('Weight'),
   volume('Volume'),
   reps('Reps'),
-  oneRm('Est. 1RM');
+  oneRm('Est. 1RM'),
+  longestDuration('Best Hold'),
+  totalDuration('Total Time');
 
   const ExerciseStatsChartType(this.label);
   final String label;
@@ -748,6 +756,31 @@ class _StatisticsExerciseAnalyticsSectionState
         (_selectedExerciseId != null && validIds.contains(_selectedExerciseId))
             ? _selectedExerciseId!
             : widget.exercises.first.exerciseId;
+    final selectedStat = widget.exercises.firstWhere(
+      (e) => e.exerciseId == selectedId,
+    );
+    final allowedChartTypes = switch (selectedStat.exerciseType) {
+      ExerciseType.duration => const [
+        ExerciseStatsChartType.longestDuration,
+        ExerciseStatsChartType.totalDuration,
+      ],
+      ExerciseType.bodyweightReps || ExerciseType.assistedBodyweight => const [
+        ExerciseStatsChartType.reps,
+        ExerciseStatsChartType.volume,
+      ],
+      ExerciseType.distance || ExerciseType.cardio => const [
+        ExerciseStatsChartType.totalDuration,
+      ],
+      ExerciseType.weightedReps => const [
+        ExerciseStatsChartType.weight,
+        ExerciseStatsChartType.volume,
+        ExerciseStatsChartType.reps,
+        ExerciseStatsChartType.oneRm,
+      ],
+    };
+    final activeChartType = allowedChartTypes.contains(_chartType)
+        ? _chartType
+        : allowedChartTypes.first;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -835,7 +868,7 @@ class _StatisticsExerciseAnalyticsSectionState
               double? val;
               var formatted = '—';
 
-              switch (_chartType) {
+              switch (activeChartType) {
                 case ExerciseStatsChartType.weight:
                   final maxW = sets
                       .map((s) => s.weightGrams ?? 0)
@@ -883,6 +916,23 @@ class _StatisticsExerciseAnalyticsSectionState
                       best,
                       widget.weightUnit,
                     );
+                  }
+                case ExerciseStatsChartType.longestDuration:
+                  final maxD = sets
+                      .map((s) => s.durationSeconds ?? 0)
+                      .fold<int>(0, (a, b) => a > b ? a : b);
+                  if (maxD > 0) {
+                    val = maxD.toDouble();
+                    formatted = UnitConverter.formatDuration(maxD);
+                  }
+                case ExerciseStatsChartType.totalDuration:
+                  final totD = sets.fold<int>(
+                    0,
+                    (s, e) => s + (e.durationSeconds ?? 0),
+                  );
+                  if (totD > 0) {
+                    val = totD.toDouble();
+                    formatted = UnitConverter.formatDuration(totD);
                   }
               }
 
@@ -935,12 +985,12 @@ class _StatisticsExerciseAnalyticsSectionState
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
-                      children: ExerciseStatsChartType.values.map((t) {
+                      children: allowedChartTypes.map((t) {
                         return Padding(
                           padding: const EdgeInsets.only(right: AppSpacing.xs),
                           child: AppChip(
                             label: t.label,
-                            selected: _chartType == t,
+                            selected: activeChartType == t,
                             onTap: () => setState(() => _chartType = t),
                           ),
                         );
@@ -955,7 +1005,7 @@ class _StatisticsExerciseAnalyticsSectionState
                       ),
                       child: Center(
                         child: Text(
-                          'No ${_chartType.label.toLowerCase()} records in ${widget.range.label}.',
+                          'No ${activeChartType.label.toLowerCase()} records in ${widget.range.label}.',
                           style: theme.textTheme.bodySmall,
                         ),
                       ),
@@ -963,32 +1013,99 @@ class _StatisticsExerciseAnalyticsSectionState
                   else
                     AnalyticsGridLineChart(height: 195, points: pts),
                   const SizedBox(height: AppSpacing.sm),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _MiniMetricBox(
-                          label: 'Best Weight',
-                          value: bestWeight,
-                          accent: scheme.primary,
+                  if (detail.exercise.calculationProfile.isDurationBased)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _MiniMetricBox(
+                            label: 'Best Hold (PR)',
+                            value: detail.bestDurationSeconds != null
+                                ? UnitConverter.formatDuration(
+                                    detail.bestDurationSeconds!,
+                                  )
+                                : '—',
+                            accent: scheme.primary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: _MiniMetricBox(
-                          label: 'Est. 1RM',
-                          value: best1Rm,
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: _MiniMetricBox(
+                            label: 'Total Hold Vol.',
+                            value: detail.totalDurationSeconds > 0
+                                ? UnitConverter.formatDuration(
+                                    detail.totalDurationSeconds,
+                                  )
+                                : '—',
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: _MiniMetricBox(
-                          label: 'PRs',
-                          value: '${prs.length}',
-                          accent: AppColors.gold,
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: _MiniMetricBox(
+                            label: 'PRs',
+                            value: '${prs.length}',
+                            accent: AppColors.gold,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    )
+                  else if (detail.exercise.exerciseType ==
+                          ExerciseType.bodyweightReps ||
+                      detail.exercise.exerciseType ==
+                          ExerciseType.assistedBodyweight)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _MiniMetricBox(
+                            label: 'Total Reps',
+                            value: '${detail.totalReps}',
+                            accent: scheme.primary,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: _MiniMetricBox(
+                            label: 'Total Vol.',
+                            value:
+                                '${UnitConverter.gramsToWeight(detail.totalVolumeGramReps, widget.weightUnit).round()} ${widget.weightUnit.label}',
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: _MiniMetricBox(
+                            label: 'PRs',
+                            value: '${prs.length}',
+                            accent: AppColors.gold,
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _MiniMetricBox(
+                            label: 'Best Weight',
+                            value: bestWeight,
+                            accent: scheme.primary,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: _MiniMetricBox(
+                            label: 'Est. 1RM',
+                            value: best1Rm,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: _MiniMetricBox(
+                            label: 'PRs',
+                            value: '${prs.length}',
+                            accent: AppColors.gold,
+                          ),
+                        ),
+                      ],
+                    ),
                   if (detail.history.isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.sm),
                     const Divider(),
@@ -1014,7 +1131,17 @@ class _StatisticsExerciseAnalyticsSectionState
                         0,
                         (s, e) => s + (e.reps ?? 0),
                       );
-                      final topLabel = topW > 0
+                      final totDur = sets.fold<int>(
+                        0,
+                        (s, e) => s + (e.durationSeconds ?? 0),
+                      );
+                      final bestDur = sets
+                          .map((s) => s.durationSeconds ?? 0)
+                          .fold<int>(0, (a, b) => a > b ? a : b);
+                      final topLabel =
+                          detail.exercise.calculationProfile.isDurationBased
+                          ? '${UnitConverter.formatDuration(totDur)} (best ${UnitConverter.formatDuration(bestDur)})'
+                          : topW > 0
                           ? '${UnitConverter.formatWeight(topW, widget.weightUnit)} · $totR reps'
                           : '$totR reps';
                       return Padding(

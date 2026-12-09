@@ -358,4 +358,106 @@ test('analyzeFoodPhotoWithGemini uses high-res thinking budget and falls back cl
   assert.equal(calls[1].thinkingConfig, undefined);
   assert.equal(res.items.length, 1);
   assert.equal(res.items[0].caloriesKcal, 8);
+  assert.equal(res.totals.caloriesKcal, 8);
+});
+
+test('analyzeFoodPhotoWithGemini deduplicates duplicate detections, preserves raw vs cooked, clamps impossible macros, and guarantees sum-of-items totals', async () => {
+  const fakeFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  items: [
+                    {
+                      name: 'Boiled Egg',
+                      referenceId: 'food-egg-boiled',
+                      preparationState: 'boiled',
+                      visualBasis: 'Left half of boiled egg',
+                      quantity: 0.5,
+                      unit: 'piece',
+                      estimatedGrams: 25,
+                      caloriesPer100: 155,
+                      proteinPer100: 13,
+                      carbsPer100: 1.1,
+                      fatPer100: 11,
+                      caloriesKcal: 39,
+                      proteinGrams: 3.3,
+                      carbsGrams: 0.3,
+                      fatGrams: 2.8,
+                      confidence: 'high',
+                    },
+                    {
+                      name: 'Boiled Egg',
+                      referenceId: 'food-egg-boiled',
+                      preparationState: 'boiled',
+                      visualBasis: 'Right half of boiled egg',
+                      quantity: 0.5,
+                      unit: 'piece',
+                      estimatedGrams: 25,
+                      caloriesPer100: 155,
+                      proteinPer100: 13,
+                      carbsPer100: 1.1,
+                      fatPer100: 11,
+                      caloriesKcal: 39,
+                      proteinGrams: 3.3,
+                      carbsGrams: 0.3,
+                      fatGrams: 2.8,
+                      confidence: 'high',
+                    },
+                    {
+                      name: 'Weird Mystery Snack',
+                      referenceId: 'custom',
+                      preparationState: 'ambiguous raw vs cooked',
+                      visualBasis: 'Unknown fried snack',
+                      quantity: 1,
+                      unit: 'serving',
+                      estimatedGrams: 50,
+                      caloriesPer100: 1400,
+                      proteinPer100: 90,
+                      carbsPer100: 80,
+                      fatPer100: 80,
+                      caloriesKcal: 700,
+                      proteinGrams: 45,
+                      carbsGrams: 40,
+                      fatGrams: 40,
+                      confidence: 'high',
+                    },
+                  ],
+                  uncertaintyNotes: ['Exact frying oil is uncertain.'],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  });
+
+  const res = await analyzeFoodPhotoWithGemini({
+    imageBase64: Buffer.from('img').toString('base64'),
+    mimeType: 'image/jpeg',
+    requestId: 'req-dedup-items-1',
+    apiKey: 'test-key-server-only',
+    fetchImpl: fakeFetch,
+  });
+
+  // Two halves merged into 1 Boiled Egg (50g) + 1 clamped snack = 2 items
+  assert.equal(res.items.length, 2);
+  assert.equal(res.items[0].quantity, 1);
+  assert.equal(res.items[0].estimatedGrams, 50);
+
+  // Impossible >100g per 100g custom snack was clamped & downgraded from high confidence
+  const customItem = res.items[1];
+  assert.equal(customItem.confidence, 'low');
+  assert.ok(customItem.uncertaintyNote.toLowerCase().includes('normalized'));
+
+  // Combined totals ALWAYS equal exact sum of individual items
+  const sumCal = res.items.reduce((s, i) => s + Math.round(i.caloriesKcal), 0);
+  const sumP = Math.round(res.items.reduce((s, i) => s + i.proteinGrams, 0) * 10) / 10;
+  assert.equal(res.totals.caloriesKcal, sumCal);
+  assert.equal(res.totals.proteinGrams, sumP);
 });

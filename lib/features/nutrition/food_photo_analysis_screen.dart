@@ -14,7 +14,7 @@ import 'package:ironlog/features/nutrition/nutrition_sheets.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
-class FoodPhotoAnalysisScreen extends ConsumerStatefulWidget {
+class FoodPhotoAnalysisScreen extends StatelessWidget {
   const FoodPhotoAnalysisScreen({
     super.key,
     required this.dateKey,
@@ -29,12 +29,49 @@ class FoodPhotoAnalysisScreen extends ConsumerStatefulWidget {
   final String? initialImageMimeType;
 
   @override
-  ConsumerState<FoodPhotoAnalysisScreen> createState() =>
-      _FoodPhotoAnalysisScreenState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Scan Meal Photo (AI)')),
+      body: SafeArea(
+        child: FoodPhotoAnalysisBody(
+          dateKey: dateKey,
+          initialMeal: initialMeal,
+          initialImageBytes: initialImageBytes,
+          initialImageMimeType: initialImageMimeType,
+        ),
+      ),
+    );
+  }
 }
 
-class _FoodPhotoAnalysisScreenState
-    extends ConsumerState<FoodPhotoAnalysisScreen> {
+/// Reusable AI meal photo analyzer body shared by `/nutrition/scan` and `/nutrition/enter`.
+class FoodPhotoAnalysisBody extends ConsumerStatefulWidget {
+  const FoodPhotoAnalysisBody({
+    super.key,
+    required this.dateKey,
+    this.initialMeal = MealCategory.lunch,
+    this.initialImageBytes,
+    this.initialImageMimeType,
+    this.onMealChanged,
+    this.onSwitchToManual,
+    this.onSaved,
+  });
+
+  final String dateKey;
+  final MealCategory initialMeal;
+  final Uint8List? initialImageBytes;
+  final String? initialImageMimeType;
+  final ValueChanged<MealCategory>? onMealChanged;
+  final ValueChanged<MealCategory>? onSwitchToManual;
+  final VoidCallback? onSaved;
+
+  @override
+  ConsumerState<FoodPhotoAnalysisBody> createState() =>
+      _FoodPhotoAnalysisBodyState();
+}
+
+class _FoodPhotoAnalysisBodyState
+    extends ConsumerState<FoodPhotoAnalysisBody> {
   static const _uuid = Uuid();
 
   final _contextCtrl = TextEditingController();
@@ -179,6 +216,7 @@ class _FoodPhotoAnalysisScreenState
     try {
       final now = DateTime.now().toUtc().millisecondsSinceEpoch;
       final reqKey = _result?.requestId ?? _activeRequestId ?? _uuid.v4();
+      double r1(double v) => (v * 10).roundToDouble() / 10.0;
       final entries = selected.map((item) {
         return FoodEntryEntity(
           id: '',
@@ -189,11 +227,11 @@ class _FoodPhotoAnalysisScreenState
           quantity: item.quantity,
           unit: item.unit,
           estimatedGrams: item.estimatedGrams,
-          caloriesKcal: item.caloriesKcal,
-          proteinGrams: item.proteinGrams,
-          carbsGrams: item.carbsGrams,
-          fatGrams: item.fatGrams,
-          fiberGrams: item.fiberGrams,
+          caloriesKcal: item.caloriesKcal.roundToDouble(),
+          proteinGrams: r1(item.proteinGrams),
+          carbsGrams: r1(item.carbsGrams),
+          fatGrams: r1(item.fatGrams),
+          fiberGrams: item.fiberGrams == null ? null : r1(item.fiberGrams!),
           source: FoodEntrySource.aiVision,
           isEstimated: true,
           confidence: item.confidence,
@@ -217,7 +255,9 @@ class _FoodPhotoAnalysisScreenState
             ),
           ),
         );
-        if (Navigator.of(context).canPop()) {
+        if (widget.onSaved != null) {
+          widget.onSaved!();
+        } else if (Navigator.of(context).canPop()) {
           Navigator.of(context).pop(true);
         } else {
           setState(() => _saving = false);
@@ -233,13 +273,44 @@ class _FoodPhotoAnalysisScreenState
     }
   }
 
+  Future<void> _addMissingDetectedItem() async {
+    final draft = VisionAnalyzedFoodItem(
+      tempId: _uuid.v4(),
+      name: '',
+      quantity: 1,
+      unit: FoodMeasurementUnit.serving,
+      caloriesKcal: 0,
+      proteinGrams: 0,
+      carbsGrams: 0,
+      fatGrams: 0,
+      confidence: EstimateConfidence.medium,
+      uncertaintyNote: 'Added manually to photo meal scan.',
+    );
+    final created = await showDialog<VisionAnalyzedFoodItem>(
+      context: context,
+      builder: (_) => _EditDetectedFoodDialog(item: draft, isNewItem: true),
+    );
+    if (created != null && mounted && created.name.trim().isNotEmpty) {
+      setState(() => _editableItems.add(created));
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant FoodPhotoAnalysisBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialMeal != widget.initialMeal) {
+      _meal = widget.initialMeal;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final selectedItems = _editableItems.where((i) => i.selected).toList();
-    final totCal = selectedItems
-        .fold<double>(0, (s, i) => s + i.caloriesKcal)
-        .round();
+    final totCal = selectedItems.fold<int>(
+      0,
+      (s, i) => s + i.caloriesKcal.round(),
+    );
     final totP = selectedItems.fold<double>(0, (s, i) => s + i.proteinGrams);
     final totC = selectedItems.fold<double>(0, (s, i) => s + i.carbsGrams);
     final totF = selectedItems.fold<double>(0, (s, i) => s + i.fatGrams);
@@ -248,32 +319,46 @@ class _FoodPhotoAnalysisScreenState
       (s, i) => s + (i.fiberGrams ?? 0),
     );
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Scan Meal Photo (AI)')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          children: [
-            AppCard(
-              borderColor: AppColors.cyan.withValues(alpha: 0.45),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.wifi_tethering_rounded,
-                    color: AppColors.cyan,
-                    size: 20,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: Text(
-                      'AI food photo recognition requires an internet connection and provides portion estimates for your review before saving. Manual logging remains fully offline.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                ],
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      children: [
+        Text('Meal Category', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          children: MealCategory.values.map((m) {
+            return AppChip(
+              label: m.label,
+              selected: _meal == m,
+              onTap: () {
+                setState(() => _meal = m);
+                widget.onMealChanged?.call(m);
+              },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        AppCard(
+          borderColor: AppColors.cyan.withValues(alpha: 0.45),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.wifi_tethering_rounded,
+                color: AppColors.cyan,
+                size: 20,
               ),
-            ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  'AI food photo recognition requires an internet connection and provides portion estimates for your review before saving. Manual logging remains fully offline.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ),
+        ),
             const SizedBox(height: AppSpacing.md),
 
             // Photo Preview & Picker
@@ -438,6 +523,10 @@ class _FoodPhotoAnalysisScreenState
                             label: 'Add Manually Offline',
                             compact: true,
                             onPressed: () async {
+                              if (widget.onSwitchToManual != null) {
+                                widget.onSwitchToManual!(_meal);
+                                return;
+                              }
                               final saved = await showAddEditFoodEntrySheet(
                                 context,
                                 dateKey: widget.dateKey,
@@ -538,6 +627,10 @@ class _FoodPhotoAnalysisScreenState
                         label: 'Enter Meal Manually',
                         compact: true,
                         onPressed: () async {
+                          if (widget.onSwitchToManual != null) {
+                            widget.onSwitchToManual!(_meal);
+                            return;
+                          }
                           final saved = await showAddEditFoodEntrySheet(
                             context,
                             dateKey: widget.dateKey,
@@ -558,7 +651,9 @@ class _FoodPhotoAnalysisScreenState
               else ...[
                 AppSectionHeader(
                   title: 'Detected Items (${_editableItems.length})',
-                  subtitle: 'Tap Edit on any item to correct name or portion',
+                  subtitle: 'Tap Edit to refine portions or add missed items',
+                  actionLabel: '+ Add Item',
+                  onAction: _addMissingDetectedItem,
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 ..._editableItems.asMap().entries.map((entry) {
@@ -711,24 +806,26 @@ class _FoodPhotoAnalysisScreenState
                 AppButton(
                   label: _saving
                       ? 'Saving...'
-                      : 'Save ${selectedItems.length} Estimated Items',
+                      : 'Confirm & Save Meal (${selectedItems.length})',
                   icon: Icons.check_circle_outline_rounded,
-                    onPressed:
+                  onPressed:
                       (_saving || selectedItems.isEmpty) ? null : _saveSelected,
                 ),
               ],
             ],
           ],
-        ),
-      ),
-    );
+        );
   }
 }
 
 class _EditDetectedFoodDialog extends StatefulWidget {
-  const _EditDetectedFoodDialog({required this.item});
+  const _EditDetectedFoodDialog({
+    required this.item,
+    this.isNewItem = false,
+  });
 
   final VisionAnalyzedFoodItem item;
+  final bool isNewItem;
 
   @override
   State<_EditDetectedFoodDialog> createState() =>
@@ -806,11 +903,21 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
         : '';
   }
 
+  void _syncCaloriesFromMacros() {
+    final p = double.tryParse(_pCtrl.text.trim()) ?? 0;
+    final c = double.tryParse(_cCtrl.text.trim()) ?? 0;
+    final f = double.tryParse(_fCtrl.text.trim()) ?? 0;
+    final calcKcal = (p * 4 + c * 4 + f * 9).round();
+    _calCtrl.text = calcKcal.toString();
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
     return AlertDialog(
-      title: const Text('Verify & Adjust Item'),
+      title: Text(
+        widget.isNewItem ? 'Add Missing Item' : 'Verify & Adjust Item',
+      ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -901,6 +1008,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
+                    onChanged: (_) => _syncCaloriesFromMacros(),
                   ),
                 ),
               ],
@@ -915,6 +1023,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
+                    onChanged: (_) => _syncCaloriesFromMacros(),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.xs),
@@ -925,6 +1034,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
+                    onChanged: (_) => _syncCaloriesFromMacros(),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.xs),
@@ -961,19 +1071,21 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
             final fib = _fibCtrl.text.trim().isEmpty
                 ? null
                 : double.tryParse(_fibCtrl.text.trim());
+            double r1(double v) => (v * 10).roundToDouble() / 10.0;
             Navigator.of(context).pop(
               item.copyWith(
                 name: _nameCtrl.text.trim().isEmpty
-                    ? item.name
+                    ? (widget.isNewItem ? 'Custom Food' : item.name)
                     : _nameCtrl.text.trim(),
                 quantity: q <= 0 ? item.quantity : q,
                 unit: _unit,
                 estimatedGrams: () => estG != null && estG >= 0 ? estG : item.estimatedGrams,
-                caloriesKcal: cal < 0 ? 0 : cal,
-                proteinGrams: p < 0 ? 0 : p,
-                carbsGrams: c < 0 ? 0 : c,
-                fatGrams: f < 0 ? 0 : f,
-                fiberGrams: () => fib != null && fib < 0 ? 0 : fib,
+                caloriesKcal: (cal < 0 ? 0 : cal).roundToDouble(),
+                proteinGrams: r1(p < 0 ? 0 : p),
+                carbsGrams: r1(c < 0 ? 0 : c),
+                fatGrams: r1(f < 0 ? 0 : f),
+                fiberGrams: () =>
+                    fib == null ? null : r1(fib < 0 ? 0 : fib),
               ),
             );
           },

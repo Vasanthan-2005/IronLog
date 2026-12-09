@@ -38,6 +38,9 @@ part 'app_database.g.dart';
     NutritionTargets,
     CustomFoods,
     FoodEntries,
+    AuthSessions,
+    SyncQueue,
+    SyncMetadata,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -47,9 +50,11 @@ class AppDatabase extends _$AppDatabase {
   static const String defaultProfileId = 'local-user-profile';
   static const String defaultSettingsId = 'local-user-settings';
   static const String defaultNutritionTargetsId = 'local-nutrition-targets';
+  static const String currentSessionId = 'current_session';
+  static const String globalSyncMetadataId = 'global';
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -92,6 +97,9 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 10) {
           await _migrateToV10(m);
+        }
+        if (from < 11) {
+          await _migrateToV11(m);
         }
       },
       beforeOpen: (OpeningDetails details) async {
@@ -375,6 +383,103 @@ class AppDatabase extends _$AppDatabase {
     await backfillHistoricalCalculationData();
   }
 
+  Future<void> _migrateToV11(Migrator m) async {
+    Future<void> createTableIfMissing(String name, TableInfo table) async {
+      final check = await customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '$name';",
+      ).get();
+      if (check.isEmpty) {
+        await m.createTable(table);
+      }
+    }
+
+    await createTableIfMissing('auth_sessions', authSessions);
+    await createTableIfMissing('sync_queue', syncQueue);
+    await createTableIfMissing('sync_metadata', syncMetadata);
+
+    final smCheck = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sync_metadata';",
+    ).get();
+    if (smCheck.isNotEmpty) {
+      await into(syncMetadata).insert(
+        SyncMetadataCompanion.insert(
+          id: globalSyncMetadataId,
+          updatedAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+    }
+  }
+
+  /// Loads ordered weight measurements and profile bodyweight once for batch fallback resolution.
+  Future<({List<BodyMeasurement> measurementsAsc, int? profileBwGrams})>
+  loadBodyweightFallbackContext() async {
+    final bmTable = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'body_measurements';",
+    ).get();
+    final measurements = bmTable.isEmpty
+        ? const <BodyMeasurement>[]
+        : await (select(bodyMeasurements)
+                ..where(
+                  (t) =>
+                      t.bodyWeightGrams.isNotNull() &
+                      t.bodyWeightGrams.isBiggerThanValue(0),
+                )
+                ..orderBy([(t) => OrderingTerm.asc(t.measuredAtMs)]))
+              .get();
+
+    final upTable = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'user_profiles';",
+    ).get();
+    int? profileBw;
+    if (upTable.isNotEmpty) {
+      final profileRow = await (select(
+        userProfiles,
+      )..where((t) => t.id.equals(defaultProfileId))).getSingleOrNull();
+      if (profileRow?.currentWeightGrams != null &&
+          profileRow!.currentWeightGrams! > 0) {
+        profileBw = profileRow.currentWeightGrams;
+      }
+    }
+    return (measurementsAsc: measurements, profileBwGrams: profileBw);
+  }
+
+  /// Resolves bodyweight for a workout without EVER overwriting an existing non-null snapshot.
+  static int? resolveBodyweightForTimestamp({
+    required int? snapshotGrams,
+    required int startedAtMs,
+    required List<BodyMeasurement> measurementsAsc,
+    required int? profileBwGrams,
+  }) {
+    if (snapshotGrams != null && snapshotGrams > 0) return snapshotGrams;
+    int? preWorkoutBw;
+    for (final m in measurementsAsc) {
+      if (m.measuredAtMs <= startedAtMs) {
+        preWorkoutBw = m.bodyWeightGrams;
+      } else {
+        break;
+      }
+    }
+    if (preWorkoutBw != null && preWorkoutBw > 0) return preWorkoutBw;
+    if (profileBwGrams != null && profileBwGrams > 0) return profileBwGrams;
+    return null;
+  }
+
+  /// Resolves a single workout's effective bodyweight on demand without mutating existing snapshots.
+  Future<int?> resolveEffectiveWorkoutBodyweight({
+    required int? snapshotGrams,
+    required int startedAtMs,
+  }) async {
+    if (snapshotGrams != null && snapshotGrams > 0) return snapshotGrams;
+    final ctx = await loadBodyweightFallbackContext();
+    return resolveBodyweightForTimestamp(
+      snapshotGrams: snapshotGrams,
+      startedAtMs: startedAtMs,
+      measurementsAsc: ctx.measurementsAsc,
+      profileBwGrams: ctx.profileBwGrams,
+    );
+  }
+
   /// Idempotently backfills calculation metadata onto built-in exercises and
   /// historical pre-v9 workout records without overwriting any existing user
   /// snapshots or changing historical dates/set inputs.
@@ -452,45 +557,27 @@ class AppDatabase extends _$AppDatabase {
       }
 
       // Safely reconstruct null bodyweight_grams_snapshot for legacy workouts
-      // ONLY from body measurements recorded on or before the workout date.
-      final bmTable = await customSelect(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'body_measurements';",
+      // strictly from pre-workout body measurements first, falling back to profile weight
+      // ONLY if no dated body measurement existed on or before the workout.
+      final missingBwWorkouts = await customSelect(
+        'SELECT id, started_at_ms FROM workouts WHERE bodyweight_grams_snapshot IS NULL;',
       ).get();
-      if (bmTable.isNotEmpty) {
-        final missingBwWorkouts = await customSelect(
-          'SELECT id, started_at_ms FROM workouts WHERE bodyweight_grams_snapshot IS NULL;',
-        ).get();
-        if (missingBwWorkouts.isNotEmpty) {
-          final measurements =
-              await (select(bodyMeasurements)
-                    ..where(
-                      (t) =>
-                          t.bodyWeightGrams.isNotNull() &
-                          t.bodyWeightGrams.isBiggerThanValue(0),
-                    )
-                    ..orderBy([(t) => OrderingTerm.asc(t.measuredAtMs)]))
-                  .get();
-          if (measurements.isNotEmpty) {
-            for (final wRow in missingBwWorkouts) {
-              final wId = wRow.read<String>('id');
-              final startedAtMs = wRow.read<int>('started_at_ms');
-              int? historicalBw;
-              for (final m in measurements) {
-                if (m.measuredAtMs <= startedAtMs) {
-                  historicalBw = m.bodyWeightGrams;
-                } else {
-                  break;
-                }
-              }
-              if (historicalBw != null) {
-                await (update(workouts)..where((t) => t.id.equals(wId))).write(
-                  WorkoutsCompanion(
-                    bodyweightGramsSnapshot: Value(historicalBw),
-                  ),
-                );
-                updatedCount++;
-              }
-            }
+      if (missingBwWorkouts.isNotEmpty) {
+        final ctx = await loadBodyweightFallbackContext();
+        for (final wRow in missingBwWorkouts) {
+          final wId = wRow.read<String>('id');
+          final startedAtMs = wRow.read<int>('started_at_ms');
+          final historicalBw = resolveBodyweightForTimestamp(
+            snapshotGrams: null,
+            startedAtMs: startedAtMs,
+            measurementsAsc: ctx.measurementsAsc,
+            profileBwGrams: ctx.profileBwGrams,
+          );
+          if (historicalBw != null && historicalBw > 0) {
+            await (update(workouts)..where((t) => t.id.equals(wId))).write(
+              WorkoutsCompanion(bodyweightGramsSnapshot: Value(historicalBw)),
+            );
+            updatedCount++;
           }
         }
       }
@@ -694,6 +781,14 @@ class AppDatabase extends _$AppDatabase {
       await into(nutritionTargets).insert(
         NutritionTargetsCompanion.insert(
           id: defaultNutritionTargetsId,
+          updatedAtMs: now,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+
+      await into(syncMetadata).insert(
+        SyncMetadataCompanion.insert(
+          id: globalSyncMetadataId,
           updatedAtMs: now,
         ),
         mode: InsertMode.insertOrIgnore,

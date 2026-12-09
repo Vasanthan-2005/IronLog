@@ -588,7 +588,9 @@ class _MainExercisesScreenState extends ConsumerState<MainExercisesScreen> {
                                     style: theme.textTheme.titleSmall,
                                   ),
                                   Text(
-                                    '${ex.workoutCount} ${ex.workoutCount == 1 ? 'time' : 'times'}',
+                                    ex.exerciseType == ExerciseType.duration
+                                        ? '${ex.workoutCount} ${ex.workoutCount == 1 ? 'time' : 'times'} · ${UnitConverter.formatDuration(ex.totalDurationSeconds > 0 ? ex.totalDurationSeconds : ex.isometricDurationSeconds)}${ex.bestDurationSeconds != null ? ' (best ${UnitConverter.formatDuration(ex.bestDurationSeconds!)})' : ''}'
+                                        : '${ex.workoutCount} ${ex.workoutCount == 1 ? 'time' : 'times'} · ${ex.totalVolumeGramReps > 0 ? '${UnitConverter.gramsToWeight(ex.totalVolumeGramReps, settings?.weightUnit ?? WeightUnit.kg).round()} ${(settings?.weightUnit ?? WeightUnit.kg).label}' : '${ex.totalReps} reps'}',
                                     style: theme.textTheme.bodySmall,
                                   ),
                                 ],

@@ -57,6 +57,10 @@ export function normalizeAnalyzedItem(raw, index = 0) {
     raw?.fiberGrams == null ? null : sanitizeMacroNumber(raw.fiberGrams);
   let caloriesKcal = Math.round(sanitizeMacroNumber(raw?.caloriesKcal));
   let referenceSource = null;
+  const uncertaintyParts = [];
+  if (typeof raw?.uncertaintyNote === 'string' && raw.uncertaintyNote.trim()) {
+    uncertaintyParts.push(raw.uncertaintyNote.trim());
+  }
 
   if (matchedRef && estimatedGrams != null && estimatedGrams > 0) {
     const factor = estimatedGrams / 100.0;
@@ -81,9 +85,9 @@ export function normalizeAnalyzedItem(raw, index = 0) {
         proteinGrams = r1(matchedRef.p * factor);
       }
       const c100 = Number.isFinite(Number(raw?.carbsPer100)) ? Number(raw.carbsPer100) : matchedRef.c;
-      const f100 = Number(raw.fatPer100);
+      const f100 = Math.min(85, Math.max(0, Number(raw.fatPer100)));
       carbsGrams = r1(Math.max(0, c100) * factor);
-      fatGrams = r1(Math.max(0, f100) * factor);
+      fatGrams = r1(f100 * factor);
       fiberGrams = matchedRef.fib == null ? null : r1(matchedRef.fib * factor);
       caloriesKcal = Math.round(proteinGrams * 4 + carbsGrams * 4 + fatGrams * 9);
       referenceSource = `${matchedRef.sourceName} (${matchedRef.id}, cooking-fat adjusted)`;
@@ -94,15 +98,33 @@ export function normalizeAnalyzedItem(raw, index = 0) {
     Number(raw?.caloriesPer100) > 0 &&
     (Number(raw?.proteinPer100) > 0 || Number(raw?.carbsPer100) > 0 || Number(raw?.fatPer100) > 0)
   ) {
-    // Re-compute strictly from per100 * estimatedGrams / 100 so LLM arithmetic errors cannot occur
-    const factor = estimatedGrams / 100.0;
-    proteinGrams = r1(sanitizeMacroNumber(raw.proteinPer100) * factor);
-    carbsGrams = r1(sanitizeMacroNumber(raw.carbsPer100) * factor);
-    fatGrams = r1(sanitizeMacroNumber(raw.fatPer100) * factor);
-    if (raw.fiberPer100 != null) {
-      fiberGrams = r1(sanitizeMacroNumber(raw.fiberPer100) * factor);
+    // Re-compute strictly from per100 * estimatedGrams / 100 and clamp within physical 100g density bounds
+    let p100 = sanitizeMacroNumber(raw.proteinPer100);
+    let c100 = sanitizeMacroNumber(raw.carbsPer100);
+    let f100 = sanitizeMacroNumber(raw.fatPer100);
+    let fib100 = raw.fiberPer100 != null ? sanitizeMacroNumber(raw.fiberPer100) : null;
+
+    const macroSum100 = p100 + c100 + f100;
+    if (macroSum100 > 100.0) {
+      const clampScale = 100.0 / macroSum100;
+      p100 = r1(p100 * clampScale);
+      c100 = r1(c100 * clampScale);
+      f100 = r1(f100 * clampScale);
+      if (fib100 != null) fib100 = r1(Math.min(fib100, c100));
+      uncertaintyParts.push(
+        'Macro density exceeded 100g per 100g and was normalized; verify portion.',
+      );
     }
-    caloriesKcal = Math.round(sanitizeMacroNumber(raw.caloriesPer100) * factor);
+
+    const factor = estimatedGrams / 100.0;
+    proteinGrams = r1(p100 * factor);
+    carbsGrams = r1(c100 * factor);
+    fatGrams = r1(f100 * factor);
+    if (fib100 != null) {
+      fiberGrams = r1(fib100 * factor);
+    }
+    const rawCalPer100 = Math.min(900, sanitizeMacroNumber(raw.caloriesPer100));
+    caloriesKcal = Math.round(rawCalPer100 * factor);
   }
 
   const atwaterKcal = Math.round(proteinGrams * 4 + carbsGrams * 4 + fatGrams * 9);
@@ -112,7 +134,7 @@ export function normalizeAnalyzedItem(raw, index = 0) {
     !referenceSource &&
     caloriesKcal > 0 &&
     atwaterKcal > 0 &&
-    Math.abs(caloriesKcal - atwaterKcal) > Math.max(50, atwaterKcal * 0.3)
+    Math.abs(caloriesKcal - atwaterKcal) > Math.max(40, atwaterKcal * 0.2)
   ) {
     // Repair severe calorie hallucination when not grounded to a curated IFCT/USDA entry
     caloriesKcal = atwaterKcal;
@@ -120,12 +142,18 @@ export function normalizeAnalyzedItem(raw, index = 0) {
 
   const validConfidences = new Set(['high', 'medium', 'low']);
   const confRaw = typeof raw?.confidence === 'string' ? raw.confidence.toLowerCase().trim() : 'medium';
-  const confidence = validConfidences.has(confRaw) ? confRaw : 'medium';
-
-  const uncertaintyParts = [];
-  if (typeof raw?.uncertaintyNote === 'string' && raw.uncertaintyNote.trim()) {
-    uncertaintyParts.push(raw.uncertaintyNote.trim());
+  let confidence = validConfidences.has(confRaw) ? confRaw : 'medium';
+  if (!matchedRef && confidence === 'high') {
+    // Be transparent: non-catalog composite estimates are inherently medium/low confidence
+    confidence = 'medium';
   }
+  const prepHint = typeof raw?.preparationState === 'string' && raw.preparationState.trim()
+    ? raw.preparationState.trim()
+    : null;
+  if (!matchedRef && prepHint && /ambiguous|unknown|unclear|raw.*cooked/i.test(prepHint)) {
+    confidence = 'low';
+  }
+
   if (!referenceSource && caloriesKcal > 0 && atwaterKcal > 0 && Math.abs(caloriesKcal - atwaterKcal) > Math.max(45, atwaterKcal * 0.25)) {
     uncertaintyParts.push('Calories vs macro sum shows slight estimation spread; verify portion weight.');
   }
@@ -133,6 +161,8 @@ export function normalizeAnalyzedItem(raw, index = 0) {
   return {
     id: `item-${index + 1}`,
     name,
+    referenceId: matchedRef ? matchedRef.id : null,
+    preparationState: prepHint,
     quantity: Math.round(quantity * 100) / 100,
     unit,
     estimatedGrams,
@@ -146,6 +176,92 @@ export function normalizeAnalyzedItem(raw, index = 0) {
     referenceSource,
     uncertaintyNote: uncertaintyParts.length > 0 ? uncertaintyParts.join(' ') : null,
   };
+}
+
+/**
+ * Merges duplicate detections (same verified referenceId or identical name+unit)
+ * across a single plate response and computes exact meal totals equal to the sum of items.
+ */
+export function deduplicateAnalyzedItems(items) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return {
+      items: [],
+      totals: {
+        caloriesKcal: 0,
+        proteinGrams: 0,
+        carbsGrams: 0,
+        fatGrams: 0,
+        fiberGrams: 0,
+      },
+    };
+  }
+
+  const merged = [];
+  const keyToIndex = new Map();
+
+  for (const item of items) {
+    if (!item || !item.name) continue;
+    const normName = String(item.name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    const prep = String(item.preparationState || '').toLowerCase().trim();
+    const dedupKey = item.referenceId
+      ? `ref:${item.referenceId}|${item.unit}|${prep}`
+      : `name:${normName}|${item.unit}|${prep}`;
+
+    const existingIdx = keyToIndex.get(dedupKey);
+    if (existingIdx == null) {
+      keyToIndex.set(dedupKey, merged.length);
+      merged.push({ ...item });
+      continue;
+    }
+
+    const prev = merged[existingIdx];
+    const nextQty = Math.round(((prev.quantity || 0) + (item.quantity || 0)) * 100) / 100;
+    const nextGrams =
+      prev.estimatedGrams != null || item.estimatedGrams != null
+        ? r1((prev.estimatedGrams || 0) + (item.estimatedGrams || 0))
+        : null;
+    const nextP = r1((prev.proteinGrams || 0) + (item.proteinGrams || 0));
+    const nextC = r1((prev.carbsGrams || 0) + (item.carbsGrams || 0));
+    const nextF = r1((prev.fatGrams || 0) + (item.fatGrams || 0));
+    const nextFib =
+      prev.fiberGrams != null || item.fiberGrams != null
+        ? r1((prev.fiberGrams || 0) + (item.fiberGrams || 0))
+        : null;
+    const nextCal = Math.round((prev.caloriesKcal || 0) + (item.caloriesKcal || 0));
+    const bases = [prev.visualBasis, item.visualBasis].filter(Boolean);
+    const notes = [prev.uncertaintyNote, item.uncertaintyNote].filter(Boolean);
+
+    merged[existingIdx] = {
+      ...prev,
+      quantity: nextQty,
+      estimatedGrams: nextGrams,
+      caloriesKcal: nextCal,
+      proteinGrams: nextP,
+      carbsGrams: nextC,
+      fatGrams: nextF,
+      fiberGrams: nextFib,
+      visualBasis: [...new Set(bases)].join('; ') || prev.visualBasis,
+      uncertaintyNote: [...new Set(notes)].join(' ') || prev.uncertaintyNote,
+    };
+  }
+
+  const finalItems = merged.map((it, idx) => ({
+    ...it,
+    id: `item-${idx + 1}`,
+  }));
+
+  const totals = {
+    caloriesKcal: finalItems.reduce((s, it) => s + Math.round(it.caloriesKcal || 0), 0),
+    proteinGrams: r1(finalItems.reduce((s, it) => s + (it.proteinGrams || 0), 0)),
+    carbsGrams: r1(finalItems.reduce((s, it) => s + (it.carbsGrams || 0), 0)),
+    fatGrams: r1(finalItems.reduce((s, it) => s + (it.fatGrams || 0), 0)),
+    fiberGrams: r1(finalItems.reduce((s, it) => s + (it.fiberGrams || 0), 0)),
+  };
+
+  return { items: finalItems, totals };
 }
 
 export function normalizeUnit(unitRaw) {

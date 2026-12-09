@@ -206,6 +206,32 @@ class _EditCompletedWorkoutScreenState
                                     },
                                   ),
                                 ),
+                              if (ex.exerciseType.tracksDuration) ...[
+                                if (ex.exerciseType.tracksReps)
+                                  const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextFormField(
+                                    initialValue:
+                                        s.durationSeconds?.toString() ?? '',
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Duration (s)',
+                                      isDense: true,
+                                    ),
+                                    onChanged: (v) {
+                                      final nextSets =
+                                          List<WorkoutSetEntity>.from(ex.sets);
+                                      nextSets[sIdx] = s.copyWith(
+                                        durationSeconds: () =>
+                                            int.tryParse(v.trim()),
+                                      );
+                                      _exercises[exIdx] = ex.copyWith(
+                                        sets: nextSets,
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
                               Checkbox(
                                 value: s.isCompleted,
                                 onChanged: (checked) {

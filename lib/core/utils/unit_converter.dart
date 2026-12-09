@@ -5,7 +5,6 @@ import 'package:ironlog/domain/enums/workout_enums.dart';
 /// Mass is stored internally in grams (1 kg = 1000 g).
 /// Distance is stored internally in millimeters (1 m = 1000 mm).
 /// Body fat is stored in basis points (100 bps = 1.00%).
-/// RPE is stored in tenths (85 = 8.5 RPE).
 abstract final class UnitConverter {
   static const double gramsPerKg = 1000.0;
   static const double gramsPerLb = 453.59237;
@@ -105,10 +104,6 @@ abstract final class UnitConverter {
   }
 
   static double basisPointsToBodyFatPercent(int bps) => bps / 100.0;
-
-  static int rpeToTenths(double rpe) => (rpe * 10).round().clamp(10, 100);
-
-  static double tenthsToRpe(int tenths) => tenths / 10.0;
 
   static String formatDuration(int totalSeconds) {
     if (totalSeconds <= 0) return '0:00';

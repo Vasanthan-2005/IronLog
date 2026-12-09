@@ -75,7 +75,6 @@ abstract final class TrainingCalculators {
     required int minTargetReps,
     required int maxTargetReps,
     required int progressionIncrementGrams,
-    double maxAllowableRpe = 9.5,
     ResistanceCalculationMode? calculationMode,
     bool isUnilateral = false,
     int minTargetDurationSeconds = 30,
@@ -115,9 +114,6 @@ abstract final class TrainingCalculators {
     }
 
     final considered = completed.take(targetSetCount).toList();
-    final rpeWithinCap = considered.every(
-      (s) => s.rpeTenths == null || (s.rpeTenths! / 10.0) <= maxAllowableRpe,
-    );
 
     // 1. Isometric progression -> Duration & Added Resistance
     if (modality == OverloadModality.isometricHold) {
@@ -130,7 +126,7 @@ abstract final class TrainingCalculators {
       final hitDurationTarget =
           considered.length >= targetSetCount &&
           considered.every((s) => (s.durationSeconds ?? 0) >= maxTargetDurationSeconds);
-      if (hitDurationTarget && rpeWithinCap) {
+      if (hitDurationTarget) {
         final nextWeight = baseLoad + progressionIncrementGrams;
         return OverloadRecommendation(
           shouldIncrease: true,
@@ -144,7 +140,7 @@ abstract final class TrainingCalculators {
       }
       final nextDur = bestHold + durationIncrementSeconds;
       return OverloadRecommendation(
-        shouldIncrease: considered.length >= targetSetCount && rpeWithinCap,
+        shouldIncrease: considered.length >= targetSetCount,
         recommendedWeightGrams: baseLoad,
         recommendedDurationSeconds: nextDur,
         modality: modality,
@@ -163,7 +159,7 @@ abstract final class TrainingCalculators {
       final hitRepTarget =
           considered.length >= targetSetCount &&
           considered.every((s) => (s.reps ?? 0) >= maxTargetReps);
-      if (hitRepTarget && rpeWithinCap && baselineAssist > 0) {
+      if (hitRepTarget && baselineAssist > 0) {
         final nextAssist =
             (baselineAssist - progressionIncrementGrams) < 0
                 ? 0
@@ -202,9 +198,9 @@ abstract final class TrainingCalculators {
           completed.length >= targetSetCount &&
           considered.every((s) => (s.reps ?? 0) >= maxTargetReps);
       return OverloadRecommendation(
-        shouldIncrease: allHitTop && rpeWithinCap,
+        shouldIncrease: allHitTop,
         recommendedWeightGrams:
-            allHitTop && rpeWithinCap
+            allHitTop
                 ? baselineAdded + progressionIncrementGrams
                 : baselineAdded,
         recommendedReps: allHitTop ? minTargetReps : maxTargetReps,
@@ -240,7 +236,7 @@ abstract final class TrainingCalculators {
       (s) => (s.reps ?? 0) >= maxTargetReps,
     );
 
-    if (allSetsAtTopWeight && allSetsHitCeiling && rpeWithinCap) {
+    if (allSetsAtTopWeight && allSetsHitCeiling) {
       final nextWeight = baselineWeight + progressionIncrementGrams;
       return OverloadRecommendation(
         shouldIncrease: true,
@@ -249,7 +245,7 @@ abstract final class TrainingCalculators {
         modality: modality,
         isUnilateral: isUnilateral,
         reason:
-            'All $targetSetCount sets reached $maxTargetReps reps within RPE cap — increase load$sideNote.',
+            'All $targetSetCount sets reached $maxTargetReps reps — increase load$sideNote.',
       );
     }
 
@@ -345,7 +341,6 @@ abstract final class TrainingCalculators {
     required ExerciseType exerciseType,
     String? primaryMuscleSlug,
     int? reps,
-    int? rpeTenths,
     bool isSupersetTransition = false,
   }) {
     if (isSupersetTransition) {
@@ -449,7 +444,6 @@ abstract final class TrainingCalculators {
     required ExerciseType exerciseType,
     String? primaryMuscleSlug,
     int? reps,
-    int? rpeTenths,
     bool isSupersetTransition = false,
   }) {
     final category = classifyRestCategory(
@@ -458,14 +452,12 @@ abstract final class TrainingCalculators {
       exerciseType: exerciseType,
       primaryMuscleSlug: primaryMuscleSlug,
       reps: reps,
-      rpeTenths: rpeTenths,
       isSupersetTransition: isSupersetTransition,
     );
 
     final lower = exerciseName.toLowerCase();
     final isStrengthReps = reps != null && reps > 0 && reps <= 6;
     final isMetabolicReps = reps != null && reps >= 13;
-    final isHighRpe = rpeTenths != null && rpeTenths >= 85;
 
     var seconds = switch (category) {
       RestExerciseCategory.heavyCompound => switch (true) {
@@ -509,14 +501,38 @@ abstract final class TrainingCalculators {
       RestExerciseCategory.superset => 30,
     };
 
-    if (isHighRpe && category != RestExerciseCategory.superset) {
-      seconds += 15;
-    } else if (isMetabolicReps &&
+    if (isMetabolicReps &&
         (category == RestExerciseCategory.heavyCompound ||
             category == RestExerciseCategory.compoundHypertrophy)) {
       seconds -= 15;
     }
 
     return seconds.clamp(category.minSeconds, category.maxSeconds);
+  }
+
+  /// Centralized default set specification for newly added exercises.
+  /// - Rep-based strength/bodyweight exercises default to 3 sets: 12, 10, 8 reps.
+  /// - Timed/isometric exercises default to 3 sets of 30s (never forced onto 12/10/8 reps).
+  /// - Cardio/distance exercises start with 1 flexible interval set.
+  static List<({int? reps, int? durationSeconds})> buildDefaultSetSpecs(
+    ExerciseType exerciseType,
+  ) {
+    if (exerciseType == ExerciseType.duration) {
+      return const [
+        (reps: null, durationSeconds: 30),
+        (reps: null, durationSeconds: 30),
+        (reps: null, durationSeconds: 30),
+      ];
+    }
+    if (exerciseType.tracksReps) {
+      return const [
+        (reps: 12, durationSeconds: null),
+        (reps: 10, durationSeconds: null),
+        (reps: 8, durationSeconds: null),
+      ];
+    }
+    return const [
+      (reps: null, durationSeconds: null),
+    ];
   }
 }

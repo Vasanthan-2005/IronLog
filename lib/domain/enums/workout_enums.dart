@@ -37,12 +37,37 @@ enum ExerciseType {
   final bool tracksDuration;
   final bool tracksDistance;
 
+  /// Canonical 3-category exercise tracking modality:
+  /// 1) weightBased (`Weight × Reps`)
+  /// 2) repBased (`Total Reps` + optional bodyweight/external load)
+  /// 3) durationBased (`Duration in seconds` — never forced into kg volume)
+  ExerciseTrackingModality get trackingModality => switch (this) {
+    ExerciseType.weightedReps => ExerciseTrackingModality.weightBased,
+    ExerciseType.bodyweightReps ||
+    ExerciseType.assistedBodyweight => ExerciseTrackingModality.repBased,
+    ExerciseType.duration ||
+    ExerciseType.distance ||
+    ExerciseType.cardio => ExerciseTrackingModality.durationBased,
+  };
+
   static ExerciseType fromDb(String value) {
     return ExerciseType.values.firstWhere(
       (e) => e.dbValue == value,
       orElse: () => ExerciseType.weightedReps,
     );
   }
+}
+
+/// Three canonical exercise volume tracking modalities across IronLog.
+enum ExerciseTrackingModality {
+  weightBased('weight_based', 'Weight-Based (Weight × Reps)'),
+  repBased('rep_based', 'Rep-Based (Total Reps)'),
+  durationBased('duration_based', 'Duration-Based (Seconds)');
+
+  const ExerciseTrackingModality(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
 }
 
 /// Supported equipment categories.

@@ -1,0 +1,360 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ironlog/core/errors/app_failure.dart';
+import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/repositories/nutrition_repository_impl.dart';
+import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
+import 'package:ironlog/data/repositories/settings_repository_impl.dart';
+import 'package:ironlog/data/repositories/workout_repository_impl.dart';
+import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
+import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
+import 'package:ironlog/domain/entities/nutrition_models.dart';
+import 'package:ironlog/domain/entities/workout_models.dart';
+import 'package:ironlog/features/settings/settings_backup_screen.dart';
+import 'package:ironlog/features/workouts/active_workout_screen.dart';
+import 'package:path/path.dart' as p;
+
+class _TestDirectHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    return super.createHttpClient(context)..findProxy = (_) => 'DIRECT';
+  }
+}
+
+void main() {
+  group('Phase 5 Verification: Defaults, RPE Removal, Offline-First, OAuth & Sync', () {
+    test('default sets: strength/BW exercises get 3 sets [12, 10, 8], duration gets 3x30s without forcing 12/10/8 reps', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+      final w = await workoutRepo.startEmptyWorkout(name: 'Defaults Verification');
+
+      final benchId = ExerciseSeedCatalog.exercises
+          .firstWhere((e) => e.name == 'Barbell Bench Press')
+          .id;
+      final pushUpId = ExerciseSeedCatalog.exercises
+          .firstWhere((e) => e.name == 'Push-Up')
+          .id;
+      final plankId = ExerciseSeedCatalog.exercises
+          .firstWhere((e) => e.name == 'Forearm Plank')
+          .id;
+
+      final weBench = await workoutRepo.addExerciseToWorkout(
+        workoutId: w.workout.id,
+        exerciseId: benchId,
+      );
+      expect(weBench.sets.map((s) => s.reps).toList(), [12, 10, 8]);
+
+      final wePush = await workoutRepo.addExerciseToWorkout(
+        workoutId: w.workout.id,
+        exerciseId: pushUpId,
+      );
+      expect(wePush.sets.map((s) => s.reps).toList(), [12, 10, 8]);
+
+      final wePlank = await workoutRepo.addExerciseToWorkout(
+        workoutId: w.workout.id,
+        exerciseId: plankId,
+      );
+      expect(wePlank.sets.length, 3);
+      expect(wePlank.sets.every((s) => s.reps == null), isTrue);
+      expect(wePlank.sets.every((s) => s.durationSeconds == 30), isTrue);
+    });
+
+    testWidgets('RPE UI is completely removed from ActiveWorkoutScreen and SettingsScreen', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+
+      await tester.runAsync(() async {
+        final w = await workoutRepo.startEmptyWorkout(name: 'No RPE Workout');
+        await workoutRepo.addExerciseToWorkout(
+          workoutId: w.workout.id,
+          exerciseId: ExerciseSeedCatalog.exercises.first.id,
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: const MaterialApp(home: ActiveWorkoutScreen()),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('RPE'), findsNothing);
+      expect(find.text('Clear RPE'), findsNothing);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: const MaterialApp(home: SettingsScreen()),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Account'), findsOneWidget);
+      expect(find.text('Fitness Preferences'), findsOneWidget);
+      expect(find.text('Show RPE Column'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(db.close);
+    });
+
+    test('offline-first persistence, Google OAuth offline blocking, noon schedule catch-up, partial retry & dedup sync', () async {
+      final tempDir = await Directory.systemTemp.createTemp('ironlog_sync_test_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final dbFile = File(p.join(tempDir.path, 'ironlog_sync.sqlite'));
+
+      var isOnline = false;
+      var failSyncOnce = false;
+      var partialAckMode = false;
+      final receivedBatches = <Map<String, dynamic>>[];
+
+      final mockServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => mockServer.close(force: true));
+      mockServer.listen((req) async {
+        final bodyStr = await utf8.decodeStream(req);
+        final body = bodyStr.trim().isEmpty
+            ? <String, dynamic>{}
+            : jsonDecode(bodyStr) as Map<String, dynamic>;
+
+        if (req.uri.path == '/api/v1/auth/google/token') {
+          final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+          req.response
+            ..statusCode = 200
+            ..headers.contentType = ContentType.json
+            ..write(
+              jsonEncode({
+                'accessToken': 'expired-jwt',
+                'refreshToken': 'refresh-tok-1',
+                'expiresAtMs': now - 5000,
+                'user': {
+                  'userId': 'usr_test_1',
+                  'email': 'athlete@gmail.com',
+                  'displayName': 'Athlete One',
+                  'role': 'user',
+                },
+              }),
+            );
+        } else if (req.uri.path == '/api/v1/auth/refresh') {
+          final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+          req.response
+            ..statusCode = 200
+            ..headers.contentType = ContentType.json
+            ..write(
+              jsonEncode({
+                'accessToken': 'refreshed-jwt-token',
+                'refreshToken': 'refresh-tok-2',
+                'expiresAtMs': now + 3600000,
+                'user': {
+                  'userId': 'usr_test_1',
+                  'email': 'athlete@gmail.com',
+                  'displayName': 'Athlete One',
+                  'role': 'user',
+                },
+              }),
+            );
+        } else if (req.uri.path == '/api/v1/sync/push') {
+          final auth = req.headers.value('authorization') ?? '';
+          if (!auth.contains('refreshed-jwt-token')) {
+            req.response
+              ..statusCode = 401
+              ..write(jsonEncode({'error': 'Token expired'}));
+          } else if (failSyncOnce) {
+            failSyncOnce = false;
+            req.response
+              ..statusCode = 503
+              ..write(jsonEncode({'error': 'Temporary outage'}));
+          } else {
+            receivedBatches.add(body);
+            final recs = (body['records'] as List<dynamic>? ?? const []);
+            final ackedIds = partialAckMode
+                ? [recs.first['queueId']]
+                : recs.map((r) => r['queueId']).toList();
+            req.response
+              ..statusCode = 200
+              ..headers.contentType = ContentType.json
+              ..write(
+                jsonEncode({
+                  'ok': true,
+                  'deduplicated': false,
+                  'processedCount': ackedIds.length,
+                  'ackedIds': ackedIds,
+                }),
+              );
+          }
+        } else if (req.uri.path == '/api/v1/auth/logout') {
+          req.response
+            ..statusCode = 200
+            ..write(jsonEncode({'ok': true}));
+        } else {
+          req.response.statusCode = 404;
+        }
+        await req.response.close();
+      });
+
+      final backendUrl = 'http://127.0.0.1:${mockServer.port}';
+
+      // 1. Open DB OFFLINE, log workout + food completely offline
+      var db = AppDatabase(NativeDatabase(dbFile));
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+      final nutRepo = NutritionRepositoryImpl(db);
+      final settingsRepo = SettingsRepositoryImpl(db);
+      await settingsRepo.saveProfile(
+        (await settingsRepo.ensureProfile()).copyWith(
+          displayName: 'Offline Athlete',
+          currentWeightGrams: 70000,
+        ),
+      );
+
+      final w = await workoutRepo.startEmptyWorkout(name: 'Offline Session');
+      final exPush = await workoutRepo.addExerciseToWorkout(
+        workoutId: w.workout.id,
+        exerciseId: ExerciseSeedCatalog.exercises
+            .firstWhere((e) => e.name == 'Push-Up')
+            .id,
+      );
+      await workoutRepo.updateSet(
+        exPush.sets[0].copyWith(isCompleted: true),
+      );
+      await workoutRepo.finishWorkout(w.workout.id);
+
+      await nutRepo.addFoodEntry(
+        const FoodEntryEntity(
+          id: '',
+          loggedDateKey: '2026-12-09',
+          loggedAtMs: 1796780000000,
+          mealCategory: MealCategory.lunch,
+          foodName: 'Steamed White Rice',
+          quantity: 150,
+          unit: FoodMeasurementUnit.grams,
+          caloriesKcal: 195,
+          proteinGrams: 4.1,
+          carbsGrams: 42.3,
+          fatGrams: 0.4,
+          createdAtMs: 1796780000000,
+          updatedAtMs: 1796780000000,
+        ),
+      );
+
+      var syncSvc = CloudAuthSyncService(
+        db,
+        connectivityProbe: () async => isOnline,
+        httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
+          () => HttpClient(),
+          _TestDirectHttpOverrides(),
+        ),
+      );
+
+      // Google sign-in offline gives clear failure without blocking local data
+      await expectLater(
+        () => syncSvc.beginGoogleSignIn(customBackendUrl: backendUrl),
+        throwsA(isA<OfflineConnectivityFailure>()),
+      );
+
+      // Restart DB while STILL offline -> all local workouts & foods preserved!
+      await db.close();
+      db = AppDatabase(NativeDatabase(dbFile));
+      syncSvc = CloudAuthSyncService(
+        db,
+        connectivityProbe: () async => isOnline,
+        httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
+          () => HttpClient(),
+          _TestDirectHttpOverrides(),
+        ),
+      );
+      final reloadedWorkouts = await WorkoutRepositoryImpl(
+        db,
+        PersonalRecordRepositoryImpl(db),
+      ).watchCompletedWorkouts(const WorkoutHistoryFilter()).first;
+      expect(reloadedWorkouts.length, 1);
+      expect(reloadedWorkouts.first.name, 'Offline Session');
+
+      final pendingBeforeAuth = await syncSvc.getSyncStatus();
+      expect(pendingBeforeAuth.pendingCount, greaterThanOrEqualTo(3));
+
+      // 2. Come online -> sign in -> persists session in SQLite
+      isOnline = true;
+      final session = await syncSvc.signInWithGoogleIdToken(
+        'mock-google-id-token',
+        customBackendUrl: backendUrl,
+      );
+      expect(session.email, 'athlete@gmail.com');
+
+      // Go OFFLINE at 12:00 PM noon schedule -> preserves queue safely!
+      isOnline = false;
+      final offlineNoonRes = await syncSvc.runDueSyncIfNeeded(
+        nowOverrideLocal: DateTime(2026, 12, 9, 12, 5),
+        customBackendUrl: backendUrl,
+      );
+      expect(offlineNoonRes.skippedOffline, isTrue);
+      expect((await syncSvc.getSyncStatus()).pendingCount, greaterThan(0));
+
+      // 3. Reconnect at 2:30 PM -> noon sync catches up, refreshes expired JWT & pushes partial failure backoff cleanly
+      isOnline = true;
+      failSyncOnce = true;
+      final outageRes = await syncSvc.runDueSyncIfNeeded(
+        nowOverrideLocal: DateTime(2026, 12, 9, 14, 30),
+        customBackendUrl: backendUrl,
+      );
+      expect(outageRes.success, isFalse);
+      final afterOutage = await syncSvc.getSyncStatus();
+      expect(afterOutage.failedCount, greaterThan(0));
+
+      // Next retry with partial ACK: leaves un-acked items queued with backoff while acked deleted
+      partialAckMode = true;
+      await syncSvc.syncNow(customBackendUrl: backendUrl);
+      partialAckMode = false;
+      final partialStatus = await syncSvc.getSyncStatus();
+      expect(partialStatus.failedCount, greaterThan(0));
+
+      // Full retry clears entire remaining queue and records lastSuccessfulSyncMs!
+      final finalRes = await syncSvc.syncNow(customBackendUrl: backendUrl);
+      expect(finalRes.success, isTrue);
+      expect(finalRes.remainingPendingCount, 0);
+      final syncedStatus = await syncSvc.getSyncStatus();
+      expect(syncedStatus.lastSuccessfulSyncMs, isNotNull);
+
+      // Repeating syncNow when queue is empty sends ZERO duplicate requests
+      final beforeRepeatCount = receivedBatches.length;
+      await syncSvc.syncNow(customBackendUrl: backendUrl);
+      expect(receivedBatches.length, beforeRepeatCount);
+
+      // Sign out leaves local workouts & food intact in SQLite!
+      await syncSvc.signOut(customBackendUrl: backendUrl);
+      expect(await syncSvc.getCurrentSession(), isNull);
+      final workoutsAfterLogout = await WorkoutRepositoryImpl(
+        db,
+        PersonalRecordRepositoryImpl(db),
+      ).watchCompletedWorkouts(const WorkoutHistoryFilter()).first;
+      expect(workoutsAfterLogout.length, 1);
+
+      await db.close();
+    });
+  });
+}
