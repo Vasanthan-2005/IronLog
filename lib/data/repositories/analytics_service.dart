@@ -330,9 +330,7 @@ class AnalyticsService {
         );
 
         final exType = ExerciseType.fromDb(we.exerciseTypeSnapshot);
-        final legacyExVol = exType == ExerciseType.weightedReps
-            ? exSummary.rawAllSetsExternalVolumeGramReps
-            : 0;
+        final legacyExVol = exSummary.combinedDisplayVolumeGramReps;
 
         wCompletedSets += exSummary.completedSetCount;
         wWorkingSets += exSummary.workingSetCount;

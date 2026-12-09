@@ -113,13 +113,11 @@ class WorkoutDetailScreen extends ConsumerWidget {
                   primaryMuscleSlug: ex.primaryMuscleSlug ?? 'other',
                   completedSets:
                       ex.sets.where((s) => s.isCompleted).length,
-                  totalVolumeGramReps: ex.sets
-                      .where((s) => s.isCompleted)
-                      .fold<int>(
-                        0,
-                        (sum, s) =>
-                            sum + ((s.weightGrams ?? 0) * (s.reps ?? 0)),
-                      ),
+                  totalVolumeGramReps:
+                      calcSummary
+                          .exerciseSummaries[ex.id]
+                          ?.combinedDisplayVolumeGramReps ??
+                      0,
                 ),
             ]);
 
@@ -138,13 +136,11 @@ class WorkoutDetailScreen extends ConsumerWidget {
                   totalReps: ex.sets
                       .where((s) => s.isCompleted)
                       .fold<int>(0, (sSum, s) => sSum + (s.reps ?? 0)),
-                  totalVolumeGramReps: ex.sets
-                      .where((s) => s.isCompleted)
-                      .fold<int>(
-                        0,
-                        (sSum, s) =>
-                            sSum + ((s.weightGrams ?? 0) * (s.reps ?? 0)),
-                      ),
+                  totalVolumeGramReps:
+                      calcSummary
+                          .exerciseSummaries[ex.id]
+                          ?.combinedDisplayVolumeGramReps ??
+                      0,
                   primaryMuscleSlug: ex.primaryMuscleSlug ?? '',
                   equipment: ex.equipment,
                 ),

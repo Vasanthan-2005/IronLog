@@ -59,7 +59,7 @@ export async function analyzeFoodPhotoWithGemini({
     .filter(Boolean)
     .join(' ');
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const payload = {
     systemInstruction: {
@@ -82,22 +82,53 @@ export async function analyzeFoodPhotoWithGemini({
     generationConfig: {
       temperature: 0.2,
       responseMimeType: 'application/json',
+      thinkingConfig: {
+        thinkingBudget: 0,
+      },
     },
   };
 
-  const response = await fetchImpl(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  let response;
+  let lastErrText = '';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(45000),
+      });
+      if (response.ok) break;
+      lastErrText = await response.text().catch(() => '');
+      if ((response.status === 503 || response.status === 429) && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+        continue;
+      }
+      break;
+    } catch (fetchErr) {
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+        continue;
+      }
+      const err = new Error(
+        `Network error reaching Gemini Vision API: ${fetchErr?.message || fetchErr}`,
+      );
+      err.code = 'UPSTREAM_NETWORK_ERROR';
+      err.statusCode = 502;
+      throw err;
+    }
+  }
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
+  if (!response || !response.ok) {
+    const statusCode = response ? response.status : 502;
     const err = new Error(
-      `Upstream Vision API error (${response.status}): ${errText.slice(0, 200)}`,
+      `Upstream Vision API error (${statusCode}): ${lastErrText.slice(0, 200)}`,
     );
     err.code = 'UPSTREAM_VISION_ERROR';
-    err.statusCode = response.status >= 500 ? 502 : 400;
+    err.statusCode = statusCode >= 500 ? 502 : 400;
     throw err;
   }
 
@@ -115,7 +146,16 @@ export async function analyzeFoodPhotoWithGemini({
     const start = textPart.indexOf('{');
     const end = textPart.lastIndexOf('}');
     if (start >= 0 && end > start) {
-      parsed = JSON.parse(textPart.slice(start, end + 1));
+      try {
+        parsed = JSON.parse(textPart.slice(start, end + 1));
+      } catch {
+        parsed = {
+          items: [],
+          uncertaintyNotes: [
+            'Model returned an unreadable response; please enter items manually.',
+          ],
+        };
+      }
     } else {
       parsed = { items: [], uncertaintyNotes: ['Model returned an unreadable response; please enter items manually.'] };
     }

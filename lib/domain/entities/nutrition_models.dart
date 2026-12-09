@@ -158,6 +158,20 @@ class NutritionTargetsEntity {
 
 /// Offline-first food reference entry (per 100g/ml + household unit conversions).
 @immutable
+enum FoodNutritionDataType {
+  verifiedReference,
+  estimatedRecipe,
+  manufacturerLabel,
+  userCustom;
+
+  String get displayLabel => switch (this) {
+    FoodNutritionDataType.verifiedReference => 'Verified reference',
+    FoodNutritionDataType.estimatedRecipe => 'Recipe estimate',
+    FoodNutritionDataType.manufacturerLabel => 'Manufacturer label',
+    FoodNutritionDataType.userCustom => 'Custom food',
+  };
+}
+
 class FoodCatalogItem {
   const FoodCatalogItem({
     required this.id,
@@ -173,6 +187,12 @@ class FoodCatalogItem {
     this.isLiquid = false,
     this.isCustom = false,
     this.aliases = const [],
+    this.dataType = FoodNutritionDataType.estimatedRecipe,
+    this.sourceName = '',
+    this.sourceReference = '',
+    this.preparationState = '',
+    this.lastVerifiedDate = '2026-12-08',
+    this.sourceNotes,
   });
 
   final String id;
@@ -190,6 +210,15 @@ class FoodCatalogItem {
   final bool isLiquid;
   final bool isCustom;
   final List<String> aliases;
+  final FoodNutritionDataType dataType;
+  final String sourceName;
+  final String sourceReference;
+  final String preparationState;
+  final String lastVerifiedDate;
+  final String? sourceNotes;
+
+  FoodNutritionDataType get effectiveDataType =>
+      isCustom ? FoodNutritionDataType.userCustom : dataType;
 
   List<FoodMeasurementUnit> get supportedUnits {
     final base = isLiquid
@@ -203,13 +232,21 @@ class FoodCatalogItem {
     return units;
   }
 
-  /// Resolves equivalent grams/ml for [quantity] in [unit].
-  double gramsFor(double quantity, FoodMeasurementUnit unit) {
+  /// Resolves equivalent grams/ml for [quantity] in [unit], optionally using [customGramsPerUnit].
+  double gramsFor(
+    double quantity,
+    FoodMeasurementUnit unit, {
+    double? customGramsPerUnit,
+  }) {
     if (quantity <= 0) return 0;
     if (unit == FoodMeasurementUnit.grams || unit == FoodMeasurementUnit.ml) {
       return quantity;
     }
+    final override = (customGramsPerUnit != null && customGramsPerUnit > 0)
+        ? customGramsPerUnit
+        : null;
     final perUnit =
+        override ??
         gramsPerUnit[unit] ??
         gramsPerUnit[defaultUnit] ??
         (gramsPerUnit.values.isNotEmpty ? gramsPerUnit.values.first : 100.0);
@@ -217,8 +254,12 @@ class FoodCatalogItem {
   }
 
   /// Calculates rounded macro breakdown for [quantity] of [unit].
-  MacroBreakdown calculateMacros(double quantity, FoodMeasurementUnit unit) {
-    final g = gramsFor(quantity, unit);
+  MacroBreakdown calculateMacros(
+    double quantity,
+    FoodMeasurementUnit unit, {
+    double? customGramsPerUnit,
+  }) {
+    final g = gramsFor(quantity, unit, customGramsPerUnit: customGramsPerUnit);
     final factor = g / 100.0;
     double r1(double v) => (v * 10).roundToDouble() / 10.0;
     return MacroBreakdown(

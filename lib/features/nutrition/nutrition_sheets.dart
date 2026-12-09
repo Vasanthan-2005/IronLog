@@ -4,6 +4,7 @@ import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/data/seed/nutrition_food_catalog.dart';
+import 'package:ironlog/data/services/nutrition_vision_service.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 
 /// Opens modal bottom sheet to add a food entry (offline catalog or custom) or
@@ -53,6 +54,7 @@ class _AddEditFoodEntrySheetState
   final _carbsCtrl = TextEditingController(text: '0');
   final _fatCtrl = TextEditingController(text: '0');
   final _fiberCtrl = TextEditingController();
+  final _servingWeightCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
 
   late MealCategory _meal;
@@ -82,8 +84,17 @@ class _AddEditFoodEntrySheetState
       _fiberCtrl.text = e.fiberGrams != null ? _fmtDec(e.fiberGrams!) : '';
       _notesCtrl.text = e.notes;
       _selectedCatalogItem =
-          e.foodId != null ? NutritionFoodCatalog.itemsById[e.foodId!] : null;
+          e.foodId != null ? NutritionFoodCatalog.findById(e.foodId) : null;
       _customMode = _selectedCatalogItem == null;
+      if (_selectedCatalogItem != null &&
+          e.estimatedGrams != null &&
+          e.quantity > 0 &&
+          _unit != FoodMeasurementUnit.grams &&
+          _unit != FoodMeasurementUnit.ml) {
+        _servingWeightCtrl.text = _fmtDec(e.estimatedGrams! / e.quantity);
+      } else {
+        _syncServingWeightField();
+      }
     } else {
       _unit = FoodMeasurementUnit.serving;
     }
@@ -99,6 +110,7 @@ class _AddEditFoodEntrySheetState
     _carbsCtrl.dispose();
     _fatCtrl.dispose();
     _fiberCtrl.dispose();
+    _servingWeightCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
   }
@@ -108,6 +120,27 @@ class _AddEditFoodEntrySheetState
 
   String _fmtDec(double v) =>
       v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
+
+  void _syncServingWeightField() {
+    final item = _selectedCatalogItem;
+    if (item == null ||
+        _unit == FoodMeasurementUnit.grams ||
+        _unit == FoodMeasurementUnit.ml) {
+      _servingWeightCtrl.clear();
+      return;
+    }
+    _servingWeightCtrl.text = _fmtDec(item.gramsFor(1, _unit));
+  }
+
+  double? _customGramsPerUnit() {
+    if (_unit == FoodMeasurementUnit.grams ||
+        _unit == FoodMeasurementUnit.ml) {
+      return null;
+    }
+    final parsed = double.tryParse(_servingWeightCtrl.text.trim());
+    if (parsed == null || parsed <= 0) return null;
+    return parsed;
+  }
 
   void _selectCatalogFood(FoodCatalogItem item) {
     setState(() {
@@ -120,6 +153,7 @@ class _AddEditFoodEntrySheetState
                   item.defaultUnit == FoodMeasurementUnit.ml)
               ? '100'
               : '1';
+      _syncServingWeightField();
       _errorText = null;
       _recalculateFromCatalog();
     });
@@ -129,7 +163,11 @@ class _AddEditFoodEntrySheetState
     final item = _selectedCatalogItem;
     if (item == null) return;
     final qty = double.tryParse(_qtyCtrl.text.trim()) ?? 0;
-    final breakdown = item.calculateMacros(qty, _unit);
+    final breakdown = item.calculateMacros(
+      qty,
+      _unit,
+      customGramsPerUnit: _customGramsPerUnit(),
+    );
     _calCtrl.text = breakdown.caloriesKcal.round().toString();
     _proteinCtrl.text = _fmtDec(breakdown.proteinGrams);
     _carbsCtrl.text = _fmtDec(breakdown.carbsGrams);
@@ -178,7 +216,11 @@ class _AddEditFoodEntrySheetState
     try {
       final repo = ref.read(nutritionRepositoryProvider);
       final customItem = _selectedCatalogItem;
-      final estGrams = customItem?.gramsFor(qty, _unit);
+      final estGrams = customItem?.gramsFor(
+        qty,
+        _unit,
+        customGramsPerUnit: _customGramsPerUnit(),
+      );
       final now = DateTime.now().toUtc().millisecondsSinceEpoch;
 
       String? foodId = customItem?.id ?? widget.existingEntry?.foodId;
@@ -197,6 +239,8 @@ class _AddEditFoodEntrySheetState
             fiberPer100: fiber == null ? null : fiber / qty,
             isLiquid: _unit == FoodMeasurementUnit.ml,
             isCustom: true,
+            dataType: FoodNutritionDataType.userCustom,
+            sourceName: 'User Custom Food',
           ),
         );
         foodId = savedCustom.id;
@@ -334,26 +378,6 @@ class _AddEditFoodEntrySheetState
                 controller: scrollCtrl,
                 padding: const EdgeInsets.all(AppSpacing.md),
                 children: [
-                  // Meal Selector
-                  Text('Meal', style: theme.textTheme.labelMedium),
-                  const SizedBox(height: 6),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: MealCategory.values.map((m) {
-                        return Padding(
-                          padding: const EdgeInsets.only(right: AppSpacing.xs),
-                          child: AppChip(
-                            label: m.label,
-                            selected: _meal == m,
-                            onTap: () => setState(() => _meal = m),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
                   if (!_isEditing) ...[
                     Row(
                       children: [
@@ -383,7 +407,7 @@ class _AddEditFoodEntrySheetState
                   if (!_customMode && !_isEditing) ...[
                     AppTextField(
                       controller: _searchCtrl,
-                      hint: 'Search rice, idli, dosa, chapati, chicken, soya...',
+                      hint: 'Search idli, dosa, pongal, poriyal, keerai, banana...',
                       prefixIcon: Icons.search,
                       onChanged: (_) => setState(() {}),
                       suffixIcon: _searchCtrl.text.isNotEmpty
@@ -504,29 +528,90 @@ class _AddEditFoodEntrySheetState
                           alpha: 0.45,
                         ),
                         padding: const EdgeInsets.all(AppSpacing.sm),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _selectedCatalogItem!.name,
-                                    style: theme.textTheme.titleSmall,
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _selectedCatalogItem!.name,
+                                        style: theme.textTheme.titleSmall,
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          _FoodDataTypeBadge(
+                                            dataType: _selectedCatalogItem!
+                                                .effectiveDataType,
+                                          ),
+                                          if (_selectedCatalogItem!
+                                              .preparationState
+                                              .isNotEmpty)
+                                            Text(
+                                              _selectedCatalogItem!
+                                                  .preparationState,
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                color: theme.colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    'Adjust quantity or unit below to auto-calculate macros',
-                                    style: theme.textTheme.bodySmall,
+                                ),
+                                TextButton(
+                                  onPressed: () => setState(
+                                    () => _selectedCatalogItem = null,
                                   ),
-                                ],
-                              ),
+                                  child: const Text('Change'),
+                                ),
+                              ],
                             ),
-                            TextButton(
-                              onPressed: () => setState(
-                                () => _selectedCatalogItem = null,
+                            if (_selectedCatalogItem!.sourceName.isNotEmpty ||
+                                _selectedCatalogItem!
+                                    .sourceReference.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                [
+                                  if (_selectedCatalogItem!
+                                      .sourceName.isNotEmpty)
+                                    _selectedCatalogItem!.sourceName,
+                                  if (_selectedCatalogItem!
+                                      .sourceReference.isNotEmpty)
+                                    _selectedCatalogItem!.sourceReference,
+                                  if (_selectedCatalogItem!
+                                      .lastVerifiedDate.isNotEmpty)
+                                    'Verified ${_selectedCatalogItem!.lastVerifiedDate}',
+                                ].join(' · '),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
                               ),
-                              child: const Text('Change'),
-                            ),
+                            ],
+                            if (_selectedCatalogItem!.sourceNotes != null &&
+                                _selectedCatalogItem!
+                                    .sourceNotes!.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                _selectedCatalogItem!.sourceNotes!,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -619,12 +704,44 @@ class _AddEditFoodEntrySheetState
                                       20) {
                                 _qtyCtrl.text = '1';
                               }
+                              _syncServingWeightField();
                               _recalculateFromCatalog();
                             }
                           }),
                         );
                       }).toList(),
                     ),
+                    if (_selectedCatalogItem != null &&
+                        _unit != FoodMeasurementUnit.grams &&
+                        _unit != FoodMeasurementUnit.ml) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: AppTextField(
+                              controller: _servingWeightCtrl,
+                              label:
+                                  'Weight per ${_unit.shortLabel} (${_selectedCatalogItem!.isLiquid ? 'ml' : 'g'})',
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              onChanged: (_) =>
+                                  setState(_recalculateFromCatalog),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Text(
+                            'Total: ${_selectedCatalogItem!.gramsFor(double.tryParse(_qtyCtrl.text.trim()) ?? 0, _unit, customGramsPerUnit: _customGramsPerUnit()).round()} ${_selectedCatalogItem!.isLiquid ? 'ml' : 'g'}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: AppSpacing.md),
 
                     Text(
@@ -722,7 +839,7 @@ class _AddEditFoodEntrySheetState
                   AppButton(
                     label: _saving
                         ? 'Saving...'
-                        : (_isEditing ? 'Save Changes' : 'Add to ${_meal.label}'),
+                        : (_isEditing ? 'Save Changes' : 'Add to Daily Log'),
                     icon: Icons.check_rounded,
                     onPressed: _saving ? null : _save,
                   ),
@@ -771,6 +888,9 @@ class _NutritionTargetsSheetState
   late final TextEditingController _urlCtrl;
   String? _error;
   bool _saving = false;
+  bool _testingServer = false;
+  String? _serverTestMessage;
+  bool _serverTestOk = false;
 
   @override
   void initState() {
@@ -864,6 +984,24 @@ class _NutritionTargetsSheetState
         });
       }
     }
+  }
+
+  Future<void> _testConnection() async {
+    final client = ref.read(nutritionVisionClientProvider);
+    if (client is! HttpNutritionVisionService) return;
+    setState(() {
+      _testingServer = true;
+      _serverTestMessage = null;
+    });
+    final res = await client.checkServerHealth(
+      customBackendBaseUrl: _urlCtrl.text.trim(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _testingServer = false;
+      _serverTestOk = res.ok;
+      _serverTestMessage = res.message;
+    });
   }
 
   @override
@@ -964,9 +1102,45 @@ class _NutritionTargetsSheetState
             AppTextField(
               controller: _urlCtrl,
               label: 'Backend Server URL',
-              hint: 'e.g. https://nutrition-api.yourdomain.com or http://10.0.2.2:8787',
+              hint: 'e.g. http://192.168.6.163:8787 or https://...',
               keyboardType: TextInputType.url,
             ),
+            const SizedBox(height: AppSpacing.xs),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _testingServer ? null : _testConnection,
+                icon: _testingServer
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.wifi_find_rounded, size: 18),
+                label: Text(
+                  _testingServer ? 'Testing Server...' : 'Test Connection',
+                ),
+              ),
+            ),
+            if (_serverTestMessage != null) ...[
+              const SizedBox(height: 4),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(AppSpacing.xs),
+                decoration: BoxDecoration(
+                  color: (_serverTestOk ? AppColors.success : AppColors.warning)
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  border: Border.all(
+                    color: _serverTestOk ? AppColors.success : AppColors.warning,
+                  ),
+                ),
+                child: Text(
+                  _serverTestMessage!,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: AppSpacing.sm),
               Text(
@@ -983,6 +1157,38 @@ class _NutritionTargetsSheetState
               onPressed: _saving ? null : _save,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FoodDataTypeBadge extends StatelessWidget {
+  const _FoodDataTypeBadge({required this.dataType});
+
+  final FoodNutritionDataType dataType;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final Color accent = switch (dataType) {
+      FoodNutritionDataType.verifiedReference => AppColors.success,
+      FoodNutritionDataType.manufacturerLabel => AppColors.cyan,
+      FoodNutritionDataType.estimatedRecipe => AppColors.warning,
+      FoodNutritionDataType.userCustom => theme.colorScheme.primary,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        dataType.displayLabel,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: accent,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );

@@ -13,6 +13,7 @@ import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 import 'package:ironlog/domain/services/training_calculators.dart';
 import 'package:ironlog/features/exercises/exercise_library_screen.dart';
 import 'package:ironlog/features/workouts/active_workout_controller.dart';
@@ -341,6 +342,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
   @override
   Widget build(BuildContext context) {
     final activeAsync = ref.watch(activeWorkoutProvider);
+    final profile = ref.watch(userProfileProvider).asData?.value;
     final settings = ref.watch(userSettingsProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
     final distanceUnit = settings?.distanceUnit ?? DistanceUnit.km;
@@ -385,8 +387,9 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
           }
         }
 
+        final effectiveBw = w.bodyweightGramsSnapshot ?? profile?.currentWeightGrams;
         final volDisplay = UnitConverter.gramsToWeight(
-          detail.totalVolumeGramReps,
+          detail.effectiveTotalVolumeGramReps(overrideBodyweightGrams: effectiveBw),
           weightUnit,
         ).round();
 
@@ -890,8 +893,9 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                                 child: KeyedSubtree(
                                   key: key,
                                   child: _WorkoutExerciseCard(
-                                  workoutDetail: detail,
-                                  exercise: ex,
+                                    workoutDetail: detail,
+                                    effectiveBodyweightGrams: effectiveBw,
+                                    exercise: ex,
                                   exerciseIndex: exIdx,
                                   supersetIndex: ssIdx,
                                   supersetColor: ssColor,
@@ -1181,6 +1185,7 @@ class _RestTimerDock extends StatelessWidget {
 class _WorkoutExerciseCard extends ConsumerWidget {
   const _WorkoutExerciseCard({
     required this.workoutDetail,
+    this.effectiveBodyweightGrams,
     required this.exercise,
     required this.exerciseIndex,
     required this.supersetIndex,
@@ -1194,6 +1199,7 @@ class _WorkoutExerciseCard extends ConsumerWidget {
   });
 
   final WorkoutDetailEntity workoutDetail;
+  final int? effectiveBodyweightGrams;
   final WorkoutExerciseEntity exercise;
   final int exerciseIndex;
   final int? supersetIndex;
@@ -1469,8 +1475,40 @@ class _WorkoutExerciseCard extends ConsumerWidget {
                         builder: (context) {
                           final profile = exercise.calculationProfile;
                           final bwSnapshot =
-                              workoutDetail.workout.bodyweightGramsSnapshot;
+                              workoutDetail.workout.bodyweightGramsSnapshot ??
+                              effectiveBodyweightGrams;
+                          final exCalc =
+                              ExerciseCalculationEngine.calculateWorkoutExercise(
+                                profile: profile,
+                                sets: exercise.sets,
+                                bodyweightGrams: bwSnapshot,
+                                loadInputMode: exercise.loadInputMode,
+                                excludeWarmupsFromWorking: false,
+                              );
+                          final liveExVol = exCalc.combinedDisplayVolumeGramReps;
                           final chips = <Widget>[];
+                          if (liveExVol > 0) {
+                            chips.add(
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  'Vol: ${UnitConverter.gramsToWeight(liveExVol, weightUnit).round()} ${weightUnit.label}',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.primary,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: AppTypography.tabular,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
                           if (profile.supportsPerHandPairInput &&
                               !profile.isUnilateral) {
                             final isPerHand =
@@ -1737,7 +1775,7 @@ class _WorkoutExerciseCard extends ConsumerWidget {
               distanceUnit: distanceUnit,
               showRpe: showRpe,
               hapticEnabled: hapticEnabled,
-              onToggleComplete: () => onToggleSet(s),
+              onToggleComplete: (latestSet) => onToggleSet(latestSet),
             );
           }),
           const SizedBox(height: AppSpacing.xs),
@@ -1820,7 +1858,7 @@ class _WorkoutSetRow extends ConsumerStatefulWidget {
   final DistanceUnit distanceUnit;
   final bool showRpe;
   final bool hapticEnabled;
-  final VoidCallback onToggleComplete;
+  final ValueChanged<WorkoutSetEntity> onToggleComplete;
 
   @override
   ConsumerState<_WorkoutSetRow> createState() => _WorkoutSetRowState();
@@ -1886,6 +1924,73 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
 
   Future<void> _persist(WorkoutSetEntity next) async {
     await ref.read(workoutRepositoryProvider).updateSet(next);
+  }
+
+  WorkoutSetEntity _snapshotWithLiveControllers(WorkoutSetEntity base) {
+    int? parsedWeight = base.weightGrams;
+    if (widget.exercise.exerciseType.tracksWeight) {
+      final rawW = _weightCtrl.text.trim();
+      if (rawW.isEmpty) {
+        parsedWeight = null;
+      } else {
+        final pW = double.tryParse(rawW);
+        if (pW != null) {
+          parsedWeight = UnitConverter.weightToGrams(
+            pW < 0 ? 0.0 : pW,
+            widget.weightUnit,
+          );
+        }
+      }
+    }
+
+    int? parsedReps = base.reps;
+    if (widget.exercise.exerciseType.tracksReps) {
+      final rawR = _repsCtrl.text.trim();
+      if (rawR.isEmpty) {
+        parsedReps = null;
+      } else {
+        final pR = int.tryParse(rawR);
+        if (pR != null) {
+          parsedReps = pR < 0 ? 0 : pR;
+        }
+      }
+    }
+
+    int? parsedDur = base.durationSeconds;
+    if (widget.exercise.exerciseType.tracksDuration) {
+      final rawD = _durCtrl.text.trim();
+      if (rawD.isEmpty) {
+        parsedDur = null;
+      } else {
+        final pD = int.tryParse(rawD);
+        if (pD != null) {
+          parsedDur = pD < 0 ? 0 : pD;
+        }
+      }
+    }
+
+    int? parsedDist = base.distanceMm;
+    if (widget.exercise.exerciseType.tracksDistance) {
+      final rawDist = _distCtrl.text.trim();
+      if (rawDist.isEmpty) {
+        parsedDist = null;
+      } else {
+        final pDist = double.tryParse(rawDist);
+        if (pDist != null) {
+          parsedDist = UnitConverter.distanceToMm(
+            pDist < 0 ? 0.0 : pDist,
+            widget.distanceUnit,
+          );
+        }
+      }
+    }
+
+    return base.copyWith(
+      weightGrams: () => parsedWeight,
+      reps: () => parsedReps,
+      durationSeconds: () => parsedDur,
+      distanceMm: () => parsedDist,
+    );
   }
 
   String _previousDisplay() {
@@ -2180,7 +2285,8 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                   : theme.colorScheme.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(AppRadius.xs),
               child: InkWell(
-                onTap: widget.onToggleComplete,
+                onTap: () =>
+                    widget.onToggleComplete(_snapshotWithLiveControllers(s)),
                 borderRadius: BorderRadius.circular(AppRadius.xs),
                 child: Icon(
                   Icons.check,

@@ -181,3 +181,69 @@ test('analyzeFoodPhotoWithGemini normalizes Indian meal items cleanly with mocke
   assert.equal(result.uncertaintyNotes.length, 1);
   assert.ok(result.estimateDisclaimer.toLowerCase().includes('estimates'));
 });
+
+test('GET / returns service status, CORS matches comma-separated origins, and data URI base64 strips cleanly', async () => {
+  let receivedBase64 = '';
+  const mockAnalyze = async ({ imageBase64, requestId }) => {
+    receivedBase64 = imageBase64;
+    return {
+      requestId,
+      provider: 'mock-gemini',
+      analyzedAtMs: Date.now(),
+      estimateDisclaimer: 'AI estimates only.',
+      uncertaintyNotes: [],
+      items: [],
+    };
+  };
+  const { server, baseUrl } = await startTestServer({
+    analyzeFn: mockAnalyze,
+    allowedOrigins: 'https://first.example, https://second.example',
+  });
+  try {
+    const rootRes = await fetch(`${baseUrl}/`, {
+      headers: { Origin: 'https://second.example' },
+    });
+    assert.equal(rootRes.status, 200);
+    assert.equal(rootRes.headers.get('access-control-allow-origin'), 'https://second.example');
+    const rootJson = await rootRes.json();
+    assert.equal(rootJson.status, 'ok');
+    assert.ok(Array.isArray(rootJson.endpoints));
+
+    const dataUriRes = await fetch(`${baseUrl}/api/v1/nutrition/analyze-image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64: `data:image/jpeg;base64,${Buffer.from('abc').toString('base64')}`,
+        mimeType: 'image/jpeg',
+      }),
+    });
+    assert.equal(dataUriRes.status, 200);
+    assert.equal(receivedBase64, Buffer.from('abc').toString('base64'));
+  } finally {
+    server.close();
+  }
+});
+
+test('analyzeFoodPhotoWithGemini handles corrupted JSON braces gracefully without 500 throw', async () => {
+  const fakeFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      candidates: [
+        {
+          content: {
+            parts: [{ text: 'Sorry {not: valid json}' }],
+          },
+        },
+      ],
+    }),
+  });
+  const result = await analyzeFoodPhotoWithGemini({
+    imageBase64: Buffer.from('img').toString('base64'),
+    mimeType: 'image/jpeg',
+    requestId: 'req-bad-json',
+    apiKey: 'test-key-server-only',
+    fetchImpl: fakeFetch,
+  });
+  assert.deepEqual(result.items, []);
+  assert.ok(result.uncertaintyNotes.length >= 1);
+});

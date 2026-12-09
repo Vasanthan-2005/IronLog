@@ -103,31 +103,38 @@ export async function searchOnlineNutritionFoods(
     url.searchParams.set('query', q);
     url.searchParams.set('pageSize', '15');
 
-    const res = await fetchImpl(url.toString(), { method: 'GET' });
-    if (res.ok) {
-      const json = await res.json();
-      const foods = (json.foods || []).map((f) => {
-        const nut = (numOrName) => {
-          const entry = (f.foodNutrients || []).find(
-            (n) =>
-              n.nutrientNumber === numOrName ||
-              (n.nutrientName || '').toLowerCase().includes(numOrName.toLowerCase()),
-          );
-          return sanitizeMacroNumber(entry?.value ?? 0);
-        };
-        return {
-          id: `usda-${f.fdcId}`,
-          name: f.description || q,
-          category: f.foodCategory || 'USDA Search',
-          defaultUnit: 'g',
-          caloriesPer100: nut('208'),
-          proteinPer100: nut('203'),
-          carbsPer100: nut('205'),
-          fatPer100: nut('204'),
-          fiberPer100: nut('291'),
-        };
+    try {
+      const res = await fetchImpl(url.toString(), {
+        method: 'GET',
+        signal: AbortSignal.timeout(12000),
       });
-      return { source: 'usda_fdc', foods };
+      if (res.ok) {
+        const json = await res.json();
+        const foods = (json.foods || []).map((f) => {
+          const nut = (numOrName) => {
+            const entry = (f.foodNutrients || []).find(
+              (n) =>
+                n.nutrientNumber === numOrName ||
+                (n.nutrientName || '').toLowerCase().includes(numOrName.toLowerCase()),
+            );
+            return sanitizeMacroNumber(entry?.value ?? 0);
+          };
+          return {
+            id: `usda-${f.fdcId}`,
+            name: f.description || q,
+            category: f.foodCategory || 'USDA Search',
+            defaultUnit: 'g',
+            caloriesPer100: nut('208'),
+            proteinPer100: nut('203'),
+            carbsPer100: nut('205'),
+            fatPer100: nut('204'),
+            fiberPer100: nut('291'),
+          };
+        });
+        return { source: 'usda_fdc', foods };
+      }
+    } catch {
+      // Fall back cleanly to Open Food Facts when USDA request times out or fails.
     }
   }
 
@@ -139,10 +146,16 @@ export async function searchOnlineNutritionFoods(
   offUrl.searchParams.set('json', '1');
   offUrl.searchParams.set('page_size', '12');
 
-  const res = await fetchImpl(offUrl.toString(), {
-    method: 'GET',
-    headers: { 'User-Agent': 'IRONLOG-Nutrition-Proxy/1.0' },
-  });
+  let res;
+  try {
+    res = await fetchImpl(offUrl.toString(), {
+      method: 'GET',
+      headers: { 'User-Agent': 'IRONLOG-Nutrition-Proxy/1.0' },
+      signal: AbortSignal.timeout(12000),
+    });
+  } catch {
+    return { source: 'unavailable', foods: [] };
+  }
   if (!res.ok) {
     return { source: 'unavailable', foods: [] };
   }

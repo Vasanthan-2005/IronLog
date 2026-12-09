@@ -371,25 +371,17 @@ class WorkoutDetailEntity {
     (sum, ex) => sum + ex.sets.where((s) => s.isCompleted).length,
   );
 
-  int get totalVolumeGramReps => exercises.fold(0, (sum, ex) {
-    final profile = ex.calculationProfile;
-    if (ex.exerciseType != ExerciseType.weightedReps &&
-        profile.resistanceMode !=
-            ResistanceCalculationMode.bodyweightPlusExternal) {
-      return sum;
-    }
-    final summary = ExerciseCalculationEngine.calculateWorkoutExercise(
-      profile: profile,
-      sets: ex.sets,
-      bodyweightGrams: workout.bodyweightGramsSnapshot,
-      loadInputMode: ex.loadInputMode,
-      excludeWarmupsFromWorking: false,
-    );
-    return sum + summary.rawAllSetsExternalVolumeGramReps;
-  });
+  int get totalVolumeGramReps => effectiveTotalVolumeGramReps();
+
+  int effectiveTotalVolumeGramReps({int? overrideBodyweightGrams}) =>
+      calculateSummary(
+        excludeWarmupsFromWorking: false,
+        overrideBodyweightGrams: overrideBodyweightGrams,
+      ).combinedDisplayVolumeGramReps;
 
   WorkoutCalculationSummary calculateSummary({
     bool excludeWarmupsFromWorking = true,
+    int? overrideBodyweightGrams,
   }) {
     return ExerciseCalculationEngine.calculateWorkout(
       exercises: exercises
@@ -402,7 +394,7 @@ class WorkoutDetailEntity {
             ),
           )
           .toList(),
-      bodyweightGrams: workout.bodyweightGramsSnapshot,
+      bodyweightGrams: workout.bodyweightGramsSnapshot ?? overrideBodyweightGrams,
       excludeWarmupsFromWorking: excludeWarmupsFromWorking,
     );
   }

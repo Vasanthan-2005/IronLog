@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "main": "src/server.mjs",
   "description": "Secure backend proxy for IRONLOG AI food image analysis & external nutrition API lookups. Holds API keys strictly server-side.",
   "scripts": {
     "start": "node src/server.mjs",
