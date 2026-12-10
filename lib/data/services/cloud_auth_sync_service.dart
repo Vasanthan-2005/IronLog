@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -21,24 +20,8 @@ import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:uuid/uuid.dart';
 
-class GoogleOAuthPendingFlow {
-  const GoogleOAuthPendingFlow({
-    required this.authUrl,
-    required this.redirectUri,
-    required this.codeVerifier,
-    required this.state,
-    required this.launchedExternalBrowser,
-  });
-
-  final String authUrl;
-  final String redirectUri;
-  final String codeVerifier;
-  final String state;
-  final bool launchedExternalBrowser;
-}
-
 /// Offline-first Cloud Authentication, Outbox Queue Manager, and Daily Noon
-/// Synchronization engine. Never blocks local SQLite UI or deletes local data.
+/// Synchronization engine. Never uploads before an account exists or deletes local data.
 class CloudAuthSyncService {
   CloudAuthSyncService(
     this._db, {
@@ -58,7 +41,6 @@ class CloudAuthSyncService {
   final StreamController<bool> _syncActivityController =
       StreamController<bool>.broadcast();
   bool _isSyncing = false;
-  GoogleOAuthPendingFlow? _pendingOAuthFlow;
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -160,10 +142,43 @@ class CloudAuthSyncService {
         .map((row) => row == null ? null : _mapSession(row));
   }
 
-  Future<SyncStatusSnapshot> getSyncStatus() async {
+  Future<int> _countMappableLocalRecords() async {
+    final row = await _db
+        .customSelect(
+          '''
+          SELECT (
+            (SELECT COUNT(*) FROM workouts WHERE status = ?) +
+            (SELECT COUNT(*) FROM food_entries) +
+            (SELECT COUNT(*) FROM body_measurements) +
+            (SELECT COUNT(*) FROM exercises WHERE is_custom = 1)
+          ) AS cnt;
+          ''',
+          variables: [Variable.withString(WorkoutStatus.completed.dbValue)],
+        )
+        .getSingle();
+    return row.read<int>('cnt');
+  }
+
+  Future<SyncStatusSnapshot> getSyncStatus({bool includeLocalCount = true}) async {
+    final session = await getCurrentSession();
     final meta = await (_db.select(_db.syncMetadata)
           ..where((t) => t.id.equals(AppDatabase.globalSyncMetadataId)))
         .getSingleOrNull();
+    if (session == null) {
+      final localDataCount = includeLocalCount
+          ? await _countMappableLocalRecords()
+          : 0;
+      return SyncStatusSnapshot(
+        pendingCount: 0,
+        failedCount: 0,
+        localDataCount: localDataCount,
+        lastSyncAttemptMs: meta?.lastSyncAttemptMs,
+        lastSuccessfulSyncMs: meta?.lastSuccessfulSyncMs,
+        lastSyncError: meta?.lastSyncError,
+        autoSyncNoonEnabled: meta?.autoSyncNoonEnabled ?? true,
+        isSyncing: _isSyncing,
+      );
+    }
     final queueRows = await _db.select(_db.syncQueue).get();
     var pending = 0;
     var failed = 0;
@@ -177,6 +192,7 @@ class CloudAuthSyncService {
     return SyncStatusSnapshot(
       pendingCount: pending,
       failedCount: failed,
+      localDataCount: 0,
       lastSyncAttemptMs: meta?.lastSyncAttemptMs,
       lastSuccessfulSyncMs: meta?.lastSuccessfulSyncMs,
       lastSyncError: meta?.lastSyncError,
@@ -201,7 +217,7 @@ class CloudAuthSyncService {
     subDb = _db
         .customSelect(
           'SELECT COUNT(*) AS cnt FROM sync_queue;',
-          readsFrom: {_db.syncQueue, _db.syncMetadata},
+          readsFrom: {_db.syncQueue, _db.syncMetadata, _db.authSessions},
         )
         .watch()
         .listen((_) => emitLatest());
@@ -217,152 +233,131 @@ class CloudAuthSyncService {
   }
 
   // ---------------------------------------------------------------------------
-  // Google OAuth Authentication & Persistent Session
+  // Manual Email/Password Registration & Login (No Cloud Upload Before Account)
   // ---------------------------------------------------------------------------
 
-  static String _randomPkceVerifier() {
-    final rng = Random.secure();
-    final bytes = List<int>.generate(32, (_) => rng.nextInt(256));
-    return base64UrlEncode(bytes).replaceAll('=', '');
-  }
-
-  static String _pkceChallengeS256(String verifier) {
-    final digest = sha256.convert(utf8.encode(verifier)).bytes;
-    return base64UrlEncode(digest).replaceAll('=', '');
-  }
-
-  Future<GoogleOAuthPendingFlow> beginGoogleSignIn({
+  Future<({AuthSessionEntity session, SyncRunResult initialSync})>
+  registerAccount({
+    required String email,
+    required String password,
+    String displayName = '',
     String? customBackendUrl,
+    bool pushExistingDataImmediately = true,
   }) async {
+    final normEmail = email.trim().toLowerCase();
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(normEmail)) {
+      throw const ValidationFailure('Enter a valid email address.');
+    }
+    if (password.length < 6) {
+      throw const ValidationFailure(
+        'Password must be at least 6 characters long.',
+      );
+    }
+
     final online = await hasInternetConnection();
     if (!online) {
       throw const OfflineConnectivityFailure(
-        "You're offline. Google Sign-In requires an internet connection, "
-        'but your workouts, nutrition, and history continue working offline.',
+        "You're offline. Creating a cloud account requires an internet connection, "
+        'and all your local workouts & food logs stay safely saved offline.',
       );
     }
 
     final baseUrl = await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
     if (baseUrl.isEmpty) {
       throw const ValidationFailure(
-        'Configure your Backend Server URL in Settings -> Nutrition first before signing in.',
+        'Configure your Backend Server URL in Nutrition Settings before creating an account.',
       );
     }
-
-    final verifier = _randomPkceVerifier();
-    final challenge = _pkceChallengeS256(verifier);
 
     final resp = await _postJson(
-      uri: Uri.parse('$baseUrl/api/v1/auth/google/start'),
+      uri: Uri.parse('$baseUrl/api/v1/auth/register'),
       body: {
-        'appRedirectUri': _isAndroid ? 'com.ironlog.app://auth/callback' : '',
-        'codeChallenge': challenge,
+        'email': normEmail,
+        'password': password,
+        'displayName': displayName.trim(),
       },
     );
-
-    final authUrl = resp['authUrl'] as String? ?? '';
-    final redirectUri = resp['redirectUri'] as String? ?? '';
-    final state = resp['state'] as String? ?? '';
-    if (authUrl.isEmpty) {
-      throw const NetworkApiFailure(
-        'Backend did not return a valid Google OAuth URL.',
-      );
-    }
-
-    var launched = false;
-    if (_isAndroid) {
-      try {
-        launched =
-            await _dailySyncChannel.invokeMethod<bool>('openExternalUrl', {
-              'url': authUrl,
-            }) ??
-            false;
-      } catch (_) {}
-    }
-
-    final flow = GoogleOAuthPendingFlow(
-      authUrl: authUrl,
-      redirectUri: redirectUri,
-      codeVerifier: verifier,
-      state: state,
-      launchedExternalBrowser: launched,
+    final session = await _persistAuthResponse(
+      resp,
+      fallbackDisplayName: displayName.trim(),
     );
-    _pendingOAuthFlow = flow;
-    return flow;
+
+    final initialSync = pushExistingDataImmediately
+        ? await runDueSyncIfNeeded(
+            forceImmediate: true,
+            triggerSource: 'account_registration',
+            customBackendUrl: customBackendUrl,
+          )
+        : SyncRunResult(
+            success: true,
+            syncedCount: 0,
+            remainingPendingCount: (await getSyncStatus()).totalPendingOrFailed,
+            message: 'Account created and local data mapped for sync.',
+          );
+    return (session: session, initialSync: initialSync);
   }
 
-  Future<AuthSessionEntity> completeGoogleAuthRedirectUri(String rawUri) async {
-    final uri = Uri.tryParse(rawUri);
-    final code = uri?.queryParameters['code']?.trim() ?? '';
-    final state = uri?.queryParameters['state']?.trim() ?? '';
-    if (code.isEmpty) {
-      final err = uri?.queryParameters['error'] ?? 'Authorization code missing.';
-      throw NetworkApiFailure('Google sign-in failed: $err');
-    }
-    return completeGoogleSignInWithCode(code: code, state: state);
-  }
-
-  Future<AuthSessionEntity> completeGoogleSignInWithCode({
-    required String code,
-    String? state,
+  Future<({AuthSessionEntity session, SyncRunResult initialSync})>
+  signInWithEmailPassword({
+    required String email,
+    required String password,
     String? customBackendUrl,
+    bool pushExistingDataImmediately = true,
   }) async {
+    final normEmail = email.trim().toLowerCase();
+    if (normEmail.isEmpty || password.isEmpty) {
+      throw const ValidationFailure('Email and password are required.');
+    }
+
     final online = await hasInternetConnection();
     if (!online) {
       throw const OfflineConnectivityFailure(
-        'Cannot finish Google Sign-In while offline.',
+        "You're offline. Signing in requires an internet connection, "
+        'but your workouts and nutrition continue working offline.',
       );
-    }
-    final flow = _pendingOAuthFlow;
-    if (flow != null && state != null && state.isNotEmpty && flow.state != state) {
-      throw const ValidationFailure('OAuth state verification failed. Retry sign-in.');
     }
 
     final baseUrl = await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
     if (baseUrl.isEmpty) {
-      throw const ValidationFailure('Backend Server URL is not configured.');
-    }
-
-    final resp = await _postJson(
-      uri: Uri.parse('$baseUrl/api/v1/auth/google/exchange'),
-      body: {
-        'code': code.trim(),
-        if (flow != null) 'redirectUri': flow.redirectUri,
-        if (flow != null) 'codeVerifier': flow.codeVerifier,
-      },
-    );
-    _pendingOAuthFlow = null;
-    return _persistAuthResponse(resp);
-  }
-
-  Future<AuthSessionEntity> signInWithGoogleIdToken(
-    String idToken, {
-    String? customBackendUrl,
-  }) async {
-    final online = await hasInternetConnection();
-    if (!online) {
-      throw const OfflineConnectivityFailure(
-        "You're offline. Connect to internet to verify your Google sign-in.",
+      throw const ValidationFailure(
+        'Configure your Backend Server URL in Nutrition Settings before signing in.',
       );
     }
-    final baseUrl = await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
-    if (baseUrl.isEmpty) {
-      throw const ValidationFailure('Backend Server URL is not configured.');
-    }
+
     final resp = await _postJson(
-      uri: Uri.parse('$baseUrl/api/v1/auth/google/token'),
-      body: {'idToken': idToken.trim()},
+      uri: Uri.parse('$baseUrl/api/v1/auth/login'),
+      body: {
+        'email': normEmail,
+        'password': password,
+      },
     );
-    return _persistAuthResponse(resp);
+    final session = await _persistAuthResponse(resp);
+
+    final initialSync = pushExistingDataImmediately
+        ? await runDueSyncIfNeeded(
+            forceImmediate: true,
+            triggerSource: 'account_login',
+            customBackendUrl: customBackendUrl,
+          )
+        : SyncRunResult(
+            success: true,
+            syncedCount: 0,
+            remainingPendingCount: (await getSyncStatus()).totalPendingOrFailed,
+            message: 'Signed in and local data mapped for sync.',
+          );
+    return (session: session, initialSync: initialSync);
   }
 
   Future<AuthSessionEntity> _persistAuthResponse(
-    Map<String, dynamic> resp,
-  ) async {
+    Map<String, dynamic> resp, {
+    String fallbackDisplayName = '',
+  }) async {
     final userMap = resp['user'] as Map<String, dynamic>? ?? const {};
     final userId = userMap['userId'] as String? ?? '';
     final email = userMap['email'] as String? ?? '';
-    final displayName = userMap['displayName'] as String? ?? 'Athlete';
+    final displayName = (userMap['displayName'] as String?)?.trim().isNotEmpty == true
+        ? (userMap['displayName'] as String).trim()
+        : (fallbackDisplayName.isNotEmpty ? fallbackDisplayName : 'Athlete');
     final accessToken = resp['accessToken'] as String? ?? '';
     final refreshToken = resp['refreshToken'] as String? ?? '';
     final expiresAtMs = (resp['expiresAtMs'] as num?)?.toInt() ?? 0;
@@ -394,7 +389,7 @@ class CloudAuthSyncService {
           ),
         );
 
-    await enqueueExistingBaselineIfNeeded();
+    await enqueueExistingBaselineIfNeeded(userId: userId);
     await configurePlatformNoonSync();
 
     final saved = await getCurrentSession();
@@ -418,6 +413,9 @@ class CloudAuthSyncService {
     await (_db.delete(
       _db.authSessions,
     )..where((t) => t.id.equals(AppDatabase.currentSessionId))).go();
+    // Clear un-synced queue and disarm background schedule until a user signs in again.
+    await _db.delete(_db.syncQueue).go();
+    await configurePlatformNoonSync();
   }
 
   Future<AuthSessionEntity?> _ensureValidAccessToken(String baseUrl) async {
@@ -430,11 +428,45 @@ class CloudAuthSyncService {
         uri: Uri.parse('$baseUrl/api/v1/auth/refresh'),
         body: {'refreshToken': session.refreshToken},
       );
-      return await _persistAuthResponse(resp);
+      return await _persistAuthResponseForRefresh(resp, session);
     } on AppFailure catch (e) {
       await _recordSyncError('Session refresh failed: ${e.message}');
       rethrow;
     }
+  }
+
+  Future<AuthSessionEntity> _persistAuthResponseForRefresh(
+    Map<String, dynamic> resp,
+    AuthSessionEntity current,
+  ) async {
+    final accessToken = resp['accessToken'] as String? ?? '';
+    final refreshToken = resp['refreshToken'] as String? ?? '';
+    final expiresAtMs = (resp['expiresAtMs'] as num?)?.toInt() ?? 0;
+    if (accessToken.isEmpty || refreshToken.isEmpty) {
+      throw const NetworkApiFailure(
+        'Invalid token refresh response from server.',
+      );
+    }
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await _db
+        .into(_db.authSessions)
+        .insertOnConflictUpdate(
+          AuthSessionsCompanion.insert(
+            id: AppDatabase.currentSessionId,
+            userId: current.userId,
+            email: current.email,
+            displayName: current.displayName,
+            photoUrl: Value(current.photoUrl),
+            role: Value(current.role),
+            accessToken: accessToken,
+            refreshToken: refreshToken,
+            expiresAtMs: expiresAtMs,
+            signedInAtMs: current.signedInAtMs,
+            updatedAtMs: now,
+          ),
+        );
+    final saved = await getCurrentSession();
+    return saved!;
   }
 
   // ---------------------------------------------------------------------------
@@ -466,10 +498,11 @@ class CloudAuthSyncService {
   }
 
   Future<void> configurePlatformNoonSync() async {
+    final session = await getCurrentSession();
     final meta = await (_db.select(_db.syncMetadata)
           ..where((t) => t.id.equals(AppDatabase.globalSyncMetadataId)))
         .getSingleOrNull();
-    final enabled = meta?.autoSyncNoonEnabled ?? true;
+    final enabled = session != null && (meta?.autoSyncNoonEnabled ?? true);
     if (_isAndroid) {
       try {
         await _dailySyncChannel.invokeMethod<void>('scheduleNoonSync', {
@@ -493,47 +526,23 @@ class CloudAuthSyncService {
     await configurePlatformNoonSync();
   }
 
-  void attachIncomingAuthCallbackListener({
-    void Function(AuthSessionEntity session)? onSignedIn,
-    void Function(String message)? onError,
-  }) {
-    if (!_isAndroid) return;
-    _dailySyncChannel.setMethodCallHandler((call) async {
-      if (call.method == 'onOAuthRedirect') {
-        final uriStr = call.arguments as String?;
-        if (uriStr != null && uriStr.isNotEmpty) {
-          try {
-            final session = await completeGoogleAuthRedirectUri(uriStr);
-            onSignedIn?.call(session);
-          } catch (e) {
-            onError?.call(e.toString());
-          }
-        }
-      }
-    });
-    // Also consume any cold-launch redirect URI if app was opened by callback.
-    unawaited(() async {
-      try {
-        final pending = await _dailySyncChannel.invokeMethod<String?>(
-          'consumePendingAuthUri',
-        );
-        if (pending != null && pending.isNotEmpty) {
-          final session = await completeGoogleAuthRedirectUri(pending);
-          onSignedIn?.call(session);
-        }
-      } catch (_) {}
-    }());
-  }
+  /// Enqueues and maps all existing local offline records exclusively once an
+  /// account exists (`userId`) so prior workouts, exercises, foods & profile
+  /// map cleanly to that cloud account without pre-account uploads.
+  Future<int> enqueueExistingBaselineIfNeeded({String? userId}) async {
+    final targetUserId = userId ?? (await getCurrentSession())?.userId;
+    if (targetUserId == null || targetUserId.isEmpty) {
+      return 0;
+    }
 
-  /// Enqueues existing offline records once when signing in or bootstrapping v11
-  /// so prior workouts, food entries, profile, and nutrition targets sync cleanly.
-  Future<int> enqueueExistingBaselineIfNeeded() async {
     final outbox = SyncOutboxWriter(_db);
+    await _db.delete(_db.syncQueue).go();
     var count = 0;
 
     final settingsRepo = SettingsRepositoryImpl(_db);
     final profile = await settingsRepo.ensureProfile();
-    await outbox.enqueueUpsert(
+    await outbox.enqueueMapped(
+      userId: targetUserId,
       entityType: 'profile',
       entityId: profile.id,
       payload: SyncOutboxWriter.serializeProfile(profile),
@@ -543,13 +552,35 @@ class CloudAuthSyncService {
 
     final nutRepo = NutritionRepositoryImpl(_db);
     final targets = await nutRepo.getNutritionTargets();
-    await outbox.enqueueUpsert(
+    await outbox.enqueueMapped(
+      userId: targetUserId,
       entityType: 'nutrition_targets',
       entityId: targets.id,
       payload: SyncOutboxWriter.serializeNutritionTargets(targets),
       recordUpdatedAtMs: targets.updatedAtMs,
     );
     count++;
+
+    final customExRows = await (_db.select(_db.exercises)
+          ..where((t) => t.isCustom.equals(true)))
+        .get();
+    for (final ex in customExRows) {
+      await outbox.enqueueMapped(
+        userId: targetUserId,
+        entityType: 'exercise',
+        entityId: ex.id,
+        payload: {
+          'id': ex.id,
+          'name': ex.name,
+          'exerciseType': ex.exerciseType,
+          'equipment': ex.equipment,
+          'primaryMuscleId': ex.primaryMuscleId,
+          'isCustom': true,
+        },
+        recordUpdatedAtMs: ex.updatedAtMs,
+      );
+      count++;
+    }
 
     final completedRows = await (_db.select(_db.workouts)
           ..where((t) => t.status.equals(WorkoutStatus.completed.dbValue)))
@@ -560,7 +591,8 @@ class CloudAuthSyncService {
     );
     for (final w in completedRows) {
       final detail = await workoutRepo.getWorkoutDetail(w.id);
-      await outbox.enqueueUpsert(
+      await outbox.enqueueMapped(
+        userId: targetUserId,
         entityType: 'workout',
         entityId: w.id,
         payload: SyncOutboxWriter.serializeWorkoutDetail(detail),
@@ -571,7 +603,8 @@ class CloudAuthSyncService {
 
     final foodRows = await _db.select(_db.foodEntries).get();
     for (final f in foodRows) {
-      await outbox.enqueueUpsert(
+      await outbox.enqueueMapped(
+        userId: targetUserId,
         entityType: 'food_entry',
         entityId: f.id,
         payload: {
@@ -603,7 +636,8 @@ class CloudAuthSyncService {
       final dk = nutritionDateKey(
         DateTime.fromMillisecondsSinceEpoch(m.measuredAtMs, isUtc: true).toLocal(),
       );
-      await outbox.enqueueUpsert(
+      await outbox.enqueueMapped(
+        userId: targetUserId,
         entityType: 'daily_activity',
         entityId: dk,
         payload: {
@@ -644,6 +678,19 @@ class CloudAuthSyncService {
       );
     }
 
+    // Strict pre-account gate: check auth session BEFORE contacting backend or syncing.
+    final session = await getCurrentSession();
+    if (session == null) {
+      return const SyncRunResult(
+        success: false,
+        syncedCount: 0,
+        remainingPendingCount: 0,
+        skippedUnauthenticated: true,
+        message: 'Create an account or sign in under Settings to push data to cloud.',
+      );
+    }
+    final statusBefore = await getSyncStatus(includeLocalCount: false);
+
     var nativeDueMs = 0;
     if (!forceImmediate && _isAndroid) {
       try {
@@ -653,7 +700,6 @@ class CloudAuthSyncService {
       } catch (_) {}
     }
 
-    final statusBefore = await getSyncStatus();
     if (!forceImmediate &&
         !isDailyNoonSyncDue(
           localNow: nowOverrideLocal ?? DateTime.now(),
@@ -667,17 +713,6 @@ class CloudAuthSyncService {
         syncedCount: 0,
         remainingPendingCount: statusBefore.totalPendingOrFailed,
         message: 'Sync up to date.',
-      );
-    }
-
-    final session = await getCurrentSession();
-    if (session == null) {
-      return SyncRunResult(
-        success: false,
-        syncedCount: 0,
-        remainingPendingCount: statusBefore.totalPendingOrFailed,
-        skippedUnauthenticated: true,
-        message: 'Sign in with Google in Settings to sync with cloud.',
       );
     }
 

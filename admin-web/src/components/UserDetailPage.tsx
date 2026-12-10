@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { AdminUserDetailResponse, fetchAdminUserDetail } from '../api';
+import { HoloCard } from './HoloCard';
 import { SparkAreaChart } from './TelemetryCharts';
 
 export function UserDetailPage({
-  apiBase,
   token,
   userId,
   onBack,
 }: {
-  apiBase: string;
   token: string;
   userId: string;
   onBack: () => void;
@@ -38,7 +37,7 @@ export function UserDetailPage({
     let active = true;
     setLoading(true);
     setError('');
-    fetchAdminUserDetail(apiBase, token, userId, {
+    fetchAdminUserDetail(token, userId, {
       fromMs: Number.isFinite(fromMs as number) ? fromMs : null,
       toMs: Number.isFinite(toMs as number) ? toMs : null,
       workoutsPage,
@@ -59,7 +58,7 @@ export function UserDetailPage({
     return () => {
       active = false;
     };
-  }, [apiBase, token, userId, rangePreset, customFrom, customTo, workoutsPage, nutritionPage]);
+  }, [token, userId, rangePreset, customFrom, customTo, workoutsPage, nutritionPage]);
 
   if (loading && !data) {
     return (
@@ -151,7 +150,7 @@ export function UserDetailPage({
 
       {/* User Overview & KPIs */}
       <div className="kpi-grid">
-        <div className="glass-card" style={{ padding: 16 }}>
+        <HoloCard corners style={{ padding: 16 }}>
           <div className="metric-label">Account Timeline</div>
           <div style={{ marginTop: 8, fontSize: 13 }}>
             Joined: {overview.registeredAtMs ? new Date(overview.registeredAtMs).toLocaleDateString() : '—'}
@@ -159,8 +158,8 @@ export function UserDetailPage({
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
             Last Sync: {overview.lastSyncAtMs ? new Date(overview.lastSyncAtMs).toLocaleString() : 'Never'}
           </div>
-        </div>
-        <div className="glass-card" style={{ padding: 16 }}>
+        </HoloCard>
+        <HoloCard corners style={{ padding: 16 }}>
           <div className="metric-label">Workout Analytics</div>
           <div className="metric-value" style={{ fontSize: 22 }}>
             {workoutAnalytics.totalCompletedWorkouts} sessions
@@ -168,8 +167,8 @@ export function UserDetailPage({
           <div style={{ fontSize: 12, color: 'var(--accent-ember)' }}>
             {workoutAnalytics.totalVolumeKg.toLocaleString()} kg · {workoutAnalytics.totalRepsWorkload} BW reps · {workoutAnalytics.totalTimedDurationSeconds}s
           </div>
-        </div>
-        <div className="glass-card" style={{ padding: 16 }}>
+        </HoloCard>
+        <HoloCard corners style={{ padding: 16 }}>
           <div className="metric-label">Nutrition Analytics</div>
           <div className="metric-value" style={{ fontSize: 22 }}>
             {nutritionAnalytics.avgDailyCalories.toLocaleString()} kcal/day
@@ -177,8 +176,8 @@ export function UserDetailPage({
           <div style={{ fontSize: 12, color: 'var(--accent-cyan)' }}>
             {nutritionAnalytics.totalFoodEntries} logged item(s) · {nutritionAnalytics.totalCalories.toLocaleString()} total kcal
           </div>
-        </div>
-        <div className="glass-card" style={{ padding: 16 }}>
+        </HoloCard>
+        <HoloCard corners style={{ padding: 16 }}>
           <div className="metric-label">Consistency</div>
           <div className="metric-value" style={{ fontSize: 22 }}>
             {activityAnalytics.activeDaysCount} active day(s)
@@ -186,7 +185,7 @@ export function UserDetailPage({
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
             Target: {overview.nutritionTargets.caloriesKcal ?? 2200} kcal/day
           </div>
-        </div>
+        </HoloCard>
       </div>
 
       {/* Charts */}

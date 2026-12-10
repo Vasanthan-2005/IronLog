@@ -118,13 +118,15 @@ void main() {
       expect(find.text('Account'), findsOneWidget);
       expect(find.text('Fitness Preferences'), findsOneWidget);
       expect(find.text('Show RPE Column'), findsNothing);
+      expect(find.text('Sign in with Google'), findsNothing);
+      expect(find.text('Create Account / Sign In'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 50));
       await tester.runAsync(db.close);
     });
 
-    test('offline-first persistence, Google OAuth offline blocking, noon schedule catch-up, partial retry & dedup sync', () async {
+    test('offline-first pre-account strict no-upload gate, account registration maps local data, noon catch-up, retry & dedup sync', () async {
       final tempDir = await Directory.systemTemp.createTemp('ironlog_sync_test_');
       addTearDown(() => tempDir.delete(recursive: true));
       final dbFile = File(p.join(tempDir.path, 'ironlog_sync.sqlite'));
@@ -133,6 +135,7 @@ void main() {
       var failSyncOnce = false;
       var partialAckMode = false;
       final receivedBatches = <Map<String, dynamic>>[];
+      var authCalls = 0;
 
       final mockServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => mockServer.close(force: true));
@@ -142,10 +145,12 @@ void main() {
             ? <String, dynamic>{}
             : jsonDecode(bodyStr) as Map<String, dynamic>;
 
-        if (req.uri.path == '/api/v1/auth/google/token') {
+        if (req.uri.path == '/api/v1/auth/register' ||
+            req.uri.path == '/api/v1/auth/login') {
+          authCalls++;
           final now = DateTime.now().toUtc().millisecondsSinceEpoch;
           req.response
-            ..statusCode = 200
+            ..statusCode = req.uri.path.endsWith('register') ? 201 : 200
             ..headers.contentType = ContentType.json
             ..write(
               jsonEncode({
@@ -154,8 +159,8 @@ void main() {
                 'expiresAtMs': now - 5000,
                 'user': {
                   'userId': 'usr_test_1',
-                  'email': 'athlete@gmail.com',
-                  'displayName': 'Athlete One',
+                  'email': body['email'] ?? 'athlete@example.com',
+                  'displayName': body['displayName'] ?? 'Offline Athlete',
                   'role': 'user',
                 },
               }),
@@ -172,7 +177,7 @@ void main() {
                 'expiresAtMs': now + 3600000,
                 'user': {
                   'userId': 'usr_test_1',
-                  'email': 'athlete@gmail.com',
+                  'email': 'athlete@example.com',
                   'displayName': 'Athlete One',
                   'role': 'user',
                 },
@@ -271,13 +276,29 @@ void main() {
         ),
       );
 
-      // Google sign-in offline gives clear failure without blocking local data
+      // 1b. Strict pre-account no-upload invariant: even if online with existing
+      // workouts & food logs, ZERO records enter sync_queue or upload before an account exists!
+      isOnline = true;
+      final preAuthSync = await syncSvc.runDueSyncIfNeeded(
+        forceImmediate: true,
+        customBackendUrl: backendUrl,
+      );
+      expect(preAuthSync.skippedUnauthenticated, isTrue);
+      expect(receivedBatches.isEmpty, isTrue);
+
+      isOnline = false;
+      // Creating account offline gives clear failure without blocking local data
       await expectLater(
-        () => syncSvc.beginGoogleSignIn(customBackendUrl: backendUrl),
+        () => syncSvc.registerAccount(
+          email: 'athlete@example.com',
+          password: 'Password#123',
+          displayName: 'Offline Athlete',
+          customBackendUrl: backendUrl,
+        ),
         throwsA(isA<OfflineConnectivityFailure>()),
       );
 
-      // Restart DB while STILL offline -> all local workouts & foods preserved!
+      // Restart DB while STILL offline -> all local workouts & foods preserved, queue still empty!
       await db.close();
       db = AppDatabase(NativeDatabase(dbFile));
       syncSvc = CloudAuthSyncService(
@@ -296,17 +317,30 @@ void main() {
       expect(reloadedWorkouts.first.name, 'Offline Session');
 
       final pendingBeforeAuth = await syncSvc.getSyncStatus();
-      expect(pendingBeforeAuth.pendingCount, greaterThanOrEqualTo(3));
+      expect(pendingBeforeAuth.pendingCount, 0);
+      expect(pendingBeforeAuth.localDataCount, greaterThanOrEqualTo(2));
 
-      // 2. Come online -> sign in -> persists session in SQLite
+      // 2. Come online -> create account for existing data -> maps ALL existing records
+      // to usr_test_1 and pushes to cloud cleanly!
       isOnline = true;
-      final session = await syncSvc.signInWithGoogleIdToken(
-        'mock-google-id-token',
+      final outcome = await syncSvc.registerAccount(
+        email: 'athlete@example.com',
+        password: 'Password#123',
+        displayName: 'Offline Athlete',
         customBackendUrl: backendUrl,
+        pushExistingDataImmediately: false,
       );
-      expect(session.email, 'athlete@gmail.com');
+      expect(authCalls, 1);
+      expect(outcome.session.email, 'athlete@example.com');
+      final mappedAfterRegister = await syncSvc.getSyncStatus();
+      expect(mappedAfterRegister.pendingCount, greaterThanOrEqualTo(4));
+      final firstQueueRow = await db.select(db.syncQueue).get();
+      expect(
+        firstQueueRow.every((q) => q.payloadJson.contains('"mappedUserId":"usr_test_1"')),
+        isTrue,
+      );
 
-      // Go OFFLINE at 12:00 PM noon schedule -> preserves queue safely!
+      // Go OFFLINE at 12:00 PM noon schedule -> preserves mapped queue safely!
       isOnline = false;
       final offlineNoonRes = await syncSvc.runDueSyncIfNeeded(
         nowOverrideLocal: DateTime(2026, 12, 9, 12, 5),

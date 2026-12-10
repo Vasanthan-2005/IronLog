@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { HoloCard } from './HoloCard';
 
 export function AnimatedMetric({
   value,
@@ -11,13 +12,12 @@ export function AnimatedMetric({
 
   useEffect(() => {
     const start = performance.now();
-    const from = 0;
     const target = Number.isFinite(value) ? value : 0;
     let raf = 0;
     const step = (now: number) => {
       const t = Math.min(1, (now - start) / 520);
       const eased = 1 - Math.pow(1 - t, 3);
-      setShown(Math.round(from + (target - from) * eased));
+      setShown(Math.round(target * eased));
       if (t < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
@@ -53,9 +53,9 @@ export function SparkAreaChart({
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const w = 520;
-  const h = 165;
+  const h = 170;
   const padX = 24;
-  const padY = 20;
+  const padY = 22;
   const maxVal = Math.max(1, ...points.map((p) => p.value));
   const stepX =
     points.length <= 1 ? 0 : (w - padX * 2) / Math.max(1, points.length - 1);
@@ -75,10 +75,11 @@ export function SparkAreaChart({
       : `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${h - padY} L ${coords[0].x.toFixed(1)} ${h - padY} Z`;
 
   const gradId = `grad-${title.replace(/[^a-z0-9]/gi, '')}`;
+  const glowId = `glow-${title.replace(/[^a-z0-9]/gi, '')}`;
   const hovered = hoverIdx != null ? coords[hoverIdx] : null;
 
   return (
-    <div className="glass-card" style={{ padding: 20 }}>
+    <HoloCard corners style={{ padding: 20 }}>
       <div
         style={{
           display: 'flex',
@@ -88,7 +89,9 @@ export function SparkAreaChart({
         }}
       >
         <div>
-          <div style={{ fontWeight: 700, fontSize: 15 }}>{title}</div>
+          <div style={{ fontWeight: 700, fontSize: 15, letterSpacing: '0.02em' }}>
+            {title}
+          </div>
           <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
             {subtitle}
           </div>
@@ -97,7 +100,7 @@ export function SparkAreaChart({
           <div
             style={{
               fontSize: 12.5,
-              fontWeight: 700,
+              fontWeight: 800,
               color: accentColor,
               fontVariantNumeric: 'tabular-nums',
             }}
@@ -111,7 +114,7 @@ export function SparkAreaChart({
       {points.length === 0 ? (
         <div
           style={{
-            height: 150,
+            height: 155,
             display: 'grid',
             placeItems: 'center',
             color: 'var(--text-muted)',
@@ -124,9 +127,16 @@ export function SparkAreaChart({
         <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 'auto' }}>
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={accentColor} stopOpacity="0.35" />
+              <stop offset="0%" stopColor={accentColor} stopOpacity="0.4" />
               <stop offset="100%" stopColor={accentColor} stopOpacity="0.02" />
             </linearGradient>
+            <filter id={glowId} x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="3" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
           </defs>
           {[0.25, 0.5, 0.75, 1].map((frac) => {
             const gy = h - padY - frac * (h - padY * 2);
@@ -137,7 +147,7 @@ export function SparkAreaChart({
                 y1={gy}
                 x2={w - padX}
                 y2={gy}
-                stroke="rgba(148,163,184,0.12)"
+                stroke="rgba(56,189,248,0.14)"
                 strokeDasharray="3 4"
               />
             );
@@ -148,9 +158,10 @@ export function SparkAreaChart({
               d={linePath}
               fill="none"
               stroke={accentColor}
-              strokeWidth="2.5"
+              strokeWidth="2.8"
               strokeLinecap="round"
               strokeLinejoin="round"
+              filter={`url(#${glowId})`}
             />
           )}
           {coords.map((c, idx) => (
@@ -159,22 +170,35 @@ export function SparkAreaChart({
                 cx={c.x}
                 cy={c.y}
                 r={hoverIdx === idx ? 5.5 : 3}
-                fill={accentColor}
-                style={{ transition: 'r 0.15s ease' }}
+                fill={hoverIdx === idx ? '#fff' : accentColor}
+                stroke={accentColor}
+                strokeWidth="2"
               />
               <circle
                 cx={c.x}
                 cy={c.y}
-                r={14}
+                r="14"
                 fill="transparent"
-                style={{ cursor: 'pointer' }}
                 onMouseEnter={() => setHoverIdx(idx)}
                 onMouseLeave={() => setHoverIdx(null)}
               />
+              {(idx === 0 ||
+                idx === coords.length - 1 ||
+                idx % Math.max(1, Math.floor(coords.length / 5)) === 0) && (
+                <text
+                  x={c.x}
+                  y={h - 4}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fill="rgba(148,163,184,0.8)"
+                >
+                  {c.label}
+                </text>
+              )}
             </g>
           ))}
         </svg>
       )}
-    </div>
+    </HoloCard>
   );
 }

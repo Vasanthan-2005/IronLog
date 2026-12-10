@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AdminUsersListResponse, fetchAdminUsers } from '../api';
+import { HoloCard } from './HoloCard';
 
 export function UsersPage({
-  apiBase,
   token,
   onSelectUser,
 }: {
-  apiBase: string;
   token: string;
   onSelectUser: (userId: string) => void;
 }) {
@@ -30,7 +29,7 @@ export function UsersPage({
     let active = true;
     setLoading(true);
     setError('');
-    fetchAdminUsers(apiBase, token, {
+    fetchAdminUsers(token, {
       q: debouncedQ,
       status: statusFilter,
       page,
@@ -50,7 +49,7 @@ export function UsersPage({
     return () => {
       active = false;
     };
-  }, [apiBase, token, debouncedQ, statusFilter, page]);
+  }, [token, debouncedQ, statusFilter, page]);
 
   return (
     <div>
@@ -104,7 +103,7 @@ export function UsersPage({
           {error}
         </div>
       ) : (
-        <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
+      <HoloCard corners interactive={false} style={{ padding: 0, overflow: 'hidden' }}>
           <div className="table-wrap">
             <table>
               <thead>
@@ -217,7 +216,7 @@ export function UsersPage({
               </div>
             </div>
           )}
-        </div>
+        </HoloCard>
       )}
     </div>
   );

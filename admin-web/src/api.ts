@@ -170,20 +170,12 @@ export interface AdminUserDetailResponse {
   };
 }
 
-const DEFAULT_API_BASE =
+export const ADMIN_API_BASE_URL = (
   (import.meta.env.VITE_ADMIN_API_BASE_URL as string | undefined)?.trim() ||
-  'http://localhost:8787';
+  'http://localhost:8787'
+).replace(/\/+$/, '');
 
 const SESSION_STORAGE_KEY = 'ironlog_admin_session_v1';
-const API_BASE_STORAGE_KEY = 'ironlog_admin_api_base_v1';
-
-export function getSavedApiBase(): string {
-  return localStorage.getItem(API_BASE_STORAGE_KEY) || DEFAULT_API_BASE;
-}
-
-export function setSavedApiBase(url: string): void {
-  localStorage.setItem(API_BASE_STORAGE_KEY, url.trim().replace(/\/+$/, ''));
-}
 
 export function loadSavedAdminSession(): AdminSession | null {
   try {
@@ -209,7 +201,6 @@ export function saveAdminSession(session: AdminSession | null): void {
 }
 
 async function apiRequest<T>(
-  baseUrl: string,
   path: string,
   {
     method = 'GET',
@@ -217,8 +208,7 @@ async function apiRequest<T>(
     body,
   }: { method?: string; token?: string; body?: unknown } = {},
 ): Promise<T> {
-  const cleanBase = baseUrl.trim().replace(/\/+$/, '');
-  const res = await fetch(`${cleanBase}${path}`, {
+  const res = await fetch(`${ADMIN_API_BASE_URL}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -234,27 +224,24 @@ async function apiRequest<T>(
 }
 
 export async function adminLogin(
-  baseUrl: string,
   email: string,
   password: string,
 ): Promise<AdminSession> {
-  return apiRequest<AdminSession>(baseUrl, '/api/v1/admin/login', {
+  return apiRequest<AdminSession>('/api/v1/admin/login', {
     method: 'POST',
     body: { email, password },
   });
 }
 
 export async function fetchAdminOverview(
-  baseUrl: string,
   token: string,
 ): Promise<AdminOverviewResponse> {
-  return apiRequest<AdminOverviewResponse>(baseUrl, '/api/v1/admin/overview', {
+  return apiRequest<AdminOverviewResponse>('/api/v1/admin/overview', {
     token,
   });
 }
 
 export async function fetchAdminUsers(
-  baseUrl: string,
   token: string,
   params: { q?: string; status?: string; page?: number; limit?: number },
 ): Promise<AdminUsersListResponse> {
@@ -264,14 +251,12 @@ export async function fetchAdminUsers(
   if (params.page) qs.set('page', String(params.page));
   if (params.limit) qs.set('limit', String(params.limit));
   return apiRequest<AdminUsersListResponse>(
-    baseUrl,
     `/api/v1/admin/users?${qs.toString()}`,
     { token },
   );
 }
 
 export async function fetchAdminUserDetail(
-  baseUrl: string,
   token: string,
   userId: string,
   params: {
@@ -289,7 +274,6 @@ export async function fetchAdminUserDetail(
   if (params.nutritionPage) qs.set('nutritionPage', String(params.nutritionPage));
   if (params.limit) qs.set('limit', String(params.limit));
   return apiRequest<AdminUserDetailResponse>(
-    baseUrl,
     `/api/v1/admin/users/${encodeURIComponent(userId)}?${qs.toString()}`,
     { token },
   );

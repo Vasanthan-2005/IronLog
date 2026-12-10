@@ -8,13 +8,14 @@ import { analyzeFoodPhotoWithGemini } from './vision_analyzer.mjs';
 import { searchOnlineNutritionFoods } from './nutrition_reference.mjs';
 import { connectCloudStore, createInMemoryCloudStore } from './cloud_store.mjs';
 import {
-  buildGoogleOAuthUrl,
-  exchangeGoogleAuthCode,
   extractBearerToken,
+  hashPassword,
+  isValidEmail,
+  normalizeEmail,
   signJwt,
   verifyAdminCredentials,
-  verifyGoogleIdToken,
   verifyJwt,
+  verifyPassword,
 } from './security.mjs';
 
 /**
@@ -107,22 +108,6 @@ function sendJson(res, statusCode, body, corsOrigin = '*') {
   res.end(JSON.stringify(body));
 }
 
-function sendHtml(res, statusCode, html) {
-  res.writeHead(statusCode, {
-    'Content-Type': 'text/html; charset=utf-8',
-    'Cache-Control': 'no-store',
-  });
-  res.end(html);
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function sanitizeUser(user) {
   if (!user) return null;
   return {
@@ -141,8 +126,8 @@ function sanitizeUser(user) {
 }
 
 /**
- * Creates the unified IRONLOG HTTP backend (Nutrition AI, Google OAuth, Offline Sync, & Admin APIs).
- * Database credentials, OAuth secrets, and AI keys stay strictly server-side.
+ * Creates the unified IRONLOG HTTP backend (Nutrition AI, User Auth, Offline Sync, & Admin APIs).
+ * Database credentials, auth secrets, and AI keys stay strictly server-side.
  */
 export function createNutritionBackendServer({
   analyzeFn = analyzeFoodPhotoWithGemini,
@@ -153,14 +138,9 @@ export function createNutritionBackendServer({
   maxImageBytes = DEFAULT_MAX_IMAGE_BYTES,
   jwtSecret = process.env.JWT_SECRET || '',
   adminJwtSecret = process.env.ADMIN_JWT_SECRET || '',
-  googleClientId = process.env.GOOGLE_CLIENT_ID || '',
-  googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || '',
-  googleRedirectUri = process.env.GOOGLE_REDIRECT_URI || '',
   adminEmail = process.env.ADMIN_EMAIL || '',
   adminPasswordHash = process.env.ADMIN_PASSWORD_HASH || '',
   adminPassword = process.env.ADMIN_PASSWORD || '',
-  googleExchangeFn = exchangeGoogleAuthCode,
-  googleVerifyIdTokenFn = verifyGoogleIdToken,
 } = {}) {
   /** @type {Map<string, { expiresAt: number, promise: Promise<object> }>} */
   const idempotencyCache = new Map();
@@ -235,7 +215,6 @@ export function createNutritionBackendServer({
       const isPublicOrAdminRoute =
         url.pathname === '/health' ||
         url.pathname === '/' ||
-        url.pathname === '/api/v1/auth/google/callback' ||
         url.pathname.startsWith('/api/v1/admin/');
 
       if (clientAppToken && !isPublicOrAdminRoute) {
@@ -257,10 +236,10 @@ export function createNutritionBackendServer({
               '/health',
               '/api/v1/nutrition/analyze-image',
               '/api/v1/nutrition/foods/search',
-              '/api/v1/auth/google/start',
-              '/api/v1/auth/google/exchange',
-              '/api/v1/auth/google/token',
+              '/api/v1/auth/register',
+              '/api/v1/auth/login',
               '/api/v1/auth/refresh',
+              '/api/v1/auth/logout',
               '/api/v1/auth/me',
               '/api/v1/sync/push',
               '/api/v1/sync/status',
@@ -283,9 +262,7 @@ export function createNutritionBackendServer({
           process.env.USDA_API_KEY &&
           process.env.USDA_API_KEY !== 'your_usda_api_key_here',
         );
-        const googleOAuthConfigured = Boolean(
-          googleClientId && !googleClientId.startsWith('your_'),
-        );
+        const userAuthConfigured = Boolean(jwtSecret && jwtSecret.length >= 16);
         const adminAuthConfigured = Boolean(
           adminEmail && (adminPasswordHash || adminPassword) && adminJwtSecret,
         );
@@ -298,7 +275,7 @@ export function createNutritionBackendServer({
             visionConfigured,
             usdaConfigured,
             mongoConnected: cloudStore.isMongo,
-            googleOAuthConfigured,
+            userAuthConfigured,
             adminAuthConfigured,
           },
           origin,
@@ -307,110 +284,56 @@ export function createNutritionBackendServer({
       }
 
       // -----------------------------------------------------------------------
-      // Google OAuth & Persistent User Session Endpoints
+      // Email/Password Registration & Persistent User Session Endpoints
       // -----------------------------------------------------------------------
-      if (req.method === 'POST' && url.pathname === '/api/v1/auth/google/start') {
-        if (!googleClientId || googleClientId.startsWith('your_')) {
-          sendJson(
-            res,
-            503,
-            {
-              error: 'Google OAuth is not configured on the backend server (GOOGLE_CLIENT_ID missing).',
-              code: 'OAUTH_NOT_CONFIGURED',
-            },
-            origin,
-          );
+      if (req.method === 'POST' && url.pathname === '/api/v1/auth/register') {
+        const body = await readJsonBody(req, 32 * 1024);
+        const email = normalizeEmail(body.email);
+        const password = typeof body.password === 'string' ? body.password : '';
+        const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
+
+        if (!isValidEmail(email)) {
+          sendJson(res, 400, { error: 'Enter a valid email address.' }, origin);
           return;
         }
-        const body = await readJsonBody(req, 32 * 1024);
-        const state = crypto.randomBytes(24).toString('base64url');
-        const reqOrigin = req.headers.host ? `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}` : 'http://localhost:8787';
-        const effectiveRedirect =
-          (typeof body.redirectUri === 'string' && body.redirectUri.trim()) ||
-          googleRedirectUri ||
-          `${reqOrigin}/api/v1/auth/google/callback`;
-        await cloudStore.saveOAuthState(state, {
-          redirectUri: effectiveRedirect,
-          appRedirectUri: typeof body.appRedirectUri === 'string' ? body.appRedirectUri.trim() : '',
-          codeChallenge: typeof body.codeChallenge === 'string' ? body.codeChallenge.trim() : '',
-        });
-        const authUrl = buildGoogleOAuthUrl({
-          clientId: googleClientId,
-          redirectUri: effectiveRedirect,
-          state,
-          codeChallenge: typeof body.codeChallenge === 'string' ? body.codeChallenge.trim() : '',
-        });
-        sendJson(res, 200, { authUrl, state, redirectUri: effectiveRedirect }, origin);
-        return;
-      }
-
-      if (req.method === 'GET' && url.pathname === '/api/v1/auth/google/callback') {
-        const errParam = url.searchParams.get('error');
-        const code = url.searchParams.get('code');
-        const state = url.searchParams.get('state');
-        const stateDoc = state ? await cloudStore.consumeOAuthState(state) : null;
-        if (errParam || !code) {
-          sendHtml(
+        if (password.length < 6) {
+          sendJson(
             res,
             400,
-            `<!doctype html><html><body style="font-family:system-ui;background:#0e1015;color:#fff;padding:32px"><h2>Google Sign-In Cancelled</h2><p>${escapeHtml(errParam || 'Missing authorization code.')}</p><p>You may close this window and return to IRONLOG.</p></body></html>`,
-          );
-          return;
-        }
-        if (stateDoc?.appRedirectUri) {
-          const target = new URL(stateDoc.appRedirectUri);
-          target.searchParams.set('code', code);
-          if (state) target.searchParams.set('state', state);
-          res.writeHead(302, { Location: target.toString() });
-          res.end();
-          return;
-        }
-        sendHtml(
-          res,
-          200,
-          `<!doctype html><html><body style="font-family:system-ui;background:#0e1015;color:#f4f4f6;padding:32px;max-width:520px;margin:auto"><h2>Authorization Code Ready</h2><p>Copy this code back into IRONLOG to finish connecting your Google account:</p><pre style="background:#1c1f29;padding:12px;border-radius:8px;overflow:auto">${escapeHtml(code)}</pre></body></html>`,
-        );
-        return;
-      }
-
-      if (req.method === 'POST' && url.pathname === '/api/v1/auth/google/exchange') {
-        if (!googleClientId || googleClientId.startsWith('your_')) {
-          sendJson(
-            res,
-            503,
-            { error: 'Google OAuth is not configured on this server.', code: 'OAUTH_NOT_CONFIGURED' },
+            { error: 'Password must be at least 6 characters long.' },
             origin,
           );
           return;
         }
-        const body = await readJsonBody(req, 32 * 1024);
-        const code = typeof body.code === 'string' ? body.code.trim() : '';
-        if (!code) {
-          sendJson(res, 400, { error: 'Authorization code is required.' }, origin);
-          return;
-        }
-        const redirectUri =
-          (typeof body.redirectUri === 'string' && body.redirectUri.trim()) ||
-          googleRedirectUri;
-        const codeVerifier = typeof body.codeVerifier === 'string' ? body.codeVerifier.trim() : undefined;
-        const { profile } = await googleExchangeFn({
-          code,
-          clientId: googleClientId,
-          clientSecret: googleClientSecret,
-          redirectUri,
-          codeVerifier,
-        });
-        const user = await cloudStore.upsertGoogleUser(profile);
+
+        const passwordHash = hashPassword(password);
+        const user = await cloudStore.registerUser({ email, passwordHash, displayName });
         const refreshToken = await cloudStore.issueRefreshToken(user.userId);
-        sendJson(res, 200, issueUserSession(user, refreshToken), origin);
+        sendJson(res, 201, issueUserSession(user, refreshToken), origin);
         return;
       }
 
-      if (req.method === 'POST' && url.pathname === '/api/v1/auth/google/token') {
+      if (req.method === 'POST' && url.pathname === '/api/v1/auth/login') {
         const body = await readJsonBody(req, 32 * 1024);
-        const idToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
-        const profile = await googleVerifyIdTokenFn(idToken, googleClientId || undefined);
-        const user = await cloudStore.upsertGoogleUser(profile);
+        const email = normalizeEmail(body.email);
+        const password = typeof body.password === 'string' ? body.password : '';
+
+        if (!email || !password) {
+          sendJson(res, 400, { error: 'Email and password are required.' }, origin);
+          return;
+        }
+
+        const existing = await cloudStore.findUserByEmail(email);
+        if (!existing || !existing.passwordHash || !verifyPassword(password, existing.passwordHash)) {
+          sendJson(res, 401, { error: 'Invalid email or password.' }, origin);
+          return;
+        }
+        if (existing.accountStatus === 'disabled') {
+          sendJson(res, 403, { error: 'This account has been disabled.' }, origin);
+          return;
+        }
+
+        const user = (await cloudStore.touchUserLogin(existing.userId)) || existing;
         const refreshToken = await cloudStore.issueRefreshToken(user.userId);
         sendJson(res, 200, issueUserSession(user, refreshToken), origin);
         return;
@@ -424,7 +347,7 @@ export function createNutritionBackendServer({
           sendJson(
             res,
             401,
-            { error: 'Session expired. Please sign in with Google again.', code: 'REFRESH_EXPIRED' },
+            { error: 'Session expired. Please sign in again.', code: 'REFRESH_EXPIRED' },
             origin,
           );
           return;

@@ -86,7 +86,6 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
       unawaited(service.initialize());
 
       final syncService = ref.read(cloudAuthSyncServiceProvider);
-      syncService.attachIncomingAuthCallbackListener();
       unawaited(syncService.configurePlatformNoonSync());
       unawaited(syncService.runDueSyncIfNeeded());
     });

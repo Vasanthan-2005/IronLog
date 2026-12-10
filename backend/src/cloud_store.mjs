@@ -69,47 +69,30 @@ class BaseCloudStore {
     await this._closeFn();
   }
 
-  async saveOAuthState(state, payload) {
-    await this.c.oauth_states.upsertOne(
-      { state },
-      { ...payload, state, expiresAtMs: Date.now() + 10 * 60 * 1000 },
-    );
-  }
-
-  async consumeOAuthState(state) {
-    const doc = await this.c.oauth_states.findOneAndDelete({ state });
-    if (!doc || doc.expiresAtMs < Date.now()) return null;
-    return doc;
-  }
-
-  async upsertGoogleUser(profile) {
-    const now = Date.now();
-    let existing = await this.c.users.findOne({ googleSub: profile.googleSub });
-    if (!existing) {
-      existing = await this.c.users.findOne({ email: profile.email });
-    }
+  async registerUser({ email, passwordHash, displayName }) {
+    const normEmail = String(email || '').trim().toLowerCase();
+    const existing = await this.c.users.findOne({ email: normEmail });
     if (existing) {
-      const updated = {
-        ...existing,
-        googleSub: profile.googleSub,
-        email: profile.email,
-        displayName: existing.displayNameEdited ? existing.displayName : profile.displayName,
-        photoUrl: profile.photoUrl || existing.photoUrl || null,
-        lastLoginAtMs: now,
-        updatedAtMs: now,
-      };
-      await this.c.users.upsertOne({ userId: existing.userId }, updated);
-      return updated;
+      const err = new Error('An account with this email already exists.');
+      err.statusCode = 409;
+      err.code = 'EMAIL_ALREADY_EXISTS';
+      throw err;
     }
 
+    const now = Date.now();
     const userId = `usr_${crypto.randomUUID()}`;
+    const safeName =
+      typeof displayName === 'string' && displayName.trim()
+        ? displayName.trim().slice(0, 80)
+        : normEmail.split('@')[0] || 'Athlete';
+
     const created = {
       userId,
-      googleSub: profile.googleSub,
-      email: profile.email,
-      displayName: profile.displayName,
-      displayNameEdited: false,
-      photoUrl: profile.photoUrl || null,
+      email: normEmail,
+      passwordHash,
+      displayName: safeName,
+      displayNameEdited: Boolean(displayName && String(displayName).trim()),
+      photoUrl: null,
       role: 'user',
       accountStatus: 'active',
       fitnessProfile: {},
@@ -135,6 +118,21 @@ class BaseCloudStore {
     };
     await this.c.users.upsertOne({ userId }, created);
     return created;
+  }
+
+  async findUserByEmail(email) {
+    const normEmail = String(email || '').trim().toLowerCase();
+    if (!normEmail) return null;
+    return this.c.users.findOne({ email: normEmail });
+  }
+
+  async touchUserLogin(userId) {
+    const user = await this.getUserById(userId);
+    if (!user) return null;
+    const now = Date.now();
+    const updated = { ...user, lastLoginAtMs: now, updatedAtMs: now };
+    await this.c.users.upsertOne({ userId }, updated);
+    return updated;
   }
 
   async getUserById(userId) {
@@ -1017,7 +1015,6 @@ export function createInMemoryCloudStore() {
     nutrition_summaries: new MemoryCollection(['userId', 'dateKey']),
     sync_logs: new MemoryCollection(['userId', 'syncBatchId']),
     refresh_tokens: new MemoryCollection(['tokenHash']),
-    oauth_states: new MemoryCollection(['state']),
   });
 }
 
@@ -1076,7 +1073,6 @@ export async function connectCloudStore({
   const indexSpecs = [
     ['users', { userId: 1 }, { unique: true }],
     ['users', { email: 1 }, { unique: true }],
-    ['users', { googleSub: 1 }, { unique: true, sparse: true }],
     ['workouts', { userId: 1, id: 1 }, { unique: true }],
     ['workouts', { userId: 1, startedAtMs: -1 }, {}],
     ['exercises', { userId: 1, id: 1 }, { unique: true }],
@@ -1089,7 +1085,6 @@ export async function connectCloudStore({
     ['sync_logs', { userId: 1, syncBatchId: 1 }, { unique: true }],
     ['sync_logs', { syncedAtMs: -1 }, {}],
     ['refresh_tokens', { tokenHash: 1 }, { unique: true }],
-    ['oauth_states', { state: 1 }, { unique: true }],
   ];
 
   const openClient = async (extraOptions = {}) => {
@@ -1157,7 +1152,6 @@ export async function connectCloudStore({
       nutrition_summaries: new MongoCollectionAdapter(db.collection('nutrition_summaries')),
       sync_logs: new MongoCollectionAdapter(db.collection('sync_logs')),
       refresh_tokens: new MongoCollectionAdapter(db.collection('refresh_tokens')),
-      oauth_states: new MongoCollectionAdapter(db.collection('oauth_states')),
     },
     {
       isMongo: true,

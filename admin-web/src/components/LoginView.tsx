@@ -1,12 +1,12 @@
 import { FormEvent, useState } from 'react';
-import { AdminSession, adminLogin, getSavedApiBase, setSavedApiBase } from '../api';
+import { AdminSession, adminLogin } from '../api';
+import { HoloCard } from './HoloCard';
 
 export function LoginView({
   onSuccess,
 }: {
-  onSuccess: (session: AdminSession, apiBase: string) => void;
+  onSuccess: (session: AdminSession) => void;
 }) {
-  const [apiBase, setApiBase] = useState(getSavedApiBase());
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -17,10 +17,8 @@ export function LoginView({
     setError('');
     setLoading(true);
     try {
-      const cleanBase = apiBase.trim().replace(/\/+$/, '');
-      setSavedApiBase(cleanBase);
-      const session = await adminLogin(cleanBase, email.trim(), password);
-      onSuccess(session, cleanBase);
+      const session = await adminLogin(email.trim(), password);
+      onSuccess(session);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed.');
     } finally {
@@ -29,43 +27,47 @@ export function LoginView({
   }
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'grid',
-        placeItems: 'center',
-        padding: 20,
-      }}
-    >
-      <div
-        className="glass-card"
-        style={{ width: '100%', maxWidth: 430, padding: 32 }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 22 }}>
-          <div className="brand-mark">IL</div>
+    <div className="login-stage">
+      <div className="login-hero-copy">
+        <div className="telemetry-pill">
+          <span className="pulse-dot" />
+          <span>QUANTUM CLOUD COMMAND // v2.0</span>
+        </div>
+        <h1 className="login-headline">
+          IRONLOG
+          <span className="headline-accent"> MATRIX</span>
+        </h1>
+        <p className="login-subtitle">
+          Real-time 3D biomechanical workload telemetry, athlete nutrition streams,
+          and encrypted cloud synchronization oversight.
+        </p>
+
+        <div className="login-stat-chips">
+          <div className="holo-chip">
+            <span className="metric-label">Protocol</span>
+            <strong>SCRYPT + HS256 RBAC</strong>
+          </div>
+          <div className="holo-chip">
+            <span className="metric-label">Storage Engine</span>
+            <strong>SQLite → Atlas Cluster</strong>
+          </div>
+        </div>
+      </div>
+
+      <HoloCard corners className="login-panel">
+        <div className="login-panel-header">
+          <div className="brand-mark brand-mark-lg">IL</div>
           <div>
-            <div style={{ fontWeight: 800, fontSize: 18 }}>IRONLOG ADMIN</div>
+            <div style={{ fontWeight: 800, fontSize: 18, letterSpacing: '0.04em' }}>
+              COMMAND CLEARANCE
+            </div>
             <div style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>
-              Futuristic Cloud Telemetry &amp; Athlete Oversight
+              Authorized Administrator Verification
             </div>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 14 }}>
-          <div>
-            <label className="metric-label" style={{ display: 'block', marginBottom: 6 }}>
-              Backend API Endpoint
-            </label>
-            <input
-              className="input"
-              type="url"
-              required
-              value={apiBase}
-              onChange={(e) => setApiBase(e.target.value)}
-              placeholder="http://localhost:8787"
-            />
-          </div>
-
+        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 16 }}>
           <div>
             <label className="metric-label" style={{ display: 'block', marginBottom: 6 }}>
               Administrator Email
@@ -96,25 +98,16 @@ export function LoginView({
           </div>
 
           {error && (
-            <div
-              style={{
-                background: 'rgba(239, 68, 68, 0.14)',
-                border: '1px solid rgba(239, 68, 68, 0.35)',
-                borderRadius: 10,
-                padding: '10px 12px',
-                fontSize: 13,
-                color: '#fca5a5',
-              }}
-            >
+            <div className="alert-error">
               {error}
             </div>
           )}
 
-          <button className="btn btn-primary" disabled={loading} type="submit">
-            {loading ? 'Verifying Clearance...' : 'Access Control Matrix'}
+          <button className="btn btn-primary btn-glow" disabled={loading} type="submit">
+            {loading ? 'AUTHENTICATING NODE...' : 'ENTER CONTROL MATRIX'}
           </button>
         </form>
-      </div>
+      </HoloCard>
     </div>
   );
 }
