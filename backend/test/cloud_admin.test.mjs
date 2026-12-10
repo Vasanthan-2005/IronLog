@@ -337,3 +337,21 @@ test('ResilientCloudStore starts cleanly even on initial Mongo error and auto-re
     await new Promise((resolve) => srv.close(resolve));
   }
 });
+
+test('createResilientCloudStore with deferInitialConnect returns immediately without blocking server startup', async () => {
+  let resolveSlowConnect;
+  const slowConnectPromise = new Promise((r) => {
+    resolveSlowConnect = r;
+  });
+  const t0 = Date.now();
+  const resilient = await createResilientCloudStore({
+    deferInitialConnect: true,
+    retryIntervalMs: 0,
+    connectFn: () => slowConnectPromise,
+  });
+  const elapsedMs = Date.now() - t0;
+  assert.ok(elapsedMs < 200, `Expected instant return, took ${elapsedMs}ms`);
+  resolveSlowConnect(createInMemoryCloudStore());
+  await new Promise((r) => setTimeout(r, 20));
+  await resilient.close();
+});

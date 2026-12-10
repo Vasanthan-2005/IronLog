@@ -1104,26 +1104,50 @@ export async function connectCloudStore({
     ['refresh_tokens', { tokenHash: 1 }, { unique: true }],
   ];
 
+  const withTimeout = (promise, ms, label) => {
+    let tid;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        tid = setTimeout(() => {
+          const err = new Error(`${label} timed out after ${ms}ms`);
+          err.code = 'ETIMEDOUT';
+          reject(err);
+        }, ms);
+        if (typeof tid.unref === 'function') tid.unref();
+      }),
+    ]).finally(() => {
+      if (tid) clearTimeout(tid);
+    });
+  };
+
   const openClient = async (extraOptions = {}) => {
     const c = new MongoClient(trimmedUri, {
       maxPoolSize: 10,
       minPoolSize: 0,
       connectTimeoutMS: serverSelectionTimeoutMS,
+      socketTimeoutMS: serverSelectionTimeoutMS + 3000,
       serverSelectionTimeoutMS,
       retryWrites: true,
       retryReads: true,
       ...extraOptions,
     });
     try {
-      await c.connect();
-      const targetDb = c.db(dbName);
-      await targetDb.command({ ping: 1 });
-      for (const [colName, keys, opts] of indexSpecs) {
-        await targetDb.collection(colName).createIndex(keys, opts);
-      }
+      await withTimeout(
+        (async () => {
+          await c.connect();
+          const targetDb = c.db(dbName);
+          await targetDb.command({ ping: 1 });
+          for (const [colName, keys, opts] of indexSpecs) {
+            await targetDb.collection(colName).createIndex(keys, opts);
+          }
+        })(),
+        serverSelectionTimeoutMS * 2 + 4000,
+        'MongoDB connect/index init',
+      );
       return c;
     } catch (e) {
-      await c.close().catch(() => {});
+      await c.close(true).catch(() => {});
       throw e;
     }
   };
@@ -1173,19 +1197,20 @@ export async function connectCloudStore({
     },
     {
       isMongo: true,
-      closeFn: () => client.close(),
+      closeFn: () => client.close(true),
     },
   );
 }
 
 /**
- * Boots the backend cleanly without crashing the HTTP listener if MongoDB Atlas
- * is temporarily unreachable (e.g., pending 0.0.0.0/0 IP allowlist propagation),
- * while automatically reconnecting in the background.
+ * Boots the backend cleanly without blocking or crashing the HTTP listener
+ * if MongoDB Atlas is slow/unreachable (e.g., pending 0.0.0.0/0 IP allowlist
+ * propagation), while automatically connecting/retrying in the background.
  */
 export async function createResilientCloudStore({
   connectFn = connectCloudStore,
   retryIntervalMs = 15000,
+  deferInitialConnect = false,
   initialConnectOptions = { maxAttempts: 4, serverSelectionTimeoutMS: 5000 },
 } = {}) {
   let activeStore = null;
@@ -1199,6 +1224,9 @@ export async function createResilientCloudStore({
     if (activeStore) return activeStore;
     if (connectPromise) return connectPromise;
     connectPromise = (async () => {
+      if (process.env.NODE_ENV !== 'test') {
+        console.log('[db] Connecting to cloud store...');
+      }
       try {
         const store = await connectFn(initialConnectOptions);
         activeStore = store;
@@ -1224,7 +1252,11 @@ export async function createResilientCloudStore({
     return connectPromise;
   };
 
-  await tryConnectOnce();
+  if (deferInitialConnect) {
+    void tryConnectOnce();
+  } else {
+    await tryConnectOnce();
+  }
   if (!activeStore && !closed && retryIntervalMs > 0) {
     timer = setInterval(() => {
       void tryConnectOnce();
