@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createNutritionBackendServer } from '../src/server.mjs';
-import { createInMemoryCloudStore } from '../src/cloud_store.mjs';
+import { createInMemoryCloudStore, createResilientCloudStore } from '../src/cloud_store.mjs';
 import { hashPassword } from '../src/security.mjs';
 
 async function startTestServer(overrides = {}) {
@@ -288,5 +288,52 @@ test('Email/password register + login + refresh rotation + sync deduplication + 
     assert.equal(detail.activityAnalytics.dailyActivities.length, 1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('ResilientCloudStore starts cleanly even on initial Mongo error and auto-recovers once reachable', async () => {
+  let attempts = 0;
+  let allowConnect = false;
+  const fallbackStore = createInMemoryCloudStore();
+  const resilient = await createResilientCloudStore({
+    retryIntervalMs: 40,
+    connectFn: async () => {
+      attempts++;
+      if (!allowConnect) {
+        throw new Error('ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR tlsv1 alert internal error');
+      }
+      return fallbackStore;
+    },
+  });
+  const srv = createNutritionBackendServer({
+    cloudStore: resilient,
+    jwtSecret: 'test_user_jwt_secret_key_1234567890',
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const health1 = await fetch(`${baseUrl}/health`).then((r) => r.json());
+    assert.equal(health1.status, 'ok');
+    assert.equal(health1.mongoConnected, false);
+    assert.ok(String(health1.mongoError || '').includes('0.0.0.0/0'));
+
+    const unavailRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'u@test.com', password: 'Password123' }),
+    });
+    assert.equal(unavailRes.status, 503);
+
+    allowConnect = true;
+    await new Promise((r) => setTimeout(r, 90));
+    const recRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'u@test.com', password: 'Password123' }),
+    });
+    assert.equal(recRes.status, 201);
+  } finally {
+    await resilient.close();
+    await new Promise((resolve) => srv.close(resolve));
   }
 });

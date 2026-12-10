@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { analyzeFoodPhotoWithGemini } from './vision_analyzer.mjs';
 import { searchOnlineNutritionFoods } from './nutrition_reference.mjs';
-import { connectCloudStore, createInMemoryCloudStore } from './cloud_store.mjs';
+import { createInMemoryCloudStore, createResilientCloudStore } from './cloud_store.mjs';
 import {
   extractBearerToken,
   hashPassword,
@@ -275,6 +275,7 @@ export function createNutritionBackendServer({
             visionConfigured,
             usdaConfigured,
             mongoConnected: cloudStore.isMongo,
+            ...(cloudStore.lastError ? { mongoError: cloudStore.lastError } : {}),
             userAuthConfigured,
             adminAuthConfigured,
           },
@@ -622,7 +623,7 @@ if (isEntrypoint) {
   loadLocalEnvFile();
   const port = Number(process.env.PORT || 8787);
   const host = process.env.HOST || '0.0.0.0';
-  const cloudStore = await connectCloudStore();
+  const cloudStore = await createResilientCloudStore();
   const server = createNutritionBackendServer({ cloudStore });
   server.on('error', (err) => {
     if (err?.code === 'EADDRNOTAVAIL' && host !== '0.0.0.0') {

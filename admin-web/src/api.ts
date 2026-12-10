@@ -170,10 +170,25 @@ export interface AdminUserDetailResponse {
   };
 }
 
-export const ADMIN_API_BASE_URL = (
-  (import.meta.env.VITE_ADMIN_API_BASE_URL as string | undefined)?.trim() ||
-  'http://localhost:8787'
-).replace(/\/+$/, '');
+function normalizeApiBaseUrl(rawUrl?: string): string {
+  const raw = (rawUrl?.trim() || 'http://localhost:8787').replace(/\/+$/, '');
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      parsed.protocol = 'http:';
+    }
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return raw;
+  }
+}
+
+export const ADMIN_API_BASE_URL = normalizeApiBaseUrl(
+  import.meta.env.VITE_ADMIN_API_BASE_URL as string | undefined,
+);
 
 const SESSION_STORAGE_KEY = 'ironlog_admin_session_v1';
 
