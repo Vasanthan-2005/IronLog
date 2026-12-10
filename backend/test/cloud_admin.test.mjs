@@ -11,40 +11,8 @@ async function startTestServer(overrides = {}) {
     cloudStore,
     jwtSecret: 'test_user_jwt_secret_key_1234567890',
     adminJwtSecret: 'test_admin_jwt_secret_key_0987654321',
-    googleClientId: 'google-test-client.apps.googleusercontent.com',
-    googleClientSecret: 'google-test-secret',
-    googleRedirectUri: 'http://localhost:8787/api/v1/auth/google/callback',
     adminEmail: 'admin@ironlog.test',
     adminPasswordHash: hashPassword(adminPwd),
-    googleVerifyIdTokenFn: async (idToken) => {
-      if (idToken === 'valid-id-token-vasanthan') {
-        return {
-          googleSub: 'sub-vasanthan-1',
-          email: 'vasanthan@gmail.com',
-          displayName: 'Vasanthan T',
-          photoUrl: 'https://example.com/p.jpg',
-        };
-      }
-      if (idToken === 'valid-id-token-ananya') {
-        return {
-          googleSub: 'sub-ananya-2',
-          email: 'ananya@gmail.com',
-          displayName: 'Ananya K',
-          photoUrl: null,
-        };
-      }
-      const err = new Error('Invalid ID token');
-      err.statusCode = 401;
-      throw err;
-    },
-    googleExchangeFn: async ({ code }) => ({
-      profile: {
-        googleSub: `sub-code-${code}`,
-        email: `${code}@gmail.com`,
-        displayName: `User ${code}`,
-        photoUrl: null,
-      },
-    }),
     ...overrides,
   });
 
@@ -58,20 +26,56 @@ async function startTestServer(overrides = {}) {
   };
 }
 
-test('Google OAuth token + refresh rotation + sync deduplication + Admin RBAC isolation & pagination', async () => {
+test('Email/password register + login + refresh rotation + sync deduplication + Admin RBAC isolation & pagination', async () => {
   const { server, baseUrl, adminPwd } = await startTestServer();
   try {
-    // 1. Google OAuth ID token login -> User session + Refresh token
-    const loginRes = await fetch(`${baseUrl}/api/v1/auth/google/token`, {
+    // 1. Register user with email & password -> User session + Refresh token
+    const regRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken: 'valid-id-token-vasanthan' }),
+      body: JSON.stringify({
+        email: 'vasanthan@gmail.com',
+        password: 'AthletePass#2026',
+        displayName: 'Vasanthan T',
+      }),
     });
-    assert.equal(loginRes.status, 200);
-    const session = await loginRes.json();
+    assert.equal(regRes.status, 201);
+    const session = await regRes.json();
     assert.ok(session.accessToken);
     assert.ok(session.refreshToken);
     assert.equal(session.user.email, 'vasanthan@gmail.com');
+
+    // Duplicate email registration rejected cleanly
+    const dupRegRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'vasanthan@gmail.com',
+        password: 'AnotherPass#2026',
+      }),
+    });
+    assert.equal(dupRegRes.status, 409);
+
+    // Wrong password rejected; correct login succeeds
+    const badLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'vasanthan@gmail.com',
+        password: 'wrong-password',
+      }),
+    });
+    assert.equal(badLoginRes.status, 401);
+
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'vasanthan@gmail.com',
+        password: 'AthletePass#2026',
+      }),
+    });
+    assert.equal(loginRes.status, 200);
 
     // 2. Normal user JWT MUST be rejected on admin endpoints (403 Forbidden)
     const blockedAdminRes = await fetch(`${baseUrl}/api/v1/admin/overview`, {
@@ -213,11 +217,16 @@ test('Google OAuth token + refresh rotation + sync deduplication + Admin RBAC is
     assert.equal(replayRefreshRes.status, 401);
 
     // 6. Second user registers to test admin search + pagination
-    await fetch(`${baseUrl}/api/v1/auth/google/token`, {
+    const reg2Res = await fetch(`${baseUrl}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken: 'valid-id-token-ananya' }),
+      body: JSON.stringify({
+        email: 'ananya@gmail.com',
+        password: 'AnanyaPass#2026',
+        displayName: 'Ananya K',
+      }),
     });
+    assert.equal(reg2Res.status, 201);
 
     // 7. Admin wrong password rejected cleanly
     const badAdminLogin = await fetch(`${baseUrl}/api/v1/admin/login`, {

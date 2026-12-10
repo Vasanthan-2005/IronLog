@@ -19,6 +19,9 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
   final _heightController = TextEditingController();
   final _currentWeightController = TextEditingController();
   final _targetWeightController = TextEditingController();
+  final _accountEmailController = TextEditingController();
+  final _accountPasswordController = TextEditingController();
+  final _accountConfirmController = TextEditingController();
 
   BodyModelPreference _gender = BodyModelPreference.male;
   DateTime? _dob;
@@ -26,6 +29,8 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
   bool _wasOnboarded = false;
   bool _loaded = false;
   bool _saving = false;
+  bool _createCloudAccount = false;
+  String? _accountError;
 
   @override
   void initState() {
@@ -39,6 +44,9 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
     _heightController.dispose();
     _currentWeightController.dispose();
     _targetWeightController.dispose();
+    _accountEmailController.dispose();
+    _accountPasswordController.dispose();
+    _accountConfirmController.dispose();
     super.dispose();
   }
 
@@ -132,7 +140,29 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
   }
 
   Future<void> _saveAndStart() async {
-    setState(() => _saving = true);
+    if (!_wasOnboarded && _createCloudAccount) {
+      final email = _accountEmailController.text.trim();
+      final pwd = _accountPasswordController.text;
+      if (!email.contains('@') || !email.contains('.')) {
+        setState(() => _accountError = 'Enter a valid email address.');
+        return;
+      }
+      if (pwd.length < 6) {
+        setState(
+          () => _accountError = 'Password must be at least 6 characters.',
+        );
+        return;
+      }
+      if (pwd != _accountConfirmController.text) {
+        setState(() => _accountError = 'Passwords do not match.');
+        return;
+      }
+    }
+
+    setState(() {
+      _saving = true;
+      _accountError = null;
+    });
     try {
       final repo = ref.read(settingsRepositoryProvider);
       final settings = await repo.getSettings();
@@ -167,11 +197,13 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
               .millisecondsSinceEpoch
           : null;
 
+      final savedName = _nameController.text.trim().isEmpty
+          ? 'Athlete'
+          : _nameController.text.trim();
+
       await repo.saveProfile(
         profile.copyWith(
-          displayName: _nameController.text.trim().isEmpty
-              ? 'Athlete'
-              : _nameController.text.trim(),
+          displayName: savedName,
           gender: _gender,
           dobMs: dobMs,
           clearDob: dobMs == null,
@@ -185,6 +217,21 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
           onboardingCompleted: true,
         ),
       );
+
+      if (!_wasOnboarded && _createCloudAccount) {
+        try {
+          await ref.read(cloudAuthSyncServiceProvider).registerAccount(
+                email: _accountEmailController.text.trim(),
+                password: _accountPasswordController.text,
+                displayName: savedName,
+              );
+        } catch (e) {
+          if (mounted) {
+            setState(() => _accountError = '$e');
+          }
+          return;
+        }
+      }
 
       if (!mounted) return;
       if (_wasOnboarded && context.canPop()) {
@@ -352,9 +399,67 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
                 );
               }),
             ),
+            if (!_wasOnboarded) ...[
+              const SizedBox(height: AppSpacing.lg),
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Create Cloud Account (Optional)'),
+                      subtitle: const Text(
+                        'Keep data purely offline now, or create an email & password to enable cloud backup.',
+                      ),
+                      value: _createCloudAccount,
+                      onChanged: (v) => setState(() {
+                        _createCloudAccount = v;
+                        _accountError = null;
+                      }),
+                    ),
+                    if (_createCloudAccount) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      AppTextField(
+                        controller: _accountEmailController,
+                        label: 'Email (User ID)',
+                        hint: 'athlete@example.com',
+                        keyboardType: TextInputType.emailAddress,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      TextField(
+                        controller: _accountPasswordController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Password (min 6 characters)',
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      TextField(
+                        controller: _accountConfirmController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Confirm Password',
+                        ),
+                      ),
+                      if (_accountError != null) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          _accountError!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.error,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.xxl),
             AppButton(
-              label: _wasOnboarded ? 'Save Profile' : 'Enter IRONLOG',
+              label: _wasOnboarded
+                  ? 'Save Profile'
+                  : (_createCloudAccount ? 'Create Account & Enter' : 'Enter IRONLOG'),
               icon: Icons.check,
               isLoading: _saving,
               onPressed: _saveAndStart,

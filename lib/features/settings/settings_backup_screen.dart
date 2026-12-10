@@ -115,17 +115,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
-  Future<void> _handleGoogleAuthTap(
+  Future<void> _handleCloudAccountTap(
     BuildContext context, {
     required AuthSessionEntity? authSession,
+    required UserProfileEntity? profile,
+    required SyncStatusSnapshot syncStatus,
   }) async {
     final syncService = ref.read(cloudAuthSyncServiceProvider);
     if (authSession != null) {
       final confirm = await AppDialog.confirm(
         context: context,
-        title: 'Sign Out of Google?',
+        title: 'Sign Out of Cloud Account?',
         message:
-            'Your local workouts, food logs, and settings stay safely stored offline on this device.',
+            'Your local workouts, food logs, and settings stay safely stored offline on this device. Cloud uploads pause until you sign in again.',
         confirmLabel: 'Sign Out',
       );
       if (!confirm) return;
@@ -139,79 +141,186 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       return;
     }
 
-    try {
-      final flow = await syncService.beginGoogleSignIn();
-      if (!context.mounted) return;
-      final codeCtrl = TextEditingController();
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Connect Google Account'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                flow.launchedExternalBrowser
-                    ? 'Complete Google Sign-In in your browser. If your device does not automatically return to IRONLOG, paste the authorization code below:'
-                    : 'Open this Google authorization link in a browser and paste the authorization code below:',
-                style: Theme.of(ctx).textTheme.bodySmall,
+    var isCreateMode = true;
+    var obscurePwd = true;
+    var submitting = false;
+    String? errorMsg;
+
+    final nameCtrl = TextEditingController(
+      text: (profile?.displayName.trim().isNotEmpty == true)
+          ? profile!.displayName.trim()
+          : 'Athlete',
+    );
+    final emailCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: !submitting,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final theme = Theme.of(ctx);
+          final existingCount = syncStatus.localDataCount;
+          return AlertDialog(
+            title: Text(
+              isCreateMode
+                  ? (existingCount > 0
+                        ? 'Create Account for Local Data'
+                        : 'Create Cloud Account')
+                  : 'Sign In to Cloud Account',
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: true, label: Text('Create Account')),
+                      ButtonSegment(value: false, label: Text('Sign In')),
+                    ],
+                    selected: {isCreateMode},
+                    onSelectionChanged: submitting
+                        ? null
+                        : (sel) => setDialogState(() {
+                            isCreateMode = sel.first;
+                            errorMsg = null;
+                          }),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  if (isCreateMode && existingCount > 0) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer.withValues(
+                          alpha: 0.35,
+                        ),
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                      ),
+                      child: Text(
+                        '$existingCount local record(s) on this device will be mapped to this new account and pushed to the cloud.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  if (isCreateMode) ...[
+                    AppTextField(
+                      controller: nameCtrl,
+                      label: 'Athlete Name',
+                      hint: 'e.g. Vasanthan',
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                  ],
+                  AppTextField(
+                    controller: emailCtrl,
+                    label: 'Email (User ID)',
+                    hint: 'athlete@example.com',
+                    keyboardType: TextInputType.emailAddress,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  TextField(
+                    controller: passCtrl,
+                    obscureText: obscurePwd,
+                    decoration: InputDecoration(
+                      labelText: 'Password (min 6 characters)',
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscurePwd
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                        onPressed: () =>
+                            setDialogState(() => obscurePwd = !obscurePwd),
+                      ),
+                    ),
+                  ),
+                  if (isCreateMode) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    TextField(
+                      controller: confirmCtrl,
+                      obscureText: obscurePwd,
+                      decoration: const InputDecoration(
+                        labelText: 'Confirm Password',
+                      ),
+                    ),
+                  ],
+                  if (errorMsg != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      errorMsg!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.error,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: AppSpacing.xs),
-              SelectableText(
-                flow.authUrl,
-                maxLines: 2,
-                style: Theme.of(ctx).textTheme.labelSmall,
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
               ),
-              const SizedBox(height: AppSpacing.sm),
-              AppTextField(
-                controller: codeCtrl,
-                label: 'Authorization Code (if manual)',
-                hint: 'Paste code here...',
+              FilledButton(
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        final email = emailCtrl.text.trim();
+                        final pwd = passCtrl.text;
+                        if (isCreateMode && pwd != confirmCtrl.text) {
+                          setDialogState(
+                            () => errorMsg = 'Passwords do not match.',
+                          );
+                          return;
+                        }
+                        setDialogState(() {
+                          submitting = true;
+                          errorMsg = null;
+                        });
+                        try {
+                          final outcome = isCreateMode
+                              ? await syncService.registerAccount(
+                                  email: email,
+                                  password: pwd,
+                                  displayName: nameCtrl.text.trim(),
+                                )
+                              : await syncService.signInWithEmailPassword(
+                                  email: email,
+                                  password: pwd,
+                                );
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (context.mounted) {
+                            final msg = outcome.initialSync.success
+                                ? 'Linked ${outcome.session.email} · Synced ${outcome.initialSync.syncedCount} record(s) to cloud.'
+                                : 'Account ready (${outcome.session.email}). ${outcome.initialSync.message}';
+                            ScaffoldMessenger.of(
+                              context,
+                            ).showSnackBar(SnackBar(content: Text(msg)));
+                          }
+                        } catch (e) {
+                          setDialogState(() {
+                            submitting = false;
+                            errorMsg = '$e';
+                          });
+                        }
+                      },
+                child: Text(
+                  submitting
+                      ? 'Working...'
+                      : (isCreateMode ? 'Create & Sync' : 'Sign In & Sync'),
+                ),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Close'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final rawCode = codeCtrl.text.trim();
-                if (rawCode.isEmpty) return;
-                try {
-                  final session = await syncService.completeGoogleSignInWithCode(
-                    code: rawCode,
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Signed in as ${session.email}'),
-                      ),
-                    );
-                  }
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('$e')),
-                    );
-                  }
-                }
-              },
-              child: const Text('Verify Code'),
-            ),
-          ],
-        ),
-      );
-      codeCtrl.dispose();
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e')),
-      );
-    }
+          );
+        },
+      ),
+    );
+    nameCtrl.dispose();
+    emailCtrl.dispose();
+    passCtrl.dispose();
+    confirmCtrl.dispose();
   }
 
   @override
@@ -298,20 +407,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         leading: Icon(
                           authSession != null
                               ? Icons.verified_user_outlined
-                              : Icons.account_circle_outlined,
+                              : Icons.person_add_alt_1_outlined,
                           color: authSession != null
                               ? AppColors.success
-                              : theme.colorScheme.onSurfaceVariant,
+                              : theme.colorScheme.primary,
                         ),
                         title: Text(
                           authSession != null
-                              ? 'Google Connected'
-                              : 'Sign in with Google',
+                              ? 'Cloud Account Linked'
+                              : (syncStatus.localDataCount > 0
+                                    ? 'Create Account for Existing Data'
+                                    : 'Create Account / Sign In'),
                         ),
                         subtitle: Text(
                           authSession != null
                               ? '${authSession.email} · Tap to sign out'
-                              : 'Optional cloud backup & multi-device sync · App works offline',
+                              : (syncStatus.localDataCount > 0
+                                    ? '${syncStatus.localDataCount} local record(s) saved offline · Create ID & password to map & sync to cloud'
+                                    : 'No cloud upload until you create a User ID & password · Works 100% offline'),
                         ),
                         trailing: Icon(
                           authSession != null
@@ -319,9 +432,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                               : Icons.login_rounded,
                           size: 20,
                         ),
-                        onTap: () => _handleGoogleAuthTap(
+                        onTap: () => _handleCloudAccountTap(
                           context,
                           authSession: authSession,
+                          profile: profile,
+                          syncStatus: syncStatus,
                         ),
                       ),
                     ],
@@ -600,20 +715,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       const Divider(height: 1),
                       ListTile(
                         leading: const Icon(Icons.sync_problem_outlined),
-                        title: const Text('Pending Synchronization'),
+                        title: const Text('Cloud Sync Status'),
                         subtitle: Text(
-                          '${syncStatus.totalPendingOrFailed} pending record(s)'
-                          '${syncStatus.lastSyncError != null ? ' · ${syncStatus.lastSyncError}' : ''}',
+                          authSession == null
+                              ? 'Local-only (${syncStatus.localDataCount} local item(s); 0 uploaded until account created)'
+                              : '${syncStatus.totalPendingOrFailed} pending record(s)'
+                                    '${syncStatus.lastSyncError != null ? ' · ${syncStatus.lastSyncError}' : ''}',
                         ),
                       ),
                       const Divider(height: 1),
                       SwitchListTile(
                         title: const Text('Automatic Daily Sync (12:00 PM)'),
-                        subtitle: const Text(
-                          'Syncs queued records daily at noon local time when online',
+                        subtitle: Text(
+                          authSession == null
+                              ? 'Disabled until you create or sign into a cloud account'
+                              : 'Syncs mapped records daily at noon local time when online',
                         ),
-                        value: syncStatus.autoSyncNoonEnabled,
-                        onChanged: (v) => syncService.setAutoNoonSyncEnabled(v),
+                        value: authSession != null && syncStatus.autoSyncNoonEnabled,
+                        onChanged: authSession == null
+                            ? null
+                            : (v) => syncService.setAutoNoonSyncEnabled(v),
                       ),
                       const Divider(height: 1),
                       ListTile(

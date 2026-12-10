@@ -97,103 +97,12 @@ export function extractBearerToken(req) {
   return trimmed.slice(7).trim() || null;
 }
 
-export function buildGoogleOAuthUrl({
-  clientId,
-  redirectUri,
-  state,
-  codeChallenge,
-}) {
-  const params = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    response_type: 'code',
-    scope: 'openid email profile',
-    access_type: 'offline',
-    prompt: 'consent',
-    state,
-    ...(codeChallenge
-      ? {
-          code_challenge: codeChallenge,
-          code_challenge_method: 'S256',
-        }
-      : {}),
-  });
-  return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+export function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
 }
 
-export async function verifyGoogleIdToken(idToken, expectedClientId, { fetchFn = fetch } = {}) {
-  if (!idToken || typeof idToken !== 'string') {
-    const err = new Error('Google ID token is required.');
-    err.statusCode = 400;
-    err.code = 'INVALID_GOOGLE_TOKEN';
-    throw err;
-  }
-  const url = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`;
-  const res = await fetchFn(url, { method: 'GET' });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data?.sub) {
-    const err = new Error(data?.error_description || 'Google ID token verification failed.');
-    err.statusCode = 401;
-    err.code = 'INVALID_GOOGLE_TOKEN';
-    throw err;
-  }
-  if (expectedClientId && data.aud !== expectedClientId && data.azp !== expectedClientId) {
-    const err = new Error('Google token audience mismatch.');
-    err.statusCode = 401;
-    err.code = 'GOOGLE_AUDIENCE_MISMATCH';
-    throw err;
-  }
-  const emailVerified = data.email_verified === true || data.email_verified === 'true';
-  if (!data.email || !emailVerified) {
-    const err = new Error('Google account email must be verified.');
-    err.statusCode = 401;
-    err.code = 'GOOGLE_EMAIL_UNVERIFIED';
-    throw err;
-  }
-  return {
-    googleSub: String(data.sub),
-    email: String(data.email).toLowerCase().trim(),
-    displayName: String(data.name || data.given_name || data.email.split('@')[0]).trim(),
-    photoUrl: typeof data.picture === 'string' ? data.picture : null,
-  };
-}
-
-export async function exchangeGoogleAuthCode({
-  code,
-  clientId,
-  clientSecret,
-  redirectUri,
-  codeVerifier,
-  fetchFn = fetch,
-}) {
-  const params = new URLSearchParams({
-    code,
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    grant_type: 'authorization_code',
-    ...(clientSecret ? { client_secret: clientSecret } : {}),
-    ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
-  });
-  const tokenRes = await fetchFn('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: params.toString(),
-  });
-  const tokenData = await tokenRes.json().catch(() => ({}));
-  if (!tokenRes.ok || !tokenData?.id_token) {
-    const err = new Error(
-      tokenData?.error_description || tokenData?.error || 'Google authorization code exchange failed.',
-    );
-    err.statusCode = 401;
-    err.code = 'GOOGLE_CODE_EXCHANGE_FAILED';
-    throw err;
-  }
-  const profile = await verifyGoogleIdToken(tokenData.id_token, clientId, { fetchFn });
-  return {
-    profile,
-    googleAccessToken: tokenData.access_token || null,
-    googleRefreshToken: tokenData.refresh_token || null,
-  };
+export function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(email));
 }
 
 export function verifyAdminCredentials({

@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import {
   AdminSession,
-  getSavedApiBase,
   loadSavedAdminSession,
   saveAdminSession,
 } from './api';
-import { IntelligenceOrbCanvas } from './components/IntelligenceOrbCanvas';
+import { IntelligenceOrbCanvas, SceneMode } from './components/IntelligenceOrbCanvas';
 import { LoginView } from './components/LoginView';
 import { OverviewPage } from './components/OverviewPage';
 import { UsersPage } from './components/UsersPage';
@@ -20,13 +19,11 @@ export function App() {
   const [session, setSession] = useState<AdminSession | null>(() =>
     loadSavedAdminSession(),
   );
-  const [apiBase, setApiBase] = useState<string>(() => getSavedApiBase());
   const [route, setRoute] = useState<RouteView>({ tab: 'overview' });
 
-  function handleLoginSuccess(nextSession: AdminSession, nextBase: string) {
+  function handleLoginSuccess(nextSession: AdminSession) {
     saveAdminSession(nextSession);
     setSession(nextSession);
-    setApiBase(nextBase);
     setRoute({ tab: 'overview' });
   }
 
@@ -35,9 +32,11 @@ export function App() {
     setSession(null);
   }
 
+  const sceneMode: SceneMode = !session ? 'login' : route.tab;
+
   return (
     <>
-      <IntelligenceOrbCanvas />
+      <IntelligenceOrbCanvas sceneMode={sceneMode} />
       <div className="shell">
         {!session ? (
           <LoginView onSuccess={handleLoginSuccess} />
@@ -47,9 +46,14 @@ export function App() {
               <div className="brand">
                 <div className="brand-mark">IL</div>
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: 15 }}>IRONLOG MATRIX</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                    {session.admin.email} · {apiBase}
+                  <div style={{ fontWeight: 900, fontSize: 15, letterSpacing: '0.07em' }}>
+                    IRONLOG MATRIX
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
+                    <span className="pulse-dot" />
+                    <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                      {session.admin.email} · ADMIN NODE
+                    </span>
                   </div>
                 </div>
               </div>
@@ -78,10 +82,9 @@ export function App() {
               </button>
             </header>
 
-            <main className="main-content">
+            <main key={route.tab} className="main-content holo-stage">
               {route.tab === 'overview' && (
                 <OverviewPage
-                  apiBase={apiBase}
                   token={session.accessToken}
                   onSelectUser={(userId) =>
                     setRoute({ tab: 'userDetail', userId })
@@ -91,7 +94,6 @@ export function App() {
               )}
               {route.tab === 'users' && (
                 <UsersPage
-                  apiBase={apiBase}
                   token={session.accessToken}
                   onSelectUser={(userId) =>
                     setRoute({ tab: 'userDetail', userId })
@@ -100,7 +102,6 @@ export function App() {
               )}
               {route.tab === 'userDetail' && (
                 <UserDetailPage
-                  apiBase={apiBase}
                   token={session.accessToken}
                   userId={route.userId}
                   onBack={() => setRoute({ tab: 'users' })}

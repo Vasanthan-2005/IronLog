@@ -1,9 +1,7 @@
 package com.ironlog.app
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -12,31 +10,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-  private var authSyncChannel: MethodChannel? = null
-  private var pendingAuthCallbackUri: String? = null
-
-  private fun forwardAuthIntent(intent: Intent?) {
-    val data = intent?.data ?: return
-    if (data.scheme == "com.ironlog.app" && data.host == "auth") {
-      val uriStr = data.toString()
-      val ch = authSyncChannel
-      if (ch != null) {
-        ch.invokeMethod("onOAuthRedirect", uriStr)
-      } else {
-        pendingAuthCallbackUri = uriStr
-      }
-    }
-  }
-
-  override fun onNewIntent(intent: Intent) {
-    super.onNewIntent(intent)
-    setIntent(intent)
-    forwardAuthIntent(intent)
-  }
-
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
-    forwardAuthIntent(intent)
     flutterEngine.platformViewsController.registry.registerViewFactory(
       "com.ironlog.app/anatomy_3d_view",
       AnatomicalFilamentFactory(flutterEngine.dartExecutor.binaryMessenger),
@@ -189,12 +164,10 @@ class MainActivity : FlutterActivity() {
       }
     }
 
-    val syncCh = MethodChannel(
+    MethodChannel(
       flutterEngine.dartExecutor.binaryMessenger,
       "com.ironlog.app/daily_sync",
-    )
-    authSyncChannel = syncCh
-    syncCh.setMethodCallHandler { call, result ->
+    ).setMethodCallHandler { call, result ->
       when (call.method) {
         "scheduleNoonSync" -> {
           val enabled = call.argument<Boolean>("enabled") ?: true
@@ -203,26 +176,6 @@ class MainActivity : FlutterActivity() {
         }
         "consumeDueSyncFlagMs" -> {
           result.success(DailySyncSchedulerNative.consumeDueFlagMs(this))
-        }
-        "consumePendingAuthUri" -> {
-          val pending = pendingAuthCallbackUri
-          pendingAuthCallbackUri = null
-          result.success(pending)
-        }
-        "openExternalUrl" -> {
-          val url = call.argument<String>("url")
-          if (url.isNullOrBlank()) {
-            result.success(false)
-          } else {
-            try {
-              val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-              viewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-              startActivity(viewIntent)
-              result.success(true)
-            } catch (_: Throwable) {
-              result.success(false)
-            }
-          }
         }
         else -> result.notImplemented()
       }

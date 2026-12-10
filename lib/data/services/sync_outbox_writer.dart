@@ -50,9 +50,25 @@ class SyncOutboxWriter {
     required String operation,
     required Map<String, dynamic> payload,
     int? recordUpdatedAtMs,
+    String? mappedUserIdOverride,
   }) async {
+    var ownerUserId = mappedUserIdOverride;
+    if (ownerUserId == null || ownerUserId.isEmpty) {
+      final session = await (_db.select(
+        _db.authSessions,
+      )..where((t) => t.id.equals(AppDatabase.currentSessionId))).getSingleOrNull();
+      // Strict pre-account gate: do not queue or push data before user creates/logs into an account.
+      if (session == null || session.userId.isEmpty) {
+        return;
+      }
+      ownerUserId = session.userId;
+    }
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     final key = '$entityType::$entityId';
+    final mappedPayload = <String, dynamic>{
+      ...payload,
+      'mappedUserId': ownerUserId,
+    };
     await _db
         .into(_db.syncQueue)
         .insertOnConflictUpdate(
@@ -61,7 +77,7 @@ class SyncOutboxWriter {
             entityType: entityType,
             entityId: entityId,
             operation: operation,
-            payloadJson: Value(jsonEncode(payload)),
+            payloadJson: Value(jsonEncode(mappedPayload)),
             recordUpdatedAtMs: recordUpdatedAtMs ?? now,
             createdAtMs: now,
             attemptCount: const Value(0),
@@ -70,6 +86,23 @@ class SyncOutboxWriter {
             status: const Value('pending'),
           ),
         );
+  }
+
+  Future<void> enqueueMapped({
+    required String userId,
+    required String entityType,
+    required String entityId,
+    required Map<String, dynamic> payload,
+    int? recordUpdatedAtMs,
+  }) async {
+    await _enqueue(
+      entityType: entityType,
+      entityId: entityId,
+      operation: 'upsert',
+      payload: payload,
+      recordUpdatedAtMs: recordUpdatedAtMs,
+      mappedUserIdOverride: userId,
+    );
   }
 
   static Map<String, dynamic> serializeWorkoutDetail(WorkoutDetailEntity d) {

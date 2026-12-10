@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AdminOverviewResponse, fetchAdminOverview } from '../api';
+import { HoloCard } from './HoloCard';
 import { AnimatedMetric, SparkAreaChart } from './TelemetryCharts';
 
 function formatTimeAgo(ms: number | null): string {
@@ -12,12 +13,10 @@ function formatTimeAgo(ms: number | null): string {
 }
 
 export function OverviewPage({
-  apiBase,
   token,
   onSelectUser,
   onNavigateUsers,
 }: {
-  apiBase: string;
   token: string;
   onSelectUser: (userId: string) => void;
   onNavigateUsers: () => void;
@@ -30,7 +29,7 @@ export function OverviewPage({
     setLoading(true);
     setError('');
     try {
-      const res = await fetchAdminOverview(apiBase, token);
+      const res = await fetchAdminOverview(token);
       setData(res);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load telemetry.');
@@ -41,24 +40,24 @@ export function OverviewPage({
 
   useEffect(() => {
     void load();
-  }, [apiBase, token]);
+  }, [token]);
 
   if (loading && !data) {
     return (
-      <div className="glass-card" style={{ padding: 36, textAlign: 'center' }}>
+      <HoloCard corners style={{ padding: 36, textAlign: 'center' }}>
         Synchronizing MongoDB platform telemetry...
-      </div>
+      </HoloCard>
     );
   }
 
   if (error) {
     return (
-      <div className="glass-card" style={{ padding: 28 }}>
+      <HoloCard style={{ padding: 28 }}>
         <div style={{ color: '#fca5a5', marginBottom: 12 }}>{error}</div>
         <button className="btn btn-secondary" onClick={load}>
           Retry Connection
         </button>
-      </div>
+      </HoloCard>
     );
   }
 
@@ -74,29 +73,30 @@ export function OverviewPage({
           alignItems: 'center',
           gap: 12,
           flexWrap: 'wrap',
-          marginBottom: 18,
+          marginBottom: 20,
         }}
       >
         <div>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800 }}>
-            Platform Overview
-          </h1>
-          <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-            Real-time metrics aggregated directly from synchronized user records
+          <div className="telemetry-pill" style={{ marginBottom: 8 }}>
+            <span className="pulse-dot" />
+            <span>CLOUD CLUSTER TELEMETRY // ONLINE</span>
           </div>
+          <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900, letterSpacing: '0.02em' }}>
+            Platform Command Overview
+          </h1>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
           <button className="btn btn-secondary" onClick={load}>
             Refresh Telemetry
           </button>
           <button className="btn btn-primary" onClick={onNavigateUsers}>
-            Manage Users →
+            Athlete Directory →
           </button>
         </div>
       </div>
 
       <div className="kpi-grid">
-        <div className="glass-card glass-card-interactive" style={{ padding: 18 }}>
+        <HoloCard corners style={{ padding: 18 }}>
           <div className="metric-label">Total Registered Users</div>
           <div className="metric-value">
             <AnimatedMetric value={kpis.totalUsers} />
@@ -104,9 +104,9 @@ export function OverviewPage({
           <div style={{ fontSize: 12, color: 'var(--accent-cyan)', marginTop: 4 }}>
             {kpis.activeUsers7d} active in last 7 days
           </div>
-        </div>
+        </HoloCard>
 
-        <div className="glass-card glass-card-interactive" style={{ padding: 18 }}>
+        <HoloCard corners style={{ padding: 18 }}>
           <div className="metric-label">Completed Workouts</div>
           <div className="metric-value">
             <AnimatedMetric value={kpis.totalWorkouts} />
@@ -114,9 +114,9 @@ export function OverviewPage({
           <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
             {kpis.totalRepsWorkload.toLocaleString()} BW reps logged
           </div>
-        </div>
+        </HoloCard>
 
-        <div className="glass-card glass-card-interactive" style={{ padding: 18 }}>
+        <HoloCard corners style={{ padding: 18 }}>
           <div className="metric-label">Food Entries</div>
           <div className="metric-value">
             <AnimatedMetric value={kpis.totalFoodEntries} />
@@ -124,9 +124,9 @@ export function OverviewPage({
           <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
             Macros synced offline-first
           </div>
-        </div>
+        </HoloCard>
 
-        <div className="glass-card glass-card-interactive" style={{ padding: 18 }}>
+        <HoloCard corners style={{ padding: 18 }}>
           <div className="metric-label">Total Exercise Volume</div>
           <div className="metric-value" style={{ color: 'var(--accent-ember)' }}>
             <AnimatedMetric value={kpis.totalVolumeKg} suffix=" kg" />
@@ -134,7 +134,7 @@ export function OverviewPage({
           <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
             + {kpis.totalTimedDurationSeconds.toLocaleString()}s timed workload
           </div>
-        </div>
+        </HoloCard>
       </div>
 
       <div className="chart-grid">
@@ -160,9 +160,9 @@ export function OverviewPage({
       </div>
 
       <div className="split-grid">
-        <div className="glass-card" style={{ padding: 20 }}>
+        <HoloCard style={{ padding: 20 }}>
           <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 14 }}>
-            Recent User Activity
+            Recent Activity Stream
           </div>
           {recentActivity.length === 0 ? (
             <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
@@ -211,11 +211,11 @@ export function OverviewPage({
               </table>
             </div>
           )}
-        </div>
+        </HoloCard>
 
-        <div className="glass-card" style={{ padding: 20 }}>
+        <HoloCard corners style={{ padding: 20 }}>
           <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 14 }}>
-            Synchronization Status
+            Synchronization Pulse
           </div>
           <div style={{ display: 'grid', gap: 12 }}>
             <div
@@ -263,7 +263,7 @@ export function OverviewPage({
               </div>
             </div>
           </div>
-        </div>
+        </HoloCard>
       </div>
     </div>
   );

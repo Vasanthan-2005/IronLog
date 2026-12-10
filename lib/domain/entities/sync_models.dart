@@ -62,6 +62,7 @@ class SyncStatusSnapshot {
   const SyncStatusSnapshot({
     this.pendingCount = 0,
     this.failedCount = 0,
+    this.localDataCount = 0,
     this.lastSyncAttemptMs,
     this.lastSuccessfulSyncMs,
     this.lastSyncError,
@@ -71,6 +72,7 @@ class SyncStatusSnapshot {
 
   final int pendingCount;
   final int failedCount;
+  final int localDataCount;
   final int? lastSyncAttemptMs;
   final int? lastSuccessfulSyncMs;
   final String? lastSyncError;
