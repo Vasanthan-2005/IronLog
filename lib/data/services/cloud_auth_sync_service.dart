@@ -7,13 +7,13 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:ironlog/core/config/app_env_config.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/repositories/nutrition_repository_impl.dart';
 import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
 import 'package:ironlog/data/repositories/settings_repository_impl.dart';
 import 'package:ironlog/data/repositories/workout_repository_impl.dart';
-import 'package:ironlog/data/services/nutrition_vision_service.dart';
 import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
@@ -58,57 +58,20 @@ class CloudAuthSyncService {
   }
 
   Future<String> resolveBackendBaseUrl({String? overrideBaseUrl}) async {
-    String? configured = overrideBaseUrl;
-    if (configured == null || configured.trim().isEmpty) {
+    String? savedSettingsUrl;
+    if (overrideBaseUrl == null || overrideBaseUrl.trim().isEmpty) {
       final targetRow =
           await (_db.select(_db.nutritionTargets)
                 ..where(
                   (t) => t.id.equals(AppDatabase.defaultNutritionTargetsId),
                 ))
               .getSingleOrNull();
-      configured = targetRow?.nutritionApiBaseUrl;
+      savedSettingsUrl = targetRow?.nutritionApiBaseUrl;
     }
-    final raw = (configured?.trim().isNotEmpty == true)
-        ? configured!.trim()
-        : kCompiledNutritionApiBaseUrl.trim();
-    if (raw.isEmpty) return '';
-    var normalized = raw.replaceAll(RegExp(r'/+$'), '');
-    normalized = normalized.replaceFirst(
-      RegExp(r'/health$', caseSensitive: false),
-      '',
+    return AppEnvConfig.resolveBackendBaseUrl(
+      overrideBaseUrl: overrideBaseUrl,
+      savedSettingsUrl: savedSettingsUrl,
     );
-    final lower = normalized.toLowerCase();
-    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
-      final hostPart = normalized.split('/').first.split(':').first;
-      final isLocal = _isLocalHost(hostPart);
-      normalized = '${isLocal ? 'http' : 'https'}://$normalized';
-    } else if (lower.startsWith('http://')) {
-      final parsed = Uri.tryParse(normalized);
-      if (parsed != null && !_isLocalHost(parsed.host)) {
-        if (parsed.host.toLowerCase().endsWith('.onrender.com') ||
-            !parsed.hasPort) {
-          normalized = parsed.replace(scheme: 'https').toString();
-        }
-      }
-    }
-    return normalized;
-  }
-
-  static bool _isLocalHost(String host) {
-    final h = host.toLowerCase();
-    if (h == 'localhost' ||
-        h == '127.0.0.1' ||
-        h == '10.0.2.2' ||
-        h.endsWith('.local')) {
-      return true;
-    }
-    if (h.startsWith('192.168.') || h.startsWith('10.')) return true;
-    final m172 = RegExp(r'^172\.(\d+)\.').firstMatch(h);
-    if (m172 != null) {
-      final second = int.tryParse(m172.group(1)!) ?? 0;
-      if (second >= 16 && second <= 31) return true;
-    }
-    return false;
   }
 
   // ---------------------------------------------------------------------------
@@ -929,7 +892,7 @@ class CloudAuthSyncService {
     required Map<String, dynamic> body,
     String? bearerToken,
   }) async {
-    final isLocal = _isLocalHost(uri.host);
+    final isLocal = AppEnvConfig.isPrivateOrLocalHost(uri.host);
     final connectTimeout = isLocal
         ? const Duration(seconds: 8)
         : const Duration(seconds: 20);

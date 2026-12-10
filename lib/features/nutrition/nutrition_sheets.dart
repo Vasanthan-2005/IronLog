@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ironlog/core/config/app_env_config.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
@@ -933,6 +934,7 @@ class _NutritionTargetsSheetState
   bool _testingServer = false;
   String? _serverTestMessage;
   bool _serverTestOk = false;
+  String? _envDefaultUrl;
 
   @override
   void initState() {
@@ -944,6 +946,11 @@ class _NutritionTargetsSheetState
     _fatCtrl = TextEditingController(text: t.fatGrams.round().toString());
     _fiberCtrl = TextEditingController(text: t.fiberGrams.round().toString());
     _urlCtrl = TextEditingController(text: t.nutritionApiBaseUrl ?? '');
+    AppEnvConfig.resolveDefaultEnvBackendUrl().then((url) {
+      if (mounted && url.isNotEmpty) {
+        setState(() => _envDefaultUrl = url);
+      }
+    });
   }
 
   @override
@@ -1144,9 +1151,18 @@ class _NutritionTargetsSheetState
             AppTextField(
               controller: _urlCtrl,
               label: 'Backend Server URL',
-              hint: 'e.g. http://192.168.6.163:8787 or https://...',
+              hint: _envDefaultUrl ?? 'e.g. http://192.168.6.163:8787 or https://...',
               keyboardType: TextInputType.url,
             ),
+            if (_envDefaultUrl != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Default from .env: $_envDefaultUrl (leave blank to use .env)',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.xs),
             Align(
               alignment: Alignment.centerLeft,

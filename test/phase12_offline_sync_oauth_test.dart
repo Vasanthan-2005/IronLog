@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironlog/core/config/app_env_config.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/data/database/app_database.dart';
@@ -390,5 +392,78 @@ void main() {
 
       await db.close();
     });
+
+    test('AppEnvConfig parses .env files, normalizes schemes, and honors precedence', () async {
+      final parsed = AppEnvConfig.parseDotEnv('''
+# Comment line
+export IRONLOG_API_BASE_URL="http://ironlog-jgxq.onrender.com/"
+LOCAL_LAN=http://192.168.6.163:8787/health # inline comment
+''');
+      expect(parsed['IRONLOG_API_BASE_URL'], 'http://ironlog-jgxq.onrender.com/');
+      expect(parsed['LOCAL_LAN'], 'http://192.168.6.163:8787/health');
+
+      expect(
+        AppEnvConfig.normalizeBackendBaseUrl('http://ironlog-jgxq.onrender.com/'),
+        'https://ironlog-jgxq.onrender.com',
+      );
+      expect(
+        AppEnvConfig.normalizeBackendBaseUrl('192.168.6.163:8787/health'),
+        'http://192.168.6.163:8787',
+      );
+
+      final fakeBundle = _InMemoryTextAssetBundle({
+        '.env': 'IRONLOG_API_BASE_URL=https://from-env.example.com/\n',
+      });
+      expect(
+        await AppEnvConfig.resolveBackendBaseUrl(bundle: fakeBundle),
+        'https://from-env.example.com',
+      );
+      expect(
+        await AppEnvConfig.resolveBackendBaseUrl(
+          savedSettingsUrl: 'http://192.168.1.25:8787/',
+          bundle: fakeBundle,
+        ),
+        'http://192.168.1.25:8787',
+      );
+      expect(
+        await AppEnvConfig.resolveBackendBaseUrl(
+          overrideBaseUrl: 'http://10.0.2.2:8787/health',
+          savedSettingsUrl: 'http://192.168.1.25:8787/',
+          bundle: fakeBundle,
+        ),
+        'http://10.0.2.2:8787',
+      );
+    });
+
+    testWidgets(
+      'Bundled root .env is automatically loaded by CloudAuthSyncService when DB override is blank',
+      (WidgetTester tester) async {
+        AppEnvConfig.resetCacheForTesting();
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(() async => tester.runAsync(db.close));
+
+        final syncSvc = CloudAuthSyncService(db);
+        final resolved = await tester.runAsync(
+          () => syncSvc.resolveBackendBaseUrl(),
+        );
+        expect(resolved, isNotNull);
+        expect(resolved, 'https://ironlog-jgxq.onrender.com');
+      },
+    );
   });
+}
+
+class _InMemoryTextAssetBundle extends CachingAssetBundle {
+  _InMemoryTextAssetBundle(this.files);
+  final Map<String, String> files;
+
+  @override
+  Future<ByteData> load(String key) async {
+    final text = files[key];
+    if (text == null) {
+      throw FlutterError('Missing asset $key');
+    }
+    final bytes = Uint8List.fromList(utf8.encode(text));
+    return ByteData.sublistView(bytes);
+  }
 }
