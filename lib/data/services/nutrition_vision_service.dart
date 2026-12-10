@@ -2,15 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ironlog/core/config/app_env_config.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 
 /// Compiled optional backend base URL (`--dart-define=IRONLOG_API_BASE_URL=https://...`).
 /// Zero API keys or secret credentials exist anywhere in client code.
-const String kCompiledNutritionApiBaseUrl = String.fromEnvironment(
-  'IRONLOG_API_BASE_URL',
-  defaultValue: '',
-);
+const String kCompiledNutritionApiBaseUrl = kCompiledApiBaseUrl;
 
 /// Abstraction enabling deterministic unit/widget testing alongside real
 /// server-routed AI vision requests.
@@ -66,61 +64,19 @@ class HttpNutritionVisionService implements NutritionVisionClient {
     }
   }
 
-  static bool _isPrivateOrLocalHost(String host) {
-    final h = host.toLowerCase();
-    if (h == 'localhost' ||
-        h == '127.0.0.1' ||
-        h == '10.0.2.2' ||
-        h.endsWith('.local')) {
-      return true;
-    }
-    if (h.startsWith('192.168.') || h.startsWith('10.')) {
-      return true;
-    }
-    final m172 = RegExp(r'^172\.(\d+)\.').firstMatch(h);
-    if (m172 != null) {
-      final second = int.tryParse(m172.group(1)!) ?? 0;
-      if (second >= 16 && second <= 31) return true;
-    }
-    return false;
-  }
-
-  String _resolveBaseUrl(String? customBackendBaseUrl) {
-    final raw = (customBackendBaseUrl?.trim().isNotEmpty == true)
-        ? customBackendBaseUrl!.trim()
-        : kCompiledNutritionApiBaseUrl.trim();
-    if (raw.isEmpty) return '';
-    var normalized = raw.replaceAll(RegExp(r'/+$'), '');
-    normalized = normalized.replaceFirst(RegExp(r'/health$', caseSensitive: false), '');
-    final lower = normalized.toLowerCase();
-    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
-      final hostPart = normalized.split('/').first.split(':').first;
-      final scheme = _isPrivateOrLocalHost(hostPart) ? 'http://' : 'https://';
-      normalized = '$scheme$normalized';
-    } else if (lower.startsWith('http://')) {
-      final parsed = Uri.tryParse(normalized);
-      if (parsed != null && !_isPrivateOrLocalHost(parsed.host)) {
-        // Cloud hosts such as Render redirect HTTP -> HTTPS with 307, which breaks POST if kept as http://
-        if (parsed.host.toLowerCase().endsWith('.onrender.com') ||
-            !parsed.hasPort) {
-          normalized = parsed.replace(scheme: 'https').toString();
-        }
-      }
-    }
-    return normalized;
-  }
-
   /// Checks `/health` directly so users can verify Wi-Fi/tunnel reachability
   /// and whether `GEMINI_API_KEY` is active on the server.
   Future<({bool ok, bool visionConfigured, String message})> checkServerHealth({
     String? customBackendBaseUrl,
   }) async {
-    final baseUrl = _resolveBaseUrl(customBackendBaseUrl);
+    final baseUrl = await AppEnvConfig.resolveBackendBaseUrl(
+      overrideBaseUrl: customBackendBaseUrl,
+    );
     if (baseUrl.isEmpty) {
       return (
         ok: false,
         visionConfigured: false,
-        message: 'Enter a Backend Server URL (e.g. http://192.168.x.x:8787).',
+        message: 'Enter a Backend Server URL (or set IRONLOG_API_BASE_URL in .env).',
       );
     }
     final uri = Uri.tryParse('$baseUrl/health');
@@ -132,7 +88,7 @@ class HttpNutritionVisionService implements NutritionVisionClient {
       );
     }
 
-    final isLocalHost = _isPrivateOrLocalHost(uri.host);
+    final isLocalHost = AppEnvConfig.isPrivateOrLocalHost(uri.host);
     final connectTimeout = isLocalHost
         ? const Duration(seconds: 8)
         : const Duration(seconds: 20);
@@ -222,7 +178,9 @@ class HttpNutritionVisionService implements NutritionVisionClient {
       );
     }
 
-    final baseUrl = _resolveBaseUrl(customBackendBaseUrl);
+    final baseUrl = await AppEnvConfig.resolveBackendBaseUrl(
+      overrideBaseUrl: customBackendBaseUrl,
+    );
     if (baseUrl.isEmpty) {
       final online = await hasInternetConnection();
       if (!online) {
@@ -243,7 +201,7 @@ class HttpNutritionVisionService implements NutritionVisionClient {
     }
 
     // Only enforce external DNS internet check when contacting public hosts.
-    final isLocalHost = _isPrivateOrLocalHost(uri.host);
+    final isLocalHost = AppEnvConfig.isPrivateOrLocalHost(uri.host);
     if (!isLocalHost) {
       final online = await hasInternetConnection();
       if (!online) {
