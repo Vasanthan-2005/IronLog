@@ -1018,10 +1018,56 @@ export function createInMemoryCloudStore() {
   });
 }
 
+function isTls13OrNetworkRetryableError(err) {
+  if (!err) return false;
+  if (typeof err.hasErrorLabel === 'function' && err.hasErrorLabel('RetryableError')) {
+    return true;
+  }
+  const msg = `${err?.message || ''} ${err?.cause?.message || ''}`.toLowerCase();
+  const code = String(err?.code || err?.cause?.code || '');
+  if (
+    err?.syscall === 'querySrv' ||
+    code === 'ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR' ||
+    code === 'ECONNRESET' ||
+    code === 'ETIMEDOUT' ||
+    code === 'ECONNREFUSED' ||
+    msg.includes('tlsv1 alert internal error') ||
+    msg.includes('querysrv') ||
+    msg.includes('socket closed')
+  ) {
+    return true;
+  }
+  const servers = err?.reason?.servers;
+  if (servers && typeof servers.values === 'function') {
+    for (const srv of servers.values()) {
+      const sErr = `${srv?.error?.message || ''} ${srv?.error?.cause?.message || ''}`.toLowerCase();
+      if (sErr.includes('tlsv1 alert internal error')) return true;
+    }
+  }
+  return false;
+}
+
+export function describeMongoConnectionError(err) {
+  const raw = `${err?.message || ''} ${err?.cause?.message || ''}`.toLowerCase();
+  if (
+    raw.includes('tlsv1 alert internal error') ||
+    raw.includes('replicasetnoprimary') ||
+    err?.code === 'ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR'
+  ) {
+    return 'MongoDB Atlas TLS handshake rejected — ensure MongoDB Atlas Network Access allows 0.0.0.0/0 (for Render) and verify MONGODB_URI.';
+  }
+  if (raw.includes('authentication failed') || raw.includes('auth failed')) {
+    return 'MongoDB authentication failed — check MONGODB_URI username/password.';
+  }
+  return err?.message || 'MongoDB connection unavailable.';
+}
+
 export async function connectCloudStore({
   mongoUri = process.env.MONGODB_URI || '',
   dbName = process.env.MONGODB_DB_NAME || 'ironlog',
   requireMongo = process.env.REQUIRE_MONGODB === 'true',
+  maxAttempts = 4,
+  serverSelectionTimeoutMS = 7000,
 } = {}) {
   const trimmedUri = String(mongoUri || '').trim();
   if (!trimmedUri || trimmedUri.includes('<username>') || trimmedUri.includes('<password>')) {
@@ -1040,35 +1086,6 @@ export async function connectCloudStore({
       dns.setServers(['1.1.1.1', '8.8.8.8']);
     }
   }
-
-  const isRetryableNetworkOrTlsError = (err) => {
-    if (!err) return false;
-    if (typeof err.hasErrorLabel === 'function' && err.hasErrorLabel('RetryableError')) {
-      return true;
-    }
-    const msg = `${err?.message || ''} ${err?.cause?.message || ''}`.toLowerCase();
-    const code = String(err?.code || err?.cause?.code || '');
-    if (
-      err?.syscall === 'querySrv' ||
-      code === 'ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR' ||
-      code === 'ECONNRESET' ||
-      code === 'ETIMEDOUT' ||
-      code === 'ECONNREFUSED' ||
-      msg.includes('tlsv1 alert internal error') ||
-      msg.includes('querysrv') ||
-      msg.includes('socket closed')
-    ) {
-      return true;
-    }
-    const servers = err?.reason?.servers;
-    if (servers && typeof servers.values === 'function') {
-      for (const srv of servers.values()) {
-        const sErr = `${srv?.error?.message || ''} ${srv?.error?.cause?.message || ''}`.toLowerCase();
-        if (sErr.includes('tlsv1 alert internal error')) return true;
-      }
-    }
-    return false;
-  };
 
   const indexSpecs = [
     ['users', { userId: 1 }, { unique: true }],
@@ -1091,8 +1108,8 @@ export async function connectCloudStore({
     const c = new MongoClient(trimmedUri, {
       maxPoolSize: 10,
       minPoolSize: 0,
-      connectTimeoutMS: 10000,
-      serverSelectionTimeoutMS: 10000,
+      connectTimeoutMS: serverSelectionTimeoutMS,
+      serverSelectionTimeoutMS,
       retryWrites: true,
       retryReads: true,
       ...extraOptions,
@@ -1112,14 +1129,15 @@ export async function connectCloudStore({
   };
 
   const retryDelaysMs = [0, 300, 700, 1200, 1800, 2500];
+  const totalAttempts = Math.max(1, Math.min(retryDelaysMs.length, Number(maxAttempts) || 4));
   let client = null;
   let lastError = null;
-  for (let attempt = 0; attempt < retryDelaysMs.length; attempt++) {
+  for (let attempt = 0; attempt < totalAttempts; attempt++) {
     if (retryDelaysMs[attempt] > 0) {
       await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
     }
     try {
-      const useTls12Fallback = attempt >= 4;
+      const useTls12Fallback = totalAttempts >= 4 && attempt === totalAttempts - 1;
       client = await openClient(
         useTls12Fallback ? { secureProtocol: 'TLSv1_2_method' } : {},
       );
@@ -1130,7 +1148,7 @@ export async function connectCloudStore({
       if (trimmedUri.startsWith('mongodb+srv://') && String(err?.syscall || err?.message).toLowerCase().includes('querysrv')) {
         dns.setServers(['1.1.1.1', '8.8.8.8']);
       }
-      if (!isRetryableNetworkOrTlsError(err) || attempt === retryDelaysMs.length - 1) {
+      if (!isTls13OrNetworkRetryableError(err) || attempt === totalAttempts - 1) {
         throw err;
       }
     }
@@ -1158,4 +1176,117 @@ export async function connectCloudStore({
       closeFn: () => client.close(),
     },
   );
+}
+
+/**
+ * Boots the backend cleanly without crashing the HTTP listener if MongoDB Atlas
+ * is temporarily unreachable (e.g., pending 0.0.0.0/0 IP allowlist propagation),
+ * while automatically reconnecting in the background.
+ */
+export async function createResilientCloudStore({
+  connectFn = connectCloudStore,
+  retryIntervalMs = 15000,
+  initialConnectOptions = { maxAttempts: 4, serverSelectionTimeoutMS: 5000 },
+} = {}) {
+  let activeStore = null;
+  let lastError = null;
+  let connectPromise = null;
+  let timer = null;
+  let closed = false;
+
+  const tryConnectOnce = async () => {
+    if (closed) return activeStore;
+    if (activeStore) return activeStore;
+    if (connectPromise) return connectPromise;
+    connectPromise = (async () => {
+      try {
+        const store = await connectFn(initialConnectOptions);
+        activeStore = store;
+        lastError = null;
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+        if (process.env.NODE_ENV !== 'test') {
+          console.log(`[db] Cloud store connected (mongo=${Boolean(store.isMongo)}).`);
+        }
+        return store;
+      } catch (err) {
+        lastError = describeMongoConnectionError(err);
+        if (process.env.NODE_ENV !== 'test') {
+          console.warn(`[db] Connection pending: ${lastError}`);
+        }
+        return null;
+      } finally {
+        connectPromise = null;
+      }
+    })();
+    return connectPromise;
+  };
+
+  await tryConnectOnce();
+  if (!activeStore && !closed && retryIntervalMs > 0) {
+    timer = setInterval(() => {
+      void tryConnectOnce();
+    }, retryIntervalMs);
+    if (typeof timer.unref === 'function') {
+      timer.unref();
+    }
+  }
+
+  const requireStore = async () => {
+    const store = activeStore || (await tryConnectOnce());
+    if (!store) {
+      const err = new Error(
+        lastError || 'Cloud database is temporarily unavailable. Check MongoDB connection & Atlas Network Access.',
+      );
+      err.statusCode = 503;
+      err.code = 'MONGO_UNAVAILABLE';
+      throw err;
+    }
+    return store;
+  };
+
+  const delegatedMethods = [
+    'registerUser',
+    'findUserByEmail',
+    'touchUserLogin',
+    'getUserById',
+    'issueRefreshToken',
+    'rotateRefreshToken',
+    'revokeRefreshToken',
+    'pushSyncBatch',
+    'getAdminOverview',
+    'listAdminUsers',
+    'getAdminUserDetail',
+  ];
+
+  const facade = {
+    get isMongo() {
+      return Boolean(activeStore?.isMongo);
+    },
+    get lastError() {
+      return lastError;
+    },
+    async close() {
+      closed = true;
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      if (activeStore) {
+        await activeStore.close();
+        activeStore = null;
+      }
+    },
+  };
+
+  for (const method of delegatedMethods) {
+    facade[method] = async (...args) => {
+      const store = await requireStore();
+      return store[method](...args);
+    };
+  }
+
+  return facade;
 }
