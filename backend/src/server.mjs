@@ -623,7 +623,8 @@ if (isEntrypoint) {
   loadLocalEnvFile();
   const port = Number(process.env.PORT || 8787);
   const host = process.env.HOST || '0.0.0.0';
-  const cloudStore = await createResilientCloudStore();
+  // Start background Mongo connection without blocking port bind so Render/health checks pass immediately.
+  const cloudStore = await createResilientCloudStore({ deferInitialConnect: true });
   const server = createNutritionBackendServer({ cloudStore });
   server.on('error', (err) => {
     if (err?.code === 'EADDRNOTAVAIL' && host !== '0.0.0.0') {
