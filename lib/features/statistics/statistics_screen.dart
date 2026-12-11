@@ -21,7 +21,8 @@ class StatisticsScreen extends ConsumerStatefulWidget {
 }
 
 class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
-  TimeFilterRange _range = TimeFilterRange.thirtyDays;
+  TimeFilterRange _range = TimeFilterRange.sevenDays;
+  int _weekOffset = 0;
   bool _todayOnly = false;
   DateTimeRange? _customRange;
   String? _filterMuscleGroupId;
@@ -214,6 +215,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                     .toUtc()
                     .millisecondsSinceEpoch,
                 weekStartDay: weekStartDay,
+                weekOffset: _weekOffset,
                 exerciseId: _filterExerciseId,
                 muscleGroupId: _filterMuscleGroupId,
                 equipment: _filterEquipment,
@@ -231,23 +233,25 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                     .reversed
                     .toList();
 
-                final maxMuscleSets = stats.muscleDistribution.isEmpty
-                    ? 1
-                    : stats.muscleDistribution
-                          .map((e) => e.setCount)
-                          .reduce((a, b) => a > b ? a : b);
-                final bodyHeat = {
-                  for (final m in stats.muscleDistribution)
-                    if (m.muscleSlug.isNotEmpty)
-                      m.muscleSlug: (m.setCount / maxMuscleSets).clamp(
-                        0.15,
-                        1.0,
-                      ),
-                };
                 final bodySetCounts = {
                   for (final m in stats.muscleDistribution)
                     if (m.muscleSlug.isNotEmpty) m.muscleSlug: m.setCount,
                 };
+                final nowLocal = DateTime.now();
+                final baseWeek = DateTime(
+                  nowLocal.year,
+                  nowLocal.month,
+                  nowLocal.day,
+                ).subtract(
+                  Duration(days: (nowLocal.weekday - weekStartDay + 7) % 7),
+                );
+                final selWeekStart = baseWeek.add(
+                  Duration(days: _weekOffset * 7),
+                );
+                final selWeekEnd = selWeekStart.add(const Duration(days: 6));
+                final weekLabel = _weekOffset == 0
+                    ? 'Current Week (${DateFormat('MMM d').format(selWeekStart)} – ${DateFormat('MMM d').format(selWeekEnd)})'
+                    : '${DateFormat('MMM d').format(selWeekStart)} – ${DateFormat('MMM d').format(selWeekEnd)}';
 
                 return ListView(
                   padding: const EdgeInsets.all(AppSpacing.md),
@@ -256,10 +260,40 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                     AppCard(
                       child: Column(
                         children: [
+                          if (_range == TimeFilterRange.sevenDays &&
+                              !_todayOnly) ...[
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Previous week',
+                                  icon: const Icon(Icons.chevron_left_rounded),
+                                  onPressed: () =>
+                                      setState(() => _weekOffset--),
+                                ),
+                                Flexible(
+                                  child: Text(
+                                    weekLabel,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Next week',
+                                  icon: const Icon(Icons.chevron_right_rounded),
+                                  onPressed: _weekOffset >= 0
+                                      ? null
+                                      : () => setState(() => _weekOffset++),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                          ],
                           AnatomicalBodyMap(
                             bodyModel: bodyModel,
                             profile: stats.anatomyProfile,
-                            muscleIntensity: bodyHeat,
                             muscleSetCounts: bodySetCounts,
                             weightUnit: weightUnit,
                             statsLookup: (subKey, parentSlug) =>
@@ -270,8 +304,8 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                           const SizedBox(height: AppSpacing.xs),
                           Text(
                             stats.muscleDistribution.isEmpty
-                                ? 'Complete workouts to light up your anatomy'
-                                : 'Front & Back heat map for ${_range.label} • Tap to explore 360° 3D',
+                                ? 'No muscles trained yet in ${_range == TimeFilterRange.sevenDays ? weekLabel : _range.label}'
+                                : 'Front & Back heat map for ${_range == TimeFilterRange.sevenDays ? (_weekOffset == 0 ? 'Current Week' : weekLabel) : _range.label} • Tap to explore 360° 3D',
                             style: theme.textTheme.bodySmall,
                             textAlign: TextAlign.center,
                           ),
@@ -366,6 +400,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                                   setState(() {
                                     _todayOnly = false;
                                     _range = r;
+                                    _weekOffset = 0;
                                   });
                                 }
                               },
@@ -572,6 +607,14 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                       weightUnit: weightUnit,
                       range: _range,
                     ),
+                    const SizedBox(height: AppSpacing.md),
+                    StatisticsVolumeComparisonCard(
+                      stats: stats,
+                      weightUnit: weightUnit,
+                      range: _range,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    const StatisticsConsistencyHeatmapCard(),
                     const SizedBox(height: AppSpacing.md),
                     StatisticsMuscleAnalyticsSection(
                       stats: stats,

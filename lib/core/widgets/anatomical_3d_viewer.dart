@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
+import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -86,11 +87,6 @@ class Anatomical3DViewer extends StatefulWidget {
 }
 
 class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
-  static const Color _heatLowColor = Color(0xFFFFAE52);
-  static const Color _heatMidColor = Color(0xFFFF6C1C);
-  static const Color _heatHighColor = Color(0xFFF22A0E);
-  static const Color _inactiveColor = Color(0xFFC0C4CC);
-
   MethodChannel? _channel;
   int? _platformViewId;
   bool _isModelLoaded = false;
@@ -190,8 +186,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
   }
 
   Color _studioBgColor(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return isDark ? const Color(0xFF232B36) : const Color(0xFFC5CCD5);
+    return AnatomyThemePalette.of(context).studioBackground;
   }
 
   void _onPlatformViewCreated(int viewId) {
@@ -263,7 +258,10 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     if (channel == null || _platformViewId == null) return;
     final subScores = _resolvedSubIntensities();
     final secKeys = _resolvedSecondarySubKeys().toList(growable: false);
-    final bg = mounted ? _studioBgColor(context).toARGB32() : 0xFF0D1219;
+    final palette = mounted
+        ? AnatomyThemePalette.of(context)
+        : AnatomyThemePalette.fromColorScheme(const ColorScheme.dark());
+    final bg = palette.studioBackgroundArgb;
     try {
       final response = await channel.invokeMethod<dynamic>('setState', {
         'bodyModel': widget.bodyModel,
@@ -271,6 +269,11 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
         'secondarySubKeys': secKeys,
         'selectedSubKey': _selectedSubKey,
         'backgroundColor': bg,
+        'heatLowColor': palette.heatLowArgb,
+        'heatMidColor': palette.heatMidArgb,
+        'heatHighColor': palette.heatHighArgb,
+        'inactiveColor': palette.inactiveArgb,
+        'contextColor': palette.contextColor.toARGB32(),
       });
       if (!mounted || response is! Map) return;
       final loaded = response['loaded'] == true;
@@ -295,13 +298,14 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     _channel?.invokeMethod('adjustZoom', {'delta': delta});
   }
 
-  Color _colorForScore(double score, {bool isSecondary = false}) {
-    if (score <= 0.02) return _inactiveColor;
-    final effective = isSecondary ? (score * 0.72).clamp(0.10, 0.72) : score;
-    if (effective < 0.38) {
-      return Color.lerp(_heatLowColor, _heatMidColor, effective / 0.38)!;
-    }
-    return Color.lerp(_heatMidColor, _heatHighColor, (effective - 0.38) / 0.62)!;
+  Color _colorForScore(
+    double score, {
+    bool isSecondary = false,
+    AnatomyThemePalette? palette,
+  }) {
+    final resolvedPalette =
+        palette ?? AnatomyThemePalette.of(context);
+    return resolvedPalette.colorForScore(score, isSecondary: isSecondary);
   }
 
   @override
@@ -484,7 +488,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                                 ? Icons.accessibility_new_rounded
                                 : Icons.boy_rounded,
                             size: 14,
-                            color: _heatMidColor,
+                            color: AnatomyThemePalette.of(context).heatMidColor,
                           ),
                           const SizedBox(width: 5),
                           Text(
@@ -612,11 +616,23 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
             Wrap(
               spacing: 10,
               runSpacing: 4,
-              children: const [
-                _LegendDot(color: _inactiveColor, label: 'Inactive'),
-                _LegendDot(color: _heatLowColor, label: 'Low'),
-                _LegendDot(color: _heatMidColor, label: 'Moderate'),
-                _LegendDot(color: _heatHighColor, label: 'High'),
+              children: [
+                _LegendDot(
+                  color: AnatomyThemePalette.of(context).inactiveColor,
+                  label: 'Inactive',
+                ),
+                _LegendDot(
+                  color: AnatomyThemePalette.of(context).heatLowColor,
+                  label: 'Low',
+                ),
+                _LegendDot(
+                  color: AnatomyThemePalette.of(context).heatMidColor,
+                  label: 'Moderate',
+                ),
+                _LegendDot(
+                  color: AnatomyThemePalette.of(context).heatHighColor,
+                  label: 'High',
+                ),
               ],
             ),
             InkWell(

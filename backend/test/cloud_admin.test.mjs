@@ -355,3 +355,313 @@ test('createResilientCloudStore with deferInitialConnect returns immediately wit
   await new Promise((r) => setTimeout(r, 20));
   await resilient.close();
 });
+
+test('Admin-authorized forgot-password reset, rate limiting, set tombstones, body measurements pull & anatomy profile', async () => {
+  const cloudStore = createInMemoryCloudStore();
+  const srv = createNutritionBackendServer({
+    cloudStore,
+    jwtSecret: 'test_user_jwt_secret_key_1234567890',
+    adminJwtSecret: 'test_admin_jwt_secret_key_9876543210',
+    adminEmail: 'boss@ironlog.dev',
+    adminPassword: 'AdminStrongPassword!9',
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    // Register User A & User B
+    const regA = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'a@test.com', password: 'OldPassword1', displayName: 'Alice' }),
+    }).then((r) => r.json());
+    const regB = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'b@test.com', password: 'PasswordB1', displayName: 'Bob' }),
+    }).then((r) => r.json());
+
+    // Push User A workout with 2 sets + body measurement, then delete set 2 via sync tombstone
+    const nowMs = Date.now();
+    await fetch(`${baseUrl}/api/v1/sync/push`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regA.accessToken}`,
+      },
+      body: JSON.stringify({
+        syncBatchId: 'batch-init-a',
+        records: [
+          {
+            queueId: 'workout::wA1',
+            entityType: 'workout',
+            entityId: 'wA1',
+            operation: 'upsert',
+            updatedAtMs: nowMs,
+            payload: {
+              id: 'wA1',
+              name: 'Upper + Lower Test',
+              status: 'completed',
+              startedAtMs: nowMs - 3600 * 1000,
+              durationSeconds: 3600,
+              exercises: [
+                {
+                  id: 'we1',
+                  exerciseId: 'ex_squat',
+                  exerciseName: 'Barbell Back Squat',
+                  exerciseType: 'weighted_reps',
+                  primaryMuscleSlug: 'quadriceps',
+                  secondaryMuscleSlugs: ['glutes'],
+                  sets: [
+                    { id: 'set1', sortOrder: 0, weightGrams: 200000, reps: 10, isCompleted: true },
+                    { id: 'set2', sortOrder: 1, weightGrams: 100000, reps: 10, isCompleted: true },
+                  ],
+                },
+                {
+                  id: 'we2',
+                  exerciseId: 'ex_curl',
+                  exerciseName: 'Dumbbell Bicep Curl',
+                  exerciseType: 'weighted_reps',
+                  primaryMuscleSlug: 'biceps',
+                  secondaryMuscleSlugs: ['forearms'],
+                  sets: [
+                    { id: 'set3', sortOrder: 0, weightGrams: 15000, reps: 12, isCompleted: true },
+                  ],
+                },
+              ],
+            },
+          },
+          {
+            queueId: 'body_measurement::m1',
+            entityType: 'body_measurement',
+            entityId: 'm1',
+            operation: 'upsert',
+            updatedAtMs: nowMs,
+            payload: {
+              measuredAtMs: nowMs,
+              bodyWeightGrams: 74500,
+              bodyFatBasisPoints: 1420,
+              chestMm: 1015,
+              waistMm: 790,
+            },
+          },
+        ],
+      }),
+    });
+
+    // Delete set2 -> verify it disappears from pull AND cannot resurrect!
+    await fetch(`${baseUrl}/api/v1/sync/push`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regA.accessToken}`,
+      },
+      body: JSON.stringify({
+        syncBatchId: 'batch-del-set2',
+        records: [
+          {
+            queueId: 'workout_set::set2',
+            entityType: 'workout_set',
+            entityId: 'set2',
+            operation: 'delete',
+            updatedAtMs: nowMs + 500,
+            payload: { workoutId: 'wA1' },
+          },
+        ],
+      }),
+    });
+
+    const pullA = await fetch(`${baseUrl}/api/v1/sync/pull`, {
+      headers: { Authorization: `Bearer ${regA.accessToken}` },
+    }).then((r) => r.json());
+    assert.equal(pullA.workouts.length, 1);
+    assert.equal(pullA.workouts[0].exercises[0].sets.length, 1);
+    assert.equal(pullA.workouts[0].exercises[0].sets[0].id, 'set1');
+    assert.equal(pullA.bodyMeasurements.length, 1);
+    assert.ok(pullA.tombstones.some((t) => t.entityType === 'workout_set' && t.entityId === 'set2'));
+
+    // Admin detail strictly shows User A's anatomy & measurements, NOT User B's
+    const adminToken = (
+      await fetch(`${baseUrl}/api/v1/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'boss@ironlog.dev', password: 'AdminStrongPassword!9' }),
+      }).then((r) => r.json())
+    ).accessToken;
+
+    const detailA = await fetch(`${baseUrl}/api/v1/admin/users/${regA.user.userId}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }).then((r) => r.json());
+    assert.equal(detailA.overview.latestMeasurement.bodyWeightGrams, 74500);
+    // Outlier-resilient normalization: even with 200kg squats, biceps retain clear visible activation (> 0.35)!
+    assert.ok((detailA.workoutAnalytics.anatomyProfile.subMuscleScores.biceps || 0) > 0.35);
+    assert.ok((detailA.workoutAnalytics.weeklyAnatomyProfile.parentScores.quadriceps || 0) > 0.5);
+    assert.ok(Array.isArray(detailA.workoutAnalytics.consistencyHeatmap) && detailA.workoutAnalytics.consistencyHeatmap.length >= 1);
+    assert.ok(Array.isArray(detailA.workoutAnalytics.weeklyComparisons) && detailA.workoutAnalytics.weeklyComparisons.length >= 1);
+    assert.ok(Array.isArray(detailA.workoutAnalytics.monthlyComparisons) && detailA.workoutAnalytics.monthlyComparisons.length >= 1);
+    assert.ok(Array.isArray(detailA.workoutAnalytics.strengthProgression) && detailA.workoutAnalytics.strengthProgression.length >= 1);
+    assert.ok(Array.isArray(detailA.workoutAnalytics.prTimeline) && detailA.workoutAnalytics.prTimeline.length >= 1);
+
+    const detailB = await fetch(`${baseUrl}/api/v1/admin/users/${regB.user.userId}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }).then((r) => r.json());
+    assert.equal(detailB.workoutAnalytics.totalCompletedWorkouts, 0);
+    assert.equal(detailB.overview.latestMeasurement, null);
+
+    // UUID-only muscle IDs sent directly (e.g. legacy payload) still resolve muscle groups accurately
+    await fetch(`${baseUrl}/api/v1/sync/push`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regB.accessToken}`,
+      },
+      body: JSON.stringify({
+        syncBatchId: 'batch-uuid-muscles',
+        records: [
+          {
+            queueId: 'workout::wB1',
+            entityType: 'workout',
+            entityId: 'wB1',
+            operation: 'upsert',
+            updatedAtMs: nowMs,
+            payload: {
+              id: 'wB1',
+              name: 'Custom UUID Push',
+              status: 'completed',
+              startedAtMs: nowMs - 7200 * 1000,
+              durationSeconds: 1800,
+              exercises: [
+                {
+                  id: 'weB1',
+                  exerciseId: 'custom_ex_press',
+                  exerciseName: 'My Custom Press',
+                  exerciseType: 'weighted_reps',
+                  primaryMuscleId: '00000000-0000-4000-8000-000000000001',
+                  secondaryMuscleIds: [
+                    '00000000-0000-4000-8000-000000000003',
+                    '00000000-0000-4000-8000-000000000005',
+                  ],
+                  sets: [
+                    { id: 'setB1', sortOrder: 0, weightGrams: 50000, reps: 10, isCompleted: true },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+    const detailB2 = await fetch(`${baseUrl}/api/v1/admin/users/${regB.user.userId}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }).then((r) => r.json());
+    assert.ok((detailB2.workoutAnalytics.anatomyProfile.parentScores.chest || 0) > 0.5);
+    assert.ok((detailB2.workoutAnalytics.anatomyProfile.parentScores.shoulders || 0) > 0.15);
+    assert.ok((detailB2.workoutAnalytics.anatomyProfile.parentScores.triceps || 0) > 0.15);
+
+    // Direct call to forgot-password-admin-reset WITHOUT Step 1 token MUST be rejected (cannot bypass Step 1)
+    const bypassRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password-admin-reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userIdentifier: 'a@test.com',
+        adminEmail: 'boss@ironlog.dev',
+        adminPassword: 'AdminStrongPassword!9',
+        newPassword: 'NewPassword99',
+        confirmPassword: 'NewPassword99',
+      }),
+    });
+    assert.equal(bypassRes.status, 401);
+
+    // Wrong admin credentials on Step 1 verify-admin rejected (401)
+    const badVerifyRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password-verify-admin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        adminEmail: 'boss@ironlog.dev',
+        adminPassword: 'wrong-password',
+      }),
+    });
+    assert.equal(badVerifyRes.status, 401);
+
+    // Valid Step 1 admin verification returns single-use verificationToken
+    const okVerifyRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password-verify-admin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        adminEmail: 'boss@ironlog.dev',
+        adminPassword: 'AdminStrongPassword!9',
+      }),
+    });
+    assert.equal(okVerifyRes.status, 200);
+    const verifyData = await okVerifyRes.json();
+    assert.ok(verifyData.verificationToken);
+
+    // Valid Step 2 reset updates password, consumes token, invalidates old refresh & access tokens, and allows new login
+    const okResetRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password-admin-reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        verificationToken: verifyData.verificationToken,
+        userIdentifier: 'a@test.com',
+        newPassword: 'NewPassword99',
+        confirmPassword: 'NewPassword99',
+      }),
+    });
+    assert.equal(okResetRes.status, 200);
+
+    // Replaying the single-use verificationToken fails
+    const replayTokenRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password-admin-reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        verificationToken: verifyData.verificationToken,
+        userIdentifier: 'a@test.com',
+        newPassword: 'AnotherPassword99',
+        confirmPassword: 'AnotherPassword99',
+      }),
+    });
+    assert.equal(replayTokenRes.status, 401);
+
+    // Existing refresh token AND existing JWT access token are both invalidated after reset
+    const oldRefreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: regA.refreshToken }),
+    });
+    assert.equal(oldRefreshRes.status, 401);
+
+    const oldAccessRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
+      headers: { Authorization: `Bearer ${regA.accessToken}` },
+    });
+    assert.equal(oldAccessRes.status, 401);
+
+    const newLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'a@test.com', password: 'NewPassword99' }),
+    });
+    assert.equal(newLoginRes.status, 200);
+
+    // Rate limiting kicks in after repeated invalid Step 1 verification attempts
+    for (let i = 0; i < 5; i++) {
+      await fetch(`${baseUrl}/api/v1/auth/forgot-password-verify-admin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          adminEmail: 'boss@ironlog.dev',
+          adminPassword: 'wrong',
+        }),
+      });
+    }
+    const rateLimitedRes = await fetch(`${baseUrl}/api/v1/auth/forgot-password-verify-admin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        adminEmail: 'boss@ironlog.dev',
+        adminPassword: 'wrong',
+      }),
+    });
+    assert.equal(rateLimitedRes.status, 429);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+});

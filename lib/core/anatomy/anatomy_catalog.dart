@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -654,10 +655,15 @@ abstract final class AnatomyCatalog {
       final effectiveSets = ex.completedSets;
       if (effectiveSets <= 0) continue;
 
+      final volumeKg = math.max(0.0, ex.totalVolumeGramReps / 1000.0);
+      // Combine completed sets and sqrt-damped volume so high-load lifts never erase isometric/arm work.
+      final workload =
+          effectiveSets + (volumeKg > 0 ? math.sqrt(volumeKg) * 0.28 : 0.0);
+
       final primarySlug = normalizeParentSlug(ex.primaryMuscleSlug);
       parentSets[primarySlug] = (parentSets[primarySlug] ?? 0) + effectiveSets;
       rawParentScores[primarySlug] =
-          (rawParentScores[primarySlug] ?? 0.0) + effectiveSets;
+          (rawParentScores[primarySlug] ?? 0.0) + workload;
 
       final primaryWeights = subMuscleWeightsForExercise(
         exerciseName: ex.exerciseName,
@@ -665,7 +671,7 @@ abstract final class AnatomyCatalog {
         isPrimary: true,
       );
       for (final w in primaryWeights.entries) {
-        final add = effectiveSets * w.value;
+        final add = workload * w.value;
         rawSubScores[w.key] = (rawSubScores[w.key] ?? 0.0) + add;
         primarySubKeys.add(w.key);
         contributions
@@ -686,14 +692,14 @@ abstract final class AnatomyCatalog {
         final secSlug = normalizeParentSlug(secRaw);
         if (secSlug == primarySlug) continue;
         rawParentScores[secSlug] =
-            (rawParentScores[secSlug] ?? 0.0) + effectiveSets * 0.45;
+            (rawParentScores[secSlug] ?? 0.0) + workload * 0.48;
         final secWeights = subMuscleWeightsForExercise(
           exerciseName: ex.exerciseName,
           muscleSlug: secSlug,
           isPrimary: false,
         );
         for (final w in secWeights.entries) {
-          final add = effectiveSets * w.value;
+          final add = workload * w.value;
           rawSubScores[w.key] = (rawSubScores[w.key] ?? 0.0) + add;
           if (!primarySubKeys.contains(w.key)) {
             secondarySubKeys.add(w.key);
@@ -714,27 +720,25 @@ abstract final class AnatomyCatalog {
       }
     }
 
-    final maxSub = rawSubScores.values.fold<double>(
-      0.0,
-      (prev, v) => v > prev ? v : prev,
-    );
-    final normalizedSubs = maxSub <= 0
-        ? const <String, double>{}
-        : {
-            for (final e in rawSubScores.entries)
-              e.key: (e.value / maxSub).clamp(0.08, 1.0),
-          };
+    Map<String, double> normalizeRobust(Map<String, double> rawMap) {
+      final positive = rawMap.values.where((v) => v > 0).toList()..sort();
+      if (positive.isEmpty) return const <String, double>{};
+      final p85Idx = ((positive.length - 1) * 0.85)
+          .round()
+          .clamp(0, positive.length - 1);
+      final p85 = positive[p85Idx];
+      final maxVal = positive.last;
+      final scaleRef = math.max(1e-6, p85 * 0.65 + maxVal * 0.35);
+      final denom = math.log(1.0 + scaleRef);
+      return {
+        for (final e in rawMap.entries)
+          if (e.value > 0)
+            e.key: (math.log(1.0 + e.value) / denom).clamp(0.14, 1.0),
+      };
+    }
 
-    final maxParent = rawParentScores.values.fold<double>(
-      0.0,
-      (prev, v) => v > prev ? v : prev,
-    );
-    final normalizedParents = maxParent <= 0
-        ? const <String, double>{}
-        : {
-            for (final e in rawParentScores.entries)
-              e.key: (e.value / maxParent).clamp(0.12, 1.0),
-          };
+    final normalizedSubs = normalizeRobust(rawSubScores);
+    final normalizedParents = normalizeRobust(rawParentScores);
 
     return WorkoutAnatomyProfile(
       subMuscleScores: normalizedSubs,

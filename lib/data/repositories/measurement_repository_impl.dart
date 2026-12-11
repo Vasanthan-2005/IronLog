@@ -100,6 +100,12 @@ class MeasurementRepositoryImpl implements MeasurementRepository {
     final dateKey =
         '${measuredLocal.year.toString().padLeft(4, '0')}-${measuredLocal.month.toString().padLeft(2, '0')}-${measuredLocal.day.toString().padLeft(2, '0')}';
     await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'body_measurement',
+      entityId: saved.id,
+      payload: SyncOutboxWriter.serializeBodyMeasurement(saved),
+      recordUpdatedAtMs: saved.updatedAtMs,
+    );
+    await SyncOutboxWriter(_db).enqueueUpsert(
       entityType: 'daily_activity',
       entityId: dateKey,
       payload: {
@@ -117,6 +123,10 @@ class MeasurementRepositoryImpl implements MeasurementRepository {
     await (_db.delete(
       _db.bodyMeasurements,
     )..where((t) => t.id.equals(measurementId))).go();
+    await SyncOutboxWriter(_db).enqueueDelete(
+      entityType: 'body_measurement',
+      entityId: measurementId,
+    );
   }
 
   @override

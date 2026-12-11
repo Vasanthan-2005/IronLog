@@ -103,6 +103,14 @@ class AnatomicalFilamentPlatformView(
       )
     }
 
+    private fun argbToLinearRgb(argb: Int): FloatArray {
+      return floatArrayOf(
+        srgbToLinear(Color.red(argb) / 255f),
+        srgbToLinear(Color.green(argb) / 255f),
+        srgbToLinear(Color.blue(argb) / 255f),
+      )
+    }
+
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
     private fun lerpColor3(c0: FloatArray, c1: FloatArray, t: Float): FloatArray {
@@ -113,19 +121,19 @@ class AnatomicalFilamentPlatformView(
       )
     }
 
-    // Restored classic anatomical silver-stone finish & deep athletic charcoal apparel
-    private val INACTIVE_MUSCLE = srgbColorToLinearRgb(160, 166, 176)
-    private val CONTEXT_MUSCLE = srgbColorToLinearRgb(146, 152, 162)
-    private val CONTEXT_BONE = srgbColorToLinearRgb(142, 147, 157)
-    private val CONTEXT_TENDON = srgbColorToLinearRgb(168, 173, 182)
-    private val CONTEXT_CARTILAGE = srgbColorToLinearRgb(142, 148, 158)
-    private val SHORTS_CHARCOAL = srgbColorToLinearRgb(38, 42, 50)
-    private val HAIR_CHARCOAL = srgbColorToLinearRgb(58, 62, 70)
+    // Realistic warm anatomical muscle/ivory bone finish & deep athletic charcoal apparel
+    private val INACTIVE_MUSCLE = srgbColorToLinearRgb(152, 134, 130)
+    private val CONTEXT_MUSCLE = srgbColorToLinearRgb(136, 120, 117)
+    private val CONTEXT_BONE = srgbColorToLinearRgb(186, 178, 168)
+    private val CONTEXT_TENDON = srgbColorToLinearRgb(198, 188, 176)
+    private val CONTEXT_CARTILAGE = srgbColorToLinearRgb(166, 160, 152)
+    private val SHORTS_CHARCOAL = srgbColorToLinearRgb(30, 36, 48)
+    private val HAIR_CHARCOAL = srgbColorToLinearRgb(48, 52, 62)
 
-    // Progressive activation palette: Low -> Light Orange, Moderate -> Orange, High -> Bright Orange/Red
-    private val HEAT_LOW = srgbColorToLinearRgb(255, 174, 82)
-    private val HEAT_MID = srgbColorToLinearRgb(255, 108, 28)
-    private val HEAT_HIGH = srgbColorToLinearRgb(242, 42, 14)
+    // Progressive activation palette: Low -> Amber Gold, Moderate -> Ember Orange, High -> Clinical Crimson
+    private val HEAT_LOW = srgbColorToLinearRgb(251, 191, 36)
+    private val HEAT_MID = srgbColorToLinearRgb(255, 107, 44)
+    private val HEAT_HIGH = srgbColorToLinearRgb(225, 29, 72)
 
     // Subtle cool-neutral dim when a specific muscle is focused/selected
     private const val DIM_INACTIVE_MULTIPLIER = 0.72f
@@ -166,6 +174,11 @@ class AnatomicalFilamentPlatformView(
   private var secondarySubKeys: Set<String> = emptySet()
   private var selectedSubKey: String? = null
   private var clearBgColor: Int = Color.parseColor("#0D1219")
+  private var heatLowColorRgb: FloatArray = HEAT_LOW
+  private var heatMidColorRgb: FloatArray = HEAT_MID
+  private var heatHighColorRgb: FloatArray = HEAT_HIGH
+  private var inactiveMuscleRgb: FloatArray = INACTIVE_MUSCLE
+  private var contextMuscleRgb: FloatArray = CONTEXT_MUSCLE
 
   private var loadGeneration: Int = 0
   private var asyncLoadingAsset: FilamentAsset? = null
@@ -507,6 +520,22 @@ class AnatomicalFilamentPlatformView(
       updateClearColor()
     }
 
+    (params["heatLowColor"] as? Number)?.toInt()?.let {
+      heatLowColorRgb = argbToLinearRgb(it)
+    }
+    (params["heatMidColor"] as? Number)?.toInt()?.let {
+      heatMidColorRgb = argbToLinearRgb(it)
+    }
+    (params["heatHighColor"] as? Number)?.toInt()?.let {
+      heatHighColorRgb = argbToLinearRgb(it)
+    }
+    (params["inactiveColor"] as? Number)?.toInt()?.let {
+      inactiveMuscleRgb = argbToLinearRgb(it)
+    }
+    (params["contextColor"] as? Number)?.toInt()?.let {
+      contextMuscleRgb = argbToLinearRgb(it)
+    }
+
     val rawActivations = params["activations"] as? Map<*, *>
     if (rawActivations != null) {
       val parsed = HashMap<String, Float>()
@@ -750,22 +779,22 @@ class AnatomicalFilamentPlatformView(
       if (subKey == "context_muscle") {
         val mult = if (hasAnySelection) DIM_INACTIVE_MULTIPLIER else 0.92f
         colorRgb = floatArrayOf(
-          CONTEXT_MUSCLE[0] * mult,
-          CONTEXT_MUSCLE[1] * mult,
-          CONTEXT_MUSCLE[2] * mult,
+          contextMuscleRgb[0] * mult,
+          contextMuscleRgb[1] * mult,
+          contextMuscleRgb[2] * mult,
         )
         emissiveRgb = floatArrayOf(0f, 0f, 0f)
       } else if (score > 0.01f) {
         val effectiveScore = if (isSecondary) (score * 0.72f).coerceIn(0.10f, 0.72f) else score
         val heatColor = when {
           effectiveScore < 0.38f -> lerpColor3(
-            HEAT_LOW,
-            HEAT_MID,
+            heatLowColorRgb,
+            heatMidColorRgb,
             (effectiveScore / 0.38f).coerceIn(0f, 1f),
           )
           else -> lerpColor3(
-            HEAT_MID,
-            HEAT_HIGH,
+            heatMidColorRgb,
+            heatHighColorRgb,
             ((effectiveScore - 0.38f) / 0.62f).coerceIn(0f, 1f),
           )
         }
@@ -791,14 +820,18 @@ class AnatomicalFilamentPlatformView(
         )
       } else {
         if (isSelected) {
-          colorRgb = lerpColor3(INACTIVE_MUSCLE, HEAT_LOW, 0.45f)
-          emissiveRgb = floatArrayOf(0.16f, 0.08f, 0.03f)
+          colorRgb = lerpColor3(inactiveMuscleRgb, heatLowColorRgb, 0.45f)
+          emissiveRgb = floatArrayOf(
+            heatMidColorRgb[0] * 0.16f,
+            heatMidColorRgb[1] * 0.16f,
+            heatMidColorRgb[2] * 0.16f,
+          )
         } else {
           val mult = if (hasAnySelection) DIM_INACTIVE_MULTIPLIER else 1.0f
           colorRgb = floatArrayOf(
-            INACTIVE_MUSCLE[0] * mult,
-            INACTIVE_MUSCLE[1] * mult,
-            INACTIVE_MUSCLE[2] * mult,
+            inactiveMuscleRgb[0] * mult,
+            inactiveMuscleRgb[1] * mult,
+            inactiveMuscleRgb[2] * mult,
           )
           emissiveRgb = floatArrayOf(0f, 0f, 0f)
         }
@@ -870,8 +903,8 @@ class AnatomicalFilamentPlatformView(
               0.42f
             }
             val heatColor = when {
-              eff < 0.38f -> lerpColor3(HEAT_LOW, HEAT_MID, (eff / 0.38f).coerceIn(0f, 1f))
-              else -> lerpColor3(HEAT_MID, HEAT_HIGH, ((eff - 0.38f) / 0.62f).coerceIn(0f, 1f))
+              eff < 0.38f -> lerpColor3(heatLowColorRgb, heatMidColorRgb, (eff / 0.38f).coerceIn(0f, 1f))
+              else -> lerpColor3(heatMidColorRgb, heatHighColorRgb, ((eff - 0.38f) / 0.62f).coerceIn(0f, 1f))
             }
             rgb = lerpColor3(SHORTS_CHARCOAL, heatColor, 0.22f)
             val emScale = if (chestSelected) 0.12f else 0.055f * eff
@@ -909,8 +942,8 @@ class AnatomicalFilamentPlatformView(
               0.42f
             }
             val heatColor = when {
-              eff < 0.38f -> lerpColor3(HEAT_LOW, HEAT_MID, (eff / 0.38f).coerceIn(0f, 1f))
-              else -> lerpColor3(HEAT_MID, HEAT_HIGH, ((eff - 0.38f) / 0.62f).coerceIn(0f, 1f))
+              eff < 0.38f -> lerpColor3(heatLowColorRgb, heatMidColorRgb, (eff / 0.38f).coerceIn(0f, 1f))
+              else -> lerpColor3(heatMidColorRgb, heatHighColorRgb, ((eff - 0.38f) / 0.62f).coerceIn(0f, 1f))
             }
             rgb = lerpColor3(SHORTS_CHARCOAL, heatColor, 0.22f)
             val emScale = if (gluteSelected) 0.12f else 0.055f * eff

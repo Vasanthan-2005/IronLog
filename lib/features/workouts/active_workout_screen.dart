@@ -2107,7 +2107,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                 ids.insert(widget.index + 1, moved);
                 await repo.reorderSets(widget.exercise.id, ids);
               } else if (action == 'del') {
-                await repo.deleteSet(s.id);
+                await _confirmAndDeleteSet(context, s);
               }
             },
             itemBuilder: (_) => [
@@ -2164,7 +2164,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                     fontFeatures: AppTypography.tabular,
                   ),
                   decoration: const InputDecoration(
-                    hintText: '0',
+                    hintText: '—',
                     isDense: true,
                     contentPadding: EdgeInsets.symmetric(
                       horizontal: 6,
@@ -2213,7 +2213,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                     fontFeatures: AppTypography.tabular,
                   ),
                   decoration: const InputDecoration(
-                    hintText: '0',
+                    hintText: '—',
                     isDense: true,
                     contentPadding: EdgeInsets.symmetric(
                       horizontal: 6,
@@ -2274,7 +2274,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                     decimal: true,
                   ),
                   decoration: const InputDecoration(
-                    hintText: '0',
+                    hintText: '—',
                     isDense: true,
                     contentPadding: EdgeInsets.symmetric(
                       horizontal: 6,
@@ -2301,8 +2301,8 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
               ),
             ),
           SizedBox(
-            width: 44,
-            height: 38,
+            width: 38,
+            height: 36,
             child: Material(
               color: s.isCompleted
                   ? AppColors.success
@@ -2317,7 +2317,24 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                   color: s.isCompleted
                       ? Colors.white
                       : theme.colorScheme.onSurfaceVariant,
-                  size: 20,
+                  size: 19,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          SizedBox(
+            width: 28,
+            height: 36,
+            child: InkWell(
+              onTap: () => _confirmAndDeleteSet(context, s),
+              borderRadius: BorderRadius.circular(AppRadius.xs),
+              child: Tooltip(
+                message: 'Delete Set',
+                child: Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
                 ),
               ),
             ),
@@ -2325,5 +2342,42 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
         ],
       ),
     );
+  }
+
+  Future<void> _confirmAndDeleteSet(
+    BuildContext context,
+    WorkoutSetEntity set,
+  ) async {
+    final hasEnteredData = set.isCompleted ||
+        (set.weightGrams != null && set.weightGrams! > 0) ||
+        (set.reps != null && set.reps! > 0) ||
+        (set.durationSeconds != null && set.durationSeconds! > 0);
+    if (hasEnteredData) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Delete Set ${widget.index + 1}?'),
+          content: const Text(
+            'This removes the set, updates set numbering and workout volume immediately, and keeps history consistent after sync.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+              ),
+              child: const Text('Delete Set'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    if (!mounted) return;
+    await ref.read(workoutRepositoryProvider).deleteSet(set.id);
   }
 }

@@ -3,35 +3,263 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
-import 'package:ironlog/domain/entities/sync_models.dart';
-import 'package:ironlog/features/nutrition/nutrition_sheets.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_theme.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/domain/entities/nutrition_models.dart';
+import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/auth/safe_logout_helper.dart';
+import 'package:ironlog/features/nutrition/nutrition_sheets.dart';
+import 'package:ironlog/features/settings/sync_queue_inspector_sheet.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key});
+enum SettingsCategory {
+  account(
+    id: 'account',
+    title: 'Account & Profile',
+    subtitle: 'Identity, profile details & safe sign out',
+    icon: Icons.person_outline_rounded,
+  ),
+  appearance(
+    id: 'appearance',
+    title: 'Appearance & Themes',
+    subtitle: 'Brightness mode, 2-color theme & 3D body model',
+    icon: Icons.palette_outlined,
+  ),
+  workout(
+    id: 'workout',
+    title: 'Workout Preferences',
+    subtitle: 'Rest timer mode, superset flow & wake lock',
+    icon: Icons.fitness_center_rounded,
+  ),
+  tracking(
+    id: 'tracking',
+    title: 'Exercise & Tracking',
+    subtitle: 'Units, PR rules, previous weights & nutrition goals',
+    icon: Icons.straighten_rounded,
+  ),
+  notifications(
+    id: 'notifications',
+    title: 'Notifications',
+    subtitle: 'Timer sound, vibration pattern & lock-screen alerts',
+    icon: Icons.notifications_none_rounded,
+  ),
+  sync(
+    id: 'sync',
+    title: 'Data & Synchronization',
+    subtitle: 'Offline SQLite storage, event sync, backup & reset',
+    icon: Icons.cloud_sync_outlined,
+  ),
+  privacy(
+    id: 'privacy',
+    title: 'Privacy & Security',
+    subtitle: 'Password reset, account isolation & local protection',
+    icon: Icons.shield_outlined,
+  ),
+  app(
+    id: 'app',
+    title: 'Application Preferences',
+    subtitle: 'Calendar week start & backend endpoint config',
+    icon: Icons.tune_rounded,
+  ),
+  about(
+    id: 'about',
+    title: 'About & Support',
+    subtitle: 'App version & 3D anatomy open licenses',
+    icon: Icons.info_outline_rounded,
+  );
 
-  @override
-  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+  const SettingsCategory({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+
+  static SettingsCategory fromId(String id) {
+    return SettingsCategory.values.firstWhere(
+      (c) => c.id == id,
+      orElse: () => SettingsCategory.account,
+    );
+  }
 }
 
-class _SettingsScreenState extends ConsumerState<SettingsScreen>
-    with WidgetsBindingObserver {
+class SettingsScreen extends ConsumerWidget {
+  const SettingsScreen({super.key});
+
+  void _openCategory(BuildContext context, SettingsCategory category) {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.push('/settings/category/${category.id}');
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SettingsCategoryScreen(categoryId: category.id),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authSession = ref.watch(authSessionProvider).asData?.value;
+    final syncStatus =
+        ref.watch(syncStatusProvider).asData?.value ?? const SyncStatusSnapshot();
+    final settings = ref.watch(userSettingsProvider).asData?.value;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    String dynamicHint(SettingsCategory cat) {
+      return switch (cat) {
+        SettingsCategory.account =>
+          authSession != null ? authSession.email : cat.subtitle,
+        SettingsCategory.appearance =>
+          settings != null
+              ? '${settings.themeMode.label} · ${settings.themeVariant.label}'
+              : cat.subtitle,
+        SettingsCategory.workout =>
+          settings != null
+              ? '${settings.restTimerEnabled ? 'Rest On' : 'Rest Off'} · ${settings.restTimerMode.label}'
+              : cat.subtitle,
+        SettingsCategory.tracking =>
+          settings != null
+              ? '${settings.weightUnit.label.toUpperCase()} · ${settings.measurementUnit.label.toUpperCase()}'
+              : cat.subtitle,
+        SettingsCategory.notifications =>
+          settings != null && settings.timerSoundEnabled
+              ? 'Sound & alerts enabled'
+              : cat.subtitle,
+        SettingsCategory.sync =>
+          '${syncStatus.visualState.label} · ${syncStatus.totalPendingOrFailed} pending',
+        SettingsCategory.privacy => cat.subtitle,
+        SettingsCategory.app =>
+          settings != null
+              ? 'Week starts ${settings.weekStartDay == 7 ? 'Sunday' : 'Monday'}'
+              : cat.subtitle,
+        SettingsCategory.about => 'IRONLOG v1.0.0',
+      };
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: SafeArea(
+        child: ListView.separated(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          itemCount: SettingsCategory.values.length,
+          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
+          itemBuilder: (context, index) {
+            final cat = SettingsCategory.values[index];
+            return AppCard(
+              onTap: () => _openCategory(context, cat),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: scheme.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                    ),
+                    child: Icon(cat.icon, color: scheme.primary, size: 20),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(cat.title, style: theme.textTheme.titleSmall),
+                        const SizedBox(height: 2),
+                        Text(
+                          dynamicHint(cat),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (cat == SettingsCategory.sync &&
+                      syncStatus.totalPendingOrFailed > 0) ...[
+                    InkWell(
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      onTap: () => showSyncQueueInspectorSheet(context),
+                      child: Container(
+                        margin: const EdgeInsets.only(right: AppSpacing.xs),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (syncStatus.failedCount > 0
+                                  ? scheme.error
+                                  : Colors.amber.shade700)
+                              .withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                        child: Text(
+                          '${syncStatus.totalPendingOrFailed} pending',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: syncStatus.failedCount > 0
+                                ? scheme.error
+                                : Colors.amber.shade600,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class SettingsCategoryScreen extends ConsumerStatefulWidget {
+  const SettingsCategoryScreen({super.key, required this.categoryId});
+
+  final String categoryId;
+
+  @override
+  ConsumerState<SettingsCategoryScreen> createState() =>
+      _SettingsCategoryScreenState();
+}
+
+class _SettingsCategoryScreenState
+    extends ConsumerState<SettingsCategoryScreen> with WidgetsBindingObserver {
   bool? _exactAlarmsAllowed;
   bool? _notificationsAllowed;
+
+  SettingsCategory get _category => SettingsCategory.fromId(widget.categoryId);
 
   @override
   void initState() {
@@ -79,7 +307,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       context: context,
       title: 'Clear All Local Data?',
       message:
-          'This will permanently erase all workout logs, routines, splits, personal records, body measurements, progress photos, and custom exercises. Built-in exercises remain intact.',
+          'This permanently erases workout logs, routines, splits, personal records, body measurements, nutrition history, progress photos, and custom exercises. Built-in exercises remain intact.',
       confirmLabel: 'Clear Everything',
       destructive: true,
     );
@@ -115,212 +343,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
-  Future<void> _handleCloudAccountTap(
-    BuildContext context, {
-    required AuthSessionEntity? authSession,
-    required UserProfileEntity? profile,
-    required SyncStatusSnapshot syncStatus,
-  }) async {
-    final syncService = ref.read(cloudAuthSyncServiceProvider);
-    if (authSession != null) {
-      final confirm = await AppDialog.confirm(
-        context: context,
-        title: 'Sign Out of Cloud Account?',
-        message:
-            'Your local workouts, food logs, and settings stay safely stored offline on this device. Cloud uploads pause until you sign in again.',
-        confirmLabel: 'Sign Out',
+  void _navigateOrPush(BuildContext context, String route, Widget fallback) {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.push(route);
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => fallback),
       );
-      if (!confirm) return;
-      await syncService.signOut();
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Signed out. Local offline tracking continues.'),
-        ),
-      );
-      return;
     }
-
-    var isCreateMode = true;
-    var obscurePwd = true;
-    var submitting = false;
-    String? errorMsg;
-
-    final nameCtrl = TextEditingController(
-      text: (profile?.displayName.trim().isNotEmpty == true)
-          ? profile!.displayName.trim()
-          : 'Athlete',
-    );
-    final emailCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
-    final confirmCtrl = TextEditingController();
-
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: !submitting,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final theme = Theme.of(ctx);
-          final existingCount = syncStatus.localDataCount;
-          return AlertDialog(
-            title: Text(
-              isCreateMode
-                  ? (existingCount > 0
-                        ? 'Create Account for Local Data'
-                        : 'Create Cloud Account')
-                  : 'Sign In to Cloud Account',
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: true, label: Text('Create Account')),
-                      ButtonSegment(value: false, label: Text('Sign In')),
-                    ],
-                    selected: {isCreateMode},
-                    onSelectionChanged: submitting
-                        ? null
-                        : (sel) => setDialogState(() {
-                            isCreateMode = sel.first;
-                            errorMsg = null;
-                          }),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  if (isCreateMode && existingCount > 0) ...[
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primaryContainer.withValues(
-                          alpha: 0.35,
-                        ),
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                      ),
-                      child: Text(
-                        '$existingCount local record(s) on this device will be mapped to this new account and pushed to the cloud.',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                  ],
-                  if (isCreateMode) ...[
-                    AppTextField(
-                      controller: nameCtrl,
-                      label: 'Athlete Name',
-                      hint: 'e.g. Vasanthan',
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                  ],
-                  AppTextField(
-                    controller: emailCtrl,
-                    label: 'Email (User ID)',
-                    hint: 'athlete@example.com',
-                    keyboardType: TextInputType.emailAddress,
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  TextField(
-                    controller: passCtrl,
-                    obscureText: obscurePwd,
-                    decoration: InputDecoration(
-                      labelText: 'Password (min 6 characters)',
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          obscurePwd
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                        onPressed: () =>
-                            setDialogState(() => obscurePwd = !obscurePwd),
-                      ),
-                    ),
-                  ),
-                  if (isCreateMode) ...[
-                    const SizedBox(height: AppSpacing.xs),
-                    TextField(
-                      controller: confirmCtrl,
-                      obscureText: obscurePwd,
-                      decoration: const InputDecoration(
-                        labelText: 'Confirm Password',
-                      ),
-                    ),
-                  ],
-                  if (errorMsg != null) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      errorMsg!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: submitting
-                    ? null
-                    : () async {
-                        final email = emailCtrl.text.trim();
-                        final pwd = passCtrl.text;
-                        if (isCreateMode && pwd != confirmCtrl.text) {
-                          setDialogState(
-                            () => errorMsg = 'Passwords do not match.',
-                          );
-                          return;
-                        }
-                        setDialogState(() {
-                          submitting = true;
-                          errorMsg = null;
-                        });
-                        try {
-                          final outcome = isCreateMode
-                              ? await syncService.registerAccount(
-                                  email: email,
-                                  password: pwd,
-                                  displayName: nameCtrl.text.trim(),
-                                )
-                              : await syncService.signInWithEmailPassword(
-                                  email: email,
-                                  password: pwd,
-                                );
-                          if (ctx.mounted) Navigator.of(ctx).pop();
-                          if (context.mounted) {
-                            final msg = outcome.initialSync.success
-                                ? 'Linked ${outcome.session.email} · Synced ${outcome.initialSync.syncedCount} record(s) to cloud.'
-                                : 'Account ready (${outcome.session.email}). ${outcome.initialSync.message}';
-                            ScaffoldMessenger.of(
-                              context,
-                            ).showSnackBar(SnackBar(content: Text(msg)));
-                          }
-                        } catch (e) {
-                          setDialogState(() {
-                            submitting = false;
-                            errorMsg = '$e';
-                          });
-                        }
-                      },
-                child: Text(
-                  submitting
-                      ? 'Working...'
-                      : (isCreateMode ? 'Create & Sync' : 'Sign In & Sync'),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    nameCtrl.dispose();
-    emailCtrl.dispose();
-    passCtrl.dispose();
-    confirmCtrl.dispose();
   }
 
   @override
@@ -330,795 +361,883 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final authSession = ref.watch(authSessionProvider).asData?.value;
     final syncStatus =
         ref.watch(syncStatusProvider).asData?.value ?? const SyncStatusSnapshot();
-    final theme = Theme.of(context);
-    final feedback = ref.read(feedbackServiceProvider);
-    final syncService = ref.read(cloudAuthSyncServiceProvider);
+    final targets = ref.watch(nutritionTargetsProvider).asData?.value;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: Text(_category.title)),
       body: SafeArea(
         child: settingsAsync.when(
           loading: () => const AppLoadingIndicator(),
           error: (e, _) => AppErrorView(message: e.toString()),
-          data: (s) {
-            final targets =
-                ref.watch(nutritionTargetsProvider).asData?.value;
-            final details = <String>[
-              profile?.gender.label ?? s.bodyModel.label,
-              if (profile?.dobMs != null) ...[
-                () {
-                  final dob = DateTime.fromMillisecondsSinceEpoch(
-                    profile!.dobMs!,
-                    isUtc: true,
-                  ).toLocal();
-                  final now = DateTime.now();
-                  var age = now.year - dob.year;
-                  if (now.month < dob.month ||
-                      (now.month == dob.month && now.day < dob.day)) {
-                    age--;
-                  }
-                  return '$age yrs';
-                }(),
-              ],
-              if (profile?.heightMm != null)
-                UnitConverter.formatBodyLength(
-                  profile!.heightMm!,
-                  s.measurementUnit,
-                ),
-              if (profile?.currentWeightGrams != null)
-                UnitConverter.formatWeight(
-                  profile!.currentWeightGrams!,
-                  s.weightUnit,
-                ),
-            ];
-            return ListView(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              children: [
-                const AppSectionHeader(title: 'Account'),
-                const SizedBox(height: AppSpacing.xs),
-                AppCard(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: theme.colorScheme.primaryContainer,
-                          child: Icon(
-                            Icons.person_outline,
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                        title: Text(
-                          authSession?.displayName ??
-                              profile?.displayName ??
-                              'Athlete',
-                        ),
-                        subtitle: Text(
-                          authSession != null
-                              ? '${authSession.email}\n${details.isEmpty ? 'Tap to edit profile' : details.join(' · ')}'
-                              : details.isEmpty
-                              ? 'Local athlete profile · Tap to edit'
-                              : '${details.join(' · ')}\nTap to edit name, gender & body profile',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/profile-setup'),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: Icon(
-                          authSession != null
-                              ? Icons.verified_user_outlined
-                              : Icons.person_add_alt_1_outlined,
-                          color: authSession != null
-                              ? AppColors.success
-                              : theme.colorScheme.primary,
-                        ),
-                        title: Text(
-                          authSession != null
-                              ? 'Cloud Account Linked'
-                              : (syncStatus.localDataCount > 0
-                                    ? 'Create Account for Existing Data'
-                                    : 'Create Account / Sign In'),
-                        ),
-                        subtitle: Text(
-                          authSession != null
-                              ? '${authSession.email} · Tap to sign out'
-                              : (syncStatus.localDataCount > 0
-                                    ? '${syncStatus.localDataCount} local record(s) saved offline · Create ID & password to map & sync to cloud'
-                                    : 'No cloud upload until you create a User ID & password · Works 100% offline'),
-                        ),
-                        trailing: Icon(
-                          authSession != null
-                              ? Icons.logout_rounded
-                              : Icons.login_rounded,
-                          size: 20,
-                        ),
-                        onTap: () => _handleCloudAccountTap(
-                          context,
-                          authSession: authSession,
-                          profile: profile,
-                          syncStatus: syncStatus,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: AppSpacing.lg),
-                const AppSectionHeader(title: 'Fitness Preferences'),
-                const SizedBox(height: AppSpacing.xs),
-                AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.monitor_weight_outlined),
-                        title: const Text('Weight, Height & Weekly Goal'),
-                        subtitle: Text(
-                          '${profile?.currentWeightGrams != null ? UnitConverter.formatWeight(profile!.currentWeightGrams!, s.weightUnit) : 'Weight not set'}'
-                          ' · ${profile?.heightMm != null ? UnitConverter.formatBodyLength(profile!.heightMm!, s.measurementUnit) : 'Height not set'}'
-                          ' · Goal ${profile?.weeklyWorkoutGoal ?? 4}/wk',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/profile-setup'),
-                      ),
-                      const Divider(),
-                      ListTile(
-                        title: const Text('Weight Unit'),
-                        trailing: SegmentedButton<WeightUnit>(
-                          segments: WeightUnit.values
-                              .map(
-                                (u) => ButtonSegment(
-                                  value: u,
-                                  label: Text(u.label.toUpperCase()),
-                                ),
-                              )
-                              .toList(),
-                          selected: {s.weightUnit},
-                          onSelectionChanged: (sel) => _update(
-                            s,
-                            (x) => x.copyWith(weightUnit: sel.first),
-                          ),
-                        ),
-                      ),
-                      const Divider(),
-                      ListTile(
-                        title: const Text('Measurements Unit'),
-                        trailing: SegmentedButton<BodyMeasurementUnit>(
-                          segments: BodyMeasurementUnit.values
-                              .map(
-                                (u) => ButtonSegment(
-                                  value: u,
-                                  label: Text(u.label.toUpperCase()),
-                                ),
-                              )
-                              .toList(),
-                          selected: {s.measurementUnit},
-                          onSelectionChanged: (sel) => _update(
-                            s,
-                            (x) => x.copyWith(measurementUnit: sel.first),
-                          ),
-                        ),
-                      ),
-                      const Divider(),
-                      SwitchListTile(
-                        title: const Text('Rest Timer'),
-                        subtitle: const Text(
-                          'Automatically start countdown between sets and exercises',
-                        ),
-                        value: s.restTimerEnabled,
-                        onChanged: (v) => _update(
-                          s,
-                          (x) => x.copyWith(restTimerEnabled: v),
-                        ),
-                      ),
-                      const Divider(),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                          vertical: AppSpacing.xs,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Rest Timer Mode',
-                              style: theme.textTheme.titleSmall,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              s.restTimerMode == RestTimerMode.auto
-                                  ? 'Auto (Recommended): assigns adaptive recovery from load and exercise demand.'
-                                  : 'Manual: uses your custom set and transition durations below.',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            SizedBox(
-                              width: double.infinity,
-                              child: SegmentedButton<RestTimerMode>(
-                                segments: const [
-                                  ButtonSegment(
-                                    value: RestTimerMode.auto,
-                                    icon: Icon(Icons.auto_awesome, size: 16),
-                                    label: Text('Auto'),
-                                  ),
-                                  ButtonSegment(
-                                    value: RestTimerMode.manual,
-                                    icon: Icon(Icons.tune_rounded, size: 16),
-                                    label: Text('Manual'),
-                                  ),
-                                ],
-                                selected: {s.restTimerMode},
-                                onSelectionChanged: (sel) => _update(
-                                  s,
-                                  (x) => x.copyWith(restTimerMode: sel.first),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (s.restTimerMode == RestTimerMode.manual) ...[
-                        const Divider(),
-                        ListTile(
-                          title: const Text('Manual Set Rest Duration'),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${s.defaultRestSeconds} seconds',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                              Slider(
-                                value: s.defaultRestSeconds
-                                    .toDouble()
-                                    .clamp(30, 300),
-                                min: 30,
-                                max: 300,
-                                divisions: 18,
-                                label: '${s.defaultRestSeconds}s',
-                                onChanged: (v) => _update(
-                                  s,
-                                  (x) =>
-                                      x.copyWith(defaultRestSeconds: v.round()),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Divider(),
-                        ListTile(
-                          title: const Text('Between-Exercises Rest'),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${s.betweenExercisesRestSeconds}s between exercises',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                              Slider(
-                                value: s.betweenExercisesRestSeconds
-                                    .toDouble()
-                                    .clamp(30, 360),
-                                min: 30,
-                                max: 360,
-                                divisions: 22,
-                                label: '${s.betweenExercisesRestSeconds}s',
-                                onChanged: (v) => _update(
-                                  s,
-                                  (x) => x.copyWith(
-                                    betweenExercisesRestSeconds: v.round(),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      const Divider(),
-                      ListTile(
-                        title: const Text('Previous Values Mode'),
-                        subtitle: Text(s.previousValueMode.label),
-                        trailing: DropdownButton<PreviousValueMode>(
-                          value: s.previousValueMode,
-                          items: PreviousValueMode.values
-                              .map(
-                                (m) => DropdownMenuItem(
-                                  value: m,
-                                  child: Text(
-                                    m == PreviousValueMode.allRoutines
-                                        ? 'All Routines'
-                                        : 'Same Routine',
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              _update(
-                                s,
-                                (x) => x.copyWith(previousValueMode: v),
-                              );
-                            }
-                          },
-                        ),
-                      ),
-                      const Divider(),
-                      SwitchListTile(
-                        title: const Text('Include Warm-Up Sets in PRs'),
-                        value: s.includeWarmupsInPr,
-                        onChanged: (v) async {
-                          await _update(
-                            s,
-                            (x) => x.copyWith(includeWarmupsInPr: v),
-                          );
-                          await ref
-                              .read(personalRecordRepositoryProvider)
-                              .recalculateAllRecords();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: AppSpacing.lg),
-                const AppSectionHeader(title: 'Nutrition'),
-                const SizedBox(height: AppSpacing.xs),
-                AppCard(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.local_fire_department_outlined),
-                        title: const Text('Daily Calorie & Macro Targets'),
-                        subtitle: Text(
-                          targets == null
-                              ? 'Loading targets...'
-                              : '${targets.caloriesKcal} kcal · P ${targets.proteinGrams.round()}g · C ${targets.carbsGrams.round()}g · F ${targets.fatGrams.round()}g',
-                        ),
-                        trailing: const Icon(Icons.tune_rounded),
-                        onTap: targets == null
-                            ? null
-                            : () => showNutritionTargetsSheet(
-                                  context,
-                                  currentTargets: targets,
-                                ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: AppSpacing.lg),
-                const AppSectionHeader(title: 'Data & Synchronization'),
-                const SizedBox(height: AppSpacing.xs),
-                AppCard(
-                  child: Column(
-                    children: [
-                      const ListTile(
-                        leading: Icon(Icons.storage_rounded),
-                        title: Text('Offline Storage'),
-                        subtitle: Text('Active · Local SQLite database'),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.history_rounded),
-                        title: const Text('Last Successful Sync'),
-                        subtitle: Text(
-                          syncStatus.lastSuccessfulSyncMs == null
-                              ? 'Never synced to cloud'
-                              : DateFormat.yMMMd().add_jm().format(
-                                  DateTime.fromMillisecondsSinceEpoch(
-                                    syncStatus.lastSuccessfulSyncMs!,
-                                    isUtc: true,
-                                  ).toLocal(),
-                                ),
-                        ),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.sync_problem_outlined),
-                        title: const Text('Cloud Sync Status'),
-                        subtitle: Text(
-                          authSession == null
-                              ? 'Local-only (${syncStatus.localDataCount} local item(s); 0 uploaded until account created)'
-                              : '${syncStatus.totalPendingOrFailed} pending record(s)'
-                                    '${syncStatus.lastSyncError != null ? ' · ${syncStatus.lastSyncError}' : ''}',
-                        ),
-                      ),
-                      const Divider(height: 1),
-                      SwitchListTile(
-                        title: const Text('Automatic Daily Sync (12:00 PM)'),
-                        subtitle: Text(
-                          authSession == null
-                              ? 'Disabled until you create or sign into a cloud account'
-                              : 'Syncs mapped records daily at noon local time when online',
-                        ),
-                        value: authSession != null && syncStatus.autoSyncNoonEnabled,
-                        onChanged: authSession == null
-                            ? null
-                            : (v) => syncService.setAutoNoonSyncEnabled(v),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: syncStatus.isSyncing
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.cloud_upload_outlined),
-                        title: Text(
-                          syncStatus.isSyncing ? 'Syncing...' : 'Sync Now',
-                        ),
-                        subtitle: const Text(
-                          'Push pending workouts, nutrition & measurements',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: syncStatus.isSyncing
-                            ? null
-                            : () async {
-                                final res = await syncService.syncNow();
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(res.message)),
-                                );
-                              },
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.backup_outlined),
-                        title: const Text('Backup & CSV Export'),
-                        subtitle: const Text(
-                          'JSON snapshots & spreadsheet CSV exports',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/settings/backup'),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: AppSpacing.lg),
-                const AppSectionHeader(title: 'Application'),
-                const SizedBox(height: AppSpacing.xs),
-                AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ListTile(
-                        title: const Text('Theme Brightness'),
-                        trailing: DropdownButton<AppThemePreference>(
-                          value: s.themeMode,
-                          items: AppThemePreference.values
-                              .map(
-                                (m) => DropdownMenuItem(
-                                  value: m,
-                                  child: Text(m.label),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              _update(s, (x) => x.copyWith(themeMode: v));
-                            }
-                          },
-                        ),
-                      ),
-                      const Divider(),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                          vertical: AppSpacing.xs,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '2-Color Theme Style',
-                              style: theme.textTheme.titleSmall,
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Wrap(
-                              spacing: AppSpacing.xs,
-                              runSpacing: AppSpacing.xs,
-                              children: AppThemeVariant.values.map((v) {
-                                final pal = ThemeVariantPalette.of(v);
-                                final isDark =
-                                    theme.brightness == Brightness.dark;
-                                final swatchBg = isDark
-                                    ? pal.darkSurface
-                                    : AppColors.lightSurface;
-                                final swatchAccent = isDark
-                                    ? pal.darkAccent
-                                    : pal.lightAccent;
-                                final selected = s.themeVariant == v;
-                                return InkWell(
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.pill,
-                                  ),
-                                  onTap: () => _update(
-                                    s,
-                                    (x) => x.copyWith(themeVariant: v),
-                                  ),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 7,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: selected
-                                          ? swatchAccent.withValues(alpha: 0.16)
-                                          : theme.colorScheme.surface,
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.pill,
-                                      ),
-                                      border: Border.all(
-                                        color: selected
-                                            ? swatchAccent
-                                            : theme.colorScheme.outline,
-                                        width: selected ? 1.8 : 1,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Container(
-                                          width: 14,
-                                          height: 14,
-                                          decoration: BoxDecoration(
-                                            color: swatchBg,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: theme.colorScheme.outline,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Container(
-                                          width: 14,
-                                          height: 14,
-                                          decoration: BoxDecoration(
-                                            color: swatchAccent,
-                                            shape: BoxShape.circle,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Flexible(
-                                          child: Text(
-                                            v.label,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.labelMedium
-                                                ?.copyWith(
-                                                  fontWeight: selected
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w500,
-                                                ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Divider(),
-                      if (_exactAlarmsAllowed == false ||
-                          _notificationsAllowed == false) ...[
-                        Container(
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm,
-                            vertical: AppSpacing.xs,
-                          ),
-                          padding: const EdgeInsets.all(AppSpacing.sm),
-                          decoration: BoxDecoration(
-                            color: AppColors.warningSoft,
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                            border: Border.all(color: AppColors.warning),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Background & Lock-Screen Alert Setup',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Grant exact alarms and notifications so IRONLOG alerts work reliably even when locked.',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: [
-                                  if (_exactAlarmsAllowed == false)
-                                    FilledButton.tonalIcon(
-                                      onPressed: () => feedback
-                                          .requestExactAlarmPermission(),
-                                      icon: const Icon(
-                                        Icons.alarm_on_rounded,
-                                        size: 16,
-                                      ),
-                                      label: const Text('Grant Exact Alarms'),
-                                    ),
-                                  if (_notificationsAllowed == false)
-                                    FilledButton.tonalIcon(
-                                      onPressed: () async {
-                                        await feedback
-                                            .requestNotificationPermission();
-                                        await _refreshPermissions();
-                                      },
-                                      icon: const Icon(
-                                        Icons.notifications_active_outlined,
-                                        size: 16,
-                                      ),
-                                      label: const Text('Enable Notifications'),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Divider(),
-                      ],
-                      SwitchListTile(
-                        title: const Text('Rest Completion Sound'),
-                        value: s.timerSoundEnabled,
-                        onChanged: (v) => _update(
-                          s,
-                          (x) => x.copyWith(timerSoundEnabled: v),
-                        ),
-                      ),
-                      if (s.timerSoundEnabled) ...[
-                        ListTile(
-                          title: const Text('Alert Sound Effect'),
-                          trailing: DropdownButton<String>(
-                            value: const ['cling', 'bell', 'chime']
-                                    .contains(s.timerSoundKey)
-                                ? s.timerSoundKey
-                                : 'cling',
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'cling',
-                                child: Text('Metallic Cling'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'bell',
-                                child: Text('Gym Bell'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'chime',
-                                child: Text('Soft Chime'),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                _update(s, (x) => x.copyWith(timerSoundKey: v));
-                              }
-                            },
-                          ),
-                        ),
-                        ListTile(
-                          title: Text('Alert Volume (${s.timerVolume}%)'),
-                          subtitle: Slider(
-                            value: s.timerVolume.toDouble(),
-                            min: 0,
-                            max: 100,
-                            divisions: 10,
-                            label: '${s.timerVolume}%',
-                            onChanged: (v) => _update(
-                              s,
-                              (x) => x.copyWith(timerVolume: v.round()),
-                            ),
-                          ),
-                        ),
-                      ],
-                      SwitchListTile(
-                        title: const Text('Rest Completion Vibration'),
-                        value: s.hapticFeedback,
-                        onChanged: (v) =>
-                            _update(s, (x) => x.copyWith(hapticFeedback: v)),
-                      ),
-                      if (s.hapticFeedback)
-                        ListTile(
-                          title: const Text('Vibration Pattern'),
-                          trailing: DropdownButton<RestVibrationPattern>(
-                            value: s.vibrationPattern,
-                            items: RestVibrationPattern.values
-                                .map(
-                                  (vp) => DropdownMenuItem(
-                                    value: vp,
-                                    child: Text(vp.label),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) {
-                                _update(
-                                  s,
-                                  (x) => x.copyWith(vibrationPattern: v),
-                                );
-                              }
-                            },
-                          ),
-                        ),
-                      SwitchListTile(
-                        title: const Text('Lock-Screen Notification'),
-                        value: s.restCompletionNotification,
-                        onChanged: (v) => _update(
-                          s,
-                          (x) => x.copyWith(restCompletionNotification: v),
-                        ),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Personal Record Notifications'),
-                        value: s.prNotifications,
-                        onChanged: (v) =>
-                            _update(s, (x) => x.copyWith(prNotifications: v)),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Keep Screen Awake'),
-                        subtitle: const Text(
-                          'Prevents lock screen during active workout',
-                        ),
-                        value: s.keepScreenAwake,
-                        onChanged: (v) =>
-                            _update(s, (x) => x.copyWith(keepScreenAwake: v)),
-                      ),
-                      const Divider(),
-                      ListTile(
-                        title: const Text('Week Starts On'),
-                        trailing: SegmentedButton<int>(
-                          segments: const [
-                            ButtonSegment(value: 1, label: Text('Mon')),
-                            ButtonSegment(value: 7, label: Text('Sun')),
-                          ],
-                          selected: {s.weekStartDay == 7 ? 7 : 1},
-                          onSelectionChanged: (sel) => _update(
-                            s,
-                            (x) => x.copyWith(weekStartDay: sel.first),
-                          ),
-                        ),
-                      ),
-                      const Divider(),
-                      const ListTile(
-                        leading: Icon(Icons.info_outline_rounded),
-                        title: Text('App Information'),
-                        subtitle: Text('IRONLOG · Version 1.0.0'),
-                      ),
-                      ListTile(
-                        leading: const Icon(Icons.attribution_outlined),
-                        title: const Text('3D Anatomy Assets Attribution'),
-                        subtitle: const Text(
-                          'Z-Anatomy & BodyParts3D (CC BY-SA 4.0)',
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: _showAnatomyLicenseDialog,
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: AppSpacing.lg),
-                AppButton(
-                  label: 'Clear All Data',
-                  icon: Icons.delete_forever_outlined,
-                  variant: AppButtonVariant.danger,
-                  onPressed: _confirmAndClearAllData,
-                ),
-                const SizedBox(height: AppSpacing.xl),
-              ],
-            );
-          },
+          data: (s) => ListView(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            children: _buildCategoryChildren(
+              context: context,
+              settings: s,
+              profile: profile,
+              authSession: authSession,
+              syncStatus: syncStatus,
+              targets: targets,
+            ),
+          ),
         ),
       ),
     );
+  }
+
+  List<Widget> _buildCategoryChildren({
+    required BuildContext context,
+    required UserSettingsEntity settings,
+    required UserProfileEntity? profile,
+    required AuthSessionEntity? authSession,
+    required SyncStatusSnapshot syncStatus,
+    required NutritionTargetsEntity? targets,
+  }) {
+    final theme = Theme.of(context);
+    final feedback = ref.read(feedbackServiceProvider);
+    final syncService = ref.read(cloudAuthSyncServiceProvider);
+
+    switch (_category) {
+      case SettingsCategory.account:
+        final statsSummary = <String>[
+          profile?.gender.label ?? settings.bodyModel.label,
+          if (profile?.heightMm != null)
+            UnitConverter.formatBodyLength(
+              profile!.heightMm!,
+              settings.measurementUnit,
+            ),
+          if (profile?.currentWeightGrams != null)
+            UnitConverter.formatWeight(
+              profile!.currentWeightGrams!,
+              settings.weightUnit,
+            ),
+          'Goal ${profile?.weeklyWorkoutGoal ?? 4}/wk',
+        ];
+        return [
+          AppCard(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: theme.colorScheme.primaryContainer,
+                    child: Icon(
+                      Icons.person_outline_rounded,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                  title: Text(
+                    authSession?.displayName ?? profile?.displayName ?? 'Athlete',
+                  ),
+                  subtitle: Text(
+                    '${authSession?.email ?? 'No signed-in session'}\n${statsSummary.join(' · ')}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/profile-setup'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(
+                    authSession != null
+                        ? Icons.logout_rounded
+                        : Icons.login_rounded,
+                    color: authSession != null
+                        ? theme.colorScheme.error
+                        : theme.colorScheme.primary,
+                  ),
+                  title: Text(
+                    authSession != null ? 'Sign Out Safely' : 'Sign In / Create Account',
+                  ),
+                  subtitle: Text(
+                    authSession != null
+                        ? 'Synchronizes pending records before signing out'
+                        : 'Authentication is required to access cloud sync',
+                  ),
+                  onTap: () async {
+                    if (authSession != null) {
+                      await performSafeSignOutFlow(context, ref);
+                    } else if (context.mounted) {
+                      context.go('/login');
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ];
+
+      case SettingsCategory.appearance:
+        return [
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ListTile(
+                  title: const Text('Theme Brightness'),
+                  trailing: DropdownButton<AppThemePreference>(
+                    value: settings.themeMode,
+                    items: AppThemePreference.values
+                        .map(
+                          (m) => DropdownMenuItem(
+                            value: m,
+                            child: Text(m.label),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        _update(settings, (x) => x.copyWith(themeMode: v));
+                      }
+                    },
+                  ),
+                ),
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xs,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('2-Color Theme Style', style: theme.textTheme.titleSmall),
+                      const SizedBox(height: AppSpacing.xs),
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
+                        children: AppThemeVariant.values.map((v) {
+                          final pal = ThemeVariantPalette.of(v);
+                          final isDark = theme.brightness == Brightness.dark;
+                          final swatchBg =
+                              isDark ? pal.darkSurface : AppColors.lightSurface;
+                          final swatchAccent =
+                              isDark ? pal.darkAccent : pal.lightAccent;
+                          final selected = settings.themeVariant == v;
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                            onTap: () => _update(
+                              settings,
+                              (x) => x.copyWith(themeVariant: v),
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? swatchAccent.withValues(alpha: 0.16)
+                                    : theme.colorScheme.surface,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                                border: Border.all(
+                                  color: selected
+                                      ? swatchAccent
+                                      : theme.colorScheme.outline,
+                                  width: selected ? 1.8 : 1,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 14,
+                                    height: 14,
+                                    decoration: BoxDecoration(
+                                      color: swatchBg,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: theme.colorScheme.outline,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Container(
+                                    width: 14,
+                                    height: 14,
+                                    decoration: BoxDecoration(
+                                      color: swatchAccent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      v.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelMedium?.copyWith(
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  title: const Text('3D Anatomy Model'),
+                  subtitle: const Text(
+                    'Selects anatomical rig for workout & weekly muscle heat maps',
+                  ),
+                  trailing: SegmentedButton<BodyModelPreference>(
+                    segments: const [
+                      ButtonSegment(
+                        value: BodyModelPreference.male,
+                        label: Text('Male'),
+                      ),
+                      ButtonSegment(
+                        value: BodyModelPreference.female,
+                        label: Text('Female'),
+                      ),
+                    ],
+                    selected: {settings.bodyModel},
+                    onSelectionChanged: (sel) => _update(
+                      settings,
+                      (x) => x.copyWith(bodyModel: sel.first),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ];
+
+      case SettingsCategory.workout:
+        return [
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  title: const Text('Rest Timer'),
+                  subtitle: const Text(
+                    'Automatically start countdown between sets and exercises',
+                  ),
+                  value: settings.restTimerEnabled,
+                  onChanged: (v) => _update(
+                    settings,
+                    (x) => x.copyWith(restTimerEnabled: v),
+                  ),
+                ),
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xs,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Rest Timer Mode', style: theme.textTheme.titleSmall),
+                      const SizedBox(height: 4),
+                      Text(
+                        settings.restTimerMode == RestTimerMode.auto
+                            ? 'Auto (Recommended): assigns adaptive recovery from load and exercise demand.'
+                            : 'Manual: uses your custom set and transition durations below.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<RestTimerMode>(
+                          segments: const [
+                            ButtonSegment(
+                              value: RestTimerMode.auto,
+                              icon: Icon(Icons.auto_awesome, size: 16),
+                              label: Text('Auto'),
+                            ),
+                            ButtonSegment(
+                              value: RestTimerMode.manual,
+                              icon: Icon(Icons.tune_rounded, size: 16),
+                              label: Text('Manual'),
+                            ),
+                          ],
+                          selected: {settings.restTimerMode},
+                          onSelectionChanged: (sel) => _update(
+                            settings,
+                            (x) => x.copyWith(restTimerMode: sel.first),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (settings.restTimerMode == RestTimerMode.manual) ...[
+                  const Divider(),
+                  ListTile(
+                    title: const Text('Manual Set Rest Duration'),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${settings.defaultRestSeconds} seconds',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        Slider(
+                          value: settings.defaultRestSeconds
+                              .toDouble()
+                              .clamp(30, 300),
+                          min: 30,
+                          max: 300,
+                          divisions: 18,
+                          label: '${settings.defaultRestSeconds}s',
+                          onChanged: (v) => _update(
+                            settings,
+                            (x) => x.copyWith(defaultRestSeconds: v.round()),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    title: const Text('Between-Exercises Rest'),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${settings.betweenExercisesRestSeconds}s between exercises',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        Slider(
+                          value: settings.betweenExercisesRestSeconds
+                              .toDouble()
+                              .clamp(30, 300),
+                          min: 30,
+                          max: 300,
+                          divisions: 18,
+                          label: '${settings.betweenExercisesRestSeconds}s',
+                          onChanged: (v) => _update(
+                            settings,
+                            (x) => x.copyWith(
+                              betweenExercisesRestSeconds: v.round(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const Divider(),
+                SwitchListTile(
+                  title: const Text('Smart Superset Scrolling'),
+                  subtitle: const Text(
+                    'Advance highlight automatically across superset exercises',
+                  ),
+                  value: settings.smartSupersetScrolling,
+                  onChanged: (v) => _update(
+                    settings,
+                    (x) => x.copyWith(smartSupersetScrolling: v),
+                  ),
+                ),
+                const Divider(),
+                SwitchListTile(
+                  title: const Text('Keep Screen Awake'),
+                  subtitle: const Text(
+                    'Prevents lock screen during an active workout',
+                  ),
+                  value: settings.keepScreenAwake,
+                  onChanged: (v) => _update(
+                    settings,
+                    (x) => x.copyWith(keepScreenAwake: v),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ];
+
+      case SettingsCategory.tracking:
+        return [
+          AppCard(
+            child: Column(
+              children: [
+                ListTile(
+                  title: const Text('Weight Unit'),
+                  trailing: SegmentedButton<WeightUnit>(
+                    segments: WeightUnit.values
+                        .map((u) => ButtonSegment(value: u, label: Text(u.label)))
+                        .toList(),
+                    selected: {settings.weightUnit},
+                    onSelectionChanged: (sel) => _update(
+                      settings,
+                      (x) => x.copyWith(weightUnit: sel.first),
+                    ),
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  title: const Text('Measurement Unit'),
+                  trailing: SegmentedButton<BodyMeasurementUnit>(
+                    segments: BodyMeasurementUnit.values
+                        .map((u) => ButtonSegment(value: u, label: Text(u.label)))
+                        .toList(),
+                    selected: {settings.measurementUnit},
+                    onSelectionChanged: (sel) => _update(
+                      settings,
+                      (x) => x.copyWith(measurementUnit: sel.first),
+                    ),
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  title: const Text('Distance Unit'),
+                  trailing: SegmentedButton<DistanceUnit>(
+                    segments: DistanceUnit.values
+                        .map((u) => ButtonSegment(value: u, label: Text(u.label)))
+                        .toList(),
+                    selected: {settings.distanceUnit},
+                    onSelectionChanged: (sel) => _update(
+                      settings,
+                      (x) => x.copyWith(distanceUnit: sel.first),
+                    ),
+                  ),
+                ),
+                const Divider(),
+                SwitchListTile(
+                  title: const Text('Include Warmups in PRs'),
+                  value: settings.includeWarmupsInPr,
+                  onChanged: (v) => _update(
+                    settings,
+                    (x) => x.copyWith(includeWarmupsInPr: v),
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  title: const Text('Previous Values Reference'),
+                  subtitle: Text(settings.previousValueMode.label),
+                  trailing: DropdownButton<PreviousValueMode>(
+                    value: settings.previousValueMode,
+                    items: PreviousValueMode.values
+                        .map(
+                          (m) => DropdownMenuItem(
+                            value: m,
+                            child: Text(
+                              m == PreviousValueMode.allRoutines
+                                  ? 'All Workouts'
+                                  : 'Same Routine',
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        _update(
+                          settings,
+                          (x) => x.copyWith(previousValueMode: v),
+                        );
+                      }
+                    },
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.local_fire_department_outlined),
+                  title: const Text('Daily Calorie & Macro Targets'),
+                  subtitle: Text(
+                    targets == null
+                        ? 'Loading targets...'
+                        : '${targets.caloriesKcal} kcal · P ${targets.proteinGrams.round()}g · C ${targets.carbsGrams.round()}g · F ${targets.fatGrams.round()}g',
+                  ),
+                  trailing: const Icon(Icons.tune_rounded),
+                  onTap: targets == null
+                      ? null
+                      : () => showNutritionTargetsSheet(
+                            context,
+                            currentTargets: targets,
+                          ),
+                ),
+              ],
+            ),
+          ),
+        ];
+
+      case SettingsCategory.notifications:
+        return [
+          AppCard(
+            child: Column(
+              children: [
+                if (_exactAlarmsAllowed == false ||
+                    _notificationsAllowed == false) ...[
+                  Container(
+                    margin: const EdgeInsets.all(AppSpacing.sm),
+                    padding: const EdgeInsets.all(AppSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: AppColors.warningSoft,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      border: Border.all(color: AppColors.warning),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Background & Lock-Screen Alert Setup',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Grant exact alarms and notifications so IRONLOG alerts work reliably even when locked.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            if (_exactAlarmsAllowed == false)
+                              FilledButton.tonalIcon(
+                                onPressed: () =>
+                                    feedback.requestExactAlarmPermission(),
+                                icon: const Icon(Icons.alarm_on_rounded, size: 16),
+                                label: const Text('Grant Exact Alarms'),
+                              ),
+                            if (_notificationsAllowed == false)
+                              FilledButton.tonalIcon(
+                                onPressed: () async {
+                                  await feedback.requestNotificationPermission();
+                                  await _refreshPermissions();
+                                },
+                                icon: const Icon(
+                                  Icons.notifications_active_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Enable Notifications'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(),
+                ],
+                SwitchListTile(
+                  title: const Text('Rest Completion Sound'),
+                  value: settings.timerSoundEnabled,
+                  onChanged: (v) => _update(
+                    settings,
+                    (x) => x.copyWith(timerSoundEnabled: v),
+                  ),
+                ),
+                if (settings.timerSoundEnabled) ...[
+                  ListTile(
+                    title: const Text('Alert Sound Effect'),
+                    trailing: DropdownButton<String>(
+                      value: const ['cling', 'bell', 'chime']
+                              .contains(settings.timerSoundKey)
+                          ? settings.timerSoundKey
+                          : 'cling',
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'cling',
+                          child: Text('Metallic Cling'),
+                        ),
+                        DropdownMenuItem(value: 'bell', child: Text('Gym Bell')),
+                        DropdownMenuItem(
+                          value: 'chime',
+                          child: Text('Soft Chime'),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          _update(
+                            settings,
+                            (x) => x.copyWith(timerSoundKey: v),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                  ListTile(
+                    title: Text('Alert Volume (${settings.timerVolume}%)'),
+                    subtitle: Slider(
+                      value: settings.timerVolume.toDouble(),
+                      min: 0,
+                      max: 100,
+                      divisions: 10,
+                      label: '${settings.timerVolume}%',
+                      onChanged: (v) => _update(
+                        settings,
+                        (x) => x.copyWith(timerVolume: v.round()),
+                      ),
+                    ),
+                  ),
+                ],
+                const Divider(),
+                SwitchListTile(
+                  title: const Text('Rest Completion Vibration'),
+                  value: settings.hapticFeedback,
+                  onChanged: (v) => _update(
+                    settings,
+                    (x) => x.copyWith(hapticFeedback: v),
+                  ),
+                ),
+                if (settings.hapticFeedback)
+                  ListTile(
+                    title: const Text('Vibration Pattern'),
+                    trailing: DropdownButton<RestVibrationPattern>(
+                      value: settings.vibrationPattern,
+                      items: RestVibrationPattern.values
+                          .map(
+                            (vp) => DropdownMenuItem(
+                              value: vp,
+                              child: Text(vp.label),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          _update(
+                            settings,
+                            (x) => x.copyWith(vibrationPattern: v),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                const Divider(),
+                SwitchListTile(
+                  title: const Text('Lock-Screen Notification'),
+                  value: settings.restCompletionNotification,
+                  onChanged: (v) => _update(
+                    settings,
+                    (x) => x.copyWith(restCompletionNotification: v),
+                  ),
+                ),
+                const Divider(),
+                SwitchListTile(
+                  title: const Text('Personal Record Notifications'),
+                  value: settings.prNotifications,
+                  onChanged: (v) => _update(
+                    settings,
+                    (x) => x.copyWith(prNotifications: v),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ];
+
+      case SettingsCategory.sync:
+        return [
+          AppCard(
+            child: Column(
+              children: [
+                const ListTile(
+                  leading: Icon(Icons.storage_rounded),
+                  title: Text('Offline Storage'),
+                  subtitle: Text('Active · Local SQLite database (offline-first)'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.sync_rounded),
+                  title: const Text('Cloud Sync Status'),
+                  subtitle: Text(
+                    '${syncStatus.visualState.label} · ${syncStatus.totalPendingOrFailed} pending · Tap to inspect details'
+                    '${syncStatus.lastSyncError != null ? '\n${syncStatus.lastSyncError}' : ''}',
+                  ),
+                  trailing: syncStatus.totalPendingOrFailed > 0
+                      ? Chip(
+                          label: Text(
+                            '${syncStatus.totalPendingOrFailed} pending',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        )
+                      : const Icon(Icons.chevron_right_rounded),
+                  onTap: () => showSyncQueueInspectorSheet(context),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.history_rounded),
+                  title: const Text('Last Successful Sync'),
+                  subtitle: Text(
+                    syncStatus.lastSuccessfulSyncMs == null
+                        ? 'Never synced to cloud'
+                        : DateFormat.yMMMd().add_jm().format(
+                            DateTime.fromMillisecondsSinceEpoch(
+                              syncStatus.lastSuccessfulSyncMs!,
+                              isUtc: true,
+                            ).toLocal(),
+                          ),
+                  ),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('Automatic Event-Driven Cloud Sync'),
+                  subtitle: const Text(
+                    'Automatically queues and pushes workouts, nutrition & edits whenever connected',
+                  ),
+                  value: authSession != null && syncStatus.autoSyncEnabled,
+                  onChanged: authSession == null
+                      ? null
+                      : (v) => syncService.setAutoSyncEnabled(v),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: syncStatus.isSyncing
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cloud_upload_outlined),
+                  title: Text(syncStatus.isSyncing ? 'Syncing...' : 'Sync Now'),
+                  subtitle: const Text(
+                    'Push pending workouts, sets, nutrition & measurements',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: syncStatus.isSyncing
+                      ? null
+                      : () async {
+                          final res = await syncService.syncNow();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(res.message)),
+                          );
+                        },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.backup_outlined),
+                  title: const Text('Backup & CSV Export'),
+                  subtitle: const Text('JSON snapshots & spreadsheet CSV exports'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _navigateOrPush(
+                    context,
+                    '/settings/backup',
+                    const BackupScreen(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          AppButton(
+            label: 'Clear All Data',
+            icon: Icons.delete_forever_outlined,
+            variant: AppButtonVariant.danger,
+            onPressed: _confirmAndClearAllData,
+          ),
+        ];
+
+      case SettingsCategory.privacy:
+        return [
+          AppCard(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.verified_user_outlined),
+                  title: const Text('Account Protection'),
+                  subtitle: Text(
+                    authSession != null
+                        ? 'Authenticated as ${authSession.email} · Multi-user local vault active'
+                        : 'Authentication required before accessing application routes',
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.lock_reset_outlined),
+                  title: const Text('Reset Password (Admin Authorised)'),
+                  subtitle: const Text(
+                    'Verify administrator authorization on backend to update password',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/forgot-password'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(
+                    Icons.logout_rounded,
+                    color: theme.colorScheme.error,
+                  ),
+                  title: const Text('Sign Out & Protect Pending Data'),
+                  subtitle: const Text(
+                    'Attempts cloud upload first and never deletes local offline records',
+                  ),
+                  onTap: () => performSafeSignOutFlow(context, ref),
+                ),
+              ],
+            ),
+          ),
+        ];
+
+      case SettingsCategory.app:
+        return [
+          AppCard(
+            child: Column(
+              children: [
+                ListTile(
+                  title: const Text('Week Starts On'),
+                  subtitle: const Text(
+                    'Controls weekly muscle activation reset & calendar week calculations',
+                  ),
+                  trailing: SegmentedButton<int>(
+                    segments: const [
+                      ButtonSegment(value: 1, label: Text('Mon')),
+                      ButtonSegment(value: 7, label: Text('Sun')),
+                    ],
+                    selected: {settings.weekStartDay == 7 ? 7 : 1},
+                    onSelectionChanged: (sel) => _update(
+                      settings,
+                      (x) => x.copyWith(weekStartDay: sel.first),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.dns_outlined),
+                  title: const Text('Nutrition & Sync Server Endpoint'),
+                  subtitle: const Text(
+                    'Configure custom backend endpoint or test server connection',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: targets == null
+                      ? null
+                      : () => showNutritionTargetsSheet(
+                            context,
+                            currentTargets: targets,
+                          ),
+                ),
+              ],
+            ),
+          ),
+        ];
+
+      case SettingsCategory.about:
+        return [
+          AppCard(
+            child: Column(
+              children: [
+                const ListTile(
+                  leading: Icon(Icons.info_outline_rounded),
+                  title: Text('App Information'),
+                  subtitle: Text('IRONLOG · Version 1.0.0 · Offline-First Edition'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.attribution_outlined),
+                  title: const Text('3D Anatomy Assets Attribution'),
+                  subtitle: const Text('Z-Anatomy & BodyParts3D (CC BY-SA 4.0)'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _showAnatomyLicenseDialog,
+                ),
+              ],
+            ),
+          ),
+        ];
+    }
   }
 }
 

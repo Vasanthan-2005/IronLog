@@ -5,6 +5,7 @@ import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
@@ -716,7 +717,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       }
     });
 
-    return ExerciseEntity(
+    final created = ExerciseEntity(
       id: id,
       name: trimmed,
       description: description.trim(),
@@ -743,6 +744,22 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       supportsPerHandPair: supportsPerHandPair,
       stabilizerMuscleIds: stabilizerMuscleIds,
     );
+    await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'exercise',
+      entityId: created.id,
+      payload: {
+        'id': created.id,
+        'name': created.name,
+        'exerciseType': created.exerciseType.dbValue,
+        'equipment': created.equipment.dbValue,
+        'primaryMuscleId': created.primaryMuscleId,
+        'primaryMuscleSlug': created.primaryMuscleSlug,
+        'secondaryMuscleIds': created.secondaryMuscleIds,
+        'isCustom': true,
+      },
+      recordUpdatedAtMs: now,
+    );
+    return created;
   }
 
   @override
@@ -889,7 +906,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
               ..limit(1))
             .getSingleOrNull();
 
-    return ExerciseEntity(
+    final updated = ExerciseEntity(
       id: exerciseId,
       name: trimmed,
       description: description.trim(),
@@ -917,6 +934,22 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       supportsPerHandPair: supportsPerHandPair,
       stabilizerMuscleIds: stabilizerMuscleIds,
     );
+    await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'exercise',
+      entityId: updated.id,
+      payload: {
+        'id': updated.id,
+        'name': updated.name,
+        'exerciseType': updated.exerciseType.dbValue,
+        'equipment': updated.equipment.dbValue,
+        'primaryMuscleId': updated.primaryMuscleId,
+        'primaryMuscleSlug': updated.primaryMuscleSlug,
+        'secondaryMuscleIds': updated.secondaryMuscleIds,
+        'isCustom': true,
+      },
+      recordUpdatedAtMs: now,
+    );
+    return updated;
   }
 
   @override

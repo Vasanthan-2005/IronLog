@@ -1,0 +1,40 @@
+# Render Blueprint / Deployment Configuration for IRONLOG Cloud Backend
+# Note on Render Free tier:
+#   - Free web services spin down after ~15 minutes of inactivity and take ~25-50s
+#     to cold-start on the next request.
+#   - Both the IRONLOG Flutter app and Admin Web Console implement offline-first SQLite
+#     queuing, non-blocking UI, wake-aware timeouts, and automatic exponential-backoff
+#     retries so zero user data is ever lost during spin-down.
+#   - Upgrade `plan` to `starter` (always-on) in Render for instant zero-cold-start latency.
+
+services:
+  - type: web
+    name: ironlog-backend
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: node src/server.mjs
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: REQUIRE_MONGODB
+        value: "true"
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB_NAME
+        value: ironlog
+      - key: JWT_SECRET
+        sync: false
+      - key: ADMIN_JWT_SECRET
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: "*"

@@ -65,21 +65,67 @@ export function verifyJwt(token, secret) {
   }
 }
 
+/**
+ * Hashes a password with Argon2id when running on Node >= 24.7, or strong
+ * salted scrypt (N=32768) on Node 22 LTS. Never stores plaintext passwords.
+ */
 export function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+  const pwd = String(password || '');
+  const salt = crypto.randomBytes(16);
+  if (typeof crypto.argon2Sync === 'function') {
+    const derived = crypto.argon2Sync('argon2id', {
+      message: Buffer.from(pwd, 'utf8'),
+      nonce: salt,
+      parallelism: 1,
+      tagLength: 32,
+      memory: 19456,
+      passes: 2,
+    });
+    return `argon2id$${salt.toString('hex')}$${derived.toString('hex')}`;
+  }
+  const saltHex = salt.toString('hex');
+  const derived = crypto.scryptSync(pwd, saltHex, 64, { N: 32768, r: 8, p: 1 }).toString('hex');
+  return `scrypt2$${saltHex}$${derived}`;
 }
 
 export function verifyPassword(password, storedHash) {
-  if (!password || !storedHash || !storedHash.includes(':')) return false;
-  const [salt, expectedHex] = storedHash.split(':');
-  if (!salt || !expectedHex) return false;
+  if (!password || !storedHash) return false;
+  const pwd = String(password);
   try {
-    const derived = crypto.scryptSync(String(password), salt, 64);
-    const expected = Buffer.from(expectedHex, 'hex');
-    if (derived.length !== expected.length) return false;
-    return crypto.timingSafeEqual(derived, expected);
+    if (storedHash.startsWith('argon2id$')) {
+      if (typeof crypto.argon2Sync !== 'function') return false;
+      const parts = storedHash.split('$');
+      if (parts.length !== 3) return false;
+      const salt = Buffer.from(parts[1], 'hex');
+      const expected = Buffer.from(parts[2], 'hex');
+      const derived = crypto.argon2Sync('argon2id', {
+        message: Buffer.from(pwd, 'utf8'),
+        nonce: salt,
+        parallelism: 1,
+        tagLength: expected.length,
+        memory: 19456,
+        passes: 2,
+      });
+      return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+    }
+
+    if (storedHash.startsWith('scrypt2$')) {
+      const parts = storedHash.split('$');
+      if (parts.length !== 3) return false;
+      const [, saltHex, expectedHex] = parts;
+      const derived = crypto.scryptSync(pwd, saltHex, 64, { N: 32768, r: 8, p: 1 });
+      const expected = Buffer.from(expectedHex, 'hex');
+      return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+    }
+
+    if (storedHash.includes(':')) {
+      const [salt, expectedHex] = storedHash.split(':');
+      if (!salt || !expectedHex) return false;
+      const derived = crypto.scryptSync(pwd, salt, 64);
+      const expected = Buffer.from(expectedHex, 'hex');
+      return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+    }
+    return false;
   } catch {
     return false;
   }
@@ -103,6 +149,44 @@ export function normalizeEmail(email) {
 
 export function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(email));
+}
+
+export function getClientIp(req) {
+  const fwd = req.headers?.['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+/**
+ * In-memory sliding-window rate limiter to protect auth & admin password reset routes.
+ */
+export function createRateLimiter({ maxAttempts = 5, windowMs = 15 * 60 * 1000 } = {}) {
+  const buckets = new Map();
+  return {
+    check(key) {
+      const now = Date.now();
+      const cutoff = now - windowMs;
+      const prev = (buckets.get(key) || []).filter((ts) => ts > cutoff);
+      if (prev.length >= maxAttempts) {
+        const retryAfterSec = Math.max(1, Math.ceil((prev[0] + windowMs - now) / 1000));
+        buckets.set(key, prev);
+        return { allowed: false, remaining: 0, retryAfterSec };
+      }
+      prev.push(now);
+      buckets.set(key, prev);
+      if (buckets.size > 5000) {
+        for (const [k, list] of buckets.entries()) {
+          if (list.every((ts) => ts <= cutoff)) buckets.delete(k);
+        }
+      }
+      return { allowed: true, remaining: maxAttempts - prev.length, retryAfterSec: 0 };
+    },
+    reset(key) {
+      buckets.delete(key);
+    },
+  };
 }
 
 export function verifyAdminCredentials({

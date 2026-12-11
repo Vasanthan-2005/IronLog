@@ -23,13 +23,19 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   Future<void> _bootstrap() async {
     final settingsRepo = ref.read(settingsRepositoryProvider);
+    final authService = ref.read(cloudAuthSyncServiceProvider);
     final profileFuture = settingsRepo.ensureProfile();
     final settingsFuture = settingsRepo.getSettings();
+    final hasSession = await authService.ensureSessionStatusLoaded();
     final profile = await profileFuture;
     await settingsFuture;
     unawaited(ref.read(feedbackServiceProvider).initialize());
 
     if (!mounted) return;
+    if (!hasSession) {
+      context.go('/login');
+      return;
+    }
     if (profile.onboardingCompleted) {
       context.go('/home');
     } else {

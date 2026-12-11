@@ -8,7 +8,9 @@ import { analyzeFoodPhotoWithGemini } from './vision_analyzer.mjs';
 import { searchOnlineNutritionFoods } from './nutrition_reference.mjs';
 import { createInMemoryCloudStore, createResilientCloudStore } from './cloud_store.mjs';
 import {
+  createRateLimiter,
   extractBearerToken,
+  getClientIp,
   hashPassword,
   isValidEmail,
   normalizeEmail,
@@ -144,6 +146,8 @@ export function createNutritionBackendServer({
 } = {}) {
   /** @type {Map<string, { expiresAt: number, promise: Promise<object> }>} */
   const idempotencyCache = new Map();
+  const resetRateLimiter = createRateLimiter({ maxAttempts: 5, windowMs: 15 * 60 * 1000 });
+  const authRateLimiter = createRateLimiter({ maxAttempts: 25, windowMs: 15 * 60 * 1000 });
 
   function pruneExpiredCache() {
     const now = Date.now();
@@ -166,6 +170,32 @@ export function createNutritionBackendServer({
     return payload;
   }
 
+  async function requireActiveUserSession(req) {
+    const payload = requireUserAuth(req);
+    const user = await cloudStore.getUserById(payload.sub);
+    if (!user) {
+      const err = new Error('User not found.');
+      err.statusCode = 404;
+      err.code = 'USER_NOT_FOUND';
+      throw err;
+    }
+    if (user.accountStatus === 'disabled') {
+      const err = new Error('This account has been disabled.');
+      err.statusCode = 403;
+      err.code = 'ACCOUNT_DISABLED';
+      throw err;
+    }
+    if (
+      (Number(payload.sv) || 1) < (Number(user.sessionVersion) || 1)
+    ) {
+      const err = new Error('Session invalidated after password reset. Please sign in again.');
+      err.statusCode = 401;
+      err.code = 'SESSION_INVALIDATED';
+      throw err;
+    }
+    return { payload, user };
+  }
+
   function requireAdminAuth(req) {
     const token = extractBearerToken(req);
     const payload = verifyJwt(token, adminJwtSecret);
@@ -184,6 +214,7 @@ export function createNutritionBackendServer({
         sub: user.userId,
         email: user.email,
         role: 'user',
+        sv: Number(user.sessionVersion) || 1,
       },
       jwtSecret,
       ttlSeconds,
@@ -196,7 +227,7 @@ export function createNutritionBackendServer({
     };
   }
 
-  return http.createServer(async (req, res) => {
+  const httpServer = http.createServer(async (req, res) => {
     const origin = resolveCorsOrigin(allowedOrigins, req.headers.origin);
     try {
       if (req.method === 'OPTIONS') {
@@ -240,8 +271,11 @@ export function createNutritionBackendServer({
               '/api/v1/auth/login',
               '/api/v1/auth/refresh',
               '/api/v1/auth/logout',
+              '/api/v1/auth/forgot-password-verify-admin',
+              '/api/v1/auth/forgot-password-admin-reset',
               '/api/v1/auth/me',
               '/api/v1/sync/push',
+              '/api/v1/sync/pull',
               '/api/v1/sync/status',
               '/api/v1/admin/login',
               '/api/v1/admin/overview',
@@ -315,9 +349,25 @@ export function createNutritionBackendServer({
       }
 
       if (req.method === 'POST' && url.pathname === '/api/v1/auth/login') {
+        const ip = getClientIp(req);
         const body = await readJsonBody(req, 32 * 1024);
         const email = normalizeEmail(body.email);
         const password = typeof body.password === 'string' ? body.password : '';
+
+        const limitCheck = authRateLimiter.check(`login:${ip}:${email}`);
+        if (!limitCheck.allowed) {
+          sendJson(
+            res,
+            429,
+            {
+              error: `Too many login attempts. Retry in ${limitCheck.retryAfterSec}s.`,
+              code: 'RATE_LIMITED',
+              retryAfterSec: limitCheck.retryAfterSec,
+            },
+            origin,
+          );
+          return;
+        }
 
         if (!email || !password) {
           sendJson(res, 400, { error: 'Email and password are required.' }, origin);
@@ -334,9 +384,243 @@ export function createNutritionBackendServer({
           return;
         }
 
+        authRateLimiter.reset(`login:${ip}:${email}`);
         const user = (await cloudStore.touchUserLogin(existing.userId)) || existing;
         const refreshToken = await cloudStore.issueRefreshToken(user.userId);
         sendJson(res, 200, issueUserSession(user, refreshToken), origin);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/auth/forgot-password-verify-admin') {
+        const ip = getClientIp(req);
+        const body = await readJsonBody(req, 16 * 1024);
+        const adminEmailInput = normalizeEmail(body.adminEmail ?? body.adminIdentifier);
+        const adminPasswordInput = typeof body.adminPassword === 'string' ? body.adminPassword : '';
+
+        const rateKey = `verify_admin:${ip}:${adminEmailInput || 'anon'}`;
+        const rateCheck = resetRateLimiter.check(rateKey);
+        if (!rateCheck.allowed) {
+          await cloudStore.recordPasswordResetLog({
+            adminEmail: adminEmailInput,
+            ip,
+            outcome: 'verify_rate_limited',
+          }).catch(() => {});
+          sendJson(
+            res,
+            429,
+            {
+              error: `Too many administrator verification attempts. Please wait ${rateCheck.retryAfterSec}s and try again.`,
+              code: 'RATE_LIMITED',
+              retryAfterSec: rateCheck.retryAfterSec,
+            },
+            origin,
+          );
+          return;
+        }
+
+        if (!adminEmailInput || !adminPasswordInput) {
+          sendJson(
+            res,
+            400,
+            { error: 'Administrator email/ID and password are required.' },
+            origin,
+          );
+          return;
+        }
+
+        let adminValid = false;
+        try {
+          adminValid = verifyAdminCredentials({
+            email: adminEmailInput,
+            password: adminPasswordInput,
+            configuredEmail: adminEmail,
+            configuredHash: adminPasswordHash,
+            configuredPlainPassword: adminPassword,
+          });
+        } catch (err) {
+          if (err?.code === 'ADMIN_NOT_CONFIGURED') throw err;
+          adminValid = false;
+        }
+
+        if (!adminValid) {
+          await cloudStore.recordPasswordResetLog({
+            adminEmail: adminEmailInput,
+            ip,
+            outcome: 'verify_denied',
+          }).catch(() => {});
+          sendJson(
+            res,
+            401,
+            {
+              error: 'Administrator verification failed. Check administrator credentials and try again.',
+              code: 'ADMIN_VERIFICATION_FAILED',
+            },
+            origin,
+          );
+          return;
+        }
+
+        resetRateLimiter.reset(rateKey);
+        const { verificationToken, expiresAtMs } = await cloudStore.issueAdminResetToken({
+          adminEmail: adminEmailInput,
+          ip,
+          ttlSeconds: 600,
+        });
+        await cloudStore.recordPasswordResetLog({
+          adminEmail: adminEmailInput,
+          ip,
+          outcome: 'verify_granted',
+        }).catch(() => {});
+
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            verificationToken,
+            expiresAtMs,
+            message: 'Administrator verified. Enter and confirm the new password.',
+          },
+          origin,
+        );
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/auth/forgot-password-admin-reset') {
+        const ip = getClientIp(req);
+        const body = await readJsonBody(req, 32 * 1024);
+        const verificationToken = typeof body.verificationToken === 'string'
+          ? body.verificationToken.trim()
+          : '';
+        const userIdentifier = String(body.userIdentifier ?? body.email ?? '').trim();
+        const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+        const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
+
+        const rateKey = `reset:${ip}:${userIdentifier.toLowerCase() || 'unknown'}`;
+        const rateCheck = resetRateLimiter.check(rateKey);
+        if (!rateCheck.allowed) {
+          await cloudStore.recordPasswordResetLog({
+            targetIdentifier: userIdentifier,
+            ip,
+            outcome: 'rate_limited',
+          }).catch(() => {});
+          sendJson(
+            res,
+            429,
+            {
+              error: `Too many reset attempts. Please wait ${rateCheck.retryAfterSec}s and try again.`,
+              code: 'RATE_LIMITED',
+              retryAfterSec: rateCheck.retryAfterSec,
+            },
+            origin,
+          );
+          return;
+        }
+
+        if (!verificationToken) {
+          await cloudStore.recordPasswordResetLog({
+            targetIdentifier: userIdentifier,
+            ip,
+            outcome: 'missing_verification_token',
+          }).catch(() => {});
+          sendJson(
+            res,
+            401,
+            {
+              error: 'Administrator verification is required before resetting a password.',
+              code: 'ADMIN_VERIFICATION_REQUIRED',
+            },
+            origin,
+          );
+          return;
+        }
+
+        if (!userIdentifier || !newPassword || !confirmPassword) {
+          sendJson(
+            res,
+            400,
+            { error: 'User email/ID, new password, and confirmation are required.' },
+            origin,
+          );
+          return;
+        }
+        if (confirmPassword !== newPassword) {
+          sendJson(res, 400, { error: 'New password and confirmation do not match.' }, origin);
+          return;
+        }
+        if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/\d/.test(newPassword)) {
+          sendJson(
+            res,
+            400,
+            { error: 'New password must be at least 8 characters and include letters and numbers.' },
+            origin,
+          );
+          return;
+        }
+
+        // Single-use backend verification token prevents bypassing Step 1 via direct requests.
+        const tokenRecord = await cloudStore.consumeAdminResetToken(verificationToken);
+        if (!tokenRecord) {
+          await cloudStore.recordPasswordResetLog({
+            targetIdentifier: userIdentifier,
+            ip,
+            outcome: 'invalid_or_expired_token',
+          }).catch(() => {});
+          sendJson(
+            res,
+            401,
+            {
+              error: 'Administrator verification expired or invalid. Verify administrator credentials again.',
+              code: 'ADMIN_VERIFICATION_EXPIRED',
+            },
+            origin,
+          );
+          return;
+        }
+
+        const targetUser = await cloudStore.findUserByEmailOrId(userIdentifier);
+        if (!targetUser) {
+          await cloudStore.recordPasswordResetLog({
+            targetIdentifier: userIdentifier,
+            adminEmail: tokenRecord.adminEmail,
+            ip,
+            outcome: 'denied',
+          }).catch(() => {});
+          sendJson(
+            res,
+            404,
+            {
+              error: 'Password reset could not be completed. Verify the target user details and try again.',
+              code: 'RESET_TARGET_NOT_FOUND',
+            },
+            origin,
+          );
+          return;
+        }
+
+        const newHash = hashPassword(newPassword);
+        await cloudStore.resetUserPassword({
+          userId: targetUser.userId,
+          newPasswordHash: newHash,
+        });
+        await cloudStore.recordPasswordResetLog({
+          targetUserId: targetUser.userId,
+          targetEmail: targetUser.email,
+          adminEmail: tokenRecord.adminEmail,
+          ip,
+          outcome: 'success',
+        }).catch(() => {});
+        resetRateLimiter.reset(rateKey);
+
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            message: 'Password reset completed. All previous sessions have been signed out.',
+          },
+          origin,
+        );
         return;
       }
 
@@ -366,12 +650,7 @@ export function createNutritionBackendServer({
       }
 
       if (req.method === 'GET' && url.pathname === '/api/v1/auth/me') {
-        const payload = requireUserAuth(req);
-        const user = await cloudStore.getUserById(payload.sub);
-        if (!user) {
-          sendJson(res, 404, { error: 'User not found.' }, origin);
-          return;
-        }
+        const { user } = await requireActiveUserSession(req);
         sendJson(res, 200, { user: sanitizeUser(user) }, origin);
         return;
       }
@@ -380,7 +659,7 @@ export function createNutritionBackendServer({
       // Authenticated Cloud Synchronization Endpoints (User-Scoped)
       // -----------------------------------------------------------------------
       if (req.method === 'POST' && url.pathname === '/api/v1/sync/push') {
-        const payload = requireUserAuth(req);
+        const { payload } = await requireActiveUserSession(req);
         const body = await readJsonBody(req, 8 * 1024 * 1024);
         const syncBatchId = typeof body.syncBatchId === 'string' && body.syncBatchId.trim()
           ? body.syncBatchId.trim().slice(0, 100)
@@ -405,13 +684,20 @@ export function createNutritionBackendServer({
         return;
       }
 
-      if (req.method === 'GET' && url.pathname === '/api/v1/sync/status') {
-        const payload = requireUserAuth(req);
-        const user = await cloudStore.getUserById(payload.sub);
-        if (!user) {
+      if (req.method === 'GET' && url.pathname === '/api/v1/sync/pull') {
+        const { payload } = await requireActiveUserSession(req);
+        const sinceMs = Number(url.searchParams.get('sinceMs')) || 0;
+        const snapshot = await cloudStore.pullUserSnapshot(payload.sub, { sinceMs });
+        if (!snapshot) {
           sendJson(res, 404, { error: 'User not found.' }, origin);
           return;
         }
+        sendJson(res, 200, { ok: true, ...snapshot }, origin);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/sync/status') {
+        const { user } = await requireActiveUserSession(req);
         sendJson(
           res,
           200,
@@ -500,6 +786,7 @@ export function createNutritionBackendServer({
           workoutsPage: url.searchParams.get('workoutsPage') || 1,
           nutritionPage: url.searchParams.get('nutritionPage') || 1,
           limit: url.searchParams.get('limit') || 15,
+          weekStartDay: url.searchParams.get('weekStartDay') || 1,
         });
         if (!detail) {
           sendJson(res, 404, { error: 'User not found.' }, origin);
@@ -615,6 +902,11 @@ export function createNutritionBackendServer({
       );
     }
   });
+  // Align HTTP keep-alive slightly above reverse proxy idle timeouts (Render/Cloudflare).
+  httpServer.keepAliveTimeout = 61000;
+  httpServer.headersTimeout = 65000;
+  httpServer.requestTimeout = 90000;
+  return httpServer;
 }
 
 const isEntrypoint =

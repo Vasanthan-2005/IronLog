@@ -56,7 +56,19 @@ class AuthSessionEntity {
   }
 }
 
-/// Live local synchronization health & queue summary shown in Settings.
+/// Explicit user-visible synchronization states required for resilient offline-first UI.
+enum CloudSyncVisualState {
+  savedLocally('Saved locally'),
+  syncing('Syncing'),
+  synced('Synced successfully'),
+  waitingForConnection('Waiting for connection'),
+  syncFailed('Sync failed');
+
+  const CloudSyncVisualState(this.label);
+  final String label;
+}
+
+/// Live local synchronization health & queue summary shown in Settings & shell banners.
 @immutable
 class SyncStatusSnapshot {
   const SyncStatusSnapshot({
@@ -68,6 +80,8 @@ class SyncStatusSnapshot {
     this.lastSyncError,
     this.autoSyncNoonEnabled = true,
     this.isSyncing = false,
+    this.isOnline = true,
+    this.isAuthenticated = true,
   });
 
   final int pendingCount;
@@ -78,8 +92,88 @@ class SyncStatusSnapshot {
   final String? lastSyncError;
   final bool autoSyncNoonEnabled;
   final bool isSyncing;
+  final bool isOnline;
+  final bool isAuthenticated;
+
+  bool get autoSyncEnabled => autoSyncNoonEnabled;
 
   int get totalPendingOrFailed => pendingCount + failedCount;
+
+  CloudSyncVisualState get visualState {
+    if (isSyncing) return CloudSyncVisualState.syncing;
+    if (!isAuthenticated) return CloudSyncVisualState.savedLocally;
+    if (!isOnline && totalPendingOrFailed > 0) {
+      return CloudSyncVisualState.waitingForConnection;
+    }
+    if (failedCount > 0 && lastSyncError != null && lastSyncError!.trim().isNotEmpty) {
+      return CloudSyncVisualState.syncFailed;
+    }
+    if (pendingCount > 0) {
+      return CloudSyncVisualState.savedLocally;
+    }
+    if (lastSyncError != null &&
+        lastSyncError!.trim().isNotEmpty &&
+        lastSuccessfulSyncMs == null) {
+      return CloudSyncVisualState.syncFailed;
+    }
+    if (lastSuccessfulSyncMs != null) {
+      return CloudSyncVisualState.synced;
+    }
+    return CloudSyncVisualState.savedLocally;
+  }
+}
+
+/// Result of attempting safe pre-logout synchronization.
+@immutable
+class LogoutOutcome {
+  const LogoutOutcome({
+    required this.signedOut,
+    this.pendingBlocked = false,
+    this.pendingPreservedCount = 0,
+    this.message = '',
+  });
+
+  final bool signedOut;
+  final bool pendingBlocked;
+  final int pendingPreservedCount;
+  final String message;
+}
+
+/// Detailed view model of an individual offline outbox record in SQLite `sync_queue`.
+@immutable
+class SyncQueueItemInfo {
+  const SyncQueueItemInfo({
+    required this.queueId,
+    required this.entityType,
+    required this.entityId,
+    required this.operation,
+    required this.recordTypeLabel,
+    required this.title,
+    required this.subtitle,
+    required this.status,
+    required this.updatedAtMs,
+    required this.createdAtMs,
+    this.attemptCount = 0,
+    this.nextRetryAtMs = 0,
+    this.lastError,
+  });
+
+  final String queueId;
+  final String entityType;
+  final String entityId;
+  final String operation;
+  final String recordTypeLabel;
+  final String title;
+  final String subtitle;
+  final String status; // 'pending' | 'syncing' | 'failed' | 'synced'
+  final int updatedAtMs;
+  final int createdAtMs;
+  final int attemptCount;
+  final int nextRetryAtMs;
+  final String? lastError;
+
+  bool get isFailed => status == 'failed';
+  bool get isSyncing => status == 'syncing';
 }
 
 /// Outcome of a scheduled or manual cloud synchronization cycle.

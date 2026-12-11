@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
+import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 import 'package:ironlog/core/animations/exercise_sprite_atlas.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/anatomical_3d_viewer.dart';
@@ -56,10 +57,6 @@ class AnatomicalBodyMap extends StatefulWidget {
 }
 
 class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
-  static const Color _heatLowColor = Color(0xFFFFAE52);
-  static const Color _heatMidColor = Color(0xFFFF6C1C);
-  static const Color _heatHighColor = Color(0xFFF22A0E);
-
   @override
   void initState() {
     super.initState();
@@ -120,25 +117,25 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
     return scores;
   }
 
-  Color? _colorFor(String slug, Map<String, double> parentScores) {
+  Color? _colorFor(
+    String slug,
+    Map<String, double> parentScores,
+    AnatomyThemePalette palette,
+  ) {
     if (widget.primaryMuscleSlug != null &&
         widget.primaryMuscleSlug!.trim().isNotEmpty) {
       final pNorm = AnatomyCatalog.normalizeParentSlug(
         widget.primaryMuscleSlug!,
       );
-      if (slug == pNorm) return _heatHighColor;
+      if (slug == pNorm) return palette.heatHighColor;
       final secSet = widget.secondaryMuscleSlugs
           .map(AnatomyCatalog.normalizeParentSlug)
           .toSet();
-      if (secSet.contains(slug)) return _heatLowColor;
+      if (secSet.contains(slug)) return palette.heatLowColor;
     }
 
     final intensity = (parentScores[slug] ?? 0.0).clamp(0.0, 1.0);
-    if (intensity <= 0.01) return null;
-    if (intensity < 0.38) {
-      return Color.lerp(_heatLowColor, _heatMidColor, intensity / 0.38);
-    }
-    return Color.lerp(_heatMidColor, _heatHighColor, (intensity - 0.38) / 0.62);
+    return palette.overlayColorForScore(intensity);
   }
 
   void _openModal({String? initialSubKey, String initialViewPreset = 'front'}) {
@@ -171,21 +168,22 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final palette = AnatomyThemePalette.of(context);
     final outline = theme.colorScheme.outline;
-    final baseNeutral = theme.colorScheme.surfaceContainerHighest;
+    final baseNeutral = palette.inactiveColor;
     final parentScores = _resolvedParentScores();
     final slugColors = <String, Color?>{
-      'chest': _colorFor('chest', parentScores),
-      'back': _colorFor('back', parentScores),
-      'shoulders': _colorFor('shoulders', parentScores),
-      'biceps': _colorFor('biceps', parentScores),
-      'triceps': _colorFor('triceps', parentScores),
-      'forearms': _colorFor('forearms', parentScores),
-      'quadriceps': _colorFor('quadriceps', parentScores),
-      'hamstrings': _colorFor('hamstrings', parentScores),
-      'glutes': _colorFor('glutes', parentScores),
-      'calves': _colorFor('calves', parentScores),
-      'core': _colorFor('core', parentScores),
+      'chest': _colorFor('chest', parentScores, palette),
+      'back': _colorFor('back', parentScores, palette),
+      'shoulders': _colorFor('shoulders', parentScores, palette),
+      'biceps': _colorFor('biceps', parentScores, palette),
+      'triceps': _colorFor('triceps', parentScores, palette),
+      'forearms': _colorFor('forearms', parentScores, palette),
+      'quadriceps': _colorFor('quadriceps', parentScores, palette),
+      'hamstrings': _colorFor('hamstrings', parentScores, palette),
+      'glutes': _colorFor('glutes', parentScores, palette),
+      'calves': _colorFor('calves', parentScores, palette),
+      'core': _colorFor('core', parentScores, palette),
     };
 
     final figureHeight =
@@ -332,6 +330,7 @@ class _FigureTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -349,10 +348,15 @@ class _FigureTile extends StatelessWidget {
                 ),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(AppRadius.sm),
-                  gradient: const LinearGradient(
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.45),
+                  ),
+                  gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0xFFC5CAD1), Color(0xFFDCE0E6)],
+                    colors: isDark
+                        ? const [Color(0xFF313A4C), Color(0xFF232A38)]
+                        : const [Color(0xFFD6CEC8), Color(0xFFE8E2DC)],
                   ),
                 ),
                 child: CustomPaint(
@@ -474,14 +478,14 @@ class _AnatomyFigurePainter extends CustomPainter {
       final tint = Paint()
         ..color = c
         ..blendMode = BlendMode.color
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5);
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.2);
       canvas.drawOval(local, tint);
       canvas.drawOval(
         local,
         Paint()
-          ..color = c.withValues(alpha: (0.28 * c.a).clamp(0.12, 0.34))
+          ..color = c.withValues(alpha: (0.42 * c.a).clamp(0.18, 0.46))
           ..blendMode = BlendMode.srcATop
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5),
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0),
       );
       canvas.restore();
     }
@@ -647,9 +651,9 @@ class _AnatomyFigurePainter extends CustomPainter {
     canvas.scale(unit, unit);
 
     final stroke = Paint()
-      ..color = outlineColor
+      ..color = outlineColor.withValues(alpha: 0.78)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
+      ..strokeWidth = 1.35;
 
     Paint fillFor(String slug) => Paint()
       ..color = colors[slug] ?? baseNeutral

@@ -251,13 +251,30 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      // 1. Settings contains the Rest Timer switch and Clear All Data.
+      // 1. Settings opens categorized hub -> Workout Preferences contains Rest Timer and Data & Synchronization contains Clear All Data.
+      expect(find.text('Workout Preferences'), findsOneWidget);
+      await tester.tap(find.text('Workout Preferences'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Rest Timer'), findsOneWidget);
+
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       await tester.scrollUntilVisible(
-        find.text('Rest Timer'),
+        find.text('Data & Synchronization'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Rest Timer'), findsOneWidget);
+      await tester.tap(find.text('Data & Synchronization'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
       await tester.scrollUntilVisible(
         find.text('Clear All Data'),
         200,
@@ -415,11 +432,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      await tester.scrollUntilVisible(
-        find.text('Rest Timer Mode'),
-        200,
-        scrollable: find.byType(Scrollable).first,
+      await tester.tap(find.text('Workout Preferences'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
       );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Rest Timer Mode'), findsOneWidget);
       expect(find.text('Manual Set Rest Duration'), findsNothing);
       expect(find.text('Between-Exercises Rest'), findsNothing);
       await tester.ensureVisible(find.text('Manual'));
@@ -440,6 +459,15 @@ void main() {
       );
       expect(find.text('Between-Exercises Rest'), findsOneWidget);
 
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.text('Appearance & Themes'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
       await tester.scrollUntilVisible(
         find.text('Black & Crimson'),
         250,

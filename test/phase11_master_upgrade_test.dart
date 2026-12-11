@@ -842,23 +842,29 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
-        expect(find.text('Account'), findsOneWidget);
-        expect(find.text('Athlete'), findsOneWidget);
-        expect(find.textContaining('Female'), findsOneWidget);
-        expect(find.text('Body Model'), findsNothing);
-        expect(find.text('3D Anatomical Body Type'), findsNothing);
-        expect(find.text('Fitness Preferences'), findsOneWidget);
+        expect(find.text('Account & Profile'), findsOneWidget);
+        expect(find.text('Appearance & Themes'), findsOneWidget);
+        expect(find.text('Workout Preferences'), findsOneWidget);
+        expect(find.text('Exercise & Tracking'), findsOneWidget);
+        expect(find.text('Notifications'), findsOneWidget);
         await tester.scrollUntilVisible(
-          find.text('Nutrition'),
+          find.text('About & Support'),
           250,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.text('Nutrition'), findsOneWidget);
+        expect(find.text('About & Support'), findsOneWidget);
         await tester.scrollUntilVisible(
-          find.text('Rest Timer Mode'),
+          find.text('Workout Preferences'),
           -200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.tap(find.text('Workout Preferences'));
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('Rest Timer Mode'), findsOneWidget);
         expect(find.text('Manual Set Rest Duration'), findsNothing);
         expect(find.text('Between-Exercises Rest'), findsNothing);
         await tester.ensureVisible(find.text('Manual'));

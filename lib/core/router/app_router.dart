@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/widgets/workout_calendar_widget.dart';
+import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
+import 'package:ironlog/features/auth/forgot_password_screen.dart';
+import 'package:ironlog/features/auth/login_screen.dart';
 import 'package:ironlog/features/exercises/custom_exercise_form_screen.dart';
 import 'package:ironlog/features/exercises/exercise_detail_screen.dart';
 import 'package:ironlog/features/exercises/exercise_library_screen.dart';
@@ -34,12 +38,39 @@ import 'package:ironlog/features/workouts/workout_summary_screen.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
-GoRouter createIronLogRouter({String initialLocation = '/splash'}) {
+GoRouter createIronLogRouter({
+  String initialLocation = '/splash',
+  CloudAuthSyncService? authService,
+  bool enforceAuth = false,
+}) {
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: initialLocation,
+    refreshListenable: authService?.authStatusListenable,
+    redirect: (!enforceAuth || authService == null)
+        ? null
+        : (context, state) async {
+            final loc = state.matchedLocation;
+            final isPublic = loc == '/splash' ||
+                loc == '/login' ||
+                loc == '/forgot-password';
+            final hasSession = authService.authStatusListenable.value ??
+                await authService.ensureSessionStatusLoaded();
+            if (!hasSession && !isPublic) {
+              return '/login';
+            }
+            if (hasSession && loc == '/login') {
+              return '/home';
+            }
+            return null;
+          },
     routes: [
       GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
+      GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+      GoRoute(
+        path: '/forgot-password',
+        builder: (_, _) => const ForgotPasswordScreen(),
+      ),
       GoRoute(path: '/onboarding', builder: (_, _) => const OnboardingScreen()),
       GoRoute(
         path: '/profile-setup',
@@ -224,6 +255,12 @@ GoRouter createIronLogRouter({String initialLocation = '/splash'}) {
         builder: (_, _) => const SettingsScreen(),
       ),
       GoRoute(
+        path: '/settings/category/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) =>
+            SettingsCategoryScreen(categoryId: state.pathParameters['id']!),
+      ),
+      GoRoute(
         path: '/settings/backup',
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, _) => const BackupScreen(),
@@ -253,7 +290,11 @@ GoRouter createIronLogRouter({String initialLocation = '/splash'}) {
 }
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final router = createIronLogRouter();
+  final authService = ref.read(cloudAuthSyncServiceProvider);
+  final router = createIronLogRouter(
+    authService: authService,
+    enforceAuth: true,
+  );
   ref.onDispose(router.dispose);
   return router;
 });

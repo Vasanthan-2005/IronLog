@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import dns from 'node:dns';
 import { MongoClient } from 'mongodb';
 import { sha256Hex } from './security.mjs';
+import { computeAnatomyProfile, inferExerciseMuscles } from './muscle_map.mjs';
 
 function toDateKeyUtc(ms) {
   const d = new Date(ms);
@@ -19,6 +20,71 @@ function clampPageLimit(page, limit) {
   const p = Math.max(1, Math.min(10000, Math.floor(Number(page) || 1)));
   const l = Math.max(1, Math.min(100, Math.floor(Number(limit) || 20)));
   return { page: p, limit: l, skip: (p - 1) * l };
+}
+
+const SEED_MUSCLE_ID_TO_SLUG = Object.freeze({
+  '00000000-0000-4000-8000-000000000001': 'chest',
+  '00000000-0000-4000-8000-000000000002': 'back',
+  '00000000-0000-4000-8000-000000000003': 'shoulders',
+  '00000000-0000-4000-8000-000000000004': 'biceps',
+  '00000000-0000-4000-8000-000000000005': 'triceps',
+  '00000000-0000-4000-8000-000000000006': 'forearms',
+  '00000000-0000-4000-8000-000000000007': 'quadriceps',
+  '00000000-0000-4000-8000-000000000008': 'hamstrings',
+  '00000000-0000-4000-8000-000000000009': 'glutes',
+  '00000000-0000-4000-8000-000000000010': 'calves',
+  '00000000-0000-4000-8000-000000000011': 'core',
+  '00000000-0000-4000-8000-000000000012': 'cardio',
+});
+
+function resolveMuscleSlugFromIdOrSlug(rawSlug, rawId) {
+  const cleanSlug = String(rawSlug || '').trim();
+  if (cleanSlug) return cleanSlug;
+  const cleanId = String(rawId || '').trim();
+  return SEED_MUSCLE_ID_TO_SLUG[cleanId] || cleanId;
+}
+
+function resolveExerciseMuscleMetadata({
+  exerciseName = '',
+  primaryMuscleSlug = '',
+  primaryMuscleId = '',
+  secondaryMuscleSlugs = [],
+  secondaryMuscleIds = [],
+  customEx = null,
+} = {}) {
+  const resolvedPrimary = resolveMuscleSlugFromIdOrSlug(
+    primaryMuscleSlug || customEx?.primaryMuscleSlug,
+    primaryMuscleId || customEx?.primaryMuscleId,
+  );
+  const rawSecondaries = Array.isArray(secondaryMuscleSlugs) && secondaryMuscleSlugs.length > 0
+    ? secondaryMuscleSlugs
+    : (Array.isArray(secondaryMuscleIds) ? secondaryMuscleIds : []);
+  const mappedSecondaries = rawSecondaries
+    .map((item) => SEED_MUSCLE_ID_TO_SLUG[String(item || '').trim()] || String(item || '').trim())
+    .filter(Boolean);
+  return inferExerciseMuscles({
+    exerciseName: exerciseName || customEx?.name || '',
+    primaryMuscleSlug: resolvedPrimary,
+    secondaryMuscleSlugs: mappedSecondaries,
+  });
+}
+
+function estimateOneRepMaxKg(weightKg, reps) {
+  const w = Number(weightKg) || 0;
+  const r = Number(reps) || 0;
+  if (w <= 0 || r <= 0) return 0;
+  if (r === 1) return round1(w);
+  const effectiveReps = Math.min(r, 12);
+  return round1(w * (1 + effectiveReps / 30));
+}
+
+function startOfWeekKeyUtc(ms, weekStartDay = 1) {
+  const dt = new Date(ms);
+  const startDow = Number(weekStartDay) === 7 ? 0 : 1;
+  const curDow = dt.getUTCDay();
+  const diffDays = (curDow - startDow + 7) % 7;
+  const weekMs = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate() - diffDays);
+  return { weekStartMs: weekMs, weekKey: toDateKeyUtc(weekMs) };
 }
 
 function computeSetWorkloads(setDoc, exerciseType = 'weighted_reps', fallbackBwGrams = 0) {
@@ -95,6 +161,7 @@ class BaseCloudStore {
       photoUrl: null,
       role: 'user',
       accountStatus: 'active',
+      sessionVersion: 1,
       fitnessProfile: {},
       nutritionTargets: {
         caloriesKcal: 2200,
@@ -126,6 +193,14 @@ class BaseCloudStore {
     return this.c.users.findOne({ email: normEmail });
   }
 
+  async findUserByEmailOrId(identifier) {
+    const raw = String(identifier || '').trim();
+    if (!raw) return null;
+    const byEmail = await this.findUserByEmail(raw);
+    if (byEmail) return byEmail;
+    return this.c.users.findOne({ userId: raw });
+  }
+
   async touchUserLogin(userId) {
     const user = await this.getUserById(userId);
     if (!user) return null;
@@ -137,6 +212,58 @@ class BaseCloudStore {
 
   async getUserById(userId) {
     return this.c.users.findOne({ userId });
+  }
+
+  async resetUserPassword({ userId, newPasswordHash }) {
+    const user = await this.getUserById(userId);
+    if (!user) return null;
+    const now = Date.now();
+    const updated = {
+      ...user,
+      passwordHash: newPasswordHash,
+      sessionVersion: (Number(user.sessionVersion) || 1) + 1,
+      passwordUpdatedAtMs: now,
+      updatedAtMs: now,
+    };
+    await this.c.users.upsertOne({ userId }, updated);
+    await this.revokeAllUserRefreshTokens(userId);
+    return updated;
+  }
+
+  async recordPasswordResetLog(entry) {
+    const id = `pwr_${crypto.randomUUID()}`;
+    await this.c.password_reset_logs.upsertOne(
+      { id },
+      { id, ...entry, createdAtMs: entry.createdAtMs || Date.now() },
+    );
+  }
+
+  async issueAdminResetToken({ adminEmail, ip = 'unknown', ttlSeconds = 600 }) {
+    const rawToken = `rst_${crypto.randomBytes(32).toString('base64url')}`;
+    const tokenHash = sha256Hex(rawToken);
+    const now = Date.now();
+    const expiresAtMs = now + ttlSeconds * 1000;
+    await this.c.password_reset_tokens.upsertOne(
+      { tokenHash },
+      {
+        tokenHash,
+        adminEmail: String(adminEmail || '').trim().toLowerCase(),
+        ip: String(ip || 'unknown'),
+        createdAtMs: now,
+        expiresAtMs,
+      },
+    );
+    return { verificationToken: rawToken, expiresAtMs };
+  }
+
+  async consumeAdminResetToken(rawToken) {
+    if (!rawToken || typeof rawToken !== 'string') return null;
+    const tokenHash = sha256Hex(rawToken.trim());
+    const doc = await this.c.password_reset_tokens.findOneAndDelete({ tokenHash });
+    if (!doc || (doc.expiresAtMs || 0) <= Date.now()) {
+      return null;
+    }
+    return doc;
   }
 
   async issueRefreshToken(userId, ttlDays = 45) {
@@ -185,6 +312,33 @@ class BaseCloudStore {
     }
   }
 
+  async revokeAllUserRefreshTokens(userId) {
+    const list = await this.c.refresh_tokens.findMany({ userId });
+    const now = Date.now();
+    for (const r of list) {
+      if (!r.revoked) {
+        await this.c.refresh_tokens.upsertOne(
+          { tokenHash: r.tokenHash },
+          { ...r, revoked: true, revokedAtMs: now },
+        );
+      }
+    }
+  }
+
+  async _recordTombstone(userId, entityType, entityId, deletedAtMs) {
+    const key = `${entityType}::${entityId}`;
+    await this.c.deleted_tombstones.upsertOne(
+      { userId, id: key },
+      {
+        userId,
+        id: key,
+        entityType,
+        entityId,
+        deletedAtMs,
+      },
+    );
+  }
+
   /**
    * Idempotently applies a batch of offline-first SQLite outbox records for a user.
    */
@@ -217,6 +371,8 @@ class BaseCloudStore {
     const now = Date.now();
     const ackedIds = [];
     const affectedDates = new Set();
+    const customExList = await this.c.exercises.findMany({ userId });
+    const customExById = new Map(customExList.map((e) => [e.id, e]));
 
     for (const rec of records) {
       if (!rec || typeof rec !== 'object') continue;
@@ -262,7 +418,67 @@ class BaseCloudStore {
         continue;
       }
 
+      if (entityType === 'user_settings') {
+        user.settings = {
+          weightUnit: String(payload.weightUnit || user.settings?.weightUnit || 'kg'),
+          measurementUnit: String(payload.measurementUnit || user.settings?.measurementUnit || 'cm'),
+          weekStartDay: Number(payload.weekStartDay) || user.settings?.weekStartDay || 1,
+          themeMode: String(payload.themeMode || user.settings?.themeMode || 'dark'),
+          themeVariant: String(payload.themeVariant || user.settings?.themeVariant || 'obsidian_orange'),
+          bodyModel: String(payload.bodyModel || user.fitnessProfile?.gender || 'male'),
+          restTimerEnabled: payload.restTimerEnabled ?? user.settings?.restTimerEnabled ?? true,
+          restTimerMode: String(payload.restTimerMode || user.settings?.restTimerMode || 'auto'),
+          updatedAtMs,
+        };
+        user.updatedAtMs = now;
+        ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
+        continue;
+      }
+
+      if (entityType === 'body_measurement') {
+        const existingMeas = await this.c.body_measurements.findOne({ userId, id: entityId });
+        if (existingMeas && (existingMeas.updatedAtMs || 0) > updatedAtMs) {
+          ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
+          continue;
+        }
+        const isDel = operation === 'delete';
+        if (isDel) {
+          await this._recordTombstone(userId, 'body_measurement', entityId, updatedAtMs);
+        }
+        await this.c.body_measurements.upsertOne(
+          { userId, id: entityId },
+          {
+            userId,
+            id: entityId,
+            measuredAtMs: Number(payload.measuredAtMs) || existingMeas?.measuredAtMs || updatedAtMs,
+            bodyWeightGrams: payload.bodyWeightGrams ?? existingMeas?.bodyWeightGrams ?? null,
+            bodyFatBasisPoints: payload.bodyFatBasisPoints ?? existingMeas?.bodyFatBasisPoints ?? null,
+            neckMm: payload.neckMm ?? existingMeas?.neckMm ?? null,
+            shouldersMm: payload.shouldersMm ?? existingMeas?.shouldersMm ?? null,
+            chestMm: payload.chestMm ?? existingMeas?.chestMm ?? null,
+            leftBicepsMm: payload.leftBicepsMm ?? existingMeas?.leftBicepsMm ?? null,
+            rightBicepsMm: payload.rightBicepsMm ?? existingMeas?.rightBicepsMm ?? null,
+            leftForearmMm: payload.leftForearmMm ?? existingMeas?.leftForearmMm ?? null,
+            rightForearmMm: payload.rightForearmMm ?? existingMeas?.rightForearmMm ?? null,
+            waistMm: payload.waistMm ?? existingMeas?.waistMm ?? null,
+            abdomenMm: payload.abdomenMm ?? existingMeas?.abdomenMm ?? null,
+            hipsMm: payload.hipsMm ?? existingMeas?.hipsMm ?? null,
+            leftThighMm: payload.leftThighMm ?? existingMeas?.leftThighMm ?? null,
+            rightThighMm: payload.rightThighMm ?? existingMeas?.rightThighMm ?? null,
+            leftCalfMm: payload.leftCalfMm ?? existingMeas?.leftCalfMm ?? null,
+            rightCalfMm: payload.rightCalfMm ?? existingMeas?.rightCalfMm ?? null,
+            notes: String(payload.notes ?? existingMeas?.notes ?? ''),
+            deleted: isDel,
+            updatedAtMs,
+          },
+        );
+        ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
+        continue;
+      }
+
       if (entityType === 'exercise') {
+        const isDel = operation === 'delete';
+        if (isDel) await this._recordTombstone(userId, 'exercise', entityId, updatedAtMs);
         await this.c.exercises.upsertOne(
           { userId, id: entityId },
           {
@@ -272,8 +488,9 @@ class BaseCloudStore {
             exerciseType: String(payload.exerciseType || 'weighted_reps'),
             equipment: String(payload.equipment || 'other'),
             primaryMuscleId: String(payload.primaryMuscleId || ''),
+            primaryMuscleSlug: String(payload.primaryMuscleSlug || ''),
             isCustom: Boolean(payload.isCustom ?? true),
-            deleted: operation === 'delete',
+            deleted: isDel,
             updatedAtMs,
           },
         );
@@ -287,13 +504,50 @@ class BaseCloudStore {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
         }
+        const isWorkoutDel = operation === 'delete';
+        if (isWorkoutDel) {
+          await this._recordTombstone(userId, 'workout', entityId, updatedAtMs);
+        }
         const startedAtMs = Number(payload.startedAtMs) || existingWorkout?.startedAtMs || now;
         const dateKey = String(payload.localDateKey || existingWorkout?.localDateKey || toDateKeyUtc(startedAtMs));
         affectedDates.add(dateKey);
 
+        // Enforce server-side tombstones on nested sets so deleted sets never resurrect.
+        const existingUserTombstones = await this.c.deleted_tombstones.findMany({ userId });
+        const deletedSetIds = new Set(
+          existingUserTombstones
+            .filter((t) => t.entityType === 'workout_set' && (t.deletedAtMs || 0) >= updatedAtMs)
+            .map((t) => t.entityId),
+        );
+
+        const rawExercises = Array.isArray(payload.exercises)
+          ? payload.exercises
+          : (existingWorkout?.exercises || []);
+        const cleanedExercises = rawExercises.map((ex) => {
+          const customEx = customExById.get(ex.exerciseId) || null;
+          const muscles = resolveExerciseMuscleMetadata({
+            exerciseName: ex.exerciseName,
+            primaryMuscleSlug: ex.primaryMuscleSlug,
+            primaryMuscleId: ex.primaryMuscleId,
+            secondaryMuscleSlugs: ex.secondaryMuscleSlugs,
+            secondaryMuscleIds: ex.secondaryMuscleIds,
+            customEx,
+          });
+          const sets = Array.isArray(ex.sets)
+            ? ex.sets.filter((s) => s?.id && !deletedSetIds.has(s.id))
+            : [];
+          return {
+            ...ex,
+            primaryMuscleSlug: muscles.primaryMuscleSlug,
+            secondaryMuscleSlugs: muscles.secondaryMuscleSlugs,
+            sets,
+          };
+        });
+
         const workoutDoc = {
           userId,
           id: entityId,
+          routineId: payload.routineId ?? existingWorkout?.routineId ?? null,
           name: String(payload.name || existingWorkout?.name || 'Workout'),
           notes: String(payload.notes ?? existingWorkout?.notes ?? ''),
           status: String(payload.status || existingWorkout?.status || 'completed'),
@@ -302,24 +556,24 @@ class BaseCloudStore {
           durationSeconds: Number(payload.durationSeconds) || 0,
           bodyweightGramsSnapshot: payload.bodyweightGramsSnapshot ?? existingWorkout?.bodyweightGramsSnapshot ?? null,
           localDateKey: dateKey,
-          exercises: Array.isArray(payload.exercises) ? payload.exercises : (existingWorkout?.exercises || []),
-          deleted: operation === 'delete',
+          exercises: cleanedExercises,
+          deleted: isWorkoutDel,
           updatedAtMs,
           syncedAtMs: now,
         };
         await this.c.workouts.upsertOne({ userId, id: entityId }, workoutDoc);
 
-        // Also flatten sets into workout_sets collection for indexed analytics & set-level queries
-        if (operation === 'delete') {
-          const wSets = await this.c.workout_sets.findMany({ userId, workoutId: entityId });
-          for (const s of wSets) {
+        const priorSets = await this.c.workout_sets.findMany({ userId, workoutId: entityId });
+        if (isWorkoutDel) {
+          for (const s of priorSets) {
             await this.c.workout_sets.upsertOne({ userId, id: s.id }, { ...s, deleted: true, updatedAtMs });
+            await this._recordTombstone(userId, 'workout_set', s.id, updatedAtMs);
           }
-        } else if (Array.isArray(payload.exercises)) {
-          for (const ex of payload.exercises) {
-            if (!Array.isArray(ex.sets)) continue;
+        } else {
+          const incomingSetIds = new Set();
+          for (const ex of cleanedExercises) {
             for (const s of ex.sets) {
-              if (!s?.id) continue;
+              incomingSetIds.add(s.id);
               await this.c.workout_sets.upsertOne(
                 { userId, id: s.id },
                 {
@@ -330,6 +584,8 @@ class BaseCloudStore {
                   exerciseId: ex.exerciseId || '',
                   exerciseName: ex.exerciseName || '',
                   exerciseType: ex.exerciseType || 'weighted_reps',
+                  primaryMuscleSlug: ex.primaryMuscleSlug || '',
+                  secondaryMuscleSlugs: ex.secondaryMuscleSlugs || [],
                   sortOrder: Number(s.sortOrder) || 0,
                   setType: String(s.setType || 'normal'),
                   weightGrams: s.weightGrams ?? null,
@@ -345,6 +601,13 @@ class BaseCloudStore {
               );
             }
           }
+          // Any previously synced set absent from this authoritative workout snapshot is marked deleted.
+          for (const prior of priorSets) {
+            if (!prior.deleted && !incomingSetIds.has(prior.id) && (prior.updatedAtMs || 0) <= updatedAtMs) {
+              await this.c.workout_sets.upsertOne({ userId, id: prior.id }, { ...prior, deleted: true, updatedAtMs });
+              await this._recordTombstone(userId, 'workout_set', prior.id, updatedAtMs);
+            }
+          }
         }
         ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
         continue;
@@ -356,16 +619,31 @@ class BaseCloudStore {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
         }
+        const isDel = operation === 'delete';
+        if (isDel) {
+          await this._recordTombstone(userId, 'workout_set', entityId, updatedAtMs);
+        }
+        const wId = payload.workoutId || existingSet?.workoutId || '';
+        const resolvedSetMuscles = resolveExerciseMuscleMetadata({
+          exerciseName: payload.exerciseName || existingSet?.exerciseName || '',
+          primaryMuscleSlug: payload.primaryMuscleSlug || existingSet?.primaryMuscleSlug || '',
+          primaryMuscleId: payload.primaryMuscleId || '',
+          secondaryMuscleSlugs: payload.secondaryMuscleSlugs || existingSet?.secondaryMuscleSlugs || [],
+          secondaryMuscleIds: payload.secondaryMuscleIds || [],
+          customEx: customExById.get(payload.exerciseId || existingSet?.exerciseId || '') || null,
+        });
         await this.c.workout_sets.upsertOne(
           { userId, id: entityId },
           {
             userId,
             id: entityId,
-            workoutId: payload.workoutId || existingSet?.workoutId || '',
+            workoutId: wId,
             workoutExerciseId: payload.workoutExerciseId || existingSet?.workoutExerciseId || '',
             exerciseId: payload.exerciseId || existingSet?.exerciseId || '',
             exerciseName: payload.exerciseName || existingSet?.exerciseName || '',
             exerciseType: payload.exerciseType || existingSet?.exerciseType || 'weighted_reps',
+            primaryMuscleSlug: resolvedSetMuscles.primaryMuscleSlug || '',
+            secondaryMuscleSlugs: resolvedSetMuscles.secondaryMuscleSlugs || [],
             sortOrder: Number(payload.sortOrder) ?? existingSet?.sortOrder ?? 0,
             setType: String(payload.setType || existingSet?.setType || 'normal'),
             weightGrams: payload.weightGrams ?? existingSet?.weightGrams ?? null,
@@ -375,10 +653,28 @@ class BaseCloudStore {
             distanceMm: payload.distanceMm ?? existingSet?.distanceMm ?? null,
             isCompleted: Boolean(payload.isCompleted),
             completedAtMs: payload.completedAtMs ?? null,
-            deleted: operation === 'delete',
+            deleted: isDel,
             updatedAtMs,
           },
         );
+        if (wId) {
+          const parentWorkout = await this.c.workouts.findOne({ userId, id: wId });
+          if (parentWorkout) {
+            if (parentWorkout.localDateKey) affectedDates.add(parentWorkout.localDateKey);
+            if (isDel && Array.isArray(parentWorkout.exercises)) {
+              const filteredExercises = parentWorkout.exercises.map((ex) => ({
+                ...ex,
+                sets: Array.isArray(ex.sets)
+                  ? ex.sets.filter((s) => s.id !== entityId).map((s, idx) => ({ ...s, sortOrder: idx }))
+                  : [],
+              }));
+              await this.c.workouts.upsertOne(
+                { userId, id: wId },
+                { ...parentWorkout, exercises: filteredExercises, updatedAtMs: Math.max(parentWorkout.updatedAtMs || 0, updatedAtMs) },
+              );
+            }
+          }
+        }
         ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
         continue;
       }
@@ -388,6 +684,10 @@ class BaseCloudStore {
         if (existingFood && (existingFood.updatedAtMs || 0) > updatedAtMs) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
+        }
+        const isDel = operation === 'delete';
+        if (isDel) {
+          await this._recordTombstone(userId, 'food_entry', entityId, updatedAtMs);
         }
         const loggedDateKey = String(
           payload.loggedDateKey || existingFood?.loggedDateKey || toDateKeyUtc(payload.loggedAtMs || now),
@@ -414,7 +714,7 @@ class BaseCloudStore {
             source: String(payload.source || 'manual_custom'),
             isEstimated: Boolean(payload.isEstimated),
             notes: String(payload.notes || ''),
-            deleted: operation === 'delete',
+            deleted: isDel,
             updatedAtMs,
             syncedAtMs: now,
           },
@@ -736,6 +1036,40 @@ class BaseCloudStore {
     };
   }
 
+  async pullUserSnapshot(userId, { sinceMs = 0 } = {}) {
+    const user = await this.getUserById(userId);
+    if (!user) return null;
+    const cutoff = Number(sinceMs) || 0;
+    const workouts = (await this.c.workouts.findMany({ userId }))
+      .filter((w) => !w.deleted && (w.updatedAtMs || 0) >= cutoff)
+      .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0));
+    const exercises = (await this.c.exercises.findMany({ userId }))
+      .filter((e) => !e.deleted && (e.updatedAtMs || 0) >= cutoff);
+    const bodyMeasurements = (await this.c.body_measurements.findMany({ userId }))
+      .filter((m) => !m.deleted && (m.updatedAtMs || 0) >= cutoff)
+      .sort((a, b) => (b.measuredAtMs || 0) - (a.measuredAtMs || 0));
+    const foodEntries = (await this.c.food_entries.findMany({ userId }))
+      .filter((f) => !f.deleted && (f.updatedAtMs || 0) >= cutoff)
+      .sort((a, b) => (b.loggedAtMs || 0) - (a.loggedAtMs || 0));
+    const tombstones = (await this.c.deleted_tombstones.findMany({ userId }))
+      .filter((t) => (t.deletedAtMs || 0) >= cutoff);
+
+    return {
+      syncedAtMs: Date.now(),
+      profile: {
+        displayName: user.displayName,
+        ...(user.fitnessProfile || {}),
+      },
+      nutritionTargets: user.nutritionTargets || {},
+      settings: user.settings || {},
+      workouts,
+      exercises,
+      bodyMeasurements,
+      foodEntries,
+      tombstones,
+    };
+  }
+
   async getAdminUserDetail(
     userId,
     {
@@ -744,6 +1078,7 @@ class BaseCloudStore {
       workoutsPage = 1,
       nutritionPage = 1,
       limit = 15,
+      weekStartDay = 1,
     } = {},
   ) {
     const user = await this.getUserById(userId);
@@ -762,6 +1097,14 @@ class BaseCloudStore {
       .filter((w) => !w.deleted && w.status === 'completed' && inRange(w.startedAtMs))
       .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0));
 
+    const customExList = await this.c.exercises.findMany({ userId });
+    const customExById = new Map(customExList.map((e) => [e.id, e]));
+    const deletedSetTombstones = new Set(
+      (await this.c.deleted_tombstones.findMany({ userId }))
+        .filter((t) => t.entityType === 'workout_set')
+        .map((t) => t.entityId),
+    );
+
     const allSets = (await this.c.workout_sets.findMany({ userId })).filter((s) => !s.deleted);
     const setsByWorkout = new Map();
     for (const s of allSets) {
@@ -769,61 +1112,327 @@ class BaseCloudStore {
       setsByWorkout.get(s.workoutId).push(s);
     }
 
+    // Backfill sets from embedded workout.exercises when workout_sets collection has none or partial entries.
+    for (const w of allWorkouts) {
+      if (!Array.isArray(w.exercises) || w.exercises.length === 0) continue;
+      const existing = setsByWorkout.get(w.id) || [];
+      const seenSetIds = new Set(existing.map((s) => s.id));
+      for (const ex of w.exercises) {
+        if (!Array.isArray(ex.sets)) continue;
+        for (const es of ex.sets) {
+          if (!es?.id || seenSetIds.has(es.id) || deletedSetTombstones.has(es.id)) continue;
+          seenSetIds.add(es.id);
+          existing.push({
+            ...es,
+            workoutId: w.id,
+            workoutExerciseId: ex.id || es.workoutExerciseId || '',
+            exerciseId: ex.exerciseId || '',
+            exerciseName: ex.exerciseName || customExById.get(ex.exerciseId)?.name || '',
+            exerciseType: ex.exerciseType || customExById.get(ex.exerciseId)?.exerciseType || 'weighted_reps',
+            primaryMuscleSlug: ex.primaryMuscleSlug || '',
+            primaryMuscleId: ex.primaryMuscleId || '',
+            secondaryMuscleSlugs: ex.secondaryMuscleSlugs || [],
+            secondaryMuscleIds: ex.secondaryMuscleIds || [],
+          });
+        }
+      }
+      if (existing.length > 0) {
+        setsByWorkout.set(w.id, existing);
+      }
+    }
+
+    // Determine current calendar week boundary (Monday or Sunday start, matching mobile app).
+    const nowDt = new Date();
+    const { weekStartMs, weekKey: weekStartDateKey } = startOfWeekKeyUtc(nowDt.getTime(), weekStartDay);
+
     const volumeTrend = [];
     const exerciseProgressMap = new Map();
+    const anatomyWorkloadsMap = new Map();
+    const weeklyWorkloadsMap = new Map();
+    const weeklyBucketsMap = new Map();
+    const monthlyBucketsMap = new Map();
+    const consistencyMap = new Map();
+    const strengthSeriesMap = new Map();
+    const prRecordBestMap = new Map();
+    const prTimeline = [];
     let totalRangeWeightedVol = 0;
     let totalRangeReps = 0;
     let totalRangeTimedSec = 0;
+    let currentWeekWorkouts = 0;
+    let currentWeekVolumeKg = 0;
 
-    for (const w of allWorkouts) {
+    // Traverse oldest -> newest internally to compute accurate PR breakthroughs, then build trends cleanly.
+    const workoutsChronological = [...allWorkouts].sort(
+      (a, b) => (a.startedAtMs || 0) - (b.startedAtMs || 0),
+    );
+
+    for (const w of workoutsChronological) {
       const wSets = setsByWorkout.get(w.id) || [];
       let wWeightedVol = 0;
       let wBwReps = 0;
       let wTimedSec = 0;
+      let wCompletedSets = 0;
+      const seenExercisesThisWorkout = new Set();
+
+      const metaByExInstance = new Map();
+      if (Array.isArray(w.exercises)) {
+        for (const ex of w.exercises) {
+          if (ex.id) metaByExInstance.set(ex.id, ex);
+          if (ex.exerciseId && !metaByExInstance.has(ex.exerciseId)) metaByExInstance.set(ex.exerciseId, ex);
+          if (ex.exerciseName && !metaByExInstance.has(ex.exerciseName)) metaByExInstance.set(ex.exerciseName, ex);
+        }
+      }
+
+      const wDateKey = w.localDateKey || toDateKeyUtc(w.startedAtMs || Date.now());
+      const isInCurrentWeek =
+        (w.startedAtMs || 0) >= weekStartMs || wDateKey >= weekStartDateKey;
 
       for (const s of wSets) {
-        const wl = computeSetWorkloads(s, s.exerciseType, w.bodyweightGramsSnapshot || 0);
+        const exMeta =
+          metaByExInstance.get(s.workoutExerciseId) ||
+          metaByExInstance.get(s.exerciseId) ||
+          metaByExInstance.get(s.exerciseName) ||
+          {};
+        const customEx = customExById.get(s.exerciseId || exMeta.exerciseId) || null;
+        const resolvedExName = String(
+          s.exerciseName || exMeta.exerciseName || customEx?.name || s.exerciseId || 'Workout Exercise',
+        ).trim();
+        const resolvedExType = String(
+          s.exerciseType || exMeta.exerciseType || customEx?.exerciseType || 'weighted_reps',
+        );
+
+        const wl = computeSetWorkloads(s, resolvedExType, w.bodyweightGramsSnapshot || 0);
         wWeightedVol += wl.weightedVol;
         wBwReps += wl.bwReps;
         wTimedSec += wl.timedSec;
 
-        if (s.isCompleted && s.exerciseName) {
-          if (!exerciseProgressMap.has(s.exerciseName)) {
-            exerciseProgressMap.set(s.exerciseName, {
-              exerciseName: s.exerciseName,
-              exerciseType: s.exerciseType || 'weighted_reps',
+        if (s.isCompleted) {
+          wCompletedSets++;
+          const muscles = resolveExerciseMuscleMetadata({
+            exerciseName: resolvedExName,
+            primaryMuscleSlug: s.primaryMuscleSlug || exMeta.primaryMuscleSlug || '',
+            primaryMuscleId: s.primaryMuscleId || exMeta.primaryMuscleId || '',
+            secondaryMuscleSlugs:
+              (s.secondaryMuscleSlugs?.length ? s.secondaryMuscleSlugs : exMeta.secondaryMuscleSlugs) || [],
+            secondaryMuscleIds:
+              (s.secondaryMuscleIds?.length ? s.secondaryMuscleIds : exMeta.secondaryMuscleIds) || [],
+            customEx,
+          });
+          const pSlug = muscles.primaryMuscleSlug;
+          const sSlugs = muscles.secondaryMuscleSlugs;
+
+          const topWeightKg = round1((Number(s.effectiveLoadGrams || s.weightGrams) || 0) / 1000);
+          const repsVal = Number(s.reps) || 0;
+          const est1Rm = estimateOneRepMaxKg(topWeightKg, repsVal);
+
+          if (!exerciseProgressMap.has(resolvedExName)) {
+            exerciseProgressMap.set(resolvedExName, {
+              exerciseName: resolvedExName,
+              exerciseType: resolvedExType,
+              primaryMuscleSlug: pSlug,
               sessions: 0,
               completedSets: 0,
               maxWeightKg: 0,
+              estimatedOneRepMaxKg: 0,
+              bestDurationSeconds: 0,
               totalReps: 0,
               totalTimedSeconds: 0,
               totalVolumeKg: 0,
             });
           }
-          const ep = exerciseProgressMap.get(s.exerciseName);
+          const ep = exerciseProgressMap.get(resolvedExName);
+          if (!seenExercisesThisWorkout.has(resolvedExName)) {
+            seenExercisesThisWorkout.add(resolvedExName);
+            ep.sessions++;
+          }
           ep.completedSets++;
-          ep.maxWeightKg = Math.max(
-            ep.maxWeightKg,
-            round1(((Number(s.effectiveLoadGrams || s.weightGrams) || 0) / 1000)),
-          );
-          ep.totalReps += Number(s.reps) || 0;
+          ep.maxWeightKg = Math.max(ep.maxWeightKg, topWeightKg);
+          ep.estimatedOneRepMaxKg = Math.max(ep.estimatedOneRepMaxKg, est1Rm);
+          ep.bestDurationSeconds = Math.max(ep.bestDurationSeconds, wl.timedSec);
+          ep.totalReps += repsVal;
           ep.totalTimedSeconds += wl.timedSec;
           ep.totalVolumeKg += Math.round(wl.weightedVol / 1000);
+
+          if (!strengthSeriesMap.has(resolvedExName)) {
+            strengthSeriesMap.set(resolvedExName, new Map());
+          }
+          const exDayMap = strengthSeriesMap.get(resolvedExName);
+          const prevDayPt = exDayMap.get(w.id) || {
+            dateKey: wDateKey,
+            startedAtMs: w.startedAtMs,
+            topWeightKg: 0,
+            estOneRepMaxKg: 0,
+            volumeKg: 0,
+            reps: 0,
+          };
+          prevDayPt.topWeightKg = Math.max(prevDayPt.topWeightKg, topWeightKg);
+          prevDayPt.estOneRepMaxKg = Math.max(prevDayPt.estOneRepMaxKg, est1Rm);
+          prevDayPt.volumeKg += Math.round(wl.weightedVol / 1000);
+          prevDayPt.reps = Math.max(prevDayPt.reps, repsVal);
+          exDayMap.set(w.id, prevDayPt);
+
+          // Track verified PR breakthroughs chronologically
+          const prevPr = prRecordBestMap.get(resolvedExName) || { maxWeightKg: 0, maxReps: 0, maxDur: 0 };
+          if (resolvedExType === 'duration' && wl.timedSec > prevPr.maxDur) {
+            prevPr.maxDur = wl.timedSec;
+            prTimeline.push({
+              dateKey: wDateKey,
+              startedAtMs: w.startedAtMs,
+              exerciseName: resolvedExName,
+              recordType: 'longest_duration',
+              valueLabel: `${wl.timedSec}s`,
+              valueNumeric: wl.timedSec,
+            });
+          } else if (topWeightKg > prevPr.maxWeightKg && repsVal > 0) {
+            prevPr.maxWeightKg = topWeightKg;
+            prTimeline.push({
+              dateKey: wDateKey,
+              startedAtMs: w.startedAtMs,
+              exerciseName: resolvedExName,
+              recordType: 'heaviest_weight',
+              valueLabel: `${topWeightKg} kg x ${repsVal}`,
+              valueNumeric: topWeightKg,
+            });
+          } else if (resolvedExType === 'bodyweight_reps' && repsVal > prevPr.maxReps) {
+            prevPr.maxReps = repsVal;
+            prTimeline.push({
+              dateKey: wDateKey,
+              startedAtMs: w.startedAtMs,
+              exerciseName: resolvedExName,
+              recordType: 'most_reps',
+              valueLabel: `${repsVal} reps`,
+              valueNumeric: repsVal,
+            });
+          }
+          prRecordBestMap.set(resolvedExName, prevPr);
+
+          const anatKey = `${resolvedExName}::${pSlug}`;
+          const prevAn = anatomyWorkloadsMap.get(anatKey) || {
+            exerciseName: resolvedExName,
+            primaryMuscleSlug: pSlug,
+            secondaryMuscleSlugs: sSlugs,
+            completedSets: 0,
+            totalVolumeKg: 0,
+            totalTimedSeconds: 0,
+          };
+          prevAn.completedSets += 1;
+          prevAn.totalVolumeKg += wl.weightedVol / 1000;
+          prevAn.totalTimedSeconds += wl.timedSec;
+          anatomyWorkloadsMap.set(anatKey, prevAn);
+
+          if (isInCurrentWeek) {
+            const prevWk = weeklyWorkloadsMap.get(anatKey) || {
+              exerciseName: resolvedExName,
+              primaryMuscleSlug: pSlug,
+              secondaryMuscleSlugs: sSlugs,
+              completedSets: 0,
+              totalVolumeKg: 0,
+              totalTimedSeconds: 0,
+            };
+            prevWk.completedSets += 1;
+            prevWk.totalVolumeKg += wl.weightedVol / 1000;
+            prevWk.totalTimedSeconds += wl.timedSec;
+            weeklyWorkloadsMap.set(anatKey, prevWk);
+          }
         }
       }
 
+      if (isInCurrentWeek) {
+        currentWeekWorkouts++;
+        currentWeekVolumeKg += Math.round(wWeightedVol / 1000);
+      }
+
+      const wVolKg = Math.round(wWeightedVol / 1000);
       totalRangeWeightedVol += wWeightedVol;
       totalRangeReps += wBwReps;
       totalRangeTimedSec += wTimedSec;
       volumeTrend.push({
         workoutId: w.id,
-        dateKey: w.localDateKey || toDateKeyUtc(w.startedAtMs),
+        dateKey: wDateKey,
         startedAtMs: w.startedAtMs,
-        volumeKg: Math.round(wWeightedVol / 1000),
+        volumeKg: wVolKg,
         repsWorkload: wBwReps,
         timedSeconds: wTimedSec,
+        completedSets: wCompletedSets,
       });
+
+      const consEntry = consistencyMap.get(wDateKey) || {
+        dateKey: wDateKey,
+        workouts: 0,
+        volumeKg: 0,
+        repsWorkload: 0,
+        timedSeconds: 0,
+        completedSets: 0,
+      };
+      consEntry.workouts += 1;
+      consEntry.volumeKg += wVolKg;
+      consEntry.repsWorkload += wBwReps;
+      consEntry.timedSeconds += wTimedSec;
+      consEntry.completedSets += wCompletedSets;
+      consistencyMap.set(wDateKey, consEntry);
+
+      const { weekKey } = startOfWeekKeyUtc(w.startedAtMs || Date.now(), weekStartDay);
+      const wb = weeklyBucketsMap.get(weekKey) || {
+        weekStartKey: weekKey,
+        label: weekKey.slice(5),
+        workouts: 0,
+        volumeKg: 0,
+        repsWorkload: 0,
+        timedSeconds: 0,
+        completedSets: 0,
+      };
+      wb.workouts += 1;
+      wb.volumeKg += wVolKg;
+      wb.repsWorkload += wBwReps;
+      wb.timedSeconds += wTimedSec;
+      wb.completedSets += wCompletedSets;
+      weeklyBucketsMap.set(weekKey, wb);
+
+      const monthKey = wDateKey.slice(0, 7);
+      const mb = monthlyBucketsMap.get(monthKey) || {
+        monthKey,
+        label: monthKey,
+        workouts: 0,
+        volumeKg: 0,
+        repsWorkload: 0,
+        timedSeconds: 0,
+        completedSets: 0,
+      };
+      mb.workouts += 1;
+      mb.volumeKg += wVolKg;
+      mb.repsWorkload += wBwReps;
+      mb.timedSeconds += wTimedSec;
+      mb.completedSets += wCompletedSets;
+      monthlyBucketsMap.set(monthKey, mb);
     }
+
+    const anatomyProfile = computeAnatomyProfile(Array.from(anatomyWorkloadsMap.values()));
+    const weeklyAnatomyProfile = computeAnatomyProfile(Array.from(weeklyWorkloadsMap.values()));
+
+    const strengthProgression = Array.from(exerciseProgressMap.values())
+      .filter((ep) => ep.maxWeightKg > 0 || ep.totalReps > 0)
+      .sort((a, b) => b.completedSets - a.completedSets)
+      .slice(0, 6)
+      .map((ep) => ({
+        exerciseName: ep.exerciseName,
+        exerciseType: ep.exerciseType,
+        primaryMuscleSlug: ep.primaryMuscleSlug,
+        maxWeightKg: ep.maxWeightKg,
+        estimatedOneRepMaxKg: ep.estimatedOneRepMaxKg,
+        points: Array.from(strengthSeriesMap.get(ep.exerciseName)?.values() || []),
+      }));
+
+    let workoutsPerWeek = 0;
+    if (allWorkouts.length > 0) {
+      const oldestMs = allWorkouts[allWorkouts.length - 1].startedAtMs || Date.now();
+      const spanWeeks = Math.max(1, (Date.now() - oldestMs) / (7 * 86400 * 1000));
+      workoutsPerWeek = round1(allWorkouts.length / spanWeeks);
+    }
+
+    const bodyMeasurements = (await this.c.body_measurements.findMany({ userId }))
+      .filter((m) => !m.deleted && inRange(m.measuredAtMs || 0))
+      .sort((a, b) => (b.measuredAtMs || 0) - (a.measuredAtMs || 0))
+      .slice(0, 30);
 
     const wPage = clampPageLimit(workoutsPage, limit);
     const pagedWorkouts = allWorkouts.slice(wPage.skip, wPage.skip + wPage.limit).map((w) => {
@@ -889,16 +1498,36 @@ class BaseCloudStore {
         lastActivityAtMs: user.stats?.lastActivityAtMs || null,
         fitnessProfile: user.fitnessProfile || {},
         nutritionTargets: user.nutritionTargets || {},
+        settings: user.settings || {},
+        latestMeasurement: bodyMeasurements[0] || null,
+        bodyMeasurements,
       },
       workoutAnalytics: {
         totalCompletedWorkouts: allWorkouts.length,
+        workoutsPerWeek,
+        currentWeekWorkouts,
+        currentWeekVolumeKg,
         totalVolumeKg: Math.round(totalRangeWeightedVol / 1000),
         totalRepsWorkload: totalRangeReps,
         totalTimedDurationSeconds: totalRangeTimedSec,
-        volumeTrend: volumeTrend.reverse(),
+        volumeTrend,
+        consistencyHeatmap: Array.from(consistencyMap.values()).sort((a, b) =>
+          a.dateKey.localeCompare(b.dateKey),
+        ),
+        weeklyComparisons: Array.from(weeklyBucketsMap.values()).sort((a, b) =>
+          a.weekStartKey.localeCompare(b.weekStartKey),
+        ),
+        monthlyComparisons: Array.from(monthlyBucketsMap.values()).sort((a, b) =>
+          a.monthKey.localeCompare(b.monthKey),
+        ),
+        strengthProgression,
+        prTimeline: prTimeline.slice(-25).reverse(),
         exerciseBreakdown: Array.from(exerciseProgressMap.values()).sort(
           (a, b) => b.completedSets - a.completedSets,
         ),
+        muscleDistribution: anatomyProfile.muscleDistribution,
+        anatomyProfile,
+        weeklyAnatomyProfile,
         workouts: pagedWorkouts,
         pagination: {
           page: wPage.page,
@@ -1011,10 +1640,14 @@ export function createInMemoryCloudStore() {
     exercises: new MemoryCollection(['userId', 'id']),
     workout_sets: new MemoryCollection(['userId', 'id']),
     daily_activities: new MemoryCollection(['userId', 'dateKey']),
+    body_measurements: new MemoryCollection(['userId', 'id']),
     food_entries: new MemoryCollection(['userId', 'id']),
     nutrition_summaries: new MemoryCollection(['userId', 'dateKey']),
     sync_logs: new MemoryCollection(['userId', 'syncBatchId']),
     refresh_tokens: new MemoryCollection(['tokenHash']),
+    deleted_tombstones: new MemoryCollection(['userId', 'id']),
+    password_reset_logs: new MemoryCollection(['id']),
+    password_reset_tokens: new MemoryCollection(['tokenHash']),
   });
 }
 
@@ -1096,12 +1729,18 @@ export async function connectCloudStore({
     ['workout_sets', { userId: 1, id: 1 }, { unique: true }],
     ['workout_sets', { userId: 1, workoutId: 1 }, {}],
     ['daily_activities', { userId: 1, dateKey: 1 }, { unique: true }],
+    ['body_measurements', { userId: 1, id: 1 }, { unique: true }],
+    ['body_measurements', { userId: 1, measuredAtMs: -1 }, {}],
     ['food_entries', { userId: 1, id: 1 }, { unique: true }],
     ['food_entries', { userId: 1, loggedDateKey: -1 }, {}],
     ['nutrition_summaries', { userId: 1, dateKey: 1 }, { unique: true }],
     ['sync_logs', { userId: 1, syncBatchId: 1 }, { unique: true }],
     ['sync_logs', { syncedAtMs: -1 }, {}],
     ['refresh_tokens', { tokenHash: 1 }, { unique: true }],
+    ['deleted_tombstones', { userId: 1, id: 1 }, { unique: true }],
+    ['password_reset_logs', { createdAtMs: -1 }, {}],
+    ['password_reset_tokens', { tokenHash: 1 }, { unique: true }],
+    ['password_reset_tokens', { expiresAtMs: 1 }, {}],
   ];
 
   const withTimeout = (promise, ms, label) => {
@@ -1190,10 +1829,14 @@ export async function connectCloudStore({
       exercises: new MongoCollectionAdapter(db.collection('exercises')),
       workout_sets: new MongoCollectionAdapter(db.collection('workout_sets')),
       daily_activities: new MongoCollectionAdapter(db.collection('daily_activities')),
+      body_measurements: new MongoCollectionAdapter(db.collection('body_measurements')),
       food_entries: new MongoCollectionAdapter(db.collection('food_entries')),
       nutrition_summaries: new MongoCollectionAdapter(db.collection('nutrition_summaries')),
       sync_logs: new MongoCollectionAdapter(db.collection('sync_logs')),
       refresh_tokens: new MongoCollectionAdapter(db.collection('refresh_tokens')),
+      deleted_tombstones: new MongoCollectionAdapter(db.collection('deleted_tombstones')),
+      password_reset_logs: new MongoCollectionAdapter(db.collection('password_reset_logs')),
+      password_reset_tokens: new MongoCollectionAdapter(db.collection('password_reset_tokens')),
     },
     {
       isMongo: true,
@@ -1282,12 +1925,19 @@ export async function createResilientCloudStore({
   const delegatedMethods = [
     'registerUser',
     'findUserByEmail',
+    'findUserByEmailOrId',
     'touchUserLogin',
     'getUserById',
+    'resetUserPassword',
+    'recordPasswordResetLog',
+    'issueAdminResetToken',
+    'consumeAdminResetToken',
     'issueRefreshToken',
     'rotateRefreshToken',
     'revokeRefreshToken',
+    'revokeAllUserRefreshTokens',
     'pushSyncBatch',
+    'pullUserSnapshot',
     'getAdminOverview',
     'listAdminUsers',
     'getAdminUserDetail',
