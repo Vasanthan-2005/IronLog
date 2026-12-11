@@ -557,27 +557,32 @@ class _GymAttendanceCalendarSectionState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.successSoft,
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.pill,
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3,
                               ),
-                            ),
-                            child: Text(
-                              'Gym Hit · ${DateFormat.MMMd().format(_selectedDay!)}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: AppColors.success,
-                                fontWeight: FontWeight.w700,
+                              decoration: BoxDecoration(
+                                color: AppColors.successSoft,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.pill,
+                                ),
+                              ),
+                              child: Text(
+                                'Gym Hit · ${DateFormat.MMMd().format(_selectedDay!)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: AppColors.success,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: AppSpacing.xs),
                           Text(
                             '${dayWorkouts.length} ${dayWorkouts.length == 1 ? 'session' : 'sessions'}',
                             style: theme.textTheme.labelSmall,

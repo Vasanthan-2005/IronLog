@@ -1,3 +1,4 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +10,7 @@ import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
+import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
 enum ProgressGraphMetric {
@@ -333,6 +335,8 @@ class StatisticsPersonalRecordsSection extends StatelessWidget {
                         ),
                       ],
                     ),
+                    const SizedBox(height: AppSpacing.sm),
+                    _PrTimelineMiniChart(records: stats.recentRecords),
                     const SizedBox(height: AppSpacing.sm),
                     const Divider(),
                     const SizedBox(height: AppSpacing.xs),
@@ -688,7 +692,467 @@ class StatisticsMuscleAnalyticsSection extends StatelessWidget {
                   ],
                 ),
         ),
+        // Muscle Group Volume Bar Chart
+        if (weeklyList.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.sm),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Muscle Volume Comparison (${weightUnit.label})',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Volume distribution across trained muscles in selected window',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                SizedBox(
+                  height: 195,
+                  child: BarChart(
+                    BarChartData(
+                      gridData: FlGridData(
+                        show: true,
+                        drawVerticalLine: false,
+                        getDrawingHorizontalLine: (_) => FlLine(
+                          color: scheme.outline.withValues(alpha: 0.35),
+                          strokeWidth: 0.8,
+                        ),
+                      ),
+                      borderData: FlBorderData(
+                        show: true,
+                        border: Border.all(
+                          color: scheme.outline.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      barTouchData: BarTouchData(
+                        enabled: true,
+                        touchTooltipData: BarTouchTooltipData(
+                          getTooltipItem: (group, _, rod, _) {
+                            final entry = weeklyList[group.x];
+                            return BarTooltipItem(
+                              '${entry.muscleName}\n${rod.toY.round()} ${weightUnit.label} · ${entry.setCount} sets',
+                              TextStyle(
+                                color: scheme.onInverseSurface,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 11,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      titlesData: FlTitlesData(
+                        topTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
+                        rightTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
+                        bottomTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: 28,
+                            getTitlesWidget: (x, _) {
+                              final idx = x.toInt();
+                              final visible = weeklyList.take(7).toList();
+                              if (idx < 0 || idx >= visible.length) {
+                                return const SizedBox.shrink();
+                              }
+                              final shortName = visible[idx].muscleName.length > 6
+                                  ? visible[idx].muscleName.substring(0, 6)
+                                  : visible[idx].muscleName;
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  shortName,
+                                  style: theme.textTheme.labelSmall,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      barGroups: weeklyList.take(7).toList().asMap().entries.map((e) {
+                        final vol = UnitConverter.gramsToWeight(
+                          e.value.volumeGramReps,
+                          weightUnit,
+                        );
+                        final barVal = vol > 0 ? vol : e.value.setCount.toDouble();
+                        return BarChartGroupData(
+                          x: e.key,
+                          barRods: [
+                            BarChartRodData(
+                              toY: barVal,
+                              width: 16,
+                              borderRadius: BorderRadius.circular(5),
+                              gradient: LinearGradient(
+                                begin: Alignment.bottomCenter,
+                                end: Alignment.topCenter,
+                                colors: [
+                                  scheme.primary.withValues(alpha: 0.65),
+                                  scheme.primary,
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
+    );
+  }
+}
+
+class _PrTimelineMiniChart extends StatelessWidget {
+  const _PrTimelineMiniChart({required this.records});
+
+  final List<RecentPersonalRecord> records;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    if (records.isEmpty) return const SizedBox.shrink();
+
+    final byDay = <String, int>{};
+    for (final r in records) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(
+        r.achievedAtMs,
+        isUtc: true,
+      ).toLocal();
+      final dk = DateFormat('MM/dd').format(dt);
+      byDay[dk] = (byDay[dk] ?? 0) + 1;
+    }
+    final entries = byDay.entries.toList().reversed.take(10).toList();
+    if (entries.isEmpty) return const SizedBox.shrink();
+
+    return SizedBox(
+      height: 110,
+      child: BarChart(
+        BarChartData(
+          gridData: const FlGridData(show: false),
+          borderData: FlBorderData(show: false),
+          titlesData: FlTitlesData(
+            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 20,
+                getTitlesWidget: (x, _) {
+                  final i = x.toInt();
+                  if (i < 0 || i >= entries.length) return const SizedBox.shrink();
+                  if (entries.length > 5 && i != 0 && i != entries.length - 1 && i != entries.length ~/ 2) {
+                    return const SizedBox.shrink();
+                  }
+                  return Text(entries[i].key, style: theme.textTheme.labelSmall);
+                },
+              ),
+            ),
+          ),
+          barGroups: entries.asMap().entries.map((e) {
+            return BarChartGroupData(
+              x: e.key,
+              barRods: [
+                BarChartRodData(
+                  toY: e.value.value.toDouble(),
+                  width: 14,
+                  color: AppColors.gold,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ],
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+}
+
+/// Interactive 84-day (12-week) workout consistency heatmap powered by real SQLite workouts.
+class StatisticsConsistencyHeatmapCard extends ConsumerStatefulWidget {
+  const StatisticsConsistencyHeatmapCard({super.key});
+
+  @override
+  ConsumerState<StatisticsConsistencyHeatmapCard> createState() =>
+      _StatisticsConsistencyHeatmapCardState();
+}
+
+class _StatisticsConsistencyHeatmapCardState
+    extends ConsumerState<StatisticsConsistencyHeatmapCard> {
+  String? _selectedDayInfo;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final workouts =
+        ref.watch(completedWorkoutsProvider).asData?.value ?? const <WorkoutEntity>[];
+
+    final countsByDay = <DateTime, int>{};
+    for (final w in workouts) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(
+        w.startedAtMs,
+        isUtc: true,
+      ).toLocal();
+      final day = DateTime(dt.year, dt.month, dt.day);
+      countsByDay[day] = (countsByDay[day] ?? 0) + 1;
+    }
+
+    final todayLocal = DateTime.now();
+    final todayDay = DateTime(todayLocal.year, todayLocal.month, todayLocal.day);
+    final days = List<DateTime>.generate(
+      84,
+      (idx) => todayDay.subtract(Duration(days: 83 - idx)),
+    );
+    var activeDaysIn84 = 0;
+    for (final d in days) {
+      if ((countsByDay[d] ?? 0) > 0) activeDaysIn84++;
+    }
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Workout Consistency Heatmap (12W)',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              Text(
+                '$activeDaysIn84 active days',
+                style: AppTypography.metric(context, size: 12)
+                    .copyWith(color: scheme.primary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (workouts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+              child: Text(
+                'Complete workouts to light up your daily attendance calendar heatmap.',
+                style: theme.textTheme.bodySmall,
+              ),
+            )
+          else ...[
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: days.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 14,
+                crossAxisSpacing: 4,
+                mainAxisSpacing: 4,
+              ),
+              itemBuilder: (_, idx) {
+                final d = days[idx];
+                final cnt = countsByDay[d] ?? 0;
+                final cellColor = switch (cnt) {
+                  0 => scheme.surfaceContainerHighest.withValues(alpha: 0.7),
+                  1 => scheme.primary.withValues(alpha: 0.45),
+                  2 => scheme.primary.withValues(alpha: 0.78),
+                  _ => scheme.primary,
+                };
+                return InkWell(
+                  borderRadius: BorderRadius.circular(4),
+                  onTap: () => setState(() {
+                    _selectedDayInfo = cnt > 0
+                        ? '${DateFormat.MMMd().format(d)} · $cnt completed workout${cnt == 1 ? '' : 's'}'
+                        : '${DateFormat.MMMd().format(d)} · Rest day';
+                  }),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: cellColor,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    _selectedDayInfo ?? 'Tap tile for day info',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Rest', style: theme.textTheme.labelSmall),
+                    const SizedBox(width: 4),
+                    for (final alpha in [0.18, 0.45, 0.78, 1.0])
+                      Container(
+                        width: 9,
+                        height: 9,
+                        margin: const EdgeInsets.only(left: 3),
+                        decoration: BoxDecoration(
+                          color: alpha < 0.25
+                              ? scheme.surfaceContainerHighest
+                              : scheme.primary.withValues(alpha: alpha),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Side-by-side Current vs Previous Period volume & workload comparison card.
+class StatisticsVolumeComparisonCard extends StatelessWidget {
+  const StatisticsVolumeComparisonCard({
+    super.key,
+    required this.stats,
+    required this.weightUnit,
+    required this.range,
+  });
+
+  final TrainingDashboardStats stats;
+  final WeightUnit weightUnit;
+  final TimeFilterRange range;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final currVol = UnitConverter.gramsToWeight(
+      stats.totalVolumeGramReps,
+      weightUnit,
+    ).round();
+    final prevVol = UnitConverter.gramsToWeight(
+      stats.previousPeriodVolumeGramReps,
+      weightUnit,
+    ).round();
+    final deltaVol = currVol - prevVol;
+    final deltaWorkouts = stats.totalWorkouts - stats.previousPeriodWorkouts;
+    final hasAny = currVol > 0 || prevVol > 0 || stats.totalWorkouts > 0 || stats.previousPeriodWorkouts > 0;
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  'Period Comparison (${range.label})',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              Text(
+                '${deltaVol >= 0 ? '+' : ''}$deltaVol ${weightUnit.label}',
+                style: AppTypography.metric(context, size: 13).copyWith(
+                  color: deltaVol >= 0 ? AppColors.success : AppColors.warning,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (!hasAny)
+            Text(
+              'Complete workouts across periods to compare training volume and session frequency.',
+              style: theme.textTheme.bodySmall,
+            )
+          else ...[
+            SizedBox(
+              height: 145,
+              child: BarChart(
+                BarChartData(
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    getDrawingHorizontalLine: (_) => FlLine(
+                      color: scheme.outline.withValues(alpha: 0.35),
+                      strokeWidth: 0.8,
+                    ),
+                  ),
+                  borderData: FlBorderData(show: false),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 24,
+                        getTitlesWidget: (x, _) => Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            x.toInt() == 0 ? 'Previous' : 'Current',
+                            style: theme.textTheme.labelSmall,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  barGroups: [
+                    BarChartGroupData(
+                      x: 0,
+                      barRods: [
+                        BarChartRodData(
+                          toY: prevVol.toDouble(),
+                          width: 34,
+                          color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ],
+                    ),
+                    BarChartGroupData(
+                      x: 1,
+                      barRods: [
+                        BarChartRodData(
+                          toY: currVol.toDouble(),
+                          width: 34,
+                          color: scheme.primary,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Workouts: ${stats.totalWorkouts} vs ${stats.previousPeriodWorkouts} prev (${deltaWorkouts >= 0 ? '+$deltaWorkouts' : '$deltaWorkouts'}) · Sets: ${stats.totalCompletedSets} vs ${stats.previousPeriodSets} prev',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

@@ -20,18 +20,22 @@ import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:uuid/uuid.dart';
 
-/// Offline-first Cloud Authentication, Outbox Queue Manager, and Daily Noon
-/// Synchronization engine. Never uploads before an account exists or deletes local data.
+/// Offline-first Cloud Authentication, Multi-User Vault Manager, and
+/// Event-Driven Synchronization engine. Never uploads before an account exists,
+/// never relies on a 12 PM fixed schedule, and never discards local data.
 class CloudAuthSyncService {
   CloudAuthSyncService(
     this._db, {
     this._connectivityProbe,
     this._httpClientFactory,
-  });
+    bool? enableBackgroundTimers,
+  }) : _backgroundTimersAllowed = enableBackgroundTimers ??
+            (kIsWeb || !Platform.environment.containsKey('FLUTTER_TEST'));
 
   final AppDatabase _db;
   final Future<bool> Function()? _connectivityProbe;
   final HttpClient Function()? _httpClientFactory;
+  final bool _backgroundTimersAllowed;
 
   static const _uuid = Uuid();
   static const MethodChannel _dailySyncChannel = MethodChannel(
@@ -40,21 +44,91 @@ class CloudAuthSyncService {
 
   final StreamController<bool> _syncActivityController =
       StreamController<bool>.broadcast();
+  final ValueNotifier<bool?> authStatusListenable = ValueNotifier<bool?>(null);
+
+  StreamSubscription<String>? _mutationSub;
+  Timer? _debounceSyncTimer;
+  Timer? _retryBackoffTimer;
   bool _isSyncing = false;
+  bool _lastKnownOnline = true;
+  bool _disposed = false;
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Future<bool> hasInternetConnection() async {
-    if (_connectivityProbe != null) return _connectivityProbe();
-    try {
-      final res = await InternetAddress.lookup(
-        'example.com',
-      ).timeout(const Duration(seconds: 4));
-      return res.isNotEmpty && res.first.rawAddress.isNotEmpty;
-    } catch (_) {
-      return false;
+    bool online;
+    if (_connectivityProbe != null) {
+      online = await _connectivityProbe();
+    } else {
+      try {
+        final res = await InternetAddress.lookup(
+          'example.com',
+        ).timeout(const Duration(seconds: 4));
+        online = res.isNotEmpty && res.first.rawAddress.isNotEmpty;
+      } catch (_) {
+        online = false;
+      }
     }
+    _lastKnownOnline = online;
+    return online;
+  }
+
+  void startEventDrivenSync() {
+    if (_disposed || _mutationSub != null) return;
+    unawaited(ensureSessionStatusLoaded());
+    _mutationSub = SyncOutboxWriter.mutationStream.listen((_) {
+      scheduleEventDrivenSync();
+    });
+    unawaited(configureEventDrivenPlatformSync());
+  }
+
+  void scheduleEventDrivenSync({
+    Duration delay = const Duration(milliseconds: 900),
+  }) {
+    if (_disposed || !_backgroundTimersAllowed) return;
+    _debounceSyncTimer?.cancel();
+    _debounceSyncTimer = Timer(delay, () {
+      if (_disposed) return;
+      unawaited(runDueSyncIfNeeded(triggerSource: 'event_driven'));
+    });
+    unawaited(configureEventDrivenPlatformSync());
+  }
+
+  void _scheduleRetryTimerIfPending(SyncStatusSnapshot status) {
+    _retryBackoffTimer?.cancel();
+    if (_disposed ||
+        !_backgroundTimersAllowed ||
+        !status.isAuthenticated ||
+        !status.autoSyncEnabled ||
+        status.totalPendingOrFailed <= 0) {
+      return;
+    }
+    _retryBackoffTimer = Timer(const Duration(seconds: 45), () {
+      if (_disposed) return;
+      unawaited(runDueSyncIfNeeded(triggerSource: 'event_retry'));
+    });
+  }
+
+  void dispose() {
+    _disposed = true;
+    _debounceSyncTimer?.cancel();
+    _retryBackoffTimer?.cancel();
+    unawaited(_mutationSub?.cancel());
+    authStatusListenable.dispose();
+    if (!_syncActivityController.isClosed) {
+      unawaited(_syncActivityController.close());
+    }
+  }
+
+  Future<bool> ensureSessionStatusLoaded() async {
+    if (_disposed) return false;
+    final session = await getCurrentSession();
+    final hasSession = session != null && session.userId.isNotEmpty;
+    if (!_disposed && authStatusListenable.value != hasSession) {
+      authStatusListenable.value = hasSession;
+    }
+    return hasSession;
   }
 
   Future<String> resolveBackendBaseUrl({String? overrideBaseUrl}) async {
@@ -92,10 +166,16 @@ class CloudAuthSyncService {
   );
 
   Future<AuthSessionEntity?> getCurrentSession() async {
+    if (_disposed) return null;
     final row = await (_db.select(
       _db.authSessions,
     )..where((t) => t.id.equals(AppDatabase.currentSessionId))).getSingleOrNull();
-    return row == null ? null : _mapSession(row);
+    final mapped = row == null ? null : _mapSession(row);
+    final hasSession = mapped != null && mapped.userId.isNotEmpty;
+    if (!_disposed && authStatusListenable.value != hasSession) {
+      authStatusListenable.value = hasSession;
+    }
+    return mapped;
   }
 
   Stream<AuthSessionEntity?> watchCurrentSession() {
@@ -140,6 +220,8 @@ class CloudAuthSyncService {
         lastSyncError: meta?.lastSyncError,
         autoSyncNoonEnabled: meta?.autoSyncNoonEnabled ?? true,
         isSyncing: _isSyncing,
+        isOnline: _lastKnownOnline,
+        isAuthenticated: false,
       );
     }
     final queueRows = await _db.select(_db.syncQueue).get();
@@ -161,6 +243,8 @@ class CloudAuthSyncService {
       lastSyncError: meta?.lastSyncError,
       autoSyncNoonEnabled: meta?.autoSyncNoonEnabled ?? true,
       isSyncing: _isSyncing,
+      isOnline: _lastKnownOnline,
+      isAuthenticated: true,
     );
   }
 
@@ -170,10 +254,10 @@ class CloudAuthSyncService {
     StreamSubscription<bool>? subSync;
 
     Future<void> emitLatest() async {
-      if (controller.isClosed) return;
+      if (_disposed || controller.isClosed) return;
       try {
         final snap = await getSyncStatus();
-        if (!controller.isClosed) controller.add(snap);
+        if (!_disposed && !controller.isClosed) controller.add(snap);
       } catch (_) {}
     }
 
@@ -193,6 +277,186 @@ class CloudAuthSyncService {
       await controller.close();
     };
     return controller.stream;
+  }
+
+  SyncQueueItemInfo _describeQueueRow(
+    SyncQueueData row, {
+    required bool isSyncingActive,
+  }) {
+    Map<String, dynamic> payload = const {};
+    try {
+      final decoded = jsonDecode(row.payloadJson);
+      if (decoded is Map<String, dynamic>) payload = decoded;
+    } catch (_) {}
+
+    final isDel = row.operation == 'delete';
+    late final String typeLabel;
+    late final String title;
+    late final String subtitle;
+
+    switch (row.entityType) {
+      case 'workout':
+        typeLabel = 'Workout Session';
+        final rawName = (payload['name'] as String?)?.trim() ?? '';
+        title = rawName.isNotEmpty ? rawName : 'Workout ${row.entityId.substring(0, min(8, row.entityId.length))}';
+        final exList = payload['exercises'] as List<dynamic>? ?? const [];
+        subtitle = isDel
+            ? 'Pending deletion'
+            : '${exList.length} exercise${exList.length == 1 ? '' : 's'}';
+      case 'workout_set':
+        typeLabel = 'Workout Set';
+        final exName = (payload['exerciseName'] as String?)?.trim() ?? '';
+        final wGrams = (payload['weightGrams'] as num?)?.toInt();
+        final reps = (payload['reps'] as num?)?.toInt();
+        final dur = (payload['durationSeconds'] as num?)?.toInt();
+        title = exName.isNotEmpty ? '$exName Set' : 'Set ${row.entityId.substring(0, min(8, row.entityId.length))}';
+        if (isDel) {
+          subtitle = 'Pending set deletion';
+        } else if (dur != null && dur > 0) {
+          subtitle = '${dur}s duration';
+        } else if (wGrams != null && wGrams > 0 && reps != null) {
+          subtitle = '${(wGrams / 1000).toStringAsFixed(1)} kg × $reps reps';
+        } else if (reps != null) {
+          subtitle = '$reps reps';
+        } else {
+          subtitle = 'Set update';
+        }
+      case 'food_entry':
+        typeLabel = 'Nutrition Entry';
+        final fName = (payload['foodName'] as String?)?.trim() ?? '';
+        final kcal = (payload['caloriesKcal'] as num?)?.round();
+        final meal = (payload['mealCategory'] as String?) ?? '';
+        title = fName.isNotEmpty ? fName : 'Food Log (${payload['loggedDateKey'] ?? ''})';
+        subtitle = isDel
+            ? 'Pending deletion'
+            : '${kcal != null ? '$kcal kcal' : 'Calories'}${meal.isNotEmpty ? ' · $meal' : ''}';
+      case 'body_measurement':
+        typeLabel = 'Body Measurement';
+        final bwG = (payload['bodyWeightGrams'] as num?)?.toInt();
+        title = bwG != null
+            ? 'Bodyweight ${(bwG / 1000).toStringAsFixed(1)} kg'
+            : 'Body Composition Log';
+        subtitle = isDel ? 'Pending deletion' : 'Biometric update';
+      case 'daily_activity':
+        typeLabel = 'Daily Activity';
+        title = 'Activity ${payload['dateKey'] ?? row.entityId}';
+        subtitle = isDel ? 'Pending deletion' : 'Daily wellness sync';
+      case 'profile':
+        typeLabel = 'Athlete Profile';
+        title = (payload['displayName'] as String?)?.trim().isNotEmpty == true
+            ? '${payload['displayName']} (Profile)'
+            : 'Profile Preferences';
+        subtitle = 'Profile & body goals update';
+      case 'user_settings':
+        typeLabel = 'App Settings';
+        title = 'Preferences & Theme';
+        subtitle = 'Units, timer & appearance config';
+      case 'nutrition_targets':
+        typeLabel = 'Macro Targets';
+        final kcalT = (payload['caloriesKcal'] as num?)?.round();
+        title = kcalT != null ? 'Daily Target · $kcalT kcal' : 'Nutrition Targets';
+        subtitle = 'Calories & macro goals';
+      case 'exercise':
+        typeLabel = 'Custom Exercise';
+        title = (payload['name'] as String?)?.trim().isNotEmpty == true
+            ? '${payload['name']}'
+            : 'Exercise Definition';
+        subtitle = isDel ? 'Pending deletion' : 'Exercise catalog entry';
+      default:
+        typeLabel = row.entityType;
+        title = row.entityId;
+        subtitle = isDel ? 'Pending deletion' : 'Queued update';
+    }
+
+    final effectiveStatus =
+        isSyncingActive || row.status == 'syncing' ? 'syncing' : row.status;
+
+    return SyncQueueItemInfo(
+      queueId: row.id,
+      entityType: row.entityType,
+      entityId: row.entityId,
+      operation: row.operation,
+      recordTypeLabel: typeLabel,
+      title: title,
+      subtitle: subtitle,
+      status: effectiveStatus,
+      updatedAtMs: row.recordUpdatedAtMs,
+      createdAtMs: row.createdAtMs,
+      attemptCount: row.attemptCount,
+      nextRetryAtMs: row.nextRetryAtMs,
+      lastError: row.lastError,
+    );
+  }
+
+  Future<List<SyncQueueItemInfo>> listSyncQueueItems() async {
+    final session = await getCurrentSession();
+    final rows = await (_db.select(_db.syncQueue)
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAtMs)]))
+        .get();
+    final out = <SyncQueueItemInfo>[];
+    for (final row in rows) {
+      if (session != null && row.payloadJson.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(row.payloadJson);
+          if (parsed is Map<String, dynamic>) {
+            final mappedUid = parsed['mappedUserId'] as String?;
+            if (mappedUid != null &&
+                mappedUid.isNotEmpty &&
+                mappedUid != session.userId) {
+              continue;
+            }
+          }
+        } catch (_) {}
+      }
+      out.add(_describeQueueRow(row, isSyncingActive: _isSyncing));
+    }
+    return out;
+  }
+
+  Stream<List<SyncQueueItemInfo>> watchSyncQueueItems() {
+    final controller = StreamController<List<SyncQueueItemInfo>>();
+    StreamSubscription<dynamic>? subDb;
+    StreamSubscription<bool>? subSync;
+
+    Future<void> emitLatest() async {
+      if (_disposed || controller.isClosed) return;
+      try {
+        final items = await listSyncQueueItems();
+        if (!_disposed && !controller.isClosed) controller.add(items);
+      } catch (_) {}
+    }
+
+    subDb = (_db.select(_db.syncQueue)..orderBy([(t) => OrderingTerm.desc(t.createdAtMs)]))
+        .watch()
+        .listen((_) => emitLatest());
+    subSync = _syncActivityController.stream.listen((_) => emitLatest());
+    controller.onListen = emitLatest;
+    controller.onCancel = () async {
+      await subDb?.cancel();
+      await subSync?.cancel();
+      await controller.close();
+    };
+    return controller.stream;
+  }
+
+  Future<SyncRunResult> retrySyncQueueItem(
+    String queueId, {
+    String? customBackendUrl,
+  }) async {
+    await (_db.update(_db.syncQueue)..where((t) => t.id.equals(queueId))).write(
+      const SyncQueueCompanion(
+        nextRetryAtMs: Value(0),
+        lastError: Value(null),
+        status: Value('pending'),
+      ),
+    );
+    _syncActivityController.add(false);
+    return runDueSyncIfNeeded(
+      forceImmediate: true,
+      triggerSource: 'manual_item_retry',
+      customBackendUrl: customBackendUrl,
+      onlyQueueIds: [queueId],
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -243,6 +507,8 @@ class CloudAuthSyncService {
     final session = await _persistAuthResponse(
       resp,
       fallbackDisplayName: displayName.trim(),
+      pullRemoteAfterPersist: false,
+      baseUrl: baseUrl,
     );
 
     final initialSync = pushExistingDataImmediately
@@ -294,7 +560,11 @@ class CloudAuthSyncService {
         'password': password,
       },
     );
-    final session = await _persistAuthResponse(resp);
+    final session = await _persistAuthResponse(
+      resp,
+      pullRemoteAfterPersist: true,
+      baseUrl: baseUrl,
+    );
 
     final initialSync = pushExistingDataImmediately
         ? await runDueSyncIfNeeded(
@@ -311,9 +581,99 @@ class CloudAuthSyncService {
     return (session: session, initialSync: initialSync);
   }
 
+  Future<({String verificationToken, int expiresAtMs})>
+  verifyAdminForPasswordReset({
+    required String adminIdentifier,
+    required String adminPassword,
+    String? customBackendUrl,
+  }) async {
+    final normAdmin = adminIdentifier.trim().toLowerCase();
+    if (normAdmin.isEmpty || adminPassword.isEmpty) {
+      throw const ValidationFailure(
+        'Administrator email/ID and password are required.',
+      );
+    }
+    if (!await hasInternetConnection()) {
+      throw const OfflineConnectivityFailure(
+        "You're offline. An internet connection is required to verify admin authorization.",
+      );
+    }
+    final baseUrl = await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
+    if (baseUrl.isEmpty) {
+      throw const ValidationFailure('Backend Server URL is not configured.');
+    }
+    final res = await _postJson(
+      uri: Uri.parse('$baseUrl/api/v1/auth/forgot-password-verify-admin'),
+      body: {
+        'adminEmail': normAdmin,
+        'adminPassword': adminPassword,
+      },
+      maxWakeRetries: 2,
+    );
+    final token = (res['verificationToken'] as String? ?? '').trim();
+    if (token.isEmpty) {
+      throw const NetworkApiFailure(
+        'Administrator verification token missing from server.',
+      );
+    }
+    final exp = (res['expiresAtMs'] as num?)?.toInt() ??
+        (DateTime.now().toUtc().millisecondsSinceEpoch + 600000);
+    return (verificationToken: token, expiresAtMs: exp);
+  }
+
+  Future<void> forgotPasswordAdminReset({
+    required String verificationToken,
+    required String userIdentifier,
+    required String newPassword,
+    required String confirmPassword,
+    String? customBackendUrl,
+  }) async {
+    final normToken = verificationToken.trim();
+    final normUser = userIdentifier.trim().toLowerCase();
+    if (normToken.isEmpty) {
+      throw const ValidationFailure(
+        'Complete Step 1 administrator verification first.',
+      );
+    }
+    if (normUser.isEmpty) {
+      throw const ValidationFailure('Enter the user email or account ID.');
+    }
+    if (newPassword != confirmPassword) {
+      throw const ValidationFailure('New password and confirmation do not match.');
+    }
+    final hasLetter = RegExp(r'[a-zA-Z]').hasMatch(newPassword);
+    final hasDigit = RegExp(r'\d').hasMatch(newPassword);
+    if (newPassword.length < 8 || !hasLetter || !hasDigit) {
+      throw const ValidationFailure(
+        'New password must be at least 8 characters and include letters and numbers.',
+      );
+    }
+    if (!await hasInternetConnection()) {
+      throw const OfflineConnectivityFailure(
+        "You're offline. An internet connection is required to complete password reset.",
+      );
+    }
+    final baseUrl = await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
+    if (baseUrl.isEmpty) {
+      throw const ValidationFailure('Backend Server URL is not configured.');
+    }
+    await _postJson(
+      uri: Uri.parse('$baseUrl/api/v1/auth/forgot-password-admin-reset'),
+      body: {
+        'verificationToken': normToken,
+        'userIdentifier': normUser,
+        'newPassword': newPassword,
+        'confirmPassword': confirmPassword,
+      },
+      maxWakeRetries: 2,
+    );
+  }
+
   Future<AuthSessionEntity> _persistAuthResponse(
     Map<String, dynamic> resp, {
     String fallbackDisplayName = '',
+    bool pullRemoteAfterPersist = false,
+    String? baseUrl,
   }) async {
     final userMap = resp['user'] as Map<String, dynamic>? ?? const {};
     final userId = userMap['userId'] as String? ?? '';
@@ -330,6 +690,21 @@ class CloudAuthSyncService {
         'Invalid authentication response from server.',
       );
     }
+
+    // Strict multi-user SQLite isolation: if switching from another user, vault their
+    // active workspace + outbox first and restore or start clean for the incoming user.
+    final lastActiveUser = await _db.getLastActiveUserId();
+    if (lastActiveUser != null && lastActiveUser != userId) {
+      await _db.saveUserVaultSnapshot(userId: lastActiveUser);
+      await _db.clearActiveUserDataTables();
+      await _db.restoreUserVaultIfPresent(userId);
+    } else if (lastActiveUser == null) {
+      final restored = await _db.restoreUserVaultIfPresent(userId);
+      if (restored) {
+        // Keep previously vaulted user data intact while claiming any offline items queued for this user.
+      }
+    }
+    await _db.setLastActiveUserId(userId);
 
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     final existing = await getCurrentSession();
@@ -352,11 +727,95 @@ class CloudAuthSyncService {
           ),
         );
 
+    authStatusListenable.value = true;
+
+    if (pullRemoteAfterPersist && baseUrl != null && baseUrl.isNotEmpty) {
+      try {
+        await pullUserSnapshot(baseUrl: baseUrl, bearerToken: accessToken);
+      } catch (_) {
+        // Cloud pull failures must never block local sign-in or discard offline data.
+      }
+    }
+
     await enqueueExistingBaselineIfNeeded(userId: userId);
     await configurePlatformNoonSync();
 
     final saved = await getCurrentSession();
     return saved!;
+  }
+
+  /// Attempts to synchronize any pending local changes BEFORE signing out.
+  /// Never discards unsynced records or clears SQLite if backend is unavailable.
+  Future<LogoutOutcome> attemptSignOutSafely({
+    bool forceOfflinePreserve = false,
+    String? customBackendUrl,
+  }) async {
+    final session = await getCurrentSession();
+    if (session == null) {
+      authStatusListenable.value = false;
+      return const LogoutOutcome(
+        signedOut: true,
+        message: 'Signed out.',
+      );
+    }
+
+    final statusBefore = await getSyncStatus(includeLocalCount: false);
+    if (statusBefore.totalPendingOrFailed > 0 && !forceOfflinePreserve) {
+      final syncRes = await runDueSyncIfNeeded(
+        forceImmediate: true,
+        triggerSource: 'logout_preflight',
+        customBackendUrl: customBackendUrl,
+      );
+      if (!syncRes.success && syncRes.remainingPendingCount > 0) {
+        return LogoutOutcome(
+          signedOut: false,
+          pendingBlocked: true,
+          pendingPreservedCount: syncRes.remainingPendingCount,
+          message: syncRes.message,
+        );
+      }
+    }
+
+    if (!forceOfflinePreserve) {
+      try {
+        final baseUrl =
+            await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
+        if (baseUrl.isNotEmpty && await hasInternetConnection()) {
+          await _postJson(
+            uri: Uri.parse('$baseUrl/api/v1/auth/logout'),
+            body: {'refreshToken': session.refreshToken},
+          );
+        }
+      } catch (_) {}
+    }
+
+    // Preserve complete user workspace + pending queue + tombstones keyed to userId
+    // so offline pending data is never lost AND is restored strictly for this account.
+    await _db.saveUserVaultSnapshot(
+      userId: session.userId,
+      email: session.email,
+      displayName: session.displayName,
+    );
+    await _db.setLastActiveUserId(session.userId);
+
+    final afterStatus = await getSyncStatus(includeLocalCount: false);
+    final preserved = afterStatus.totalPendingOrFailed;
+
+    await (_db.delete(
+      _db.authSessions,
+    )..where((t) => t.id.equals(AppDatabase.currentSessionId))).go();
+    authStatusListenable.value = false;
+    _retryBackoffTimer?.cancel();
+    _debounceSyncTimer?.cancel();
+    await configurePlatformNoonSync();
+
+    return LogoutOutcome(
+      signedOut: true,
+      pendingPreservedCount: preserved,
+      message: preserved > 0
+          ? 'Signed out. $preserved pending record(s) remain safely stored offline for ${session.email}.'
+          : 'Signed out safely after cloud sync.',
+    );
   }
 
   Future<void> signOut({String? customBackendUrl}) async {
@@ -372,12 +831,19 @@ class CloudAuthSyncService {
           );
         }
       } catch (_) {}
+      await _db.saveUserVaultSnapshot(
+        userId: session.userId,
+        email: session.email,
+        displayName: session.displayName,
+      );
     }
     await (_db.delete(
       _db.authSessions,
     )..where((t) => t.id.equals(AppDatabase.currentSessionId))).go();
-    // Clear un-synced queue and disarm background schedule until a user signs in again.
     await _db.delete(_db.syncQueue).go();
+    authStatusListenable.value = false;
+    _retryBackoffTimer?.cancel();
+    _debounceSyncTimer?.cancel();
     await configurePlatformNoonSync();
   }
 
@@ -390,10 +856,17 @@ class CloudAuthSyncService {
       final resp = await _postJson(
         uri: Uri.parse('$baseUrl/api/v1/auth/refresh'),
         body: {'refreshToken': session.refreshToken},
+        maxWakeRetries: 2,
       );
       return await _persistAuthResponseForRefresh(resp, session);
+    } on ValidationFailure catch (e) {
+      // Explicit HTTP 401/403 invalid/revoked refresh token — force re-login.
+      await _recordSyncError('Session expired: ${e.message}');
+      await attemptSignOutSafely(forceOfflinePreserve: true);
+      rethrow;
     } on AppFailure catch (e) {
-      await _recordSyncError('Session refresh failed: ${e.message}');
+      // Backend sleeping or transient network outage: preserve offline session & retry later.
+      await _recordSyncError('Session refresh deferred: ${e.message}');
       rethrow;
     }
   }
@@ -433,49 +906,41 @@ class CloudAuthSyncService {
   }
 
   // ---------------------------------------------------------------------------
-  // Daily 12:00 PM Local Synchronization & Retry Engine
+  // Event-Driven Cloud Synchronization, Snapshot Pull & Retry Engine
   // ---------------------------------------------------------------------------
 
-  /// Returns today's or yesterday's most recent 12:00 PM boundary in local time.
-  static DateTime mostRecentNoonBoundary(DateTime localNow) {
-    final todayNoon = DateTime(localNow.year, localNow.month, localNow.day, 12);
-    if (!localNow.isBefore(todayNoon)) {
-      return todayNoon;
-    }
-    return DateTime(localNow.year, localNow.month, localNow.day - 1, 12);
-  }
-
-  static bool isDailyNoonSyncDue({
-    required DateTime localNow,
-    required int? lastSuccessfulSyncMs,
-    required bool autoSyncEnabled,
-    required int pendingOrFailedCount,
-    int nativeDueFlagMs = 0,
-  }) {
-    if (!autoSyncEnabled) return false;
-    if (pendingOrFailedCount <= 0 && nativeDueFlagMs <= 0) return false;
-    if (nativeDueFlagMs > 0) return true;
-    final boundaryMs =
-        mostRecentNoonBoundary(localNow).toUtc().millisecondsSinceEpoch;
-    return lastSuccessfulSyncMs == null || lastSuccessfulSyncMs < boundaryMs;
-  }
-
-  Future<void> configurePlatformNoonSync() async {
+  Future<void> configureEventDrivenPlatformSync() async {
+    if (_disposed) return;
     final session = await getCurrentSession();
+    if (_disposed) return;
     final meta = await (_db.select(_db.syncMetadata)
           ..where((t) => t.id.equals(AppDatabase.globalSyncMetadataId)))
         .getSingleOrNull();
-    final enabled = session != null && (meta?.autoSyncNoonEnabled ?? true);
+    final queueCountRow = await _db
+        .customSelect('SELECT COUNT(*) AS cnt FROM sync_queue;')
+        .getSingle();
+    final pendingCount = queueCountRow.read<int>('cnt');
+    final enabled =
+        session != null && (meta?.autoSyncNoonEnabled ?? true) && pendingCount > 0;
     if (_isAndroid) {
       try {
-        await _dailySyncChannel.invokeMethod<void>('scheduleNoonSync', {
+        await _dailySyncChannel.invokeMethod<void>('scheduleEventSync', {
           'enabled': enabled,
         });
-      } catch (_) {}
+      } catch (_) {
+        try {
+          await _dailySyncChannel.invokeMethod<void>('scheduleNoonSync', {
+            'enabled': false,
+          });
+        } catch (_) {}
+      }
     }
   }
 
-  Future<void> setAutoNoonSyncEnabled(bool enabled) async {
+  /// Compatibility alias updating Android background connectivity sync instead of 12 PM alarms.
+  Future<void> configurePlatformNoonSync() => configureEventDrivenPlatformSync();
+
+  Future<void> setAutoSyncEnabled(bool enabled) async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db
         .into(_db.syncMetadata)
@@ -486,12 +951,384 @@ class CloudAuthSyncService {
             updatedAtMs: Value(now),
           ),
         );
-    await configurePlatformNoonSync();
+    await configureEventDrivenPlatformSync();
+    if (enabled) {
+      scheduleEventDrivenSync(delay: const Duration(milliseconds: 250));
+    }
   }
 
-  /// Enqueues and maps all existing local offline records exclusively once an
-  /// account exists (`userId`) so prior workouts, exercises, foods & profile
-  /// map cleanly to that cloud account without pre-account uploads.
+  Future<void> setAutoNoonSyncEnabled(bool enabled) => setAutoSyncEnabled(enabled);
+
+  /// Pulls and merges the authenticated user's remote MongoDB snapshot into SQLite,
+  /// respecting local deletion tombstones and newer local pending changes.
+  Future<void> pullUserSnapshot({
+    String? baseUrl,
+    String? bearerToken,
+  }) async {
+    final resolvedBaseUrl = baseUrl ?? await resolveBackendBaseUrl();
+    if (resolvedBaseUrl.isEmpty) return;
+    final session = await getCurrentSession();
+    final token = bearerToken ?? session?.accessToken;
+    if (token == null || token.isEmpty) return;
+
+    final snapshot = await _getJson(
+      uri: Uri.parse('$resolvedBaseUrl/api/v1/sync/pull'),
+      bearerToken: token,
+      maxWakeRetries: 2,
+    );
+
+    final tombstones = await _db.listDeletedEntityKeys();
+    final existingQueueRows = await _db.select(_db.syncQueue).get();
+    final queuedEntityKeys = existingQueueRows.map((q) => q.id).toSet();
+
+    // Ensure locally tombstoned items never linger even if tombstoned directly.
+    for (final tk in tombstones) {
+      final sep = tk.indexOf('::');
+      if (sep <= 0) continue;
+      final tType = tk.substring(0, sep);
+      final tId = tk.substring(sep + 2);
+      if (tType == 'workout') {
+        await (_db.delete(_db.workouts)..where((t) => t.id.equals(tId))).go();
+      } else if (tType == 'workout_set') {
+        await (_db.delete(_db.workoutSets)..where((t) => t.id.equals(tId))).go();
+      } else if (tType == 'food_entry') {
+        await (_db.delete(_db.foodEntries)..where((t) => t.id.equals(tId))).go();
+      } else if (tType == 'body_measurement') {
+        await (_db.delete(_db.bodyMeasurements)..where((t) => t.id.equals(tId))).go();
+      }
+    }
+
+    // Apply remote tombstones locally if newer than local records.
+    final remoteTombstones = snapshot['tombstones'] as List<dynamic>? ?? const [];
+    for (final rawT in remoteTombstones) {
+      if (rawT is! Map) continue;
+      final tType = '${rawT['entityType'] ?? ''}';
+      final tId = '${rawT['entityId'] ?? ''}';
+      final deletedAt = (rawT['deletedAtMs'] as num?)?.toInt() ?? 0;
+      if (tType.isEmpty || tId.isEmpty) continue;
+      await _db.recordDeletedTombstone(
+        entityType: tType,
+        entityId: tId,
+        userId: session?.userId ?? '',
+        deletedAtMs: deletedAt,
+      );
+      tombstones.add('$tType::$tId');
+      if (tType == 'workout') {
+        await (_db.delete(_db.workouts)..where((t) => t.id.equals(tId))).go();
+      } else if (tType == 'workout_set') {
+        await (_db.delete(_db.workoutSets)..where((t) => t.id.equals(tId))).go();
+      } else if (tType == 'food_entry') {
+        await (_db.delete(_db.foodEntries)..where((t) => t.id.equals(tId))).go();
+      } else if (tType == 'body_measurement') {
+        await (_db.delete(_db.bodyMeasurements)..where((t) => t.id.equals(tId))).go();
+      }
+    }
+
+    await _db.transaction(() async {
+      // 1. Custom exercises
+      final remoteExercises = snapshot['exercises'] as List<dynamic>? ?? const [];
+      for (final rawEx in remoteExercises) {
+        if (rawEx is! Map) continue;
+        final exId = '${rawEx['id'] ?? ''}';
+        if (exId.isEmpty || tombstones.contains('exercise::$exId')) continue;
+        if (queuedEntityKeys.contains('exercise::$exId')) continue;
+        final updatedAt = (rawEx['updatedAtMs'] as num?)?.toInt() ??
+            DateTime.now().toUtc().millisecondsSinceEpoch;
+        await _db.into(_db.exercises).insertOnConflictUpdate(
+          ExercisesCompanion(
+            id: Value(exId),
+            name: Value('${rawEx['name'] ?? 'Custom Exercise'}'),
+            equipment: Value('${rawEx['equipment'] ?? 'other'}'),
+            primaryMuscleId: Value('${rawEx['primaryMuscleId'] ?? 'chest'}'),
+            exerciseType: Value('${rawEx['exerciseType'] ?? 'weight_reps'}'),
+            isCustom: const Value(true),
+            createdAtMs: Value(updatedAt),
+            updatedAtMs: Value(updatedAt),
+          ),
+        );
+      }
+
+      // 2. Profile
+      final p = snapshot['profile'];
+      if (p is Map<String, dynamic> && !queuedEntityKeys.contains('profile::${AppDatabase.defaultProfileId}')) {
+        final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+        final localHasData = await _db.hasUnclaimedLocalData();
+        await _db.into(_db.userProfiles).insertOnConflictUpdate(
+          UserProfilesCompanion(
+            id: const Value(AppDatabase.defaultProfileId),
+            displayName: Value('${p['displayName'] ?? 'Athlete'}'),
+            gender: Value('${p['gender'] ?? 'male'}'),
+            dobMs: Value((p['dobMs'] as num?)?.toInt()),
+            heightMm: Value((p['heightMm'] as num?)?.toInt()),
+            currentWeightGrams: Value((p['currentWeightGrams'] as num?)?.toInt()),
+            targetWeightGrams: Value((p['targetWeightGrams'] as num?)?.toInt()),
+            weeklyWorkoutGoal: Value((p['weeklyWorkoutGoal'] as num?)?.toInt() ?? 4),
+            onboardingCompleted: Value(
+              localHasData ||
+                  (snapshot['workouts'] as List<dynamic>? ?? const []).isNotEmpty ||
+                  (p['heightMm'] != null || p['currentWeightGrams'] != null),
+            ),
+            createdAtMs: Value(now),
+            updatedAtMs: Value(now),
+          ),
+        );
+      }
+
+      // 3. Settings
+      final s = snapshot['settings'];
+      if (s is Map<String, dynamic> &&
+          s.isNotEmpty &&
+          !queuedEntityKeys.contains('user_settings::${AppDatabase.defaultSettingsId}')) {
+        final now = (s['updatedAtMs'] as num?)?.toInt() ??
+            DateTime.now().toUtc().millisecondsSinceEpoch;
+        await _db.into(_db.userSettings).insertOnConflictUpdate(
+          UserSettingsCompanion(
+            id: const Value(AppDatabase.defaultSettingsId),
+            themeMode: Value('${s['themeMode'] ?? 'dark'}'),
+            themeVariant: Value('${s['themeVariant'] ?? 'obsidian_orange'}'),
+            weightUnit: Value('${s['weightUnit'] ?? 'kg'}'),
+            distanceUnit: Value('${s['distanceUnit'] ?? 'km'}'),
+            measurementUnit: Value('${s['measurementUnit'] ?? 'cm'}'),
+            weekStartDay: Value((s['weekStartDay'] as num?)?.toInt() ?? 1),
+            defaultRestSeconds: Value((s['defaultRestSeconds'] as num?)?.toInt() ?? 90),
+            betweenExercisesRestSeconds: Value(
+              (s['betweenExercisesRestSeconds'] as num?)?.toInt() ?? 120,
+            ),
+            timerSoundEnabled: Value(s['timerSoundEnabled'] != false),
+            timerSoundKey: Value('${s['timerSoundKey'] ?? 'ping'}'),
+            timerVolume: Value((s['timerVolume'] as num?)?.toInt() ?? 80),
+            showRpe: const Value(false),
+            previousValueMode: Value('${s['previousValueMode'] ?? 'last_session'}'),
+            keepScreenAwake: Value(s['keepScreenAwake'] == true),
+            smartSupersetScrolling: Value(s['smartSupersetScrolling'] != false),
+            hapticFeedback: Value(s['hapticFeedback'] != false),
+            prNotifications: Value(s['prNotifications'] != false),
+            includeWarmupsInPr: Value(s['includeWarmupsInPr'] == true),
+            restTimerEnabled: Value(s['restTimerEnabled'] != false),
+            restTimerMode: Value('${s['restTimerMode'] ?? 'in_app_and_notification'}'),
+            bodyModel: Value('${s['bodyModel'] ?? 'male'}'),
+            restCompletionNotification: Value(s['restCompletionNotification'] != false),
+            vibrationPattern: Value('${s['vibrationPattern'] ?? 'medium'}'),
+            activeSplitId: Value(s['activeSplitId'] as String?),
+            activeSplitFolderId: Value(s['activeSplitFolderId'] as String?),
+            updatedAtMs: Value(now),
+          ),
+        );
+      }
+
+      // 4. Nutrition targets
+      final nt = snapshot['nutritionTargets'];
+      if (nt is Map<String, dynamic> &&
+          nt.isNotEmpty &&
+          !queuedEntityKeys.contains(
+            'nutrition_targets::${AppDatabase.defaultNutritionTargetsId}',
+          )) {
+        final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+        await _db.into(_db.nutritionTargets).insertOnConflictUpdate(
+          NutritionTargetsCompanion(
+            id: const Value(AppDatabase.defaultNutritionTargetsId),
+            caloriesKcal: Value((nt['caloriesKcal'] as num?)?.round() ?? 2200),
+            proteinGrams: Value((nt['proteinGrams'] as num?)?.toDouble() ?? 140),
+            carbsGrams: Value((nt['carbsGrams'] as num?)?.toDouble() ?? 240),
+            fatGrams: Value((nt['fatGrams'] as num?)?.toDouble() ?? 70),
+            fiberGrams: Value((nt['fiberGrams'] as num?)?.toDouble() ?? 30),
+            updatedAtMs: Value(now),
+          ),
+        );
+      }
+
+      // 5. Workouts, workout exercises & sets
+      final remoteWorkouts = snapshot['workouts'] as List<dynamic>? ?? const [];
+      for (final rawW in remoteWorkouts) {
+        if (rawW is! Map<String, dynamic>) continue;
+        final wId = '${rawW['id'] ?? ''}';
+        if (wId.isEmpty || tombstones.contains('workout::$wId')) continue;
+        if (queuedEntityKeys.contains('workout::$wId')) continue;
+
+        final startedAt = (rawW['startedAtMs'] as num?)?.toInt() ?? 0;
+        final updatedAt = (rawW['updatedAtMs'] as num?)?.toInt() ?? startedAt;
+        final existingW = await (_db.select(_db.workouts)
+              ..where((t) => t.id.equals(wId)))
+            .getSingleOrNull();
+        if (existingW != null && existingW.updatedAtMs > updatedAt) continue;
+
+        await _db.into(_db.workouts).insertOnConflictUpdate(
+          WorkoutsCompanion(
+            id: Value(wId),
+            name: Value('${rawW['name'] ?? 'Workout'}'),
+            notes: Value('${rawW['notes'] ?? ''}'),
+            status: Value('${rawW['status'] ?? 'completed'}'),
+            startedAtMs: Value(startedAt),
+            endedAtMs: Value((rawW['endedAtMs'] as num?)?.toInt()),
+            durationSeconds: Value((rawW['durationSeconds'] as num?)?.toInt() ?? 0),
+            bodyweightGramsSnapshot: Value(
+              (rawW['bodyweightGramsSnapshot'] as num?)?.toInt(),
+            ),
+            createdAtMs: Value(existingW?.createdAtMs ?? startedAt),
+            updatedAtMs: Value(updatedAt),
+          ),
+        );
+
+        final wExercises = rawW['exercises'] as List<dynamic>? ?? const [];
+        for (var exIdx = 0; exIdx < wExercises.length; exIdx++) {
+          final rawEx = wExercises[exIdx];
+          if (rawEx is! Map<String, dynamic>) continue;
+          final weId = '${rawEx['id'] ?? ''}';
+          final exId = '${rawEx['exerciseId'] ?? ''}';
+          if (weId.isEmpty || exId.isEmpty) continue;
+
+          // Ensure referenced exercise exists so FK constraint succeeds cleanly.
+          final refEx = await (_db.select(_db.exercises)
+                ..where((t) => t.id.equals(exId)))
+              .getSingleOrNull();
+          if (refEx == null) {
+            await _db.into(_db.exercises).insertOnConflictUpdate(
+              ExercisesCompanion(
+                id: Value(exId),
+                name: Value('${rawEx['exerciseName'] ?? exId}'),
+                equipment: Value('${rawEx['equipment'] ?? 'other'}'),
+                primaryMuscleId: Value('${rawEx['primaryMuscleId'] ?? 'chest'}'),
+                exerciseType: Value('${rawEx['exerciseType'] ?? 'weight_reps'}'),
+                isCustom: const Value(true),
+                createdAtMs: Value(updatedAt),
+                updatedAtMs: Value(updatedAt),
+              ),
+            );
+          }
+
+          await _db.into(_db.workoutExercises).insertOnConflictUpdate(
+            WorkoutExercisesCompanion.insert(
+              id: weId,
+              workoutId: wId,
+              exerciseId: exId,
+              exerciseNameSnapshot:
+                  '${rawEx['exerciseName'] ?? refEx?.name ?? exId}',
+              exerciseTypeSnapshot:
+                  '${rawEx['exerciseType'] ?? refEx?.exerciseType ?? 'weighted_reps'}',
+              equipmentSnapshot:
+                  '${rawEx['equipment'] ?? refEx?.equipment ?? 'other'}',
+              primaryMuscleIdSnapshot:
+                  '${rawEx['primaryMuscleId'] ?? refEx?.primaryMuscleId ?? 'chest'}',
+              sortOrder: (rawEx['sortOrder'] as num?)?.toInt() ?? exIdx,
+              restSeconds: Value((rawEx['restSeconds'] as num?)?.toInt() ?? 90),
+              notes: Value('${rawEx['notes'] ?? ''}'),
+            ),
+          );
+
+          final setsList = rawEx['sets'] as List<dynamic>? ?? const [];
+          for (var sIdx = 0; sIdx < setsList.length; sIdx++) {
+            final rawS = setsList[sIdx];
+            if (rawS is! Map<String, dynamic>) continue;
+            final setId = '${rawS['id'] ?? ''}';
+            if (setId.isEmpty || tombstones.contains('workout_set::$setId')) {
+              continue;
+            }
+            await _db.into(_db.workoutSets).insertOnConflictUpdate(
+              WorkoutSetsCompanion.insert(
+                id: setId,
+                workoutExerciseId: weId,
+                sortOrder: (rawS['sortOrder'] as num?)?.toInt() ?? sIdx,
+                setType: Value('${rawS['setType'] ?? 'normal'}'),
+                weightGrams: Value((rawS['weightGrams'] as num?)?.toInt()),
+                reps: Value((rawS['reps'] as num?)?.toInt()),
+                durationSeconds: Value((rawS['durationSeconds'] as num?)?.toInt()),
+                distanceMm: Value((rawS['distanceMm'] as num?)?.toInt()),
+                isCompleted: Value(rawS['isCompleted'] == true),
+                completedAtMs: Value((rawS['completedAtMs'] as num?)?.toInt()),
+              ),
+            );
+          }
+        }
+      }
+
+      // 6. Food entries
+      final remoteFoods = snapshot['foodEntries'] as List<dynamic>? ?? const [];
+      for (final rawF in remoteFoods) {
+        if (rawF is! Map<String, dynamic>) continue;
+        final fId = '${rawF['id'] ?? ''}';
+        if (fId.isEmpty || tombstones.contains('food_entry::$fId')) continue;
+        if (queuedEntityKeys.contains('food_entry::$fId')) continue;
+        final loggedAt = (rawF['loggedAtMs'] as num?)?.toInt() ?? 0;
+        final updatedAt = (rawF['updatedAtMs'] as num?)?.toInt() ?? loggedAt;
+        final existingF = await (_db.select(_db.foodEntries)
+              ..where((t) => t.id.equals(fId)))
+            .getSingleOrNull();
+        if (existingF != null && existingF.updatedAtMs > updatedAt) continue;
+        await _db.into(_db.foodEntries).insertOnConflictUpdate(
+          FoodEntriesCompanion(
+            id: Value(fId),
+            loggedDateKey: Value('${rawF['loggedDateKey'] ?? ''}'),
+            loggedAtMs: Value(loggedAt),
+            mealType: Value('${rawF['mealCategory'] ?? 'lunch'}'),
+            foodId: Value(rawF['foodId'] as String?),
+            foodName: Value('${rawF['foodName'] ?? 'Food'}'),
+            quantity: Value((rawF['quantity'] as num?)?.toDouble() ?? 1),
+            unit: Value('${rawF['unit'] ?? 'serving'}'),
+            estimatedGrams: Value((rawF['estimatedGrams'] as num?)?.toDouble()),
+            caloriesKcal: Value((rawF['caloriesKcal'] as num?)?.toDouble() ?? 0),
+            proteinGrams: Value((rawF['proteinGrams'] as num?)?.toDouble() ?? 0),
+            carbsGrams: Value((rawF['carbsGrams'] as num?)?.toDouble() ?? 0),
+            fatGrams: Value((rawF['fatGrams'] as num?)?.toDouble() ?? 0),
+            fiberGrams: Value((rawF['fiberGrams'] as num?)?.toDouble()),
+            source: Value('${rawF['source'] ?? 'manual_catalog'}'),
+            isEstimated: Value(rawF['isEstimated'] == true),
+            notes: Value('${rawF['notes'] ?? ''}'),
+            createdAtMs: Value(existingF?.createdAtMs ?? updatedAt),
+            updatedAtMs: Value(updatedAt),
+          ),
+        );
+      }
+
+      // 7. Body measurements
+      final remoteMeas = snapshot['bodyMeasurements'] as List<dynamic>? ?? const [];
+      for (final rawM in remoteMeas) {
+        if (rawM is! Map<String, dynamic>) continue;
+        final mId = '${rawM['id'] ?? ''}';
+        if (mId.isEmpty || tombstones.contains('body_measurement::$mId')) {
+          continue;
+        }
+        if (queuedEntityKeys.contains('body_measurement::$mId')) continue;
+        final measuredAt = (rawM['measuredAtMs'] as num?)?.toInt() ?? 0;
+        final updatedAt = (rawM['updatedAtMs'] as num?)?.toInt() ?? measuredAt;
+        final existingM = await (_db.select(_db.bodyMeasurements)
+              ..where((t) => t.id.equals(mId)))
+            .getSingleOrNull();
+        if (existingM != null && existingM.updatedAtMs > updatedAt) continue;
+        await _db.into(_db.bodyMeasurements).insertOnConflictUpdate(
+          BodyMeasurementsCompanion(
+            id: Value(mId),
+            measuredAtMs: Value(measuredAt),
+            bodyWeightGrams: Value((rawM['bodyWeightGrams'] as num?)?.toInt()),
+            bodyFatBasisPoints: Value(
+              (rawM['bodyFatBasisPoints'] as num?)?.toInt(),
+            ),
+            neckMm: Value((rawM['neckMm'] as num?)?.toInt()),
+            shouldersMm: Value((rawM['shouldersMm'] as num?)?.toInt()),
+            chestMm: Value((rawM['chestMm'] as num?)?.toInt()),
+            leftBicepsMm: Value((rawM['leftBicepsMm'] as num?)?.toInt()),
+            rightBicepsMm: Value((rawM['rightBicepsMm'] as num?)?.toInt()),
+            leftForearmMm: Value((rawM['leftForearmMm'] as num?)?.toInt()),
+            rightForearmMm: Value((rawM['rightForearmMm'] as num?)?.toInt()),
+            waistMm: Value((rawM['waistMm'] as num?)?.toInt()),
+            abdomenMm: Value((rawM['abdomenMm'] as num?)?.toInt()),
+            hipsMm: Value((rawM['hipsMm'] as num?)?.toInt()),
+            leftThighMm: Value((rawM['leftThighMm'] as num?)?.toInt()),
+            rightThighMm: Value((rawM['rightThighMm'] as num?)?.toInt()),
+            leftCalfMm: Value((rawM['leftCalfMm'] as num?)?.toInt()),
+            rightCalfMm: Value((rawM['rightCalfMm'] as num?)?.toInt()),
+            notes: Value('${rawM['notes'] ?? ''}'),
+            createdAtMs: Value(
+              existingM?.createdAtMs ?? (rawM['createdAtMs'] as num?)?.toInt() ?? updatedAt,
+            ),
+            updatedAtMs: Value(updatedAt),
+          ),
+        );
+      }
+    });
+  }
+
+  /// Enqueues and maps existing local offline records once an account exists
+  /// while preserving pending deletion tombstones & un-synced edits.
   Future<int> enqueueExistingBaselineIfNeeded({String? userId}) async {
     final targetUserId = userId ?? (await getCurrentSession())?.userId;
     if (targetUserId == null || targetUserId.isEmpty) {
@@ -499,37 +1336,60 @@ class CloudAuthSyncService {
     }
 
     final outbox = SyncOutboxWriter(_db);
-    await _db.delete(_db.syncQueue).go();
+    final existingQueue = await _db.select(_db.syncQueue).get();
+    final existingKeys = existingQueue.map((q) => q.id).toSet();
+    final tombstones = await _db.listDeletedEntityKeys();
     var count = 0;
+
+    Future<void> enqueueIfAbsent({
+      required String entityType,
+      required String entityId,
+      required Map<String, dynamic> payload,
+      required int recordUpdatedAtMs,
+    }) async {
+      final key = '$entityType::$entityId';
+      if (existingKeys.contains(key) || tombstones.contains(key)) return;
+      await outbox.enqueueMapped(
+        userId: targetUserId,
+        entityType: entityType,
+        entityId: entityId,
+        payload: payload,
+        recordUpdatedAtMs: recordUpdatedAtMs,
+      );
+      count++;
+    }
 
     final settingsRepo = SettingsRepositoryImpl(_db);
     final profile = await settingsRepo.ensureProfile();
-    await outbox.enqueueMapped(
-      userId: targetUserId,
+    await enqueueIfAbsent(
       entityType: 'profile',
       entityId: profile.id,
       payload: SyncOutboxWriter.serializeProfile(profile),
       recordUpdatedAtMs: profile.updatedAtMs,
     );
-    count++;
+
+    final settings = await settingsRepo.getSettings();
+    await enqueueIfAbsent(
+      entityType: 'user_settings',
+      entityId: settings.id,
+      payload: SyncOutboxWriter.serializeUserSettings(settings),
+      recordUpdatedAtMs: settings.updatedAtMs,
+    );
 
     final nutRepo = NutritionRepositoryImpl(_db);
     final targets = await nutRepo.getNutritionTargets();
-    await outbox.enqueueMapped(
-      userId: targetUserId,
+    await enqueueIfAbsent(
       entityType: 'nutrition_targets',
       entityId: targets.id,
       payload: SyncOutboxWriter.serializeNutritionTargets(targets),
       recordUpdatedAtMs: targets.updatedAtMs,
     );
-    count++;
 
     final customExRows = await (_db.select(_db.exercises)
           ..where((t) => t.isCustom.equals(true)))
         .get();
     for (final ex in customExRows) {
-      await outbox.enqueueMapped(
-        userId: targetUserId,
+      await enqueueIfAbsent(
         entityType: 'exercise',
         entityId: ex.id,
         payload: {
@@ -542,7 +1402,6 @@ class CloudAuthSyncService {
         },
         recordUpdatedAtMs: ex.updatedAtMs,
       );
-      count++;
     }
 
     final completedRows = await (_db.select(_db.workouts)
@@ -554,20 +1413,17 @@ class CloudAuthSyncService {
     );
     for (final w in completedRows) {
       final detail = await workoutRepo.getWorkoutDetail(w.id);
-      await outbox.enqueueMapped(
-        userId: targetUserId,
+      await enqueueIfAbsent(
         entityType: 'workout',
         entityId: w.id,
         payload: SyncOutboxWriter.serializeWorkoutDetail(detail),
         recordUpdatedAtMs: w.updatedAtMs,
       );
-      count++;
     }
 
     final foodRows = await _db.select(_db.foodEntries).get();
     for (final f in foodRows) {
-      await outbox.enqueueMapped(
-        userId: targetUserId,
+      await enqueueIfAbsent(
         entityType: 'food_entry',
         entityId: f.id,
         payload: {
@@ -591,7 +1447,6 @@ class CloudAuthSyncService {
         },
         recordUpdatedAtMs: f.updatedAtMs,
       );
-      count++;
     }
 
     final measRows = await _db.select(_db.bodyMeasurements).get();
@@ -599,8 +1454,35 @@ class CloudAuthSyncService {
       final dk = nutritionDateKey(
         DateTime.fromMillisecondsSinceEpoch(m.measuredAtMs, isUtc: true).toLocal(),
       );
-      await outbox.enqueueMapped(
-        userId: targetUserId,
+      await enqueueIfAbsent(
+        entityType: 'body_measurement',
+        entityId: m.id,
+        payload: {
+          'id': m.id,
+          'measuredAtMs': m.measuredAtMs,
+          'bodyWeightGrams': m.bodyWeightGrams,
+          'bodyFatBasisPoints': m.bodyFatBasisPoints,
+          'neckMm': m.neckMm,
+          'shouldersMm': m.shouldersMm,
+          'chestMm': m.chestMm,
+          'leftBicepsMm': m.leftBicepsMm,
+          'rightBicepsMm': m.rightBicepsMm,
+          'leftForearmMm': m.leftForearmMm,
+          'rightForearmMm': m.rightForearmMm,
+          'waistMm': m.waistMm,
+          'abdomenMm': m.abdomenMm,
+          'hipsMm': m.hipsMm,
+          'leftThighMm': m.leftThighMm,
+          'rightThighMm': m.rightThighMm,
+          'leftCalfMm': m.leftCalfMm,
+          'rightCalfMm': m.rightCalfMm,
+          'notes': m.notes,
+          'createdAtMs': m.createdAtMs,
+          'updatedAtMs': m.updatedAtMs,
+        },
+        recordUpdatedAtMs: m.updatedAtMs,
+      );
+      await enqueueIfAbsent(
         entityType: 'daily_activity',
         entityId: dk,
         payload: {
@@ -610,7 +1492,6 @@ class CloudAuthSyncService {
         },
         recordUpdatedAtMs: m.updatedAtMs,
       );
-      count++;
     }
 
     _syncActivityController.add(false);
@@ -627,10 +1508,19 @@ class CloudAuthSyncService {
 
   Future<SyncRunResult> runDueSyncIfNeeded({
     bool forceImmediate = false,
-    String triggerSource = 'daily_noon_schedule',
+    String triggerSource = 'event_driven',
     DateTime? nowOverrideLocal,
     String? customBackendUrl,
+    List<String>? onlyQueueIds,
   }) async {
+    if (_disposed) {
+      return const SyncRunResult(
+        success: false,
+        syncedCount: 0,
+        remainingPendingCount: 0,
+        message: 'Sync service disposed.',
+      );
+    }
     if (_isSyncing) {
       final status = await getSyncStatus();
       return SyncRunResult(
@@ -641,7 +1531,7 @@ class CloudAuthSyncService {
       );
     }
 
-    // Strict pre-account gate: check auth session BEFORE contacting backend or syncing.
+    // Strict pre-account gate: never upload before authenticated.
     final session = await getCurrentSession();
     if (session == null) {
       return const SyncRunResult(
@@ -649,33 +1539,27 @@ class CloudAuthSyncService {
         syncedCount: 0,
         remainingPendingCount: 0,
         skippedUnauthenticated: true,
-        message: 'Create an account or sign in under Settings to push data to cloud.',
+        message: 'Sign in or create an account to synchronize data to cloud.',
       );
     }
     final statusBefore = await getSyncStatus(includeLocalCount: false);
 
-    var nativeDueMs = 0;
-    if (!forceImmediate && _isAndroid) {
-      try {
-        nativeDueMs =
-            await _dailySyncChannel.invokeMethod<int>('consumeDueSyncFlagMs') ??
-            0;
-      } catch (_) {}
-    }
-
-    if (!forceImmediate &&
-        !isDailyNoonSyncDue(
-          localNow: nowOverrideLocal ?? DateTime.now(),
-          lastSuccessfulSyncMs: statusBefore.lastSuccessfulSyncMs,
-          autoSyncEnabled: statusBefore.autoSyncNoonEnabled,
-          pendingOrFailedCount: statusBefore.totalPendingOrFailed,
-          nativeDueFlagMs: nativeDueMs,
-        )) {
+    if (!forceImmediate && !statusBefore.autoSyncEnabled) {
       return SyncRunResult(
         success: true,
         syncedCount: 0,
         remainingPendingCount: statusBefore.totalPendingOrFailed,
-        message: 'Sync up to date.',
+        message: 'Automatic sync paused.',
+      );
+    }
+
+    if (statusBefore.totalPendingOrFailed <= 0) {
+      _retryBackoffTimer?.cancel();
+      return SyncRunResult(
+        success: true,
+        syncedCount: 0,
+        remainingPendingCount: 0,
+        message: 'Synced successfully.',
       );
     }
 
@@ -691,14 +1575,15 @@ class CloudAuthSyncService {
 
     if (!await hasInternetConnection()) {
       await _recordSyncAttemptOnly(
-        error: 'Device offline; pending records queued safely in SQLite.',
+        error: 'Waiting for connection; pending records saved safely offline.',
       );
+      _scheduleRetryTimerIfPending(await getSyncStatus(includeLocalCount: false));
       return SyncRunResult(
         success: false,
         syncedCount: 0,
         remainingPendingCount: statusBefore.totalPendingOrFailed,
         skippedOffline: true,
-        message: 'Device offline. Records saved locally and will sync when online.',
+        message: 'Waiting for connection. Changes saved locally.',
       );
     }
 
@@ -724,17 +1609,22 @@ class CloudAuthSyncService {
 
       final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
       final eligible = await (_db.select(_db.syncQueue)
-            ..where(
-              (t) => forceImmediate
+            ..where((t) {
+              if (onlyQueueIds != null && onlyQueueIds.isNotEmpty) {
+                return t.id.isIn(onlyQueueIds);
+              }
+              return forceImmediate
                   ? t.id.isNotNull()
-                  : t.nextRetryAtMs.isSmallerOrEqualValue(nowMs),
-            )
+                  : t.nextRetryAtMs.isSmallerOrEqualValue(nowMs);
+            })
             ..orderBy([(t) => OrderingTerm.asc(t.createdAtMs)]))
           .get();
 
       if (eligible.isEmpty) {
         await _recordSyncSuccess(nowMs);
         final after = await getSyncStatus();
+        await configureEventDrivenPlatformSync();
+        _scheduleRetryTimerIfPending(after);
         return SyncRunResult(
           success: true,
           syncedCount: 0,
@@ -758,6 +1648,13 @@ class CloudAuthSyncService {
             final parsed = jsonDecode(row.payloadJson);
             if (parsed is Map<String, dynamic>) decoded = parsed;
           } catch (_) {}
+          // Scope protection: ignore any orphaned row belonging to a different user.
+          final mappedUid = decoded['mappedUserId'] as String?;
+          if (mappedUid != null &&
+              mappedUid.isNotEmpty &&
+              mappedUid != activeSession.userId) {
+            continue;
+          }
           recordsPayload.add({
             'queueId': row.id,
             'entityType': row.entityType,
@@ -768,10 +1665,18 @@ class CloudAuthSyncService {
           });
         }
 
+        if (recordsPayload.isEmpty) continue;
+
+        final chunkIds = chunk.map((c) => c.id).toList();
+        await (_db.update(_db.syncQueue)..where((t) => t.id.isIn(chunkIds)))
+            .write(const SyncQueueCompanion(status: Value('syncing')));
+        _syncActivityController.add(true);
+
         try {
           final res = await _postJson(
             uri: Uri.parse('$baseUrl/api/v1/sync/push'),
             bearerToken: activeSession.accessToken,
+            maxWakeRetries: forceImmediate ? 2 : 0,
             body: {
               'syncBatchId': batchId,
               'timezone': tzName,
@@ -794,7 +1699,6 @@ class CloudAuthSyncService {
                 .go();
             syncedTotal += removeIds.length;
           }
-          // Un-acked records in a partial response stay queued with backoff.
           final unacked = chunk.where((c) => !removeIds.contains(c.id)).toList();
           for (final item in unacked) {
             await _markRetryBackoff(item, 'Server skipped item in partial batch');
@@ -805,6 +1709,8 @@ class CloudAuthSyncService {
           }
           await _recordSyncError(e.toString());
           final after = await getSyncStatus();
+          await configureEventDrivenPlatformSync();
+          _scheduleRetryTimerIfPending(after);
           return SyncRunResult(
             success: false,
             syncedCount: syncedTotal,
@@ -816,6 +1722,8 @@ class CloudAuthSyncService {
 
       await _recordSyncSuccess(DateTime.now().toUtc().millisecondsSinceEpoch);
       final after = await getSyncStatus();
+      await configureEventDrivenPlatformSync();
+      _scheduleRetryTimerIfPending(after);
       return SyncRunResult(
         success: true,
         syncedCount: syncedTotal,
@@ -887,75 +1795,134 @@ class CloudAuthSyncService {
         );
   }
 
+  Future<Map<String, dynamic>> _getJson({
+    required Uri uri,
+    String? bearerToken,
+    int maxWakeRetries = 1,
+  }) {
+    return _requestJson(
+      method: 'GET',
+      uri: uri,
+      bearerToken: bearerToken,
+      maxWakeRetries: maxWakeRetries,
+    );
+  }
+
   Future<Map<String, dynamic>> _postJson({
     required Uri uri,
     required Map<String, dynamic> body,
     String? bearerToken,
+    int maxWakeRetries = 1,
+  }) {
+    return _requestJson(
+      method: 'POST',
+      uri: uri,
+      body: body,
+      bearerToken: bearerToken,
+      maxWakeRetries: maxWakeRetries,
+    );
+  }
+
+  Future<Map<String, dynamic>> _requestJson({
+    required String method,
+    required Uri uri,
+    Map<String, dynamic>? body,
+    String? bearerToken,
+    int maxWakeRetries = 1,
   }) async {
     final isLocal = AppEnvConfig.isPrivateOrLocalHost(uri.host);
     final connectTimeout = isLocal
         ? const Duration(seconds: 8)
-        : const Duration(seconds: 20);
+        : const Duration(seconds: 25);
     final reqTimeout = isLocal
         ? const Duration(seconds: 15)
-        : const Duration(seconds: 45);
-    final client = (_httpClientFactory ?? () => HttpClient())()
-      ..connectionTimeout = connectTimeout;
+        : const Duration(seconds: 55);
 
-    try {
-      Future<({int status, String body, Uri? redirectUri})> sendOnce(
-        Uri target,
-      ) async {
-        final req = await client.postUrl(target).timeout(reqTimeout);
-        req.followRedirects = false;
-        req.headers.set('Content-Type', 'application/json; charset=utf-8');
-        req.headers.set('Accept', 'application/json');
-        if (bearerToken != null && bearerToken.isNotEmpty) {
-          req.headers.set('Authorization', 'Bearer $bearerToken');
+    for (var attempt = 0; attempt <= maxWakeRetries; attempt++) {
+      final client = (_httpClientFactory ?? () => HttpClient())()
+        ..connectionTimeout = connectTimeout;
+      try {
+        Future<({int status, String body, Uri? redirectUri})> sendOnce(
+          Uri target,
+        ) async {
+          final req = method == 'GET'
+              ? await client.getUrl(target).timeout(reqTimeout)
+              : await client.postUrl(target).timeout(reqTimeout);
+          req.followRedirects = false;
+          req.headers.set('Accept', 'application/json');
+          if (bearerToken != null && bearerToken.isNotEmpty) {
+            req.headers.set('Authorization', 'Bearer $bearerToken');
+          }
+          if (method == 'POST') {
+            req.headers.set('Content-Type', 'application/json; charset=utf-8');
+            req.add(utf8.encode(jsonEncode(body ?? const {})));
+          }
+          final res = await req.close().timeout(reqTimeout);
+          final raw = await utf8.decodeStream(res).timeout(reqTimeout);
+          Uri? nextTarget;
+          if (res.statusCode == 301 ||
+              res.statusCode == 302 ||
+              res.statusCode == 307 ||
+              res.statusCode == 308) {
+            final loc = res.headers.value(HttpHeaders.locationHeader);
+            if (loc != null && loc.isNotEmpty) nextTarget = target.resolve(loc);
+          }
+          return (status: res.statusCode, body: raw, redirectUri: nextTarget);
         }
-        req.add(utf8.encode(jsonEncode(body)));
-        final res = await req.close().timeout(reqTimeout);
-        final raw = await utf8.decodeStream(res).timeout(reqTimeout);
-        Uri? nextTarget;
-        if (res.statusCode == 301 ||
-            res.statusCode == 302 ||
-            res.statusCode == 307 ||
-            res.statusCode == 308) {
-          final loc = res.headers.value(HttpHeaders.locationHeader);
-          if (loc != null && loc.isNotEmpty) nextTarget = target.resolve(loc);
+
+        var currentUri = uri;
+        var resp = await sendOnce(currentUri);
+        var hops = 0;
+        while (resp.redirectUri != null && hops < 3) {
+          currentUri = resp.redirectUri!;
+          resp = await sendOnce(currentUri);
+          hops++;
         }
-        return (status: res.statusCode, body: raw, redirectUri: nextTarget);
-      }
 
-      var currentUri = uri;
-      var resp = await sendOnce(currentUri);
-      var hops = 0;
-      while (resp.redirectUri != null && hops < 3) {
-        currentUri = resp.redirectUri!;
-        resp = await sendOnce(currentUri);
-        hops++;
-      }
+        Map<String, dynamic> decoded = const {};
+        if (resp.body.trim().isNotEmpty) {
+          try {
+            final parsed = jsonDecode(resp.body);
+            if (parsed is Map<String, dynamic>) decoded = parsed;
+          } catch (_) {}
+        }
 
-      Map<String, dynamic> decoded = const {};
-      if (resp.body.trim().isNotEmpty) {
-        final parsed = jsonDecode(resp.body);
-        if (parsed is Map<String, dynamic>) decoded = parsed;
+        if (resp.status >= 200 && resp.status < 300) {
+          return decoded;
+        }
+
+        // Render free-tier cold start returns 502/503/504 briefly while waking up.
+        final isWakeStatus =
+            resp.status == 502 || resp.status == 503 || resp.status == 504;
+        if (isWakeStatus && attempt < maxWakeRetries) {
+          await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
+          continue;
+        }
+
+        final msg = decoded['error'] as String? ??
+            'Cloud service returned HTTP ${resp.status}.';
+        if (resp.status == 401 || resp.status == 403 || resp.status == 429) {
+          throw ValidationFailure(msg);
+        }
+        throw NetworkApiFailure(msg);
+      } on SocketException catch (e) {
+        if (attempt < maxWakeRetries && !isLocal) {
+          await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
+          continue;
+        }
+        throw NetworkApiFailure('Cloud server unreachable: ${e.message}');
+      } on TimeoutException {
+        if (attempt < maxWakeRetries && !isLocal) {
+          await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
+          continue;
+        }
+        throw const NetworkApiFailure(
+          'Cloud server is waking up or timed out. Your local data remains safely saved.',
+        );
+      } finally {
+        client.close(force: true);
       }
-      if (resp.status >= 200 && resp.status < 300) {
-        return decoded;
-      }
-      final msg =
-          decoded['error'] as String? ?? 'Cloud service returned HTTP ${resp.status}.';
-      if (resp.status == 401 || resp.status == 403) {
-        throw ValidationFailure(msg);
-      }
-      throw NetworkApiFailure(msg);
-    } on SocketException catch (e) {
-      throw NetworkApiFailure('Cloud server unreachable: ${e.message}');
-    } on TimeoutException {
-      throw const NetworkApiFailure('Cloud request timed out.');
-    } finally {
-      client.close(force: true);
     }
+    throw const NetworkApiFailure('Cloud request failed after wake retries.');
   }
 }

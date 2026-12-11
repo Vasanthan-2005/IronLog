@@ -7,7 +7,9 @@ import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
+import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
+import 'package:ironlog/features/settings/sync_queue_inspector_sheet.dart';
 
 class MainShellScreen extends ConsumerWidget {
   const MainShellScreen({super.key, required this.navigationShell});
@@ -17,11 +19,18 @@ class MainShellScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activeWorkout = ref.watch(activeWorkoutProvider).asData?.value;
+    final syncStatus = ref.watch(syncStatusProvider).asData?.value;
+    final showSyncStrip = syncStatus != null &&
+        syncStatus.isAuthenticated &&
+        (syncStatus.isSyncing ||
+            syncStatus.totalPendingOrFailed > 0 ||
+            syncStatus.visualState == CloudSyncVisualState.syncFailed);
 
     return Scaffold(
       body: Column(
         children: [
           Expanded(child: navigationShell),
+          if (showSyncStrip) _SyncStatusStrip(status: syncStatus),
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 220),
             switchInCurve: Curves.easeOutCubic,
@@ -76,6 +85,88 @@ class MainShellScreen extends ConsumerWidget {
               label: 'Profile',
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SyncStatusStrip extends ConsumerWidget {
+  const _SyncStatusStrip({required this.status});
+
+  final SyncStatusSnapshot status;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final visual = status.visualState;
+    final (icon, tint) = switch (visual) {
+      CloudSyncVisualState.syncing => (Icons.sync_rounded, scheme.primary),
+      CloudSyncVisualState.waitingForConnection => (
+        Icons.wifi_off_rounded,
+        Colors.amber.shade600,
+      ),
+      CloudSyncVisualState.syncFailed => (
+        Icons.cloud_off_rounded,
+        scheme.error,
+      ),
+      CloudSyncVisualState.savedLocally => (
+        Icons.cloud_upload_outlined,
+        scheme.primary,
+      ),
+      CloudSyncVisualState.synced => (
+        Icons.cloud_done_outlined,
+        Colors.green.shade600,
+      ),
+    };
+    final detail = status.totalPendingOrFailed > 0
+        ? '${visual.label} • ${status.totalPendingOrFailed} pending · Tap to inspect'
+        : visual.label;
+
+    return Material(
+      color: scheme.surfaceContainerHighest.withValues(alpha: 0.72),
+      child: InkWell(
+        onTap: () => showSyncQueueInspectorSheet(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: 5,
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 15, color: tint),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  detail,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              InkWell(
+                onTap: status.isSyncing
+                    ? null
+                    : () => ref.read(cloudAuthSyncServiceProvider).syncNow(),
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    status.isSyncing ? 'Running' : 'Retry Sync',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: tint,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

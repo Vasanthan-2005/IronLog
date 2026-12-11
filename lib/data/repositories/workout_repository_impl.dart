@@ -255,10 +255,18 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
                   ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
                 .get();
 
+        final exType = ExerciseType.fromDb(ex.exerciseType);
+        final prevWeights = exType.tracksWeight
+            ? await _fetchPreviousWeightsForExercise(
+                exerciseId: ex.id,
+                equipment: ex.equipment,
+                beforeTimestampMs: now + 1000,
+                currentWorkoutId: workoutId,
+              )
+            : const <int, int>{};
+
         if (rSets.isEmpty) {
-          final defaults = TrainingCalculators.buildDefaultSetSpecs(
-            ExerciseType.fromDb(ex.exerciseType),
-          );
+          final defaults = TrainingCalculators.buildDefaultSetSpecs(exType);
           for (var j = 0; j < defaults.length; j++) {
             await _db
                 .into(_db.workoutSets)
@@ -268,6 +276,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
                     workoutExerciseId: weId,
                     sortOrder: j,
                     setType: Value(SetType.normal.dbValue),
+                    weightGrams: Value(prevWeights[j]),
                     reps: Value(defaults[j].reps),
                     durationSeconds: Value(defaults[j].durationSeconds),
                   ),
@@ -276,6 +285,9 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         } else {
           for (var j = 0; j < rSets.length; j++) {
             final rs = rSets[j];
+            final suggestedWeight = rs.targetWeightGrams != null
+                ? rs.targetWeightGrams
+                : prevWeights[j];
             await _db
                 .into(_db.workoutSets)
                 .insert(
@@ -284,7 +296,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
                     workoutExerciseId: weId,
                     sortOrder: j,
                     setType: Value(rs.setType),
-                    weightGrams: Value(rs.targetWeightGrams),
+                    weightGrams: Value(suggestedWeight),
                     reps: Value(rs.targetReps ?? rs.minReps),
                     durationSeconds: Value(rs.targetDurationSeconds),
                     distanceMm: Value(rs.targetDistanceMm),
@@ -524,6 +536,14 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     final defaultSpecs = TrainingCalculators.buildDefaultSetSpecs(
       ExerciseType.fromDb(ex.exerciseType),
     );
+    final prevWeights = ExerciseType.fromDb(ex.exerciseType).tracksWeight
+        ? await _fetchPreviousWeightsForExercise(
+            exerciseId: ex.id,
+            equipment: ex.equipment,
+            beforeTimestampMs: now + 1000,
+            currentWorkoutId: workoutId,
+          )
+        : const <int, int>{};
 
     await _db.transaction(() async {
       await _db
@@ -565,6 +585,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
                 workoutExerciseId: weId,
                 sortOrder: j,
                 setType: Value(SetType.normal.dbValue),
+                weightGrams: Value(prevWeights[j]),
                 reps: Value(defaultSpecs[j].reps),
                 durationSeconds: Value(defaultSpecs[j].durationSeconds),
               ),
@@ -590,33 +611,60 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       throw NotFoundFailure('Exercise not found: $newExerciseId');
     }
     final calcProfile = _profileFromExerciseRow(ex);
+    final existingWe = await (_db.select(_db.workoutExercises)
+          ..where((t) => t.id.equals(workoutExerciseId)))
+        .getSingleOrNull();
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final prevWeights = ExerciseType.fromDb(ex.exerciseType).tracksWeight
+        ? await _fetchPreviousWeightsForExercise(
+            exerciseId: ex.id,
+            equipment: ex.equipment,
+            beforeTimestampMs: now + 1000,
+            currentWorkoutId: existingWe?.workoutId,
+          )
+        : const <int, int>{};
 
-    await (_db.update(
-      _db.workoutExercises,
-    )..where((t) => t.id.equals(workoutExerciseId))).write(
-      WorkoutExercisesCompanion(
-        exerciseId: Value(ex.id),
-        exerciseNameSnapshot: Value(ex.name),
-        exerciseTypeSnapshot: Value(ex.exerciseType),
-        equipmentSnapshot: Value(ex.equipment),
-        primaryMuscleIdSnapshot: Value(ex.primaryMuscleId),
-        resistanceModeSnapshot: Value(calcProfile.resistanceMode.dbValue),
-        bodyweightFactorBpsSnapshot: Value(
-          calcProfile.bodyweightFactor != null
-              ? (calcProfile.bodyweightFactor! * 10000).round()
-              : ex.bodyweightFactorBps,
+    await _db.transaction(() async {
+      await (_db.update(
+        _db.workoutExercises,
+      )..where((t) => t.id.equals(workoutExerciseId))).write(
+        WorkoutExercisesCompanion(
+          exerciseId: Value(ex.id),
+          exerciseNameSnapshot: Value(ex.name),
+          exerciseTypeSnapshot: Value(ex.exerciseType),
+          equipmentSnapshot: Value(ex.equipment),
+          primaryMuscleIdSnapshot: Value(ex.primaryMuscleId),
+          resistanceModeSnapshot: Value(calcProfile.resistanceMode.dbValue),
+          bodyweightFactorBpsSnapshot: Value(
+            calcProfile.bodyweightFactor != null
+                ? (calcProfile.bodyweightFactor! * 10000).round()
+                : ex.bodyweightFactorBps,
+          ),
+          resistanceRatioBpsSnapshot: Value(
+            calcProfile.resistanceRatio != null
+                ? (calcProfile.resistanceRatio! * 10000).round()
+                : ex.resistanceRatioBps,
+          ),
+          machineBaseWeightGramsSnapshot: Value(
+            calcProfile.machineBaseWeightGrams ?? ex.machineBaseWeightGrams,
+          ),
+          isUnilateralSnapshot: Value(calcProfile.isUnilateral),
         ),
-        resistanceRatioBpsSnapshot: Value(
-          calcProfile.resistanceRatio != null
-              ? (calcProfile.resistanceRatio! * 10000).round()
-              : ex.resistanceRatioBps,
-        ),
-        machineBaseWeightGramsSnapshot: Value(
-          calcProfile.machineBaseWeightGrams ?? ex.machineBaseWeightGrams,
-        ),
-        isUnilateralSnapshot: Value(calcProfile.isUnilateral),
-      ),
-    );
+      );
+      if (prevWeights.isNotEmpty) {
+        final currentSets = await (_db.select(_db.workoutSets)
+              ..where((t) => t.workoutExerciseId.equals(workoutExerciseId))
+              ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+            .get();
+        for (var i = 0; i < currentSets.length; i++) {
+          final cs = currentSets[i];
+          if (cs.weightGrams == null && !cs.isCompleted && prevWeights[i] != null) {
+            await (_db.update(_db.workoutSets)..where((t) => t.id.equals(cs.id)))
+                .write(WorkoutSetsCompanion(weightGrams: Value(prevWeights[i])));
+          }
+        }
+      }
+    });
   }
 
   @override
@@ -870,6 +918,16 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     )..where((t) => t.id.equals(workoutSetId))).getSingleOrNull();
     if (src == null) return;
 
+    final we = await (_db.select(
+      _db.workoutExercises,
+    )..where((t) => t.id.equals(src.workoutExerciseId))).getSingleOrNull();
+    final parentWorkout = we == null
+        ? null
+        : await (_db.select(
+            _db.workouts,
+          )..where((t) => t.id.equals(we.workoutId))).getSingleOrNull();
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+
     await _db.transaction(() async {
       await (_db.delete(
         _db.workoutSets,
@@ -886,7 +944,36 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               ..where((t) => t.id.equals(remaining[i].id)))
             .write(WorkoutSetsCompanion(sortOrder: Value(i)));
       }
+      if (we != null) {
+        await (_db.update(_db.workouts)..where((t) => t.id.equals(we.workoutId)))
+            .write(WorkoutsCompanion(updatedAtMs: Value(now)));
+      }
+      if (parentWorkout != null &&
+          parentWorkout.status == WorkoutStatus.completed.dbValue) {
+        await _prRepository.recalculateAllRecords();
+      }
     });
+
+    await SyncOutboxWriter(_db).enqueueDelete(
+      entityType: 'workout_set',
+      entityId: workoutSetId,
+      payload: {
+        'id': workoutSetId,
+        if (we != null) 'workoutId': we.workoutId,
+        'workoutExerciseId': src.workoutExerciseId,
+      },
+      recordUpdatedAtMs: now,
+    );
+    if (parentWorkout != null &&
+        parentWorkout.status == WorkoutStatus.completed.dbValue) {
+      final updated = await getWorkoutDetail(parentWorkout.id);
+      await SyncOutboxWriter(_db).enqueueUpsert(
+        entityType: 'workout',
+        entityId: parentWorkout.id,
+        payload: SyncOutboxWriter.serializeWorkoutDetail(updated),
+        recordUpdatedAtMs: now,
+      );
+    }
   }
 
   @override
@@ -1682,6 +1769,68 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     );
   }
 
+  /// Fetches per-set previous weight suggestions (in grams) for an exercise,
+  /// preferring the user's most recent completed workout with matching equipment.
+  /// Returns only sets with `weightGrams > 0`; never inserts `0 kg` when absent.
+  Future<Map<int, int>> _fetchPreviousWeightsForExercise({
+    required String exerciseId,
+    required String equipment,
+    required int beforeTimestampMs,
+    String? currentWorkoutId,
+  }) async {
+    Future<List<QueryRow>> queryMatch({required bool strictEquipment}) {
+      final excludeWorkout =
+          currentWorkoutId != null && currentWorkoutId.isNotEmpty
+              ? 'AND w.id != ?'
+              : '';
+      final eqClause = strictEquipment ? 'AND we.equipment_snapshot = ?' : '';
+      final vars = <Variable>[
+        Variable.withString(exerciseId),
+        if (currentWorkoutId != null && currentWorkoutId.isNotEmpty)
+          Variable.withString(currentWorkoutId),
+        Variable.withInt(beforeTimestampMs),
+        if (strictEquipment) Variable.withString(equipment),
+      ];
+      return _db.customSelect('''
+        SELECT we.id AS we_id
+        FROM workout_exercises we
+        INNER JOIN workouts w ON w.id = we.workout_id
+        WHERE we.exercise_id = ?
+          $excludeWorkout
+          AND w.status = 'completed'
+          AND w.started_at_ms <= ?
+          $eqClause
+        ORDER BY w.started_at_ms DESC, w.updated_at_ms DESC
+        LIMIT 1;
+        ''', variables: vars).get();
+    }
+
+    var matchRows = await queryMatch(strictEquipment: true);
+    if (matchRows.isEmpty) {
+      matchRows = await queryMatch(strictEquipment: false);
+    }
+    if (matchRows.isEmpty) return const {};
+
+    final weId = matchRows.first.read<String>('we_id');
+    final sets =
+        await (_db.select(_db.workoutSets)
+              ..where(
+                (t) =>
+                    t.workoutExerciseId.equals(weId) & t.isCompleted.equals(true),
+              )
+              ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+            .get();
+
+    final weightsByIndex = <int, int>{};
+    for (var i = 0; i < sets.length; i++) {
+      final wg = sets[i].weightGrams;
+      if (wg != null && wg > 0) {
+        weightsByIndex[i] = wg;
+      }
+    }
+    return weightsByIndex;
+  }
+
   Future<_PreviousExerciseSnapshot> _fetchPreviousSetsForExercise({
     required String exerciseId,
     required int beforeTimestampMs,
@@ -1851,6 +2000,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         ),
       );
 
+      final deletedSetRecords = <({String setId, String workoutExerciseId})>[];
       for (final ex in detail.exercises) {
         await (_db.update(
           _db.workoutExercises,
@@ -1861,6 +2011,19 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
             loadInputMode: Value(ex.loadInputMode.dbValue),
           ),
         );
+
+        final existingSets = await (_db.select(_db.workoutSets)
+              ..where((t) => t.workoutExerciseId.equals(ex.id)))
+            .get();
+        final incomingIds = ex.sets
+            .map((s) => s.id)
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        for (final prev in existingSets) {
+          if (!incomingIds.contains(prev.id)) {
+            deletedSetRecords.add((setId: prev.id, workoutExerciseId: ex.id));
+          }
+        }
 
         await (_db.delete(
           _db.workoutSets,
@@ -1893,6 +2056,18 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
 
       await _logEvent(detail.workout.id, 'edited', const {}, now);
       await _prRepository.recalculateAllRecords();
+      for (final deleted in deletedSetRecords) {
+        await SyncOutboxWriter(_db).enqueueDelete(
+          entityType: 'workout_set',
+          entityId: deleted.setId,
+          payload: {
+            'id': deleted.setId,
+            'workoutId': detail.workout.id,
+            'workoutExerciseId': deleted.workoutExerciseId,
+          },
+          recordUpdatedAtMs: now,
+        );
+      }
     });
     final updated = await getWorkoutDetail(detail.workout.id);
     await SyncOutboxWriter(_db).enqueueUpsert(

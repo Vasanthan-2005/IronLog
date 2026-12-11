@@ -44,11 +44,8 @@ object DailySyncSchedulerNative {
     return cal.timeInMillis
   }
 
-  fun scheduleDailyNoonSync(context: Context, enabled: Boolean) {
+  fun cancelLegacyNoonAlarm(context: Context) {
     val appCtx = context.applicationContext
-    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    prefs.edit().putBoolean(KEY_AUTO_SYNC_ENABLED, enabled).apply()
-
     val alarmManager =
       appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
     val pi = PendingIntent.getBroadcast(
@@ -59,32 +56,20 @@ object DailySyncSchedulerNative {
       },
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+    alarmManager?.cancel(pi)
+  }
+
+  /// Event-driven connectivity-triggered sync: removes the fixed 12 PM schedule dependency.
+  fun scheduleEventSyncJob(context: Context, enabled: Boolean) {
+    val appCtx = context.applicationContext
+    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit().putBoolean(KEY_AUTO_SYNC_ENABLED, enabled).apply()
+    cancelLegacyNoonAlarm(appCtx)
 
     if (!enabled) {
-      alarmManager?.cancel(pi)
       cancelConnectedJob(appCtx)
       return
     }
-
-    val nextNoon = computeNextNoonMillis()
-    if (alarmManager != null) {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextNoon, pi)
-      } else {
-        alarmManager.set(AlarmManager.RTC_WAKEUP, nextNoon, pi)
-      }
-    }
-  }
-
-  fun markDueAndScheduleConnectedJob(context: Context) {
-    val appCtx = context.applicationContext
-    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    if (!prefs.getBoolean(KEY_AUTO_SYNC_ENABLED, true)) return
-
-    prefs.edit().putLong(KEY_SYNC_DUE_SINCE_MS, System.currentTimeMillis()).apply()
-
-    // Re-arm tomorrow's 12:00 PM local trigger immediately
-    scheduleDailyNoonSync(appCtx, true)
 
     val scheduler =
       appCtx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
@@ -93,6 +78,19 @@ object DailySyncSchedulerNative {
       .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
       .setPersisted(true)
     scheduler.schedule(builder.build())
+  }
+
+  fun scheduleDailyNoonSync(context: Context, enabled: Boolean) {
+    scheduleEventSyncJob(context, enabled)
+  }
+
+  fun markDueAndScheduleConnectedJob(context: Context) {
+    val appCtx = context.applicationContext
+    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    if (!prefs.getBoolean(KEY_AUTO_SYNC_ENABLED, true)) return
+
+    prefs.edit().putLong(KEY_SYNC_DUE_SINCE_MS, System.currentTimeMillis()).apply()
+    scheduleEventSyncJob(appCtx, true)
   }
 
   fun cancelConnectedJob(context: Context) {
@@ -171,12 +169,13 @@ class DailySyncAlarmReceiver : BroadcastReceiver() {
 
 class DailySyncBootReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
+    DailySyncSchedulerNative.cancelLegacyNoonAlarm(context)
     val prefs = context.applicationContext.getSharedPreferences(
       "ironlog_daily_sync_prefs",
       Context.MODE_PRIVATE,
     )
     if (prefs.getBoolean("auto_sync_noon_enabled", true)) {
-      DailySyncSchedulerNative.scheduleDailyNoonSync(context, true)
+      DailySyncSchedulerNative.scheduleEventSyncJob(context, true)
     }
   }
 }

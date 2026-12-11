@@ -83,7 +83,10 @@ final nutritionVisionClientProvider = Provider<NutritionVisionClient>((ref) {
 });
 
 final cloudAuthSyncServiceProvider = Provider<CloudAuthSyncService>((ref) {
-  return CloudAuthSyncService(ref.watch(appDatabaseProvider));
+  final service = CloudAuthSyncService(ref.watch(appDatabaseProvider));
+  service.startEventDrivenSync();
+  ref.onDispose(service.dispose);
+  return service;
 });
 
 final authSessionProvider = StreamProvider<AuthSessionEntity?>((ref) {
@@ -92,6 +95,10 @@ final authSessionProvider = StreamProvider<AuthSessionEntity?>((ref) {
 
 final syncStatusProvider = StreamProvider<SyncStatusSnapshot>((ref) {
   return ref.watch(cloudAuthSyncServiceProvider).watchSyncStatus();
+});
+
+final syncQueueItemsProvider = StreamProvider<List<SyncQueueItemInfo>>((ref) {
+  return ref.watch(cloudAuthSyncServiceProvider).watchSyncQueueItems();
 });
 
 // Core reactive streams

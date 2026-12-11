@@ -20,6 +20,7 @@ class AnalyticsService {
   Future<TrainingDashboardStats> getDashboardStatsFiltered(
     AnalyticsFilter filter, {
     int weekStartDay = 1,
+    int weekOffset = 0,
     DateTime? nowOverride,
   }) {
     return getDashboardStats(
@@ -28,6 +29,7 @@ class AnalyticsService {
       customStartMs: filter.customStartMs,
       customEndMs: filter.customEndMs,
       weekStartDay: weekStartDay,
+      weekOffset: weekOffset,
       nowOverride: nowOverride,
       exerciseId: filter.exerciseId,
       muscleGroupId: filter.muscleGroupId,
@@ -41,6 +43,7 @@ class AnalyticsService {
     int? customStartMs,
     int? customEndMs,
     int weekStartDay = 1,
+    int weekOffset = 0,
     DateTime? nowOverride,
     String? exerciseId,
     String? muscleGroupId,
@@ -48,6 +51,21 @@ class AnalyticsService {
   }) async {
     final now = nowOverride ?? DateTime.now();
     final nowMs = now.toUtc().millisecondsSinceEpoch;
+    final shiftedWeekStart = _startOfWeek(
+      now,
+      weekStartDay,
+    ).add(Duration(days: weekOffset * 7));
+    final weekStartMs = shiftedWeekStart.toUtc().millisecondsSinceEpoch;
+    final weekEndMs = shiftedWeekStart
+        .add(const Duration(days: 7))
+        .subtract(const Duration(milliseconds: 1))
+        .toUtc()
+        .millisecondsSinceEpoch;
+    final prevWeekStartMs = shiftedWeekStart
+        .subtract(const Duration(days: 7))
+        .toUtc()
+        .millisecondsSinceEpoch;
+    final prevWeekEndMs = weekStartMs - 1;
 
     int? startMs;
     int? endMs;
@@ -59,6 +77,10 @@ class AnalyticsService {
     } else if (range == TimeFilterRange.custom) {
       startMs = customStartMs;
       endMs = customEndMs;
+    } else if (range == TimeFilterRange.sevenDays) {
+      // Calendar-week boundary in user's local timezone so muscle activation resets cleanly each week.
+      startMs = weekStartMs;
+      endMs = weekOffset == 0 ? nowMs : weekEndMs;
     } else if (range.days != null) {
       startMs = now
           .subtract(Duration(days: range.days!))
@@ -104,21 +126,14 @@ class AnalyticsService {
               ..orderBy([(t) => OrderingTerm.asc(t.startedAtMs)]))
             .get();
 
-    final recentCutoffMs = now
-        .subtract(const Duration(days: 7))
-        .toUtc()
-        .millisecondsSinceEpoch;
-    final prev7dCutoffMs = now
-        .subtract(const Duration(days: 14))
-        .toUtc()
-        .millisecondsSinceEpoch;
-    final startOfWeekMs = _startOfWeek(now, weekStartDay)
-        .toUtc()
-        .millisecondsSinceEpoch;
+    final startOfWeekMs = weekStartMs;
 
     int? prevStartMs;
     int? prevEndMs;
-    if (startMs != null && endMs != null && endMs > startMs) {
+    if (range == TimeFilterRange.sevenDays && !todayOnly && customStartMs == null) {
+      prevStartMs = prevWeekStartMs;
+      prevEndMs = prevWeekEndMs;
+    } else if (startMs != null && endMs != null && endMs > startMs) {
       final span = endMs - startMs;
       prevStartMs = startMs - span;
       prevEndMs = startMs - 1;
@@ -129,16 +144,15 @@ class AnalyticsService {
       final inSelected =
           (startMs == null || w.startedAtMs >= startMs) &&
           (endMs == null || w.startedAtMs <= endMs);
-      final inRecent7 = w.startedAtMs >= recentCutoffMs;
-      final inWeek = w.startedAtMs >= startOfWeekMs;
+      final inWeek = w.startedAtMs >= startOfWeekMs && w.startedAtMs <= weekEndMs;
+      final inPrevWeek =
+          w.startedAtMs >= prevWeekStartMs && w.startedAtMs <= prevWeekEndMs;
       final inPrevPeriod =
           prevStartMs != null &&
           prevEndMs != null &&
           w.startedAtMs >= prevStartMs &&
           w.startedAtMs <= prevEndMs;
-      final inPrev7 =
-          w.startedAtMs >= prev7dCutoffMs && w.startedAtMs < recentCutoffMs;
-      if (inSelected || inRecent7 || inWeek || inPrevPeriod || inPrev7) {
+      if (inSelected || inWeek || inPrevPeriod || inPrevWeek) {
         workoutIdsNeeded.add(w.id);
       }
     }
@@ -277,15 +291,16 @@ class AnalyticsService {
       final inSelected =
           (startMs == null || w.startedAtMs >= startMs) &&
           (endMs == null || w.startedAtMs <= endMs);
-      final inRecent7 = w.startedAtMs >= recentCutoffMs;
-      final inWeek = w.startedAtMs >= startOfWeekMs;
+      final inWeek = w.startedAtMs >= startOfWeekMs && w.startedAtMs <= weekEndMs;
       final inPrevPeriod =
           prevStartMs != null &&
           prevEndMs != null &&
           w.startedAtMs >= prevStartMs &&
           w.startedAtMs <= prevEndMs;
-      final inPrev7 =
-          w.startedAtMs >= prev7dCutoffMs && w.startedAtMs < recentCutoffMs;
+      final inPrevWeek =
+          w.startedAtMs >= prevWeekStartMs && w.startedAtMs <= prevWeekEndMs;
+      final inRecent7 = inWeek;
+      final inPrev7 = inPrevWeek;
 
       if (hasEntityFilter && matchingWe.isEmpty) continue;
 
@@ -500,8 +515,13 @@ class AnalyticsService {
               if (w.startedAtMs > acc.lastTrainedMs) {
                 acc.lastTrainedMs = w.startedAtMs;
               }
-              if (inRecent7) acc.recent7dSets += exSummary.completedSetCount;
-              if (inPrev7) acc.prev7dSets += exSummary.completedSetCount;
+              if (w.startedAtMs >= startOfWeekMs && w.startedAtMs <= weekEndMs) {
+                acc.recent7dSets += exSummary.completedSetCount;
+              }
+              if (w.startedAtMs >= prevWeekStartMs &&
+                  w.startedAtMs <= prevWeekEndMs) {
+                acc.prev7dSets += exSummary.completedSetCount;
+              }
             }
 
             recordAccum(parentAccum, primSlug, isPrimary: true);
@@ -540,7 +560,7 @@ class AnalyticsService {
           }
         }
 
-        if (inRecent7) {
+        if (w.startedAtMs >= startOfWeekMs && w.startedAtMs <= weekEndMs) {
           addMuscleBucket(weeklyMuscleAccum, w.id);
         }
 

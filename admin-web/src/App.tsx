@@ -1,116 +1,189 @@
-import { useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
+  ADMIN_API_BASE_URL,
+  AdminOverviewResponse,
   AdminSession,
+  fetchAdminOverview,
   loadSavedAdminSession,
   saveAdminSession,
 } from './api';
-import { IntelligenceOrbCanvas, SceneMode } from './components/IntelligenceOrbCanvas';
 import { LoginView } from './components/LoginView';
 import { OverviewPage } from './components/OverviewPage';
 import { UsersPage } from './components/UsersPage';
 import { UserDetailPage } from './components/UserDetailPage';
 
-type RouteView =
-  | { tab: 'overview' }
-  | { tab: 'users' }
-  | { tab: 'userDetail'; userId: string };
+const LazyEquipmentCanvas = lazy(() =>
+  import('./components/FitnessEquipmentCanvas').then((m) => ({ default: m.FitnessEquipmentCanvas })),
+);
+
+type Route =
+  | { view: 'overview' }
+  | { view: 'users' }
+  | { view: 'userDetail'; userId: string };
 
 export function App() {
-  const [session, setSession] = useState<AdminSession | null>(() =>
-    loadSavedAdminSession(),
-  );
-  const [route, setRoute] = useState<RouteView>({ tab: 'overview' });
+  const [session, setSession] = useState<AdminSession | null>(() => loadSavedAdminSession());
+  const [themeMode, setThemeMode] = useState<'dark' | 'light'>(() => {
+    const saved = window.localStorage.getItem('ironlog_admin_theme');
+    return saved === 'light' ? 'light' : 'dark';
+  });
+  const [route, setRoute] = useState<Route>({ view: 'overview' });
+  const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(false);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
 
-  function handleLoginSuccess(nextSession: AdminSession) {
-    saveAdminSession(nextSession);
-    setSession(nextSession);
-    setRoute({ tab: 'overview' });
-  }
+  useEffect(() => {
+    document.documentElement.dataset.theme = themeMode;
+    window.localStorage.setItem('ironlog_admin_theme', themeMode);
+  }, [themeMode]);
 
-  function handleLogout() {
+  const loadOverview = useCallback(async (tok: string) => {
+    setLoadingOverview(true);
+    setOverviewError(null);
+    try {
+      const data = await fetchAdminOverview(tok);
+      setOverview(data);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load telemetry.';
+      if (msg.toLowerCase().includes('authorization') || msg.includes('401') || msg.includes('403')) {
+        saveAdminSession(null);
+        setSession(null);
+      } else {
+        setOverviewError(msg);
+      }
+    } finally {
+      setLoadingOverview(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (session?.accessToken) {
+      void loadOverview(session.accessToken);
+    }
+  }, [session?.accessToken, loadOverview]);
+
+  const handleLogin = (newSession: AdminSession) => {
+    saveAdminSession(newSession);
+    setSession(newSession);
+    setRoute({ view: 'overview' });
+  };
+
+  const handleLogout = () => {
     saveAdminSession(null);
     setSession(null);
+    setOverview(null);
+    setRoute({ view: 'overview' });
+  };
+
+  if (!session) {
+    return (
+      <>
+        <button
+          type="button"
+          className="theme-float-btn"
+          onClick={() => setThemeMode((m) => (m === 'dark' ? 'light' : 'dark'))}
+          title="Toggle Dark / Light Mode"
+        >
+          {themeMode === 'dark' ? 'Light Studio' : 'Dark Obsidian'}
+        </button>
+        <LoginView onLoginSuccess={handleLogin} themeMode={themeMode} />
+      </>
+    );
   }
 
-  const sceneMode: SceneMode = !session ? 'login' : route.tab;
-
   return (
-    <>
-      <IntelligenceOrbCanvas sceneMode={sceneMode} />
-      <div className="shell">
-        {!session ? (
-          <LoginView onSuccess={handleLoginSuccess} />
-        ) : (
+    <div className="app-shell">
+      <Suspense fallback={null}>
+        <LazyEquipmentCanvas mode="ambient" themeMode={themeMode} />
+      </Suspense>
+
+      <header className="topbar">
+        <div className="brand-block">
+          <div className="brand-mark">IL</div>
+          <div>
+            <div style={{ fontWeight: 900, letterSpacing: '0.07em', fontSize: 15 }}>
+              IRONLOG LAB
+            </div>
+            <div className="text-xs text-muted">
+              Performance Cloud · {ADMIN_API_BASE_URL.replace(/^https?:\/\//, '')}
+            </div>
+          </div>
+        </div>
+
+        <nav className="nav-pills">
+          <button
+            type="button"
+            className={`nav-pill ${route.view === 'overview' ? 'active' : ''}`}
+            onClick={() => setRoute({ view: 'overview' })}
+          >
+            Gym Floor
+          </button>
+          <button
+            type="button"
+            className={`nav-pill ${route.view === 'users' ? 'active' : ''}`}
+            onClick={() => setRoute({ view: 'users' })}
+          >
+            Athletes
+          </button>
+          {route.view === 'userDetail' && (
+            <span className="nav-pill active">Athlete Profile</span>
+          )}
+        </nav>
+
+        <div className="row-wrap" style={{ alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-xs"
+            onClick={() => setThemeMode((m) => (m === 'dark' ? 'light' : 'dark'))}
+          >
+            {themeMode === 'dark' ? 'Light Mode' : 'Dark Mode'}
+          </button>
+          <span className="text-xs text-muted">{session.admin.email}</span>
+          <button type="button" className="btn btn-secondary btn-xs" onClick={handleLogout}>
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      <main className="main-content">
+        {route.view === 'overview' && (
           <>
-            <header className="topbar">
-              <div className="brand">
-                <div className="brand-mark">IL</div>
-                <div>
-                  <div style={{ fontWeight: 900, fontSize: 15, letterSpacing: '0.07em' }}>
-                    IRONLOG MATRIX
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
-                    <span className="pulse-dot" />
-                    <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      {session.admin.email} · ADMIN NODE
-                    </span>
-                  </div>
-                </div>
+            {overviewError && (
+              <div className="alert-error" style={{ marginBottom: 16 }}>
+                {overviewError}
               </div>
-
-              <nav className="nav-pills">
-                <button
-                  className={`nav-pill ${route.tab === 'overview' ? 'active' : ''}`}
-                  onClick={() => setRoute({ tab: 'overview' })}
-                >
-                  Overview
-                </button>
-                <button
-                  className={`nav-pill ${
-                    route.tab === 'users' || route.tab === 'userDetail'
-                      ? 'active'
-                      : ''
-                  }`}
-                  onClick={() => setRoute({ tab: 'users' })}
-                >
-                  Users
-                </button>
-              </nav>
-
-              <button className="btn btn-secondary" onClick={handleLogout}>
-                Sign Out
-              </button>
-            </header>
-
-            <main key={route.tab} className="main-content holo-stage">
-              {route.tab === 'overview' && (
-                <OverviewPage
-                  token={session.accessToken}
-                  onSelectUser={(userId) =>
-                    setRoute({ tab: 'userDetail', userId })
-                  }
-                  onNavigateUsers={() => setRoute({ tab: 'users' })}
-                />
-              )}
-              {route.tab === 'users' && (
-                <UsersPage
-                  token={session.accessToken}
-                  onSelectUser={(userId) =>
-                    setRoute({ tab: 'userDetail', userId })
-                  }
-                />
-              )}
-              {route.tab === 'userDetail' && (
-                <UserDetailPage
-                  token={session.accessToken}
-                  userId={route.userId}
-                  onBack={() => setRoute({ tab: 'users' })}
-                />
-              )}
-            </main>
+            )}
+            {loadingOverview && !overview ? (
+              <div className="glass-card" style={{ padding: 28, textAlign: 'center' }}>
+                Connecting to MongoDB performance telemetry...
+              </div>
+            ) : overview ? (
+              <OverviewPage
+                data={overview}
+                onSelectUser={(userId) => setRoute({ view: 'userDetail', userId })}
+                onRefresh={() => void loadOverview(session.accessToken)}
+                onNavigateUsers={() => setRoute({ view: 'users' })}
+              />
+            ) : null}
           </>
         )}
-      </div>
-    </>
+
+        {route.view === 'users' && (
+          <UsersPage
+            token={session.accessToken}
+            onSelectUser={(userId) => setRoute({ view: 'userDetail', userId })}
+          />
+        )}
+
+        {route.view === 'userDetail' && (
+          <UserDetailPage
+            token={session.accessToken}
+            userId={route.userId}
+            themeMode={themeMode}
+            onBack={() => setRoute({ view: 'users' })}
+          />
+        )}
+      </main>
+    </div>
   );
 }

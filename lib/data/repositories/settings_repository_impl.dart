@@ -210,6 +210,13 @@ class SettingsRepositoryImpl implements SettingsRepository {
           updatedAtMs: Value(now),
         ),
       );
+      final updated = settings.copyWith(updatedAtMs: now);
+      await SyncOutboxWriter(_db).enqueueUpsert(
+        entityType: 'user_settings',
+        entityId: updated.id,
+        payload: SyncOutboxWriter.serializeUserSettings(updated),
+        recordUpdatedAtMs: updated.updatedAtMs,
+      );
     });
   }
 

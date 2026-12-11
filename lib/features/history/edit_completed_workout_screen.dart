@@ -6,6 +6,7 @@ import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 
 class EditCompletedWorkoutScreen extends ConsumerStatefulWidget {
   const EditCompletedWorkoutScreen({super.key, required this.workoutId});
@@ -88,6 +89,49 @@ class _EditCompletedWorkoutScreenState
     }
   }
 
+  Future<void> _deleteSetAt(int exIdx, int sIdx) async {
+    final ex = _exercises[exIdx];
+    final target = ex.sets[sIdx];
+    final hasData = target.isCompleted ||
+        (target.weightGrams != null && target.weightGrams! > 0) ||
+        (target.reps != null && target.reps! > 0) ||
+        (target.durationSeconds != null && target.durationSeconds! > 0);
+    if (hasData) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Delete Set ${sIdx + 1}?'),
+          content: const Text(
+            'This removes the set and recalculates workout volume and muscle statistics.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+              ),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    if (!mounted) return;
+    final nextSets = List<WorkoutSetEntity>.from(ex.sets)..removeAt(sIdx);
+    final renumbered = <WorkoutSetEntity>[
+      for (var i = 0; i < nextSets.length; i++)
+        nextSets[i].copyWith(sortOrder: i),
+    ];
+    setState(() {
+      _exercises[exIdx] = ex.copyWith(sets: renumbered);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
@@ -96,6 +140,25 @@ class _EditCompletedWorkoutScreenState
     }
     final settings = ref.watch(userSettingsProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
+    final profileBw =
+        ref.watch(userProfileProvider).asData?.value?.currentWeightGrams ??
+            detail.workout.bodyweightGramsSnapshot;
+    final liveSummary = ExerciseCalculationEngine.calculateWorkout(
+      exercises: [
+        for (final ex in _exercises)
+          (
+            workoutExerciseId: ex.id,
+            profile: ex.calculationProfile,
+            sets: ex.sets,
+            loadInputMode: ex.loadInputMode,
+          ),
+      ],
+      bodyweightGrams: profileBw,
+    );
+    final liveVolumeVal = UnitConverter.gramsToWeight(
+      liveSummary.combinedDisplayVolumeGramReps,
+      weightUnit,
+    ).round();
 
     return Scaffold(
       appBar: AppBar(
@@ -111,6 +174,33 @@ class _EditCompletedWorkoutScreenState
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
+            AppCard(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Sets: ${liveSummary.completedSetCount}',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                  Text(
+                    'Volume: $liveVolumeVal ${weightUnit.label}',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  if (liveSummary.totalDurationVolumeSeconds > 0)
+                    Text(
+                      'Timed: ${liveSummary.totalDurationVolumeSeconds}s',
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
             AppTextField(controller: _nameCtrl, label: 'Workout Name'),
             const SizedBox(height: AppSpacing.sm),
             AppTextField(
@@ -143,6 +233,7 @@ class _EditCompletedWorkoutScreenState
                         final sIdx = sEntry.key;
                         final s = sEntry.value;
                         return Padding(
+                          key: ValueKey('edit-set-${ex.id}-${s.id}-$sIdx'),
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Row(
                             children: [
@@ -177,9 +268,11 @@ class _EditCompletedWorkoutScreenState
                                                 weightUnit,
                                               ),
                                       );
-                                      _exercises[exIdx] = ex.copyWith(
-                                        sets: nextSets,
-                                      );
+                                      setState(() {
+                                        _exercises[exIdx] = ex.copyWith(
+                                          sets: nextSets,
+                                        );
+                                      });
                                     },
                                   ),
                                 ),
@@ -200,9 +293,11 @@ class _EditCompletedWorkoutScreenState
                                       nextSets[sIdx] = s.copyWith(
                                         reps: () => int.tryParse(v.trim()),
                                       );
-                                      _exercises[exIdx] = ex.copyWith(
-                                        sets: nextSets,
-                                      );
+                                      setState(() {
+                                        _exercises[exIdx] = ex.copyWith(
+                                          sets: nextSets,
+                                        );
+                                      });
                                     },
                                   ),
                                 ),
@@ -225,9 +320,11 @@ class _EditCompletedWorkoutScreenState
                                         durationSeconds: () =>
                                             int.tryParse(v.trim()),
                                       );
-                                      _exercises[exIdx] = ex.copyWith(
-                                        sets: nextSets,
-                                      );
+                                      setState(() {
+                                        _exercises[exIdx] = ex.copyWith(
+                                          sets: nextSets,
+                                        );
+                                      });
                                     },
                                   ),
                                 ),
@@ -247,6 +344,16 @@ class _EditCompletedWorkoutScreenState
                                     );
                                   });
                                 },
+                              ),
+                              IconButton(
+                                tooltip: 'Delete Set',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _deleteSetAt(exIdx, sIdx),
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 19,
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
                               ),
                             ],
                           ),

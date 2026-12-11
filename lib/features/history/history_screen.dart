@@ -96,17 +96,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final filter = ref.watch(historyFilterProvider);
     final workoutsAsync = ref.watch(filteredHistoryWorkoutsProvider);
     final allWorkouts =
-        ref
-            .watch(
-              StreamProvider<List<WorkoutEntity>>(
-                (r) => r
-                    .watch(workoutRepositoryProvider)
-                    .watchCompletedWorkouts(const WorkoutHistoryFilter()),
-              ),
-            )
-            .asData
-            ?.value ??
-        const [];
+        ref.watch(completedWorkoutsProvider).asData?.value ?? const [];
     final muscles = ref.watch(muscleGroupsProvider).asData?.value ?? const [];
     final weightUnit =
         ref.watch(userSettingsProvider).asData?.value.weightUnit ??

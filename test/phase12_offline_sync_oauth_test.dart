@@ -117,11 +117,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('Account'), findsOneWidget);
-      expect(find.text('Fitness Preferences'), findsOneWidget);
+      expect(find.text('Account & Profile'), findsOneWidget);
+      expect(find.text('Workout Preferences'), findsOneWidget);
       expect(find.text('Show RPE Column'), findsNothing);
       expect(find.text('Sign in with Google'), findsNothing);
-      expect(find.text('Create Account / Sign In'), findsOneWidget);
+      await tester.tap(find.text('Account & Profile'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Sign in with Google'), findsNothing);
+      expect(find.text('Sign In / Create Account'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 50));
@@ -228,6 +235,11 @@ void main() {
 
       // 1. Open DB OFFLINE, log workout + food completely offline
       var db = AppDatabase(NativeDatabase(dbFile));
+      addTearDown(() async {
+        try {
+          await db.close();
+        } catch (_) {}
+      });
       final prRepo = PersonalRecordRepositoryImpl(db);
       final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
       final nutRepo = NutritionRepositoryImpl(db);

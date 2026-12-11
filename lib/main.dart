@@ -23,7 +23,7 @@ Future<void> dailySyncBackgroundMain() async {
   try {
     final service = CloudAuthSyncService(db);
     final res = await service.runDueSyncIfNeeded(
-      triggerSource: 'daily_noon_schedule',
+      triggerSource: 'event_connectivity_bg',
     );
     ok = res.success;
   } catch (_) {
@@ -86,8 +86,8 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
       unawaited(service.initialize());
 
       final syncService = ref.read(cloudAuthSyncServiceProvider);
-      unawaited(syncService.configurePlatformNoonSync());
-      unawaited(syncService.runDueSyncIfNeeded());
+      syncService.startEventDrivenSync();
+      unawaited(syncService.runDueSyncIfNeeded(triggerSource: 'app_startup'));
     });
   }
 
@@ -100,7 +100,11 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(ref.read(cloudAuthSyncServiceProvider).runDueSyncIfNeeded());
+      unawaited(
+        ref
+            .read(cloudAuthSyncServiceProvider)
+            .runDueSyncIfNeeded(triggerSource: 'app_resumed'),
+      );
     }
   }
 

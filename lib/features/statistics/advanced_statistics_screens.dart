@@ -355,6 +355,7 @@ class MuscleDistributionBodyScreen extends ConsumerStatefulWidget {
 class _MuscleDistributionBodyScreenState
     extends ConsumerState<MuscleDistributionBodyScreen> {
   TimeFilterRange _range = TimeFilterRange.sevenDays;
+  int _weekOffset = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -370,6 +371,7 @@ class _MuscleDistributionBodyScreenState
           future: analytics.getDashboardStats(
             range: _range,
             weekStartDay: settings?.weekStartDay ?? 1,
+            weekOffset: _weekOffset,
           ),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
@@ -379,14 +381,6 @@ class _MuscleDistributionBodyScreenState
             }
             final stats = snapshot.data!;
             final dist = stats.muscleDistribution;
-            final maxSets = dist.isEmpty
-                ? 1
-                : dist.map((e) => e.setCount).reduce((a, b) => a > b ? a : b);
-            final intensity = {
-              for (final m in dist)
-                if (m.muscleSlug.isNotEmpty)
-                  m.muscleSlug: (m.setCount / maxSets).clamp(0.15, 1.0),
-            };
             final setCounts = {
               for (final m in dist)
                 if (m.muscleSlug.isNotEmpty) m.muscleSlug: m.setCount,
@@ -397,16 +391,44 @@ class _MuscleDistributionBodyScreenState
               children: [
                 _RangeFilterBar(
                   selected: _range,
-                  onSelected: (r) => setState(() => _range = r),
+                  onSelected: (r) => setState(() {
+                    _range = r;
+                    _weekOffset = 0;
+                  }),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 AppCard(
                   child: Column(
                     children: [
-                      Text(
-                        '${_range.label} Muscle Heat Map',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
+                      if (_range == TimeFilterRange.sevenDays)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            IconButton(
+                              tooltip: 'Previous week',
+                              icon: const Icon(Icons.chevron_left_rounded),
+                              onPressed: () => setState(() => _weekOffset--),
+                            ),
+                            Text(
+                              _weekOffset == 0
+                                  ? 'Current Week Muscle Heat Map'
+                                  : 'Week $_weekOffset Muscle Heat Map',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            IconButton(
+                              tooltip: 'Next week',
+                              icon: const Icon(Icons.chevron_right_rounded),
+                              onPressed: _weekOffset >= 0
+                                  ? null
+                                  : () => setState(() => _weekOffset++),
+                            ),
+                          ],
+                        )
+                      else
+                        Text(
+                          '${_range.label} Muscle Heat Map',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       const SizedBox(height: AppSpacing.md),
                       AnatomicalBodyMap(
                         bodyModel:
@@ -418,7 +440,6 @@ class _MuscleDistributionBodyScreenState
                                 .dbValue ??
                             'male',
                         profile: stats.anatomyProfile,
-                        muscleIntensity: intensity,
                         muscleSetCounts: setCounts,
                         weightUnit:
                             ref

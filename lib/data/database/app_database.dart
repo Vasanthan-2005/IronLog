@@ -54,7 +54,7 @@ class AppDatabase extends _$AppDatabase {
   static const String globalSyncMetadataId = 'global';
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -68,6 +68,7 @@ class AppDatabase extends _$AppDatabase {
     return MigrationStrategy(
       onCreate: (Migrator m) async {
         await m.createAll();
+        await _ensureV12Schema();
         await seedInitialData();
       },
       onUpgrade: (Migrator m, int from, int to) async {
@@ -101,12 +102,16 @@ class AppDatabase extends _$AppDatabase {
         if (from < 11) {
           await _migrateToV11(m);
         }
+        if (from < 12) {
+          await _ensureV12Schema();
+        }
       },
       beforeOpen: (OpeningDetails details) async {
         await customStatement('PRAGMA foreign_keys = ON;');
         await customStatement('PRAGMA journal_mode = WAL;');
         await customStatement('PRAGMA synchronous = NORMAL;');
         await customStatement('PRAGMA temp_store = MEMORY;');
+        await _ensureV12Schema();
         if (!details.wasCreated) {
           if (details.hadUpgrade) {
             await _ensureSeedIntegrity();
@@ -409,6 +414,324 @@ class AppDatabase extends _$AppDatabase {
         mode: InsertMode.insertOrIgnore,
       );
     }
+  }
+
+  Future<void> _ensureV12Schema() async {
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS deleted_tombstones (
+        id TEXT PRIMARY KEY NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        user_id TEXT NOT NULL DEFAULT '',
+        deleted_at_ms INTEGER NOT NULL
+      );
+    ''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_deleted_tombstones_type_id '
+      'ON deleted_tombstones (entity_type, entity_id);',
+    );
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS local_user_vaults (
+        user_id TEXT PRIMARY KEY NOT NULL,
+        email TEXT NOT NULL DEFAULT '',
+        display_name TEXT NOT NULL DEFAULT '',
+        snapshot_json TEXT NOT NULL,
+        sync_queue_json TEXT NOT NULL DEFAULT '[]',
+        deleted_tombstones_json TEXT NOT NULL DEFAULT '[]',
+        updated_at_ms INTEGER NOT NULL
+      );
+    ''');
+    final syncMetaCheck = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sync_metadata';",
+    ).get();
+    if (syncMetaCheck.isNotEmpty) {
+      final cols = await customSelect('PRAGMA table_info(sync_metadata);').get();
+      final hasLastActive = cols.any(
+        (r) => r.read<String>('name') == 'last_active_user_id',
+      );
+      if (!hasLastActive) {
+        await customStatement(
+          'ALTER TABLE sync_metadata ADD COLUMN last_active_user_id TEXT;',
+        );
+      }
+    }
+  }
+
+  Future<String?> getLastActiveUserId() async {
+    await _ensureV12Schema();
+    final rows = await customSelect(
+      'SELECT last_active_user_id FROM sync_metadata WHERE id = ? LIMIT 1;',
+      variables: [Variable.withString(globalSyncMetadataId)],
+    ).get();
+    if (rows.isEmpty) return null;
+    final val = rows.first.data['last_active_user_id'];
+    if (val is String && val.trim().isNotEmpty) return val.trim();
+    return null;
+  }
+
+  Future<void> setLastActiveUserId(String? userId) async {
+    await _ensureV12Schema();
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await into(syncMetadata).insert(
+      SyncMetadataCompanion.insert(
+        id: globalSyncMetadataId,
+        updatedAtMs: now,
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+    await customStatement(
+      'UPDATE sync_metadata SET last_active_user_id = ?, updated_at_ms = ? WHERE id = ?;',
+      [userId, now, globalSyncMetadataId],
+    );
+  }
+
+  Future<void> recordDeletedTombstone({
+    required String entityType,
+    required String entityId,
+    String userId = '',
+    int? deletedAtMs,
+  }) async {
+    await _ensureV12Schema();
+    final id = '$entityType::$entityId';
+    final ts = deletedAtMs ?? DateTime.now().toUtc().millisecondsSinceEpoch;
+    await customStatement(
+      '''
+      INSERT OR REPLACE INTO deleted_tombstones (
+        id, entity_type, entity_id, user_id, deleted_at_ms
+      ) VALUES (?, ?, ?, ?, ?);
+      ''',
+      [id, entityType, entityId, userId, ts],
+    );
+  }
+
+  Future<Set<String>> listDeletedEntityKeys() async {
+    await _ensureV12Schema();
+    final rows = await customSelect(
+      'SELECT id FROM deleted_tombstones;',
+    ).get();
+    return rows.map((r) => r.read<String>('id')).toSet();
+  }
+
+  Future<bool> hasDeletedTombstone(String entityType, String entityId) async {
+    await _ensureV12Schema();
+    final rows = await customSelect(
+      'SELECT 1 FROM deleted_tombstones WHERE id = ? LIMIT 1;',
+      variables: [Variable.withString('$entityType::$entityId')],
+    ).get();
+    return rows.isNotEmpty;
+  }
+
+  Future<bool> hasUnclaimedLocalData() async {
+    final row = await customSelect(
+      '''
+      SELECT (
+        (SELECT COUNT(*) FROM workouts) +
+        (SELECT COUNT(*) FROM food_entries) +
+        (SELECT COUNT(*) FROM body_measurements) +
+        (SELECT COUNT(*) FROM exercises WHERE is_custom = 1)
+      ) AS cnt;
+      ''',
+    ).getSingle();
+    return row.read<int>('cnt') > 0;
+  }
+
+  static const List<String> _vaultInsertOrder = [
+    'user_profiles',
+    'user_settings',
+    'nutrition_targets',
+    'exercises',
+    'exercise_muscles',
+    'exercise_media',
+    'exercise_notes',
+    'routine_folders',
+    'routines',
+    'routine_exercises',
+    'routine_sets',
+    'workout_splits',
+    'workouts',
+    'workout_exercises',
+    'workout_sets',
+    'personal_records',
+    'workout_tag_links',
+    'workout_events',
+    'body_measurements',
+    'progress_photos',
+    'food_entries',
+    'custom_foods',
+  ];
+
+  static const List<String> _vaultDeleteOrder = [
+    'workout_sets',
+    'personal_records',
+    'workout_tag_links',
+    'workout_events',
+    'workout_exercises',
+    'workouts',
+    'routine_sets',
+    'routine_exercises',
+    'routines',
+    'workout_splits',
+    'routine_folders',
+    'progress_photos',
+    'body_measurements',
+    'food_entries',
+    'custom_foods',
+    'exercise_notes',
+    'exercise_muscles',
+    'exercise_media',
+    'exercises',
+    'sync_queue',
+    'deleted_tombstones',
+  ];
+
+  Future<void> saveUserVaultSnapshot({
+    required String userId,
+    String email = '',
+    String displayName = '',
+  }) async {
+    if (userId.trim().isEmpty) return;
+    await _ensureV12Schema();
+    final tablesData = <String, List<Map<String, dynamic>>>{};
+
+    for (final table in _vaultInsertOrder) {
+      String sql = 'SELECT * FROM $table;';
+      if (table == 'exercises') {
+        sql = 'SELECT * FROM exercises WHERE is_custom = 1;';
+      } else if (table == 'exercise_muscles' || table == 'exercise_media') {
+        sql =
+            'SELECT * FROM $table WHERE exercise_id IN (SELECT id FROM exercises WHERE is_custom = 1);';
+      }
+      final rows = await customSelect(sql).get();
+      tablesData[table] = rows.map((r) => Map<String, dynamic>.from(r.data)).toList();
+    }
+
+    final queueRows = await customSelect('SELECT * FROM sync_queue;').get();
+    final tombstoneRows =
+        await customSelect('SELECT * FROM deleted_tombstones;').get();
+
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await customStatement(
+      '''
+      INSERT OR REPLACE INTO local_user_vaults (
+        user_id, email, display_name, snapshot_json, sync_queue_json,
+        deleted_tombstones_json, updated_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?);
+      ''',
+      [
+        userId,
+        email,
+        displayName,
+        jsonEncode(tablesData),
+        jsonEncode(queueRows.map((r) => r.data).toList()),
+        jsonEncode(tombstoneRows.map((r) => r.data).toList()),
+        now,
+      ],
+    );
+  }
+
+  Future<void> clearActiveUserDataTables() async {
+    await _ensureV12Schema();
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await transaction(() async {
+      for (final table in _vaultDeleteOrder) {
+        if (table == 'exercises') {
+          await customStatement('DELETE FROM exercises WHERE is_custom = 1;');
+        } else if (table == 'exercise_muscles' || table == 'exercise_media') {
+          await customStatement(
+            'DELETE FROM $table WHERE exercise_id IN (SELECT id FROM exercises WHERE is_custom = 1);',
+          );
+        } else {
+          await customStatement('DELETE FROM $table;');
+        }
+      }
+      await customStatement('DELETE FROM user_profiles;');
+      await customStatement('DELETE FROM user_settings;');
+      await customStatement('DELETE FROM nutrition_targets;');
+
+      await into(userSettings).insert(
+        UserSettingsCompanion.insert(id: defaultSettingsId, updatedAtMs: now),
+        mode: InsertMode.insertOrIgnore,
+      );
+      await into(userProfiles).insert(
+        UserProfilesCompanion.insert(
+          id: defaultProfileId,
+          displayName: 'Athlete',
+          createdAtMs: now,
+          updatedAtMs: now,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+      await into(nutritionTargets).insert(
+        NutritionTargetsCompanion.insert(
+          id: defaultNutritionTargetsId,
+          updatedAtMs: now,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+    });
+  }
+
+  Future<bool> restoreUserVaultIfPresent(String userId) async {
+    if (userId.trim().isEmpty) return false;
+    await _ensureV12Schema();
+    final rows = await customSelect(
+      'SELECT * FROM local_user_vaults WHERE user_id = ? LIMIT 1;',
+      variables: [Variable.withString(userId)],
+    ).get();
+    if (rows.isEmpty) return false;
+
+    final vault = rows.first.data;
+    final snapshotRaw = vault['snapshot_json'] as String? ?? '{}';
+    final queueRaw = vault['sync_queue_json'] as String? ?? '[]';
+    final tombRaw = vault['deleted_tombstones_json'] as String? ?? '[]';
+
+    final decodedTables = jsonDecode(snapshotRaw);
+    if (decodedTables is! Map) return false;
+
+    await clearActiveUserDataTables();
+    await transaction(() async {
+      Future<void> insertRows(String table, List<dynamic> list) async {
+        if (list.isEmpty) return;
+        final colInfo = await customSelect('PRAGMA table_info($table);').get();
+        final validCols = colInfo.map((r) => r.read<String>('name')).toSet();
+        for (final item in list) {
+          if (item is! Map) continue;
+          final entries = <MapEntry<String, Object?>>[];
+          for (final e in item.entries) {
+            final k = '${e.key}';
+            if (validCols.contains(k)) {
+              entries.add(MapEntry(k, e.value));
+            }
+          }
+          if (entries.isEmpty) continue;
+          final cols = entries.map((e) => e.key).join(', ');
+          final placeholders = List.filled(entries.length, '?').join(', ');
+          final sql = 'INSERT OR REPLACE INTO $table ($cols) VALUES ($placeholders);';
+          try {
+            await customStatement(sql, entries.map((e) => e.value).toList());
+          } catch (_) {
+            // Skip orphaned child/optional FK rows cleanly rather than failing vault restore.
+          }
+        }
+      }
+
+      for (final table in _vaultInsertOrder) {
+        final rawList = decodedTables[table];
+        if (rawList is List) {
+          await insertRows(table, rawList);
+        }
+      }
+
+      final qDecoded = jsonDecode(queueRaw);
+      if (qDecoded is List) {
+        await insertRows('sync_queue', qDecoded);
+      }
+      final tDecoded = jsonDecode(tombRaw);
+      if (tDecoded is List) {
+        await insertRows('deleted_tombstones', tDecoded);
+      }
+    });
+    return true;
   }
 
   /// Loads ordered weight measurements and profile bodyweight once for batch fallback resolution.

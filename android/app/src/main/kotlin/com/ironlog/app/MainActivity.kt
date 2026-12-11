@@ -169,9 +169,14 @@ class MainActivity : FlutterActivity() {
       "com.ironlog.app/daily_sync",
     ).setMethodCallHandler { call, result ->
       when (call.method) {
+        "scheduleEventSync" -> {
+          val enabled = call.argument<Boolean>("enabled") ?: true
+          DailySyncSchedulerNative.scheduleEventSyncJob(this, enabled)
+          result.success(null)
+        }
         "scheduleNoonSync" -> {
           val enabled = call.argument<Boolean>("enabled") ?: true
-          DailySyncSchedulerNative.scheduleDailyNoonSync(this, enabled)
+          DailySyncSchedulerNative.scheduleEventSyncJob(this, enabled)
           result.success(null)
         }
         "consumeDueSyncFlagMs" -> {
