@@ -50,12 +50,24 @@ app.*.map.json
 # Secrets & local environment files (NEVER commit real API keys)
 .env
 backend/.env
-admin-web/.env
+mobile/.env
+website/.env
 *.env.local
 .env.*.local
 
+# Flutter / Android generated paths inside mobile/
+mobile/.dart_tool/
+mobile/.flutter-plugins-dependencies
+mobile/build/
+mobile/coverage/
+mobile/android/.gradle/
+mobile/android/app/debug/
+mobile/android/app/profile/
+mobile/android/app/release/
+
 # Node / Web build & dependency outputs
 **/node_modules/
-admin-web/dist/
+website/dist/
+admin-web/
 backend/.turbo/
 *.tsbuildinfo

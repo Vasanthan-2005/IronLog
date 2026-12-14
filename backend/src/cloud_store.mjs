@@ -277,14 +277,14 @@ class BaseCloudStore {
     this._closeFn = closeFn;
     this._adminCache = new Map();
     this._adminInflight = new Map();
-    this._adminCacheTtlMs = 15000;
+    this._adminCacheTtlMs = 30000;
   }
 
   _invalidateAdminCache() {
     this._adminCache.clear();
   }
 
-  async _withAdminCache(key, computeFn) {
+  async _withAdminCache(key, computeFn, ttlMs = this._adminCacheTtlMs) {
     const now = Date.now();
     const hit = this._adminCache.get(key);
     if (hit && hit.expiresAt > now) {
@@ -298,9 +298,9 @@ class BaseCloudStore {
         const value = await computeFn();
         this._adminCache.set(key, {
           value,
-          expiresAt: Date.now() + this._adminCacheTtlMs,
+          expiresAt: Date.now() + ttlMs,
         });
-        if (this._adminCache.size > 120) {
+        if (this._adminCache.size > 160) {
           const cutoff = Date.now();
           for (const [k, v] of this._adminCache.entries()) {
             if (v.expiresAt <= cutoff) this._adminCache.delete(k);
@@ -313,6 +313,18 @@ class BaseCloudStore {
     })();
     this._adminInflight.set(key, promise);
     return promise;
+  }
+
+  async prewarmAdminCaches() {
+    try {
+      await Promise.all([
+        this.getAdminOverview({}),
+        this.listAdminUsers({ limit: 12, page: 1 }),
+        this.listAdminUsers({ sortBy: 'lastActive', sortDir: 'desc', limit: 8, page: 1 }),
+      ]);
+    } catch {
+      // Non-fatal background prewarm
+    }
   }
 
   async close() {
@@ -1132,33 +1144,15 @@ class BaseCloudStore {
     return clean;
   }
 
-  async getAdminOverview({ fromMs = null, toMs = null } = {}) {
-    const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
-    const to = toMs != null && toMs !== '' ? Number(toMs) : null;
-    const cacheKey = `overview:${Number.isFinite(from) ? from : ''}:${Number.isFinite(to) ? to : ''}`;
-    return this._withAdminCache(cacheKey, async () => {
-      const inRange = (ms) => {
-        if (from != null && Number.isFinite(from) && ms < from) return false;
-        if (to != null && Number.isFinite(to) && ms > to) return false;
-        return true;
-      };
-
-      const msRange = {};
-      if (from != null && Number.isFinite(from)) msRange.$gte = from;
-      if (to != null && Number.isFinite(to)) msRange.$lte = to;
-      const hasRange = Object.keys(msRange).length > 0;
-      const syncFilter = hasRange ? { syncedAtMs: msRange } : {};
-      const foodFilter = hasRange ? { deleted: { $ne: true }, loggedAtMs: msRange } : { deleted: { $ne: true } };
-
+  async _loadOverviewRawSnapshot() {
+    return this._withAdminCache('raw:overview', async () => {
       const [
         users,
         totalSyncBatches,
-        recentSyncLogs,
-        latestGlobalSyncList,
+        latestSyncLogs,
         allActivitiesRaw,
         allCompletedWorkouts,
-        totalFoodEntriesCount,
-        recentFoods,
+        allFoodsSummary,
         allWorkoutSets,
       ] = await Promise.all([
         this.c.users.findMany(
@@ -1174,14 +1168,13 @@ class BaseCloudStore {
           },
         ),
         this.c.sync_logs.count({}),
-        this.c.sync_logs.findMany(syncFilter, {
-          sort: { syncedAtMs: -1 },
-          limit: 18,
-          projection: { userId: 1, processedCount: 1, triggerSource: 1, syncedAtMs: 1 },
-        }),
         this.c.sync_logs.findMany(
           {},
-          { sort: { syncedAtMs: -1 }, limit: 1, projection: { syncedAtMs: 1 } },
+          {
+            sort: { syncedAtMs: -1 },
+            limit: 60,
+            projection: { userId: 1, processedCount: 1, triggerSource: 1, syncedAtMs: 1 },
+          },
         ),
         this.c.daily_activities.findMany(
           { deleted: { $ne: true } },
@@ -1213,12 +1206,13 @@ class BaseCloudStore {
             },
           },
         ),
-        this.c.food_entries.count(foodFilter),
-        this.c.food_entries.findMany(foodFilter, {
-          sort: { loggedAtMs: -1 },
-          limit: 18,
-          projection: { userId: 1, foodName: 1, caloriesKcal: 1, mealCategory: 1, loggedAtMs: 1 },
-        }),
+        this.c.food_entries.findMany(
+          { deleted: { $ne: true } },
+          {
+            sort: { loggedAtMs: -1 },
+            projection: { userId: 1, foodName: 1, caloriesKcal: 1, mealCategory: 1, loggedAtMs: 1, deleted: 1 },
+          },
+        ),
         this.c.workout_sets.findMany(
           { deleted: { $ne: true }, isCompleted: true },
           {
@@ -1240,6 +1234,46 @@ class BaseCloudStore {
           },
         ),
       ]);
+      return {
+        users,
+        totalSyncBatches,
+        latestSyncLogs,
+        allActivitiesRaw,
+        allCompletedWorkouts,
+        allFoodsSummary,
+        allWorkoutSets,
+      };
+    });
+  }
+
+  async getAdminOverview({ fromMs = null, toMs = null } = {}) {
+    const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
+    const to = toMs != null && toMs !== '' ? Number(toMs) : null;
+    const cacheKey = `overview:${Number.isFinite(from) ? from : ''}:${Number.isFinite(to) ? to : ''}`;
+    return this._withAdminCache(cacheKey, async () => {
+      const inRange = (ms) => {
+        if (from != null && Number.isFinite(from) && ms < from) return false;
+        if (to != null && Number.isFinite(to) && ms > to) return false;
+        return true;
+      };
+
+      const {
+        users,
+        totalSyncBatches,
+        latestSyncLogs,
+        allActivitiesRaw,
+        allCompletedWorkouts,
+        allFoodsSummary,
+        allWorkoutSets,
+      } = await this._loadOverviewRawSnapshot();
+
+      const latestGlobalSyncList = latestSyncLogs.length > 0 ? [latestSyncLogs[0]] : [];
+      const recentSyncLogs = latestSyncLogs
+        .filter((s) => inRange(s.syncedAtMs || 0))
+        .slice(0, 18);
+      const foodsInRange = allFoodsSummary.filter((f) => !f.deleted && inRange(f.loggedAtMs || 0));
+      const totalFoodEntriesCount = foodsInRange.length;
+      const recentFoods = foodsInRange.slice(0, 18);
 
       const allActivities = allActivitiesRaw.filter((a) => !a.deleted);
       const workouts = allCompletedWorkouts.filter(
@@ -1749,28 +1783,8 @@ class BaseCloudStore {
     };
   }
 
-  async getAdminUserDetail(
-    userId,
-    {
-      fromMs = null,
-      toMs = null,
-      workoutsPage = 1,
-      nutritionPage = 1,
-      limit = 15,
-      weekStartDay = 1,
-    } = {},
-  ) {
-    const cacheKey = `detail:${userId}:${fromMs ?? ''}:${toMs ?? ''}:${workoutsPage}:${nutritionPage}:${limit}:${weekStartDay}`;
-    return this._withAdminCache(cacheKey, async () => {
-      const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
-      const to = toMs != null && toMs !== '' ? Number(toMs) : null;
-
-      const inRange = (ms) => {
-        if (from != null && Number.isFinite(from) && ms < from) return false;
-        if (to != null && Number.isFinite(to) && ms > to) return false;
-        return true;
-      };
-
+  async _loadUserRawSnapshot(userId) {
+    return this._withAdminCache(`raw:user:${userId}`, async () => {
       const [
         user,
         rawWorkouts,
@@ -1795,6 +1809,57 @@ class BaseCloudStore {
         this.c.sync_logs.findMany({ userId }, { sort: { syncedAtMs: -1 }, limit: 10 }),
       ]);
       if (!user) return null;
+      return {
+        user,
+        rawWorkouts,
+        customExList,
+        tombstoneRows,
+        rawSets,
+        rawMeasurements,
+        rawFoods,
+        rawNutritionSummaries,
+        rawActivities,
+        syncLogs,
+      };
+    });
+  }
+
+  async getAdminUserDetail(
+    userId,
+    {
+      fromMs = null,
+      toMs = null,
+      workoutsPage = 1,
+      nutritionPage = 1,
+      limit = 15,
+      weekStartDay = 1,
+    } = {},
+  ) {
+    const cacheKey = `detail:${userId}:${fromMs ?? ''}:${toMs ?? ''}:${workoutsPage}:${nutritionPage}:${limit}:${weekStartDay}`;
+    return this._withAdminCache(cacheKey, async () => {
+      const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
+      const to = toMs != null && toMs !== '' ? Number(toMs) : null;
+
+      const inRange = (ms) => {
+        if (from != null && Number.isFinite(from) && ms < from) return false;
+        if (to != null && Number.isFinite(to) && ms > to) return false;
+        return true;
+      };
+
+      const rawSnapshot = await this._loadUserRawSnapshot(userId);
+      if (!rawSnapshot) return null;
+      const {
+        user,
+        rawWorkouts,
+        customExList,
+        tombstoneRows,
+        rawSets,
+        rawMeasurements,
+        rawFoods,
+        rawNutritionSummaries,
+        rawActivities,
+        syncLogs,
+      } = rawSnapshot;
 
       const allWorkouts = rawWorkouts
         .filter((w) => !w.deleted && w.status === 'completed' && inRange(w.startedAtMs))
@@ -2872,6 +2937,9 @@ export async function createResilientCloudStore({
         if (process.env.NODE_ENV !== 'test') {
           console.log(`[db] Cloud store connected (mongo=${Boolean(store.isMongo)}).`);
         }
+        if (typeof store.prewarmAdminCaches === 'function') {
+          void store.prewarmAdminCaches();
+        }
         return store;
       } catch (err) {
         lastError = describeMongoConnectionError(err);
@@ -2945,6 +3013,11 @@ export async function createResilientCloudStore({
     },
     get lastError() {
       return lastError;
+    },
+    prewarmIfReady() {
+      if (activeStore && typeof activeStore.prewarmAdminCaches === 'function') {
+        void activeStore.prewarmAdminCaches();
+      }
     },
     async close() {
       closed = true;

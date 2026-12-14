@@ -37,3 +37,11 @@ export function fetchManifestCached(): Promise<AnatomyManifest | null> {
     .catch(() => null);
   return manifestCachePromise;
 }
+
+export function preloadAnatomyAssets(gender: 'male' | 'female' = 'male'): void {
+  if (typeof window === 'undefined') return;
+  void fetchManifestCached();
+  void fetchGlbBufferCached(gender === 'female' ? '/anatomy/female.glb' : '/anatomy/male.glb').catch(
+    () => {},
+  );
+}

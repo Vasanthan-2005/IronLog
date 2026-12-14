@@ -462,6 +462,41 @@ LOCAL_LAN=http://192.168.6.163:8787/health # inline comment
         expect(resolved, 'https://ironlog-jgxq.onrender.com');
       },
     );
+
+    test(
+      'wakeBackend triggers /health?warm=1 even unauthenticated and debounces repeat calls',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+
+        final hitPaths = <String>[];
+        final server = await HttpServer.bind('127.0.0.1', 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((req) async {
+          hitPaths.add('${req.method} ${req.uri.path}?${req.uri.query}');
+          req.response.statusCode = 200;
+          req.response.write('{"status":"ok"}');
+          await req.response.close();
+        });
+
+        final syncSvc = CloudAuthSyncService(
+          db,
+          connectivityProbe: () async => true,
+          httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
+            () => HttpClient(),
+            _TestDirectHttpOverrides(),
+          ),
+        );
+        final url = 'http://127.0.0.1:${server.port}';
+
+        final first = await syncSvc.wakeBackend(customBackendUrl: url);
+        final second = await syncSvc.wakeBackend(customBackendUrl: url);
+        expect(first, isTrue);
+        expect(second, isTrue);
+        expect(hitPaths.length, 1);
+        expect(hitPaths.first, 'GET /health?warm=1');
+      },
+    );
   });
 }
 

@@ -53,9 +53,92 @@ class CloudAuthSyncService {
   bool _isSyncing = false;
   bool _lastKnownOnline = true;
   bool _disposed = false;
+  DateTime? _lastWakePingAt;
+  Future<bool>? _wakeInFlight;
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Triggers a lightweight non-blocking backend wake + Mongo cache warm on app open/resume
+  /// even before sign-in so Render free-tier cold starts complete in the background.
+  Future<bool> wakeBackend({
+    String? customBackendUrl,
+    bool force = false,
+  }) async {
+    if (_disposed) return false;
+    final now = DateTime.now();
+    if (!force &&
+        _lastWakePingAt != null &&
+        now.difference(_lastWakePingAt!) < const Duration(seconds: 90)) {
+      return _lastKnownOnline;
+    }
+    if (_wakeInFlight != null) {
+      return _wakeInFlight!;
+    }
+    final completer = _performWakePing(customBackendUrl: customBackendUrl);
+    _wakeInFlight = completer.whenComplete(() {
+      if (identical(_wakeInFlight, completer)) {
+        _wakeInFlight = null;
+      }
+    });
+    return _wakeInFlight!;
+  }
+
+  Future<bool> _performWakePing({String? customBackendUrl}) async {
+    try {
+      final baseUrl = await resolveBackendBaseUrl(
+        overrideBaseUrl: customBackendUrl,
+      );
+      if (baseUrl.isEmpty) return false;
+      final uri = Uri.tryParse('$baseUrl/health?warm=1');
+      if (uri == null || !uri.hasScheme) return false;
+      if (!await hasInternetConnection()) return false;
+
+      _lastWakePingAt = DateTime.now();
+      final isLocal = AppEnvConfig.isPrivateOrLocalHost(uri.host);
+      final maxAttempts = isLocal ? 1 : 2;
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
+        if (_disposed) return false;
+        final client = (_httpClientFactory ?? () => HttpClient())()
+          ..connectionTimeout = Duration(seconds: isLocal ? 5 : 22);
+        try {
+          final req = await client
+              .getUrl(uri)
+              .timeout(Duration(seconds: isLocal ? 5 : 24));
+          req.followRedirects = true;
+          req.headers.set('Accept', 'application/json');
+          final res = await req.close().timeout(
+            Duration(seconds: isLocal ? 5 : 28),
+          );
+          await res.drain<void>();
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            return true;
+          }
+          if ((res.statusCode == 502 ||
+                  res.statusCode == 503 ||
+                  res.statusCode == 504) &&
+              attempt + 1 < maxAttempts) {
+            await Future<void>.delayed(const Duration(seconds: 2));
+            continue;
+          }
+          return false;
+        } on TimeoutException {
+          if (attempt + 1 < maxAttempts) {
+            await Future<void>.delayed(const Duration(seconds: 2));
+            continue;
+          }
+          return false;
+        } catch (_) {
+          return false;
+        } finally {
+          client.close(force: true);
+        }
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<bool> hasInternetConnection() async {
     bool online;

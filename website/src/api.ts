@@ -462,6 +462,100 @@ export const ADMIN_API_BASE_URL = normalizeApiBaseUrl(
   import.meta.env.VITE_ADMIN_API_BASE_URL as string | undefined,
 );
 
+export type BackendWakeStatus = 'idle' | 'waking' | 'ready' | 'offline';
+let currentWakeStatus: BackendWakeStatus = 'idle';
+let lastWakeAtMs = 0;
+let wakeInflight: Promise<boolean> | null = null;
+const wakeListeners = new Set<(status: BackendWakeStatus) => void>();
+
+function setWakeStatus(next: BackendWakeStatus): void {
+  if (currentWakeStatus === next) return;
+  currentWakeStatus = next;
+  for (const fn of wakeListeners) {
+    try {
+      fn(next);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
+export function getBackendWakeStatus(): BackendWakeStatus {
+  return currentWakeStatus;
+}
+
+export function subscribeBackendWakeStatus(
+  listener: (status: BackendWakeStatus) => void,
+): () => void {
+  wakeListeners.add(listener);
+  return () => wakeListeners.delete(listener);
+}
+
+/**
+ * Triggers a silent background wake + Mongo prewarm on `/health?warm=1` as soon as the website loads
+ * or returns to the foreground, so Render cold starts finish before user sign-in or dashboard clicks.
+ */
+export async function wakeBackend(force = false): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const now = Date.now();
+  if (!force && lastWakeAtMs > 0 && now - lastWakeAtMs < 90_000) {
+    return currentWakeStatus === 'ready';
+  }
+  if (wakeInflight) return wakeInflight;
+  wakeInflight = (async () => {
+    lastWakeAtMs = Date.now();
+    const isLocal =
+      ADMIN_API_BASE_URL.includes('127.0.0.1') || ADMIN_API_BASE_URL.includes('localhost');
+    if (currentWakeStatus !== 'ready') setWakeStatus('waking');
+    const maxAttempts = isLocal ? 1 : 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), isLocal ? 4500 : 25000);
+      try {
+        const res = await fetch(`${ADMIN_API_BASE_URL}/health?warm=1`, {
+          method: 'GET',
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          setWakeStatus('ready');
+          return true;
+        }
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt + 1 < maxAttempts) {
+          await sleep(1600);
+          continue;
+        }
+      } catch {
+        if (attempt + 1 < maxAttempts && !isLocal) {
+          await sleep(1600);
+          continue;
+        }
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+    if (currentWakeStatus !== 'ready') setWakeStatus('offline');
+    return false;
+  })().finally(() => {
+    wakeInflight = null;
+  });
+  return wakeInflight;
+}
+
+if (typeof window !== 'undefined') {
+  void wakeBackend();
+  let lastHiddenAtMs = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      lastHiddenAtMs = Date.now();
+    } else if (document.visibilityState === 'visible') {
+      const hiddenForMs = lastHiddenAtMs > 0 ? Date.now() - lastHiddenAtMs : 0;
+      if (hiddenForMs >= 8 * 60 * 1000 || currentWakeStatus !== 'ready') {
+        void wakeBackend(true);
+      }
+    }
+  });
+}
+
 const SESSION_KEY = 'ironlog_admin_session_v2';
 let activeRefreshPromise: Promise<AdminSession | null> | null = null;
 const sessionListeners = new Set<(session: AdminSession | null) => void>();
@@ -650,6 +744,7 @@ async function apiRequest<T>(
   }
 
   if (status >= 200 && status < 300) {
+    setWakeStatus('ready');
     return data as T;
   }
   throw new Error(data?.error || `HTTP ${status}`);

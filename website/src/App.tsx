@@ -132,8 +132,17 @@ export function App() {
       setSwrCache(ovKey, ov);
       setSwrCache(recentKey, usersRes.users);
 
-      // Warm default Users table & top athlete detail silently so tab switches render in 0ms
-      const topUserId = usersRes.users[0]?.userId;
+      // Warm overview date presets, default Users table & top 3 athlete profiles (3m preset) silently for 0ms navigation
+      for (const altPreset of ['all', '7d', '30d', '90d'] as const) {
+        if (altPreset === rangePreset) continue;
+        const altKey = makeCacheKey('overview', altPreset);
+        if (!getSwrCache(altKey)) {
+          void fetchAdminOverview(session.accessToken, presetToBounds(altPreset))
+            .then((altOv) => setSwrCache(altKey, altOv))
+            .catch(() => {});
+        }
+      }
+
       const defaultUsersKey = makeCacheKey('users', '', 'all', 'registered', 'desc', 'all', 1);
       if (!getSwrCache(defaultUsersKey)) {
         void fetchAdminUsers(session.accessToken, {
@@ -148,11 +157,22 @@ export function App() {
           .then((res) => setSwrCache(defaultUsersKey, res))
           .catch(() => {});
       }
-      if (topUserId) {
-        const topDetailKey = makeCacheKey('user-detail', topUserId, 'all', '', '', 1, 1);
-        if (!getSwrCache(topDetailKey)) {
-          void fetchAdminUserDetail(session.accessToken, topUserId, { limit: 12, weekStartDay: 7 })
-            .then((d) => setSwrCache(topDetailKey, d))
+
+      const nowMs = Date.now();
+      const threeMonthsAgoMs = nowMs - 90 * 86400 * 1000;
+      for (const u of usersRes.users.slice(0, 3)) {
+        const detailKey = makeCacheKey('user-detail', u.userId, '3m', '', '', 1, 1);
+        if (!getSwrCache(detailKey)) {
+          void fetchAdminUserDetail(session.accessToken, u.userId, {
+            fromMs: threeMonthsAgoMs,
+            toMs: nowMs,
+            limit: 12,
+            weekStartDay: 7,
+          })
+            .then((d) => {
+              setSwrCache(detailKey, d);
+              setSwrCache(makeCacheKey('user-detail-modal', u.userId, '3m'), d);
+            })
             .catch(() => {});
         }
       }
@@ -346,14 +366,12 @@ export function App() {
               </div>
             )}
 
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={route.name === 'user-detail' ? `user-${route.userId}` : route.name}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2 }}
-              >
+            <motion.div
+              key={route.name === 'user-detail' ? `user-${route.userId}` : route.name}
+              initial={{ opacity: 0.92, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.08 }}
+            >
                 {(route.name === 'dashboard' || route.name === 'analytics' || route.name === 'achievements') &&
                   (loadingOverview && !overview ? (
                     <div className="glass-card" style={{ padding: 48, textAlign: 'center' }}>
@@ -412,7 +430,6 @@ export function App() {
                   />
                 )}
               </motion.div>
-            </AnimatePresence>
           </main>
         </div>
       </div>
