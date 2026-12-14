@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
@@ -1160,6 +1160,57 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 50));
         await tester.runAsync(db.close);
+      },
+    );
+
+    testWidgets(
+      'Anatomical3DViewer shows why a muscle is activated and toggles back to normal on second tap',
+      (tester) async {
+        final profile = AnatomyCatalog.buildWorkoutProfile([
+          const AnatomyExerciseInput(
+            exerciseId: 'barbell_bench_press',
+            exerciseName: 'Barbell Bench Press',
+            equipment: EquipmentType.barbell,
+            primaryMuscleSlug: 'chest',
+            secondaryMuscleSlugs: ['triceps', 'shoulders'],
+            completedSets: 4,
+            totalVolumeGramReps: 320000,
+          ),
+        ]);
+
+        String? latestSelected;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: Anatomical3DViewer(
+                  bodyModel: 'male',
+                  profile: profile,
+                  weightUnit: WeightUnit.kg,
+                  onSubMuscleSelected: (k) => latestSelected = k,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        // 1. Tap Mid Chest chip/muscle -> selects and shows why activated
+        final midChestChip = find.descendant(
+          of: find.byType(FilterChip),
+          matching: find.textContaining('Mid Chest'),
+        );
+        await tester.tap(midChestChip.first);
+        await tester.pump();
+        expect(latestSelected, 'chest_mid');
+        expect(find.text('Why activated'), findsOneWidget);
+        expect(find.textContaining('Barbell Bench Press'), findsWidgets);
+
+        // 2. Tap the same muscle chip again -> toggles OFF back to normal unselected state
+        await tester.tap(midChestChip.first);
+        await tester.pump();
+        expect(latestSelected, isNull);
+        expect(find.text('Why activated'), findsNothing);
       },
     );
   });

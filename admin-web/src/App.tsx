@@ -1,4 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import {
+  Activity,
+  BarChart3,
+  Box,
+  ChevronLeft,
+  ChevronRight,
+  FileBarChart2,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Settings,
+  Trophy,
+  Users,
+  X,
+} from 'lucide-react';
 import {
   adminLogout,
   AdminAuthRevokedError,
@@ -8,6 +24,7 @@ import {
   AdminUserSummaryExtended,
   fetchAdminOverview,
   fetchAdminPreferences,
+  fetchAdminUserDetail,
   fetchAdminUsers,
   loadLocalSoundPreferences,
   loadSavedAdminSession,
@@ -15,10 +32,12 @@ import {
   saveAdminSession,
   subscribeAdminSession,
 } from './api';
+import { getSwrCache, invalidateSwrCache, makeCacheKey, setSwrCache } from './swrCache';
 import { LandingView } from './components/LandingView';
 import { LoginView } from './components/LoginView';
 import { OverviewPage, OverviewRangePreset } from './components/OverviewPage';
 import { UsersPage } from './components/UsersPage';
+import { ReportsPage } from './components/ReportsPage';
 import { UserDetailPage } from './components/UserDetailPage';
 import { SettingsPage } from './components/SettingsPage';
 
@@ -26,6 +45,7 @@ type Route =
   | { name: 'dashboard' }
   | { name: 'users' }
   | { name: 'analytics' }
+  | { name: 'reports' }
   | { name: 'achievements' }
   | { name: 'settings' }
   | { name: 'user-detail'; userId: string };
@@ -53,6 +73,7 @@ export function App() {
   const [unauthView, setUnauthView] = useState<'landing' | 'login'>('landing');
   const [route, setRoute] = useState<Route>({ name: 'dashboard' });
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>(() => {
     const saved = window.localStorage.getItem(THEME_KEY);
@@ -67,6 +88,7 @@ export function App() {
   const [soundPrefs, setSoundPrefs] = useState<AdminSoundPreferences>(() =>
     loadLocalSoundPreferences(),
   );
+  const [anatomyModalTrigger, setAnatomyModalTrigger] = useState(0);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', themeMode);
@@ -91,7 +113,13 @@ export function App() {
 
   const loadOverviewAndUsers = useCallback(async () => {
     if (!session) return;
-    setLoadingOverview(true);
+    const ovKey = makeCacheKey('overview', rangePreset);
+    const recentKey = makeCacheKey('users-recent', rangePreset);
+    const cachedOv = getSwrCache<AdminOverviewExtended>(ovKey);
+    const cachedRecent = getSwrCache<AdminUserSummaryExtended[]>(recentKey);
+    if (cachedOv) setOverview(cachedOv);
+    if (cachedRecent) setRecentUsers(cachedRecent);
+    setLoadingOverview(!cachedOv);
     setOverviewError('');
     try {
       const bounds = presetToBounds(rangePreset);
@@ -101,12 +129,41 @@ export function App() {
       ]);
       setOverview(ov);
       setRecentUsers(usersRes.users);
+      setSwrCache(ovKey, ov);
+      setSwrCache(recentKey, usersRes.users);
+
+      // Warm default Users table & top athlete detail silently so tab switches render in 0ms
+      const topUserId = usersRes.users[0]?.userId;
+      const defaultUsersKey = makeCacheKey('users', '', 'all', 'registered', 'desc', 'all', 1);
+      if (!getSwrCache(defaultUsersKey)) {
+        void fetchAdminUsers(session.accessToken, {
+          q: '',
+          status: 'all',
+          sortBy: 'registered',
+          sortDir: 'desc',
+          fromMs: null,
+          page: 1,
+          limit: 12,
+        })
+          .then((res) => setSwrCache(defaultUsersKey, res))
+          .catch(() => {});
+      }
+      if (topUserId) {
+        const topDetailKey = makeCacheKey('user-detail', topUserId, 'all', '', '', 1, 1);
+        if (!getSwrCache(topDetailKey)) {
+          void fetchAdminUserDetail(session.accessToken, topUserId, { limit: 12, weekStartDay: 7 })
+            .then((d) => setSwrCache(topDetailKey, d))
+            .catch(() => {});
+        }
+      }
     } catch (err) {
       if (err instanceof AdminAuthRevokedError) {
         handleAuthExpired();
         return;
       }
-      setOverviewError(err instanceof Error ? err.message : 'Unable to reach telemetry server.');
+      if (!cachedOv) {
+        setOverviewError(err instanceof Error ? err.message : 'Unable to reach telemetry server.');
+      }
     } finally {
       setLoadingOverview(false);
     }
@@ -128,176 +185,237 @@ export function App() {
 
   const handleLogout = async () => {
     await adminLogout(session?.refreshToken);
+    invalidateSwrCache();
     setSession(null);
     setOverview(null);
+    setRecentUsers([]);
     setUnauthView('landing');
     setRoute({ name: 'dashboard' });
   };
 
-  if (!session) {
-    if (unauthView === 'login') {
-      return (
-        <LoginView
-          onSuccess={handleLogin}
-          onBackToLanding={() => setUnauthView('landing')}
-        />
-      );
-    }
-    return <LandingView onGoToLogin={() => setUnauthView('login')} />;
-  }
-
-  const navigate = (next: Route) => {
+  const navigate = (next: Route, { openAnatomyModal = false } = {}) => {
     setRoute(next);
     setSidebarOpen(false);
+    if (openAnatomyModal) {
+      setAnatomyModalTrigger((c) => c + 1);
+    } else {
+      setAnatomyModalTrigger(0);
+    }
   };
+
+  if (!session) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <AnimatePresence mode="wait">
+          {unauthView === 'login' ? (
+            <motion.div
+              key="login-route"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25 }}
+            >
+              <LoginView
+                onSuccess={handleLogin}
+                onBackToLanding={() => setUnauthView('landing')}
+              />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="landing-route"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25 }}
+            >
+              <LandingView onGoToLogin={() => setUnauthView('login')} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </MotionConfig>
+    );
+  }
 
   const adminName = session.admin.email.split('@')[0] || 'Admin';
 
+  const navItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, active: route.name === 'dashboard', onClick: () => navigate({ name: 'dashboard' }) },
+    { id: 'users', label: 'Users', icon: Users, active: route.name === 'users' || route.name === 'user-detail', onClick: () => navigate({ name: 'users' }) },
+    { id: 'analytics', label: 'Analytics', icon: BarChart3, active: route.name === 'analytics', onClick: () => navigate({ name: 'analytics' }) },
+    { id: 'reports', label: 'Reports', icon: FileBarChart2, active: route.name === 'reports', onClick: () => navigate({ name: 'reports' }) },
+    { id: 'achievements', label: 'Achievements', icon: Trophy, active: route.name === 'achievements', onClick: () => navigate({ name: 'achievements' }) },
+    {
+      id: 'anatomy',
+      label: '3D Anatomy',
+      icon: Box,
+      active: false,
+      onClick: () => {
+        const targetUserId = route.name === 'user-detail' ? route.userId : recentUsers[0]?.userId;
+        if (targetUserId) {
+          navigate({ name: 'user-detail', userId: targetUserId }, { openAnatomyModal: true });
+        } else {
+          navigate({ name: 'users' });
+        }
+      },
+    },
+    { id: 'settings', label: 'Settings', icon: Settings, active: route.name === 'settings', onClick: () => navigate({ name: 'settings' }) },
+  ];
+
   return (
-    <div className="cosmic-shell">
-      <div className="mobile-topbar">
-        <div className="brand-lockup" style={{ color: 'var(--text-primary)' }}>
-          <div className="brand-pulse-icon" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-              <path d="M3 12h4l3-7 4 14 3-7h4" />
-            </svg>
-          </div>
-          <span>IronLog</span>
-        </div>
-        <button
-          type="button"
-          className="nav-pill"
-          onClick={() => setSidebarOpen((o) => !o)}
-        >
-          {sidebarOpen ? 'Close' : 'Menu'}
-        </button>
-      </div>
-
-      <div className="workspace-shell">
-        <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
-          <div>
-            <div className="brand-lockup" style={{ color: 'var(--text-primary)' }}>
-              <div className="brand-pulse-icon" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                  <path d="M3 12h4l3-7 4 14 3-7h4" />
-                </svg>
-              </div>
-              <span>IronLog</span>
+    <MotionConfig reducedMotion="user">
+      <div className="cosmic-shell">
+        <div className="mobile-topbar">
+          <div className="brand-lockup" style={{ color: 'var(--text-primary)' }}>
+            <div className="brand-pulse-icon" aria-hidden="true">
+              <Activity size={16} strokeWidth={2.5} />
             </div>
-
-            <nav className="sidebar-nav" aria-label="Main navigation">
-              <button
-                type="button"
-                className={`sidebar-item ${route.name === 'dashboard' ? 'active' : ''}`}
-                onClick={() => navigate({ name: 'dashboard' })}
-              >
-                Dashboard
-              </button>
-              <button
-                type="button"
-                className={`sidebar-item ${
-                  route.name === 'users' || route.name === 'user-detail' ? 'active' : ''
-                }`}
-                onClick={() => navigate({ name: 'users' })}
-              >
-                Users
-              </button>
-              <button
-                type="button"
-                className={`sidebar-item ${route.name === 'analytics' ? 'active' : ''}`}
-                onClick={() => navigate({ name: 'analytics' })}
-              >
-                Analytics
-              </button>
-              <button
-                type="button"
-                className={`sidebar-item ${route.name === 'achievements' ? 'active' : ''}`}
-                onClick={() => navigate({ name: 'achievements' })}
-              >
-                Achievements
-              </button>
-              <button
-                type="button"
-                className={`sidebar-item ${route.name === 'settings' ? 'active' : ''}`}
-                onClick={() => navigate({ name: 'settings' })}
-              >
-                Settings
-              </button>
-            </nav>
+            <span>IronLog</span>
           </div>
-
           <button
             type="button"
-            className="sidebar-item sidebar-logout"
-            onClick={() => void handleLogout()}
+            className="nav-pill"
+            aria-label={sidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            onClick={() => setSidebarOpen((o) => !o)}
           >
-            Logout
+            {sidebarOpen ? <X size={16} /> : <Menu size={16} />}
           </button>
-        </aside>
+        </div>
 
-        <main className="workspace-main">
-          {overviewError && (
-            <div
-              className="glass-card"
-              style={{
-                marginBottom: 16,
-                borderColor: 'rgba(239, 68, 68, 0.45)',
-                color: '#fca5a5',
-              }}
-            >
-              {overviewError}
-            </div>
-          )}
-
-          {(route.name === 'dashboard' || route.name === 'analytics' || route.name === 'achievements') &&
-            (loadingOverview && !overview ? (
-              <div className="glass-card" style={{ padding: 48, textAlign: 'center' }}>
-                Synchronizing IronLog analytics from backend...
+        <div className={`workspace-shell ${sidebarCollapsed ? 'collapsed' : ''}`}>
+          <aside className={`sidebar ${sidebarOpen ? 'open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`}>
+            <div>
+              <div className="sidebar-brand-row">
+                <div className="brand-lockup" style={{ color: 'var(--text-primary)' }}>
+                  <div className="brand-pulse-icon" aria-hidden="true">
+                    <Activity size={18} strokeWidth={2.5} />
+                  </div>
+                  {!sidebarCollapsed && <span>IronLog</span>}
+                </div>
+                <button
+                  type="button"
+                  className="sidebar-collapse-btn"
+                  aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                  title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                  onClick={() => setSidebarCollapsed((c) => !c)}
+                >
+                  {sidebarCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+                </button>
               </div>
-            ) : overview ? (
-              <OverviewPage
-                adminName={adminName}
-                overview={overview}
-                recentUsers={recentUsers}
-                rangePreset={rangePreset}
-                onChangeRangePreset={(p) => setRangePreset(p)}
-                sectionMode={route.name}
-                onSelectUser={(userId) => navigate({ name: 'user-detail', userId })}
-                onViewAllUsers={() => navigate({ name: 'users' })}
-              />
-            ) : null)}
 
-          {route.name === 'users' && (
-            <UsersPage
-              token={session.accessToken}
-              onSelectUser={(userId) => navigate({ name: 'user-detail', userId })}
-              onAuthExpired={handleAuthExpired}
-            />
-          )}
+              <nav className="sidebar-nav" aria-label="Main navigation">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={sidebarCollapsed ? item.label : undefined}
+                      className={`sidebar-item ${item.active ? 'active' : ''}`}
+                      onClick={item.onClick}
+                    >
+                      <Icon size={18} style={{ flexShrink: 0 }} />
+                      {!sidebarCollapsed && <span>{item.label}</span>}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
 
-          {route.name === 'user-detail' && (
-            <UserDetailPage
-              token={session.accessToken}
-              userId={route.userId}
-              themeMode={themeMode}
-              onBack={() => navigate({ name: 'users' })}
-              onAuthExpired={handleAuthExpired}
-            />
-          )}
+            <button
+              type="button"
+              title={sidebarCollapsed ? 'Logout' : undefined}
+              className="sidebar-item sidebar-logout"
+              onClick={() => void handleLogout()}
+            >
+              <LogOut size={18} style={{ flexShrink: 0 }} />
+              {!sidebarCollapsed && <span>Logout</span>}
+            </button>
+          </aside>
 
-          {route.name === 'settings' && (
-            <SettingsPage
-              session={session}
-              themeMode={themeMode}
-              onToggleTheme={(next) => setThemeMode(next)}
-              soundPrefs={soundPrefs}
-              onChangeSoundPrefs={setSoundPrefs}
-              onLogout={handleLogout}
-              onAuthExpired={handleAuthExpired}
-            />
-          )}
-        </main>
+          <main className="workspace-main">
+            {overviewError && (
+              <div
+                className="glass-card"
+                style={{
+                  marginBottom: 16,
+                  borderColor: 'rgba(239, 68, 68, 0.45)',
+                  color: '#fca5a5',
+                }}
+              >
+                {overviewError}
+              </div>
+            )}
+
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={route.name === 'user-detail' ? `user-${route.userId}` : route.name}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+              >
+                {(route.name === 'dashboard' || route.name === 'analytics' || route.name === 'achievements') &&
+                  (loadingOverview && !overview ? (
+                    <div className="glass-card" style={{ padding: 48, textAlign: 'center' }}>
+                      Synchronizing IronLog analytics from backend...
+                    </div>
+                  ) : overview ? (
+                    <OverviewPage
+                      adminName={adminName}
+                      overview={overview}
+                      recentUsers={recentUsers}
+                      rangePreset={rangePreset}
+                      onChangeRangePreset={(p) => setRangePreset(p)}
+                      sectionMode={route.name}
+                      onSelectUser={(userId) => navigate({ name: 'user-detail', userId })}
+                      onViewAllUsers={() => navigate({ name: 'users' })}
+                    />
+                  ) : null)}
+
+                {route.name === 'reports' &&
+                  (overview ? (
+                    <ReportsPage data={overview} />
+                  ) : (
+                    <div className="glass-card" style={{ padding: 48, textAlign: 'center' }}>
+                      Loading platform reports...
+                    </div>
+                  ))}
+
+                {route.name === 'users' && (
+                  <UsersPage
+                    token={session.accessToken}
+                    onSelectUser={(userId) => navigate({ name: 'user-detail', userId })}
+                    onAuthExpired={handleAuthExpired}
+                  />
+                )}
+
+                {route.name === 'user-detail' && (
+                  <UserDetailPage
+                    token={session.accessToken}
+                    userId={route.userId}
+                    themeMode={themeMode}
+                    anatomyModalTrigger={anatomyModalTrigger}
+                    onBack={() => navigate({ name: 'users' })}
+                    onAuthExpired={handleAuthExpired}
+                  />
+                )}
+
+                {route.name === 'settings' && (
+                  <SettingsPage
+                    session={session}
+                    themeMode={themeMode}
+                    onToggleTheme={(next) => setThemeMode(next)}
+                    soundPrefs={soundPrefs}
+                    onChangeSoundPrefs={setSoundPrefs}
+                    onLogout={handleLogout}
+                    onAuthExpired={handleAuthExpired}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </main>
+        </div>
       </div>
-    </div>
+    </MotionConfig>
   );
 }

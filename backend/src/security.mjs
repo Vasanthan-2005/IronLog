@@ -65,27 +65,20 @@ export function verifyJwt(token, secret) {
   }
 }
 
+const SCRYPT2_OPTS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+const SCRYPT3_OPTS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+
 /**
- * Hashes a password with Argon2id when running on Node >= 24.7, or strong
- * salted scrypt (N=32768) on Node 22 LTS. Never stores plaintext passwords.
+ * Hashes a password using portable salted scrypt (N=16384, r=8, p=1) with an
+ * explicit 64 MiB maxmem ceiling so low-memory containers (e.g. Render 512MB /
+ * Node 22 LTS) never fail OpenSSL's 32 MiB default limit and hashes remain
+ * cross-version verifiable between Node 22 and Node 24+.
  */
 export function hashPassword(password) {
   const pwd = String(password || '');
-  const salt = crypto.randomBytes(16);
-  if (typeof crypto.argon2Sync === 'function') {
-    const derived = crypto.argon2Sync('argon2id', {
-      message: Buffer.from(pwd, 'utf8'),
-      nonce: salt,
-      parallelism: 1,
-      tagLength: 32,
-      memory: 19456,
-      passes: 2,
-    });
-    return `argon2id$${salt.toString('hex')}$${derived.toString('hex')}`;
-  }
-  const saltHex = salt.toString('hex');
-  const derived = crypto.scryptSync(pwd, saltHex, 64, { N: 32768, r: 8, p: 1 }).toString('hex');
-  return `scrypt2$${saltHex}$${derived}`;
+  const saltHex = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(pwd, saltHex, 64, SCRYPT3_OPTS).toString('hex');
+  return `scrypt3$${saltHex}$${derived}`;
 }
 
 export function verifyPassword(password, storedHash) {
@@ -109,11 +102,20 @@ export function verifyPassword(password, storedHash) {
       return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
     }
 
+    if (storedHash.startsWith('scrypt3$')) {
+      const parts = storedHash.split('$');
+      if (parts.length !== 3) return false;
+      const [, saltHex, expectedHex] = parts;
+      const derived = crypto.scryptSync(pwd, saltHex, 64, SCRYPT3_OPTS);
+      const expected = Buffer.from(expectedHex, 'hex');
+      return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+    }
+
     if (storedHash.startsWith('scrypt2$')) {
       const parts = storedHash.split('$');
       if (parts.length !== 3) return false;
       const [, saltHex, expectedHex] = parts;
-      const derived = crypto.scryptSync(pwd, saltHex, 64, { N: 32768, r: 8, p: 1 });
+      const derived = crypto.scryptSync(pwd, saltHex, 64, SCRYPT2_OPTS);
       const expected = Buffer.from(expectedHex, 'hex');
       return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
     }
@@ -121,7 +123,7 @@ export function verifyPassword(password, storedHash) {
     if (storedHash.includes(':')) {
       const [salt, expectedHex] = storedHash.split(':');
       if (!salt || !expectedHex) return false;
-      const derived = crypto.scryptSync(pwd, salt, 64);
+      const derived = crypto.scryptSync(pwd, salt, 64, SCRYPT3_OPTS);
       const expected = Buffer.from(expectedHex, 'hex');
       return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
     }

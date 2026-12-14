@@ -50,4 +50,12 @@ app.*.map.json
 # Secrets & local environment files (NEVER commit real API keys)
 .env
 backend/.env
+admin-web/.env
 *.env.local
+.env.*.local
+
+# Node / Web build & dependency outputs
+**/node_modules/
+admin-web/dist/
+backend/.turbo/
+*.tsbuildinfo
