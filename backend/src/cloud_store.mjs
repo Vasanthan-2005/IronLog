@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import dns from 'node:dns';
 import { MongoClient } from 'mongodb';
 import { sha256Hex } from './security.mjs';
-import { computeAnatomyProfile, inferExerciseMuscles } from './muscle_map.mjs';
+import { computeAnatomyProfile, inferExerciseMuscles, subMuscleWeightsForExercise } from './muscle_map.mjs';
 
 function toDateKeyUtc(ms) {
   const d = new Date(ms);
@@ -275,6 +275,44 @@ class BaseCloudStore {
     this.c = collections;
     this.isMongo = isMongo;
     this._closeFn = closeFn;
+    this._adminCache = new Map();
+    this._adminInflight = new Map();
+    this._adminCacheTtlMs = 15000;
+  }
+
+  _invalidateAdminCache() {
+    this._adminCache.clear();
+  }
+
+  async _withAdminCache(key, computeFn) {
+    const now = Date.now();
+    const hit = this._adminCache.get(key);
+    if (hit && hit.expiresAt > now) {
+      return hit.value;
+    }
+    if (this._adminInflight.has(key)) {
+      return this._adminInflight.get(key);
+    }
+    const promise = (async () => {
+      try {
+        const value = await computeFn();
+        this._adminCache.set(key, {
+          value,
+          expiresAt: Date.now() + this._adminCacheTtlMs,
+        });
+        if (this._adminCache.size > 120) {
+          const cutoff = Date.now();
+          for (const [k, v] of this._adminCache.entries()) {
+            if (v.expiresAt <= cutoff) this._adminCache.delete(k);
+          }
+        }
+        return value;
+      } finally {
+        this._adminInflight.delete(key);
+      }
+    })();
+    this._adminInflight.set(key, promise);
+    return promise;
   }
 
   async close() {
@@ -318,10 +356,13 @@ class BaseCloudStore {
       },
       stats: {
         totalWorkouts: 0,
+        totalPrs: 0,
         totalFoodEntries: 0,
         totalWeightedVolumeGramReps: 0,
         totalRepsWorkload: 0,
         totalTimedDurationSeconds: 0,
+        lastWorkoutName: null,
+        lastWorkoutAtMs: null,
         lastSyncAtMs: null,
         lastActivityAtMs: now,
       },
@@ -330,6 +371,7 @@ class BaseCloudStore {
       updatedAtMs: now,
     };
     await this.c.users.upsertOne({ userId }, created);
+    this._invalidateAdminCache();
     return created;
   }
 
@@ -353,6 +395,7 @@ class BaseCloudStore {
     const now = Date.now();
     const updated = { ...user, lastLoginAtMs: now, updatedAtMs: now };
     await this.c.users.upsertOne({ userId }, updated);
+    this._invalidateAdminCache();
     return updated;
   }
 
@@ -1001,26 +1044,37 @@ class BaseCloudStore {
       );
     }
 
-    // Recompute aggregate user.stats accurately
+    // Recompute aggregate user.stats accurately (including totalPrs & lastWorkoutName for O(1) admin lists)
     const completedWorkouts = allWorkouts.filter((w) => w.status === 'completed');
     const completedIds = new Set(completedWorkouts.map((w) => w.id));
     const bwByWorkout = new Map(
       completedWorkouts.map((w) => [w.id, Number(w.bodyweightGramsSnapshot) || 0]),
     );
+    const setsByWorkoutForStats = new Map();
     let totalWeightedVol = 0;
     let totalBwReps = 0;
     let totalTimedSec = 0;
     for (const s of allSets) {
       if (!completedIds.has(s.workoutId)) continue;
+      if (s.isCompleted) {
+        if (!setsByWorkoutForStats.has(s.workoutId)) {
+          setsByWorkoutForStats.set(s.workoutId, []);
+        }
+        setsByWorkoutForStats.get(s.workoutId).push(s);
+      }
       const wl = computeSetWorkloads(s, s.exerciseType, bwByWorkout.get(s.workoutId) || 0);
       totalWeightedVol += wl.weightedVol;
       totalBwReps += wl.bwReps;
       totalTimedSec += wl.timedSec;
     }
-    const latestWorkoutMs = completedWorkouts.reduce(
-      (m, w) => Math.max(m, Number(w.startedAtMs) || 0),
-      0,
-    );
+    const { prEvents: syncPrEvents } = buildChronologicalUserPrsAndMilestones({
+      workouts: completedWorkouts,
+      setsByWorkout: setsByWorkoutForStats,
+      user,
+    });
+    const latestCompletedWorkout =
+      [...completedWorkouts].sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0))[0] || null;
+    const latestWorkoutMs = latestCompletedWorkout ? Number(latestCompletedWorkout.startedAtMs) || 0 : 0;
     const latestFoodMs = allFoods.reduce(
       (m, f) => Math.max(m, Number(f.loggedAtMs) || 0),
       0,
@@ -1028,10 +1082,13 @@ class BaseCloudStore {
 
     user.stats = {
       totalWorkouts: completedWorkouts.length,
+      totalPrs: syncPrEvents.length,
       totalFoodEntries: allFoods.length,
       totalWeightedVolumeGramReps: totalWeightedVol,
       totalRepsWorkload: totalBwReps,
       totalTimedDurationSeconds: totalTimedSec,
+      lastWorkoutName: latestCompletedWorkout ? latestCompletedWorkout.name || null : null,
+      lastWorkoutAtMs: latestWorkoutMs || null,
       lastSyncAtMs: now,
       lastActivityAtMs: Math.max(user.lastLoginAtMs || 0, latestWorkoutMs, latestFoodMs, now),
     };
@@ -1050,6 +1107,7 @@ class BaseCloudStore {
         syncedAtMs: now,
       },
     );
+    this._invalidateAdminCache();
 
     return {
       deduplicated: false,
@@ -1075,29 +1133,123 @@ class BaseCloudStore {
   }
 
   async getAdminOverview({ fromMs = null, toMs = null } = {}) {
-    const users = await this.c.users.findMany({});
-    const syncLogs = await this.c.sync_logs.findMany({});
     const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
     const to = toMs != null && toMs !== '' ? Number(toMs) : null;
-    const inRange = (ms) => {
-      if (from != null && Number.isFinite(from) && ms < from) return false;
-      if (to != null && Number.isFinite(to) && ms > to) return false;
-      return true;
-    };
+    const cacheKey = `overview:${Number.isFinite(from) ? from : ''}:${Number.isFinite(to) ? to : ''}`;
+    return this._withAdminCache(cacheKey, async () => {
+      const inRange = (ms) => {
+        if (from != null && Number.isFinite(from) && ms < from) return false;
+        if (to != null && Number.isFinite(to) && ms > to) return false;
+        return true;
+      };
 
-    const allActivities = (await this.c.daily_activities.findMany({})).filter((a) => !a.deleted);
-    const allCompletedWorkouts = (await this.c.workouts.findMany({})).filter(
-      (w) => !w.deleted && w.status === 'completed',
-    );
-    const workouts = allCompletedWorkouts.filter((w) => inRange(w.startedAtMs || 0));
-    const foods = (await this.c.food_entries.findMany({})).filter(
-      (f) => !f.deleted && inRange(f.loggedAtMs || 0),
-    );
-    const activities = allActivities.filter((a) => {
-      if (from == null && to == null) return true;
-      const ms = Date.parse(`${a.dateKey}T12:00:00Z`);
-      return Number.isFinite(ms) ? inRange(ms) : true;
-    });
+      const msRange = {};
+      if (from != null && Number.isFinite(from)) msRange.$gte = from;
+      if (to != null && Number.isFinite(to)) msRange.$lte = to;
+      const hasRange = Object.keys(msRange).length > 0;
+      const syncFilter = hasRange ? { syncedAtMs: msRange } : {};
+      const foodFilter = hasRange ? { deleted: { $ne: true }, loggedAtMs: msRange } : { deleted: { $ne: true } };
+
+      const [
+        users,
+        totalSyncBatches,
+        recentSyncLogs,
+        latestGlobalSyncList,
+        allActivitiesRaw,
+        allCompletedWorkouts,
+        totalFoodEntriesCount,
+        recentFoods,
+        allWorkoutSets,
+      ] = await Promise.all([
+        this.c.users.findMany(
+          {},
+          {
+            projection: {
+              userId: 1,
+              displayName: 1,
+              registeredAtMs: 1,
+              lastLoginAtMs: 1,
+              stats: 1,
+            },
+          },
+        ),
+        this.c.sync_logs.count({}),
+        this.c.sync_logs.findMany(syncFilter, {
+          sort: { syncedAtMs: -1 },
+          limit: 18,
+          projection: { userId: 1, processedCount: 1, triggerSource: 1, syncedAtMs: 1 },
+        }),
+        this.c.sync_logs.findMany(
+          {},
+          { sort: { syncedAtMs: -1 }, limit: 1, projection: { syncedAtMs: 1 } },
+        ),
+        this.c.daily_activities.findMany(
+          { deleted: { $ne: true } },
+          {
+            projection: {
+              dateKey: 1,
+              workoutCount: 1,
+              foodEntryCount: 1,
+              totalWeightedVolumeGramReps: 1,
+              totalTimedDurationSeconds: 1,
+              caloriesConsumed: 1,
+              deleted: 1,
+            },
+          },
+        ),
+        this.c.workouts.findMany(
+          { deleted: { $ne: true }, status: 'completed' },
+          {
+            projection: {
+              id: 1,
+              userId: 1,
+              name: 1,
+              startedAtMs: 1,
+              localDateKey: 1,
+              durationSeconds: 1,
+              bodyweightGramsSnapshot: 1,
+              status: 1,
+              deleted: 1,
+            },
+          },
+        ),
+        this.c.food_entries.count(foodFilter),
+        this.c.food_entries.findMany(foodFilter, {
+          sort: { loggedAtMs: -1 },
+          limit: 18,
+          projection: { userId: 1, foodName: 1, caloriesKcal: 1, mealCategory: 1, loggedAtMs: 1 },
+        }),
+        this.c.workout_sets.findMany(
+          { deleted: { $ne: true }, isCompleted: true },
+          {
+            projection: {
+              id: 1,
+              workoutId: 1,
+              userId: 1,
+              exerciseId: 1,
+              exerciseName: 1,
+              exerciseType: 1,
+              primaryMuscleSlug: 1,
+              reps: 1,
+              weightGrams: 1,
+              effectiveLoadGrams: 1,
+              durationSeconds: 1,
+              isCompleted: 1,
+              deleted: 1,
+            },
+          },
+        ),
+      ]);
+
+      const allActivities = allActivitiesRaw.filter((a) => !a.deleted);
+      const workouts = allCompletedWorkouts.filter(
+        (w) => !w.deleted && w.status === 'completed' && inRange(w.startedAtMs || 0),
+      );
+      const activities = allActivities.filter((a) => {
+        if (from == null && to == null) return true;
+        const ms = Date.parse(`${a.dateKey}T12:00:00Z`);
+        return Number.isFinite(ms) ? inRange(ms) : true;
+      });
 
     const now = Date.now();
     const dayMs = 86400 * 1000;
@@ -1172,8 +1324,11 @@ class BaseCloudStore {
     }
 
     const userById = new Map(users.map((u) => [u.userId, u]));
+    const recentWorkoutsForFeed = [...workouts]
+      .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0))
+      .slice(0, 18);
     const recentActivity = [
-      ...workouts.map((w) => ({
+      ...recentWorkoutsForFeed.map((w) => ({
         type: 'workout',
         userId: w.userId,
         userName: userById.get(w.userId)?.displayName || 'User',
@@ -1181,7 +1336,7 @@ class BaseCloudStore {
         timestampMs: w.startedAtMs,
         meta: `${Math.round((w.durationSeconds || 0) / 60)} min`,
       })),
-      ...foods.map((f) => ({
+      ...recentFoods.map((f) => ({
         type: 'food',
         userId: f.userId,
         userName: userById.get(f.userId)?.displayName || 'User',
@@ -1189,7 +1344,7 @@ class BaseCloudStore {
         timestampMs: f.loggedAtMs,
         meta: `${Math.round(f.caloriesKcal || 0)} kcal (${f.mealCategory})`,
       })),
-      ...syncLogs
+      ...recentSyncLogs
         .filter((s) => inRange(s.syncedAtMs || 0))
         .map((s) => ({
           type: 'sync',
@@ -1203,12 +1358,12 @@ class BaseCloudStore {
       .sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0))
       .slice(0, 18);
 
-    // Platform Monthly, Yearly rollups + PR/Achievement scan from real workout_sets
+    // Platform Monthly, Yearly rollups + PR/Achievement scan from projected workout_sets
     const platformMonthlyMap = new Map();
     const platformYearlyMap = new Map();
-    const allWorkoutSets = (await this.c.workout_sets.findMany({})).filter((s) => !s.deleted && s.isCompleted);
     const setsByWorkoutOverview = new Map();
     for (const s of allWorkoutSets) {
+      if (s.deleted || !s.isCompleted) continue;
       if (!setsByWorkoutOverview.has(s.workoutId)) setsByWorkoutOverview.set(s.workoutId, []);
       setsByWorkoutOverview.get(s.workoutId).push(s);
     }
@@ -1359,16 +1514,16 @@ class BaseCloudStore {
         inactiveUsers: Math.max(0, users.length - activeUsers),
         totalWorkouts: workouts.length,
         totalPrs: totalPrsCount,
-        totalFoodEntries: foods.length,
+        totalFoodEntries: totalFoodEntriesCount,
         totalVolumeKg: Math.round(totalWeightedVolumeGramReps / 1000),
         totalRepsWorkload,
         totalTimedDurationSeconds,
       },
       syncStatus: {
-        totalSyncBatches: syncLogs.length,
+        totalSyncBatches,
         usersSynced24h: syncedLast24h,
         usersNeverSynced: users.filter((u) => !u.stats?.lastSyncAtMs).length,
-        lastGlobalSyncAtMs: syncLogs.reduce((m, s) => Math.max(m, s.syncedAtMs || 0), 0) || null,
+        lastGlobalSyncAtMs: latestGlobalSyncList[0]?.syncedAtMs || null,
       },
       userGrowth: Array.from(growthMap.values()),
       dailyActivityStats: Array.from(dailyStatsMap.values()),
@@ -1383,6 +1538,7 @@ class BaseCloudStore {
       recentActivity,
       recentAchievements,
     };
+    });
   }
 
   async listAdminUsers({
@@ -1397,86 +1553,133 @@ class BaseCloudStore {
   } = {}) {
     const query = String(q || '').trim().toLowerCase();
     const { page: p, limit: l, skip } = clampPageLimit(page, limit);
-    let list = await this.c.users.findMany({});
-
-    const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
-    const to = toMs != null && toMs !== '' ? Number(toMs) : null;
-    const now = Date.now();
-    const sevenDaysAgo = now - 7 * 86400 * 1000;
-
-    if (status && status !== 'all') {
-      if (status === 'recently_active') {
-        list = list.filter((u) => (u.stats?.lastActivityAtMs || u.lastLoginAtMs || 0) >= sevenDaysAgo);
-      } else if (status === 'inactive') {
-        list = list.filter((u) => (u.stats?.lastActivityAtMs || u.lastLoginAtMs || 0) < sevenDaysAgo);
-      } else {
-        list = list.filter((u) => (u.accountStatus || 'active') === status);
-      }
-    }
-    if (from != null && Number.isFinite(from)) {
-      list = list.filter((u) => (u.stats?.lastActivityAtMs || u.lastLoginAtMs || u.registeredAtMs || 0) >= from);
-    }
-    if (to != null && Number.isFinite(to)) {
-      list = list.filter((u) => (u.registeredAtMs || 0) <= to);
-    }
-    if (query) {
-      list = list.filter(
-        (u) =>
-          String(u.displayName || '').toLowerCase().includes(query) ||
-          String(u.email || '').toLowerCase().includes(query) ||
-          String(u.userId || '').toLowerCase().includes(query),
+    const cacheKey = `users:${query}:${status}:${sortBy}:${sortDir}:${fromMs ?? ''}:${toMs ?? ''}:${p}:${l}`;
+    return this._withAdminCache(cacheKey, async () => {
+      let list = await this.c.users.findMany(
+        {},
+        { projection: { passwordHash: 0, fitnessProfile: 0, settings: 0, nutritionTargets: 0 } },
       );
-    }
 
-    const completedWorkouts = (await this.c.workouts.findMany({})).filter(
-      (w) => !w.deleted && w.status === 'completed',
-    );
-    const completedSets = (await this.c.workout_sets.findMany({})).filter(
-      (s) => !s.deleted && s.isCompleted,
-    );
-    const setsByWorkout = new Map();
-    for (const s of completedSets) {
-      if (!setsByWorkout.has(s.workoutId)) setsByWorkout.set(s.workoutId, []);
-      setsByWorkout.get(s.workoutId).push(s);
-    }
-    const workoutsByUser = new Map();
-    for (const w of completedWorkouts) {
-      if (!workoutsByUser.has(w.userId)) workoutsByUser.set(w.userId, []);
-      workoutsByUser.get(w.userId).push(w);
-    }
+      const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
+      const to = toMs != null && toMs !== '' ? Number(toMs) : null;
+      const now = Date.now();
+      const sevenDaysAgo = now - 7 * 86400 * 1000;
 
-    const enriched = list.map((u) => {
-      const uWorkouts = workoutsByUser.get(u.userId) || [];
-      const { prEvents } = buildChronologicalUserPrsAndMilestones({
-        workouts: uWorkouts,
-        setsByWorkout,
-        user: u,
-      });
-      const latestWorkout = [...uWorkouts].sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0))[0];
-      const recentActivity = latestWorkout
-        ? `Completed ${latestWorkout.name}`
-        : (u.stats?.lastSyncAtMs ? 'Synced telemetry' : (u.lastLoginAtMs ? 'Signed in' : 'Registered'));
+      if (status && status !== 'all') {
+        if (status === 'recently_active') {
+          list = list.filter((u) => (u.stats?.lastActivityAtMs || u.lastLoginAtMs || 0) >= sevenDaysAgo);
+        } else if (status === 'inactive') {
+          list = list.filter((u) => (u.stats?.lastActivityAtMs || u.lastLoginAtMs || 0) < sevenDaysAgo);
+        } else {
+          list = list.filter((u) => (u.accountStatus || 'active') === status);
+        }
+      }
+      if (from != null && Number.isFinite(from)) {
+        list = list.filter((u) => (u.stats?.lastActivityAtMs || u.lastLoginAtMs || u.registeredAtMs || 0) >= from);
+      }
+      if (to != null && Number.isFinite(to)) {
+        list = list.filter((u) => (u.registeredAtMs || 0) <= to);
+      }
+      if (query) {
+        list = list.filter(
+          (u) =>
+            String(u.displayName || '').toLowerCase().includes(query) ||
+            String(u.email || '').toLowerCase().includes(query) ||
+            String(u.userId || '').toLowerCase().includes(query),
+        );
+      }
 
-      return {
-        userId: u.userId,
-        displayName: u.displayName,
-        email: u.email,
-        photoUrl: u.photoUrl || null,
-        accountStatus: u.accountStatus || 'active',
-        isRecentlyActive: (u.stats?.lastActivityAtMs || u.lastLoginAtMs || 0) >= sevenDaysAgo,
-        registeredAtMs: u.registeredAtMs,
-        lastLoginAtMs: u.lastLoginAtMs,
-        lastSyncAtMs: u.stats?.lastSyncAtMs || null,
-        lastActivityAtMs: u.stats?.lastActivityAtMs || null,
-        totalWorkouts: u.stats?.totalWorkouts || 0,
-        totalPrs: prEvents.length,
-        totalFoodEntries: u.stats?.totalFoodEntries || 0,
-        totalVolumeKg: Math.round((u.stats?.totalWeightedVolumeGramReps || 0) / 1000),
-        totalRepsWorkload: u.stats?.totalRepsWorkload || 0,
-        totalTimedDurationSeconds: u.stats?.totalTimedDurationSeconds || 0,
-        recentActivity,
-      };
-    });
+      // Fast path: rely on precomputed user.stats.totalPrs & lastWorkoutName.
+      // Only query workouts/workout_sets for legacy users missing those precomputed fields, then persist backfill.
+      const usersNeedingBackfill = list.filter(
+        (u) =>
+          typeof u.stats?.totalPrs !== 'number' ||
+          ((u.stats?.totalWorkouts || 0) > 0 && !u.stats?.lastWorkoutName),
+      );
+      const workoutsByUser = new Map();
+      const setsByWorkout = new Map();
+      if (usersNeedingBackfill.length > 0) {
+        const missingIds = usersNeedingBackfill.map((u) => u.userId);
+        const [legacyWorkouts, legacySets] = await Promise.all([
+          this.c.workouts.findMany(
+            { userId: { $in: missingIds }, deleted: { $ne: true }, status: 'completed' },
+            { projection: { id: 1, userId: 1, name: 1, startedAtMs: 1, localDateKey: 1, bodyweightGramsSnapshot: 1, status: 1, deleted: 1 } },
+          ),
+          this.c.workout_sets.findMany(
+            { userId: { $in: missingIds }, deleted: { $ne: true }, isCompleted: true },
+            { projection: { id: 1, workoutId: 1, userId: 1, exerciseId: 1, exerciseName: 1, exerciseType: 1, primaryMuscleSlug: 1, reps: 1, weightGrams: 1, effectiveLoadGrams: 1, durationSeconds: 1, isCompleted: 1, deleted: 1 } },
+          ),
+        ]);
+        for (const s of legacySets) {
+          if (s.deleted || !s.isCompleted) continue;
+          if (!setsByWorkout.has(s.workoutId)) setsByWorkout.set(s.workoutId, []);
+          setsByWorkout.get(s.workoutId).push(s);
+        }
+        for (const w of legacyWorkouts) {
+          if (w.deleted || w.status !== 'completed') continue;
+          if (!workoutsByUser.has(w.userId)) workoutsByUser.set(w.userId, []);
+          workoutsByUser.get(w.userId).push(w);
+        }
+      }
+
+      const enriched = await Promise.all(
+        list.map(async (u) => {
+          let totalPrs = u.stats?.totalPrs;
+          let lastWorkoutName = u.stats?.lastWorkoutName || null;
+          if (
+            typeof totalPrs !== 'number' ||
+            ((u.stats?.totalWorkouts || 0) > 0 && !lastWorkoutName)
+          ) {
+            const uWorkouts = workoutsByUser.get(u.userId) || [];
+            const { prEvents } = buildChronologicalUserPrsAndMilestones({
+              workouts: uWorkouts,
+              setsByWorkout,
+              user: u,
+            });
+            const latestWorkout = [...uWorkouts].sort(
+              (a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0),
+            )[0];
+            totalPrs = prEvents.length;
+            lastWorkoutName = latestWorkout?.name || null;
+            if (typeof this.c.users.patchOne === 'function') {
+              await this.c.users
+                .patchOne(
+                  { userId: u.userId },
+                  {
+                    'stats.totalPrs': totalPrs,
+                    'stats.lastWorkoutName': lastWorkoutName,
+                    'stats.lastWorkoutAtMs': latestWorkout?.startedAtMs || null,
+                  },
+                )
+                .catch(() => {});
+            }
+          }
+
+          const recentActivity = lastWorkoutName
+            ? `Completed ${lastWorkoutName}`
+            : (u.stats?.lastSyncAtMs ? 'Synced telemetry' : (u.lastLoginAtMs ? 'Signed in' : 'Registered'));
+
+          return {
+            userId: u.userId,
+            displayName: u.displayName,
+            email: u.email,
+            photoUrl: u.photoUrl || null,
+            accountStatus: u.accountStatus || 'active',
+            isRecentlyActive: (u.stats?.lastActivityAtMs || u.lastLoginAtMs || 0) >= sevenDaysAgo,
+            registeredAtMs: u.registeredAtMs,
+            lastLoginAtMs: u.lastLoginAtMs,
+            lastSyncAtMs: u.stats?.lastSyncAtMs || null,
+            lastActivityAtMs: u.stats?.lastActivityAtMs || null,
+            totalWorkouts: u.stats?.totalWorkouts || 0,
+            totalPrs: Number(totalPrs) || 0,
+            totalFoodEntries: u.stats?.totalFoodEntries || 0,
+            totalVolumeKg: Math.round((u.stats?.totalWeightedVolumeGramReps || 0) / 1000),
+            totalRepsWorkload: u.stats?.totalRepsWorkload || 0,
+            totalTimedDurationSeconds: u.stats?.totalTimedDurationSeconds || 0,
+            recentActivity,
+          };
+        }),
+      );
 
     const dir = String(sortDir || 'desc').toLowerCase() === 'asc' ? 1 : -1;
     enriched.sort((a, b) => {
@@ -1509,6 +1712,7 @@ class BaseCloudStore {
         totalPages: Math.max(1, Math.ceil(total / l)),
       },
     };
+    });
   }
 
   async pullUserSnapshot(userId, { sinceMs = 0 } = {}) {
@@ -1556,31 +1760,54 @@ class BaseCloudStore {
       weekStartDay = 1,
     } = {},
   ) {
-    const user = await this.getUserById(userId);
-    if (!user) return null;
+    const cacheKey = `detail:${userId}:${fromMs ?? ''}:${toMs ?? ''}:${workoutsPage}:${nutritionPage}:${limit}:${weekStartDay}`;
+    return this._withAdminCache(cacheKey, async () => {
+      const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
+      const to = toMs != null && toMs !== '' ? Number(toMs) : null;
 
-    const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
-    const to = toMs != null && toMs !== '' ? Number(toMs) : null;
+      const inRange = (ms) => {
+        if (from != null && Number.isFinite(from) && ms < from) return false;
+        if (to != null && Number.isFinite(to) && ms > to) return false;
+        return true;
+      };
 
-    const inRange = (ms) => {
-      if (from != null && Number.isFinite(from) && ms < from) return false;
-      if (to != null && Number.isFinite(to) && ms > to) return false;
-      return true;
-    };
+      const [
+        user,
+        rawWorkouts,
+        customExList,
+        tombstoneRows,
+        rawSets,
+        rawMeasurements,
+        rawFoods,
+        rawNutritionSummaries,
+        rawActivities,
+        syncLogs,
+      ] = await Promise.all([
+        this.getUserById(userId),
+        this.c.workouts.findMany({ userId, deleted: { $ne: true } }),
+        this.c.exercises.findMany({ userId }),
+        this.c.deleted_tombstones.findMany({ userId }),
+        this.c.workout_sets.findMany({ userId, deleted: { $ne: true } }),
+        this.c.body_measurements.findMany({ userId, deleted: { $ne: true } }),
+        this.c.food_entries.findMany({ userId, deleted: { $ne: true } }),
+        this.c.nutrition_summaries.findMany({ userId }),
+        this.c.daily_activities.findMany({ userId, deleted: { $ne: true } }),
+        this.c.sync_logs.findMany({ userId }, { sort: { syncedAtMs: -1 }, limit: 10 }),
+      ]);
+      if (!user) return null;
 
-    const allWorkouts = (await this.c.workouts.findMany({ userId }))
-      .filter((w) => !w.deleted && w.status === 'completed' && inRange(w.startedAtMs))
-      .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0));
+      const allWorkouts = rawWorkouts
+        .filter((w) => !w.deleted && w.status === 'completed' && inRange(w.startedAtMs))
+        .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0));
 
-    const customExList = await this.c.exercises.findMany({ userId });
-    const customExById = new Map(customExList.map((e) => [e.id, e]));
-    const deletedSetTombstones = new Set(
-      (await this.c.deleted_tombstones.findMany({ userId }))
-        .filter((t) => t.entityType === 'workout_set')
-        .map((t) => t.entityId),
-    );
+      const customExById = new Map(customExList.map((e) => [e.id, e]));
+      const deletedSetTombstones = new Set(
+        tombstoneRows
+          .filter((t) => t.entityType === 'workout_set')
+          .map((t) => t.entityId),
+      );
 
-    const allSets = (await this.c.workout_sets.findMany({ userId })).filter((s) => !s.deleted);
+      const allSets = rawSets.filter((s) => !s.deleted);
     const setsByWorkout = new Map();
     for (const s of allSets) {
       if (!setsByWorkout.has(s.workoutId)) setsByWorkout.set(s.workoutId, []);
@@ -1626,6 +1853,10 @@ class BaseCloudStore {
     const weeklyWorkloadsMap = new Map();
     const muscleSessionMap = new Map();
     const muscleExerciseMap = new Map();
+    const muscleWorkoutMap = new Map();
+    const subSessionMap = new Map();
+    const subExerciseMap = new Map();
+    const subWorkoutMap = new Map();
     const weeklyBucketsMap = new Map();
     const monthlyBucketsMap = new Map();
     const yearlyBucketsMap = new Map();
@@ -1802,23 +2033,24 @@ class BaseCloudStore {
           prevAn.totalTimedSeconds += wl.timedSec;
           anatomyWorkloadsMap.set(anatKey, prevAn);
 
-          const addMuscleTelemetry = (slug, factor, role) => {
-            if (!slug || slug === 'other') return;
-            if (!muscleSessionMap.has(slug)) muscleSessionMap.set(slug, new Map());
-            const mDays = muscleSessionMap.get(slug);
+          const addBucketTelemetry = (sessMap, exMap, wkMap, key, factor, role) => {
+            if (!key || key === 'other') return;
+            const scaledVol = Math.round((wl.weightedVol / 1000) * factor);
+            if (!sessMap.has(key)) sessMap.set(key, new Map());
+            const mDays = sessMap.get(key);
             const dayRow = mDays.get(wDateKey) || {
               dateKey: wDateKey,
               volumeKg: 0,
               completedSets: 0,
               timedSeconds: 0,
             };
-            dayRow.volumeKg += Math.round((wl.weightedVol / 1000) * factor);
+            dayRow.volumeKg += scaledVol;
             dayRow.completedSets += 1;
             dayRow.timedSeconds += wl.timedSec;
             mDays.set(wDateKey, dayRow);
 
-            if (!muscleExerciseMap.has(slug)) muscleExerciseMap.set(slug, new Map());
-            const mExs = muscleExerciseMap.get(slug);
+            if (!exMap.has(key)) exMap.set(key, new Map());
+            const mExs = exMap.get(key);
             const exRow = mExs.get(resolvedExName) || {
               exerciseName: resolvedExName,
               role,
@@ -1829,15 +2061,50 @@ class BaseCloudStore {
               lastDateKey: wDateKey,
             };
             exRow.completedSets += 1;
-            exRow.volumeKg += Math.round((wl.weightedVol / 1000) * factor);
+            exRow.volumeKg += scaledVol;
             exRow.timedSeconds += wl.timedSec;
             exRow.maxWeightKg = Math.max(exRow.maxWeightKg, topWeightKg);
             exRow.lastDateKey = wDateKey;
             mExs.set(resolvedExName, exRow);
+
+            if (!wkMap.has(key)) wkMap.set(key, new Map());
+            const mWks = wkMap.get(key);
+            const wkRow = mWks.get(w.id) || {
+              workoutId: w.id,
+              name: w.name || 'Workout',
+              startedAtMs: w.startedAtMs || 0,
+              dateKey: wDateKey,
+              volumeKg: 0,
+              completedSets: 0,
+              timedSeconds: 0,
+            };
+            wkRow.volumeKg += scaledVol;
+            wkRow.completedSets += 1;
+            wkRow.timedSeconds += wl.timedSec;
+            mWks.set(w.id, wkRow);
           };
-          addMuscleTelemetry(pSlug, 1.0, 'primary');
+
+          addBucketTelemetry(muscleSessionMap, muscleExerciseMap, muscleWorkoutMap, pSlug, 1.0, 'primary');
+          const primSubWeights = subMuscleWeightsForExercise({
+            exerciseName: resolvedExName,
+            muscleSlug: pSlug,
+            isPrimary: true,
+          });
+          for (const [subKey, weight] of Object.entries(primSubWeights)) {
+            addBucketTelemetry(subSessionMap, subExerciseMap, subWorkoutMap, subKey, weight, 'primary');
+          }
+
           for (const secSlug of sSlugs) {
-            if (secSlug !== pSlug) addMuscleTelemetry(secSlug, 0.5, 'secondary');
+            if (secSlug === pSlug) continue;
+            addBucketTelemetry(muscleSessionMap, muscleExerciseMap, muscleWorkoutMap, secSlug, 0.5, 'secondary');
+            const secSubWeights = subMuscleWeightsForExercise({
+              exerciseName: resolvedExName,
+              muscleSlug: secSlug,
+              isPrimary: false,
+            });
+            for (const [subKey, weight] of Object.entries(secSubWeights)) {
+              addBucketTelemetry(subSessionMap, subExerciseMap, subWorkoutMap, subKey, weight, 'secondary');
+            }
           }
 
           if (isInCurrentWeek) {
@@ -1950,20 +2217,47 @@ class BaseCloudStore {
     const anatomyProfile = computeAnatomyProfile(Array.from(anatomyWorkloadsMap.values()));
     const weeklyAnatomyProfile = computeAnatomyProfile(Array.from(weeklyWorkloadsMap.values()));
 
+    const distVolBySlug = new Map(
+      (anatomyProfile.muscleDistribution || []).map((m) => [m.muscleSlug, m.volumeKg]),
+    );
     const muscleBreakdownBySlug = {};
     for (const [slug, dayMap] of muscleSessionMap.entries()) {
       const sessions = Array.from(dayMap.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
       const exercises = Array.from(muscleExerciseMap.get(slug)?.values() || []).sort(
         (a, b) => b.volumeKg - a.volumeKg || b.completedSets - a.completedSets,
       );
+      const recentWorkouts = Array.from(muscleWorkoutMap.get(slug)?.values() || [])
+        .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0))
+        .slice(0, 12);
       muscleBreakdownBySlug[slug] = {
         muscleSlug: slug,
         totalVolumeKg: Math.round(
-          Number(anatomyProfile.muscleVolume?.[slug] || sessions.reduce((s, d) => s + d.volumeKg, 0)),
+          Number(distVolBySlug.get(slug) || sessions.reduce((s, d) => s + d.volumeKg, 0)),
         ),
         completedSets: sessions.reduce((s, d) => s + d.completedSets, 0),
         timedSeconds: sessions.reduce((s, d) => s + d.timedSeconds, 0),
-        sessions: sessions.slice(-14),
+        sessions: sessions.slice(-24),
+        recentWorkouts,
+        topExercises: exercises.slice(0, 8),
+      };
+    }
+
+    const muscleBreakdownBySubKey = {};
+    for (const [subKey, dayMap] of subSessionMap.entries()) {
+      const sessions = Array.from(dayMap.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+      const exercises = Array.from(subExerciseMap.get(subKey)?.values() || []).sort(
+        (a, b) => b.volumeKg - a.volumeKg || b.completedSets - a.completedSets,
+      );
+      const recentWorkouts = Array.from(subWorkoutMap.get(subKey)?.values() || [])
+        .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0))
+        .slice(0, 12);
+      muscleBreakdownBySubKey[subKey] = {
+        subKey,
+        totalVolumeKg: sessions.reduce((s, d) => s + d.volumeKg, 0),
+        completedSets: sessions.reduce((s, d) => s + d.completedSets, 0),
+        timedSeconds: sessions.reduce((s, d) => s + d.timedSeconds, 0),
+        sessions: sessions.slice(-24),
+        recentWorkouts,
         topExercises: exercises.slice(0, 8),
       };
     }
@@ -1994,7 +2288,7 @@ class BaseCloudStore {
       workoutsPerWeek = round1(allWorkouts.length / spanWeeks);
     }
 
-    const bodyMeasurements = (await this.c.body_measurements.findMany({ userId }))
+    const bodyMeasurements = rawMeasurements
       .filter((m) => !m.deleted && inRange(m.measuredAtMs || 0))
       .sort((a, b) => (b.measuredAtMs || 0) - (a.measuredAtMs || 0))
       .slice(0, 30);
@@ -2026,21 +2320,21 @@ class BaseCloudStore {
       };
     });
 
-    const allFoods = (await this.c.food_entries.findMany({ userId }))
+    const allFoods = rawFoods
       .filter((f) => !f.deleted && inRange(f.loggedAtMs))
       .sort((a, b) => (b.loggedAtMs || 0) - (a.loggedAtMs || 0));
 
     const nPage = clampPageLimit(nutritionPage, limit);
     const pagedFoods = allFoods.slice(nPage.skip, nPage.skip + nPage.limit);
 
-    const nutritionSummaries = (await this.c.nutrition_summaries.findMany({ userId }))
+    const nutritionSummaries = rawNutritionSummaries
       .filter((ns) => {
         const ms = Date.parse(`${ns.dateKey}T12:00:00Z`);
         return Number.isFinite(ms) ? inRange(ms) : true;
       })
       .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
 
-    const activities = (await this.c.daily_activities.findMany({ userId }))
+    const activities = rawActivities
       .filter((a) => {
         if (a.deleted) return false;
         const ms = Date.parse(`${a.dateKey}T12:00:00Z`);
@@ -2048,7 +2342,7 @@ class BaseCloudStore {
       })
       .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
 
-    const syncLogs = (await this.c.sync_logs.findMany({ userId }))
+    const sortedSyncLogs = [...syncLogs]
       .sort((a, b) => (b.syncedAtMs || 0) - (a.syncedAtMs || 0))
       .slice(0, 10);
 
@@ -2119,6 +2413,7 @@ class BaseCloudStore {
         ),
         muscleDistribution: anatomyProfile.muscleDistribution,
         muscleBreakdownBySlug,
+        muscleBreakdownBySubKey,
         anatomyProfile,
         weeklyAnatomyProfile,
         workouts: pagedWorkouts,
@@ -2150,9 +2445,10 @@ class BaseCloudStore {
       activityAnalytics: {
         activeDaysCount: activities.filter((a) => (a.workoutCount || 0) > 0).length,
         dailyActivities: activities,
-        recentSyncLogs: syncLogs,
+        recentSyncLogs: sortedSyncLogs,
       },
     };
+    });
   }
 }
 
@@ -2167,7 +2463,37 @@ class MemoryCollection {
   }
 
   _matches(doc, filter = {}) {
-    return Object.entries(filter).every(([k, v]) => doc[k] === v);
+    return Object.entries(filter).every(([k, cond]) => {
+      if (cond !== null && typeof cond === 'object' && !Array.isArray(cond)) {
+        if ('$ne' in cond && doc[k] === cond.$ne) return false;
+        if ('$in' in cond && !cond.$in.includes(doc[k])) return false;
+        if ('$gte' in cond && !(doc[k] >= cond.$gte)) return false;
+        if ('$lte' in cond && !(doc[k] <= cond.$lte)) return false;
+        if ('$gt' in cond && !(doc[k] > cond.$gt)) return false;
+        if ('$lt' in cond && !(doc[k] < cond.$lt)) return false;
+        return true;
+      }
+      return doc[k] === cond;
+    });
+  }
+
+  _project(doc, projection) {
+    if (!projection || typeof projection !== 'object') return structuredClone(doc);
+    const entries = Object.entries(projection).filter(([k]) => k !== '_id');
+    if (entries.length === 0) return structuredClone(doc);
+    const hasInclusion = entries.some(([, v]) => Boolean(v));
+    const cloned = structuredClone(doc);
+    if (hasInclusion) {
+      const out = {};
+      for (const [k, v] of entries) {
+        if (v && k in cloned) out[k] = cloned[k];
+      }
+      return out;
+    }
+    for (const [k, v] of entries) {
+      if (!v) delete cloned[k];
+    }
+    return cloned;
   }
 
   async findOne(filter) {
@@ -2177,12 +2503,54 @@ class MemoryCollection {
     return null;
   }
 
-  async findMany(filter = {}) {
-    const out = [];
+  async count(filter = {}) {
+    let total = 0;
     for (const doc of this.rows.values()) {
-      if (this._matches(doc, filter)) out.push(structuredClone(doc));
+      if (this._matches(doc, filter)) total++;
     }
-    return out;
+    return total;
+  }
+
+  async findMany(filter = {}, options = {}) {
+    const matched = [];
+    for (const doc of this.rows.values()) {
+      if (this._matches(doc, filter)) matched.push(doc);
+    }
+    if (options.sort && typeof options.sort === 'object') {
+      const sortEntries = Object.entries(options.sort);
+      matched.sort((a, b) => {
+        for (const [field, dir] of sortEntries) {
+          const av = a[field] ?? 0;
+          const bv = b[field] ?? 0;
+          if (av < bv) return dir < 0 ? 1 : -1;
+          if (av > bv) return dir < 0 ? -1 : 1;
+        }
+        return 0;
+      });
+    }
+    const sliced =
+      Number.isFinite(options.limit) && options.limit > 0
+        ? matched.slice(0, Math.floor(options.limit))
+        : matched;
+    return sliced.map((d) => this._project(d, options.projection));
+  }
+
+  async patchOne(filter, setFields) {
+    for (const [k, doc] of this.rows.entries()) {
+      if (this._matches(doc, filter)) {
+        const next = structuredClone(doc);
+        for (const [path, val] of Object.entries(setFields || {})) {
+          const parts = path.split('.');
+          let cur = next;
+          for (let i = 0; i < parts.length - 1; i++) {
+            if (!cur[parts[i]] || typeof cur[parts[i]] !== 'object') cur[parts[i]] = {};
+            cur = cur[parts[i]];
+          }
+          cur[parts[parts.length - 1]] = val;
+        }
+        this.rows.set(k, next);
+      }
+    }
   }
 
   async upsertOne(filter, doc) {
@@ -2210,8 +2578,29 @@ class MongoCollectionAdapter {
     return this.col.findOne(filter, { projection: { _id: 0 } });
   }
 
-  async findMany(filter = {}) {
-    return this.col.find(filter, { projection: { _id: 0 } }).toArray();
+  async count(filter = {}) {
+    return this.col.countDocuments(filter);
+  }
+
+  async findMany(filter = {}, options = {}) {
+    const findOpts = {
+      projection:
+        options.projection && Object.keys(options.projection).length > 0
+          ? { _id: 0, ...options.projection }
+          : { _id: 0 },
+    };
+    let cursor = this.col.find(filter, findOpts);
+    if (options.sort && Object.keys(options.sort).length > 0) {
+      cursor = cursor.sort(options.sort);
+    }
+    if (Number.isFinite(options.limit) && options.limit > 0) {
+      cursor = cursor.limit(Math.floor(options.limit));
+    }
+    return cursor.toArray();
+  }
+
+  async patchOne(filter, setFields) {
+    await this.col.updateOne(filter, { $set: setFields });
   }
 
   async upsertOne(filter, doc) {
@@ -2320,14 +2709,17 @@ export async function connectCloudStore({
     ['users', { email: 1 }, { unique: true }],
     ['workouts', { userId: 1, id: 1 }, { unique: true }],
     ['workouts', { userId: 1, startedAtMs: -1 }, {}],
+    ['workouts', { deleted: 1, status: 1, startedAtMs: -1 }, {}],
     ['exercises', { userId: 1, id: 1 }, { unique: true }],
     ['workout_sets', { userId: 1, id: 1 }, { unique: true }],
     ['workout_sets', { userId: 1, workoutId: 1 }, {}],
+    ['workout_sets', { deleted: 1, isCompleted: 1 }, {}],
     ['daily_activities', { userId: 1, dateKey: 1 }, { unique: true }],
     ['body_measurements', { userId: 1, id: 1 }, { unique: true }],
     ['body_measurements', { userId: 1, measuredAtMs: -1 }, {}],
     ['food_entries', { userId: 1, id: 1 }, { unique: true }],
     ['food_entries', { userId: 1, loggedDateKey: -1 }, {}],
+    ['food_entries', { deleted: 1, loggedAtMs: -1 }, {}],
     ['nutrition_summaries', { userId: 1, dateKey: 1 }, { unique: true }],
     ['sync_logs', { userId: 1, syncBatchId: 1 }, { unique: true }],
     ['sync_logs', { syncedAtMs: -1 }, {}],

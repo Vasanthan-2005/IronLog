@@ -1,5 +1,23 @@
 import React, { useState } from 'react';
 import {
+  ArrowRight,
+  Award,
+  Bell,
+  Check,
+  Flame,
+  Info,
+  LogOut,
+  Music,
+  Palette,
+  Pause,
+  Play,
+  Shield,
+  Trophy,
+  User,
+  Volume2,
+  Zap,
+} from 'lucide-react';
+import {
   ADMIN_API_BASE_URL,
   AdminAuthRevokedError,
   AdminSession,
@@ -11,6 +29,7 @@ import {
   PR_SOUND_OPTIONS,
   PrSoundKey,
 } from '../utils/prSoundEngine';
+import { HoloCard } from './HoloCard';
 
 type SettingsSection =
   | 'profile'
@@ -72,6 +91,15 @@ export function SettingsPage({
     }
   };
 
+  const menuItems = [
+    { id: 'profile' as const, label: 'Profile', icon: User },
+    { id: 'notifications' as const, label: 'Notifications', icon: Bell },
+    { id: 'sounds' as const, label: 'Sounds', icon: Music },
+    { id: 'appearance' as const, label: 'Appearance', icon: Palette },
+    { id: 'privacy' as const, label: 'Privacy', icon: Shield },
+    { id: 'about' as const, label: 'About', icon: Info },
+  ];
+
   return (
     <div>
       <div className="page-header-row">
@@ -83,28 +111,20 @@ export function SettingsPage({
 
       <div className="settings-shell">
         <div className="glass-card settings-menu-card">
-          {(
-            [
-              ['profile', 'Profile'],
-              ['notifications', 'Notifications'],
-              ['sounds', 'Sounds'],
-              ['appearance', 'Appearance'],
-              ['privacy', 'Privacy'],
-              ['about', 'About'],
-            ] as const
-          ).map(([id, label]) => (
+          {menuItems.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
               className={`sidebar-item ${section === id ? 'active' : ''}`}
               onClick={() => setSection(id)}
             >
-              {label}
+              <Icon size={16} />
+              <span>{label}</span>
             </button>
           ))}
         </div>
 
-        <div className="glass-card glass-card-glow">
+        <HoloCard glow interactive={false}>
           {section === 'sounds' && (
             <div>
               <div className="section-header-row">
@@ -120,16 +140,13 @@ export function SettingsPage({
                   onClick={handleSaveSound}
                 >
                   <span>{saving ? 'Saving...' : 'Save Changes'}</span>
-                  {!saving && <span aria-hidden="true">-&gt;</span>}
+                  {!saving && <ArrowRight size={15} />}
                 </button>
               </div>
 
               {saveMessage && (
-                <div
-                  className="status-badge active"
-                  style={{ marginBottom: 14 }}
-                >
-                  {saveMessage}
+                <div className="status-badge active" style={{ marginBottom: 14 }}>
+                  <Check size={13} /> {saveMessage}
                 </div>
               )}
 
@@ -137,14 +154,22 @@ export function SettingsPage({
                 {PR_SOUND_OPTIONS.map((opt) => {
                   const selected = draftSound.prSoundKey === opt.key;
                   const playing = playingKey === opt.key;
+                  const Icon =
+                    opt.key === 'victory'
+                      ? Trophy
+                      : opt.key === 'power_up'
+                      ? Zap
+                      : opt.key === 'beast_mode'
+                      ? Flame
+                      : Award;
                   const iconColor =
                     opt.key === 'victory'
                       ? '#facc15'
                       : opt.key === 'power_up'
-                      ? '#f59e0b'
+                      ? '#38bdf8'
                       : opt.key === 'beast_mode'
-                      ? '#f97316'
-                      : '#ef4444';
+                      ? '#fb923c'
+                      : '#c084fc';
                   return (
                     <div
                       key={opt.key}
@@ -161,27 +186,25 @@ export function SettingsPage({
                         }
                       }}
                     >
-                      {selected && <div className="sound-check-dot">✓</div>}
+                      {selected && (
+                        <div className="sound-check-dot">
+                          <Check size={12} strokeWidth={3} />
+                        </div>
+                      )}
 
                       <div
                         style={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: 12,
+                          width: 46,
+                          height: 46,
+                          borderRadius: 13,
                           display: 'grid',
                           placeItems: 'center',
                           background: 'rgba(139, 92, 246, 0.14)',
+                          border: `1px solid ${iconColor}44`,
                           color: iconColor,
-                          fontWeight: 900,
                         }}
                       >
-                        {opt.key === 'victory'
-                          ? 'V1'
-                          : opt.key === 'power_up'
-                          ? 'PU'
-                          : opt.key === 'beast_mode'
-                          ? 'BM'
-                          : 'CH'}
+                        <Icon size={22} />
                       </div>
 
                       <div>
@@ -199,7 +222,7 @@ export function SettingsPage({
                           handlePreview(opt.key);
                         }}
                       >
-                        {playing ? '||' : '▶'}
+                        {playing ? <Pause size={14} /> : <Play size={14} style={{ marginLeft: 1 }} />}
                       </button>
                     </div>
                   );
@@ -208,7 +231,9 @@ export function SettingsPage({
 
               <div style={{ marginTop: 24 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <strong style={{ fontSize: 13 }}>Volume</strong>
+                  <strong style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Volume2 size={15} color="#a78bfa" /> Volume
+                  </strong>
                   <span className="text-xs text-muted">{draftSound.prSoundVolume}%</span>
                 </div>
                 <input
@@ -282,13 +307,20 @@ export function SettingsPage({
                   type="button"
                   disabled={loggingOut}
                   className="nav-pill"
-                  style={{ color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                  style={{
+                    color: '#f87171',
+                    borderColor: 'rgba(239, 68, 68, 0.4)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
                   onClick={async () => {
                     setLoggingOut(true);
                     await onLogout();
                   }}
                 >
-                  {loggingOut ? 'Signing Out...' : 'Logout Session'}
+                  <LogOut size={14} />
+                  <span>{loggingOut ? 'Signing Out...' : 'Logout Session'}</span>
                 </button>
               </div>
             </div>
@@ -356,11 +388,11 @@ export function SettingsPage({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <h2 className="section-title" style={{ fontSize: 19 }}>IronLog Fitness Platform</h2>
               <div className="text-xs text-muted">
-                Offline-first Android &amp; Cloud Telemetry Control Center · Optimized On-Demand WebGL 3D Anatomy
+                Offline-first Android &amp; Cloud Telemetry Control Center · Optimized Interactive 3D Anatomy
               </div>
             </div>
           )}
-        </div>
+        </HoloCard>
       </div>
     </div>
   );

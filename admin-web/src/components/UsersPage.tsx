@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowDownUp, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import {
   AdminAuthRevokedError,
+  AdminUsersListResponse,
   AdminUserSummaryExtended,
+  fetchAdminUserDetail,
   fetchAdminUsers,
   PaginationMeta,
 } from '../api';
+import { HoloCard } from './HoloCard';
+import { getSwrCache, makeCacheKey, setSwrCache } from '../swrCache';
 
 function formatDateTime(ms?: number | null): string {
   if (!ms) return 'Never';
@@ -38,7 +43,15 @@ export function UsersPage({
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    setLoading(true);
+    const cacheKey = makeCacheKey('users', query.trim(), status, sortBy, sortDir, rangeWindow, page);
+    const cached = getSwrCache<AdminUsersListResponse>(cacheKey);
+    if (cached) {
+      setUsers(cached.users);
+      setPagination(cached.pagination);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError('');
     try {
       const now = Date.now();
@@ -63,23 +76,42 @@ export function UsersPage({
       });
       setUsers(res.users);
       setPagination(res.pagination);
+      setSwrCache(cacheKey, res);
     } catch (err) {
       if (err instanceof AdminAuthRevokedError) {
         onAuthExpired();
         return;
       }
-      setError(err instanceof Error ? err.message : 'Unable to load athletes.');
+      if (!cached) {
+        setError(err instanceof Error ? err.message : 'Unable to load athletes.');
+      }
     } finally {
       setLoading(false);
     }
   }, [token, query, status, sortBy, sortDir, rangeWindow, page, onAuthExpired]);
 
   useEffect(() => {
+    const delay = query.trim().length > 0 ? 140 : 0;
+    if (delay === 0) {
+      void load();
+      return;
+    }
     const timer = window.setTimeout(() => {
       void load();
-    }, 180);
+    }, delay);
     return () => window.clearTimeout(timer);
-  }, [load]);
+  }, [load, query]);
+
+  const prefetchUser = useCallback(
+    (userId: string) => {
+      const key = makeCacheKey('user-detail', userId, 'all', '', '', 1, 1);
+      if (getSwrCache(key)) return;
+      void fetchAdminUserDetail(token, userId, { limit: 12, weekStartDay: 7 })
+        .then((d) => setSwrCache(key, d))
+        .catch(() => {});
+    },
+    [token],
+  );
 
   return (
     <div>
@@ -92,17 +124,22 @@ export function UsersPage({
         </div>
 
         <div className="toolbar-row">
-          <input
-            type="search"
-            className="input"
-            placeholder="Search name, email, or ID..."
-            value={query}
-            onChange={(e) => {
-              setPage(1);
-              setQuery(e.target.value);
-            }}
-            style={{ minWidth: 220 }}
-          />
+          <div className="icon-input-wrap" style={{ minWidth: 230 }}>
+            <span className="icon-input-prefix" aria-hidden="true">
+              <Search size={15} />
+            </span>
+            <input
+              type="search"
+              className="input-cosmic"
+              style={{ padding: '9px 12px 9px 36px', fontSize: 13 }}
+              placeholder="Search name, email, or ID..."
+              value={query}
+              onChange={(e) => {
+                setPage(1);
+                setQuery(e.target.value);
+              }}
+            />
+          </div>
           <select
             className="select"
             value={status}
@@ -147,9 +184,11 @@ export function UsersPage({
           <button
             type="button"
             className="nav-pill"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
             onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
           >
-            {sortDir === 'desc' ? 'Desc' : 'Asc'}
+            <ArrowDownUp size={13} />
+            <span>{sortDir === 'desc' ? 'Desc' : 'Asc'}</span>
           </button>
         </div>
       </div>
@@ -167,7 +206,7 @@ export function UsersPage({
         </div>
       )}
 
-      <div className="glass-card glass-card-glow">
+      <HoloCard glow interactive={false}>
         <div className="table-scroll">
           <table className="data-table">
             <thead>
@@ -213,6 +252,8 @@ export function UsersPage({
                     <tr
                       key={u.userId}
                       className="table-row-hover"
+                      onMouseEnter={() => prefetchUser(u.userId)}
+                      onFocus={() => prefetchUser(u.userId)}
                       onClick={() => onSelectUser(u.userId)}
                     >
                       <td>
@@ -266,22 +307,24 @@ export function UsersPage({
             <button
               type="button"
               className="nav-pill"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
               disabled={pagination.page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
-              Previous
+              <ChevronLeft size={14} /> Previous
             </button>
             <button
               type="button"
               className="nav-pill"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
               disabled={pagination.page >= pagination.totalPages}
               onClick={() => setPage((p) => p + 1)}
             >
-              Next
+              Next <ChevronRight size={14} />
             </button>
           </div>
         </div>
-      </div>
+      </HoloCard>
     </div>
   );
 }

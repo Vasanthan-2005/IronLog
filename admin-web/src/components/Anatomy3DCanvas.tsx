@@ -4,23 +4,15 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { AnatomyProfileDto } from '../api';
+import {
+  AnatomyManifestRegion,
+  fetchGlbBufferCached,
+  fetchManifestCached,
+} from '../utils/anatomyAssets';
 
-export interface AnatomyManifestRegion {
-  id: string;
-  nodeName: string;
-  subKey: string;
-  materialName: string;
-  muscleSlug: string;
-  label: string;
-  side?: string;
-  focusTarget?: [number, number, number];
-  focusDir?: [number, number, number];
-}
+export type { AnatomyManifestRegion };
 
-interface AnatomyManifest {
-  version: number;
-  regions: AnatomyManifestRegion[];
-}
+export type CameraAnglePreset = 'front' | 'back' | 'left' | 'right';
 
 export interface MuscleSelectionInfo {
   subKey: string;
@@ -37,36 +29,17 @@ export interface Anatomy3DCanvasProps {
   profile: AnatomyProfileDto | null;
   themeMode?: 'dark' | 'light';
   selectedSubKey?: string | null;
+  selectedSubKeys?: string[];
   selectedMuscleSlug?: string | null;
-  onSelectMuscle?: (muscle: MuscleSelectionInfo | null) => void;
+  cameraPreset?: CameraAnglePreset;
+  onCameraPresetChange?: (preset: CameraAnglePreset) => void;
+  onSelectMuscle?: (muscle: MuscleSelectionInfo | null, opts?: { multiKey?: boolean }) => void;
+  onToggleFullscreen?: () => void;
+  onCaptureCloseup?: (dataUrl: string | null) => void;
   compactHud?: boolean;
+  showAngleBar?: boolean;
+  showRotationBadge?: boolean;
   height?: number | string;
-}
-
-type CameraPreset = 'front' | 'back';
-
-// Module-level binary + manifest caches eliminate repeat network/decode stalls across navigation.
-const glbBufferCache = new Map<string, Promise<ArrayBuffer>>();
-let manifestCachePromise: Promise<AnatomyManifest | null> | null = null;
-
-function fetchGlbBufferCached(url: string): Promise<ArrayBuffer> {
-  const existing = glbBufferCache.get(url);
-  if (existing) return existing;
-  const req = fetch(url, { cache: 'force-cache' }).then((res) => {
-    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
-    return res.arrayBuffer();
-  });
-  req.catch(() => glbBufferCache.delete(url));
-  glbBufferCache.set(url, req);
-  return req;
-}
-
-function fetchManifestCached(): Promise<AnatomyManifest | null> {
-  if (manifestCachePromise) return manifestCachePromise;
-  manifestCachePromise = fetch('/anatomy/anatomy_manifest.json', { cache: 'force-cache' })
-    .then((res) => (res.ok ? (res.json() as Promise<AnatomyManifest>) : null))
-    .catch(() => null);
-  return manifestCachePromise;
 }
 
 function clamp01(v: number): number {
@@ -78,37 +51,51 @@ function scoreToHeatColor(score: number, themeMode: 'dark' | 'light'): {
   emissive: THREE.Color;
   emissiveIntensity: number;
 } {
+  // Neutral stone-slate sculpted finish matching normal anatomical model appearance
+  const baseSlate =
+    themeMode === 'dark'
+      ? new THREE.Color('#988682')
+      : new THREE.Color('#887a77');
+
   if (score <= 0.01) {
-    // Realistic anatomical crimson-muscle base tint so figure remains anatomically detailed even at 0 volume.
-    return themeMode === 'dark'
-      ? {
-          color: new THREE.Color('#6b2d3c'),
-          emissive: new THREE.Color('#1e1b4b'),
-          emissiveIntensity: 0.06,
-        }
-      : {
-          color: new THREE.Color('#b85d6c'),
-          emissive: new THREE.Color('#311020'),
-          emissiveIntensity: 0.03,
-        };
+    return {
+      color: baseSlate,
+      emissive: new THREE.Color('#000000'),
+      emissiveIntensity: 0,
+    };
   }
 
-  // Perceptual curve keeps moderate muscles legible alongside heavy leg/back compounds.
-  const t = Math.pow(clamp01(score), 0.78);
-  const lowColor = new THREE.Color('#facc15'); // Light yellow/gold
-  const midColor = new THREE.Color('#fb923c'); // Vibrant orange
-  const highColor = new THREE.Color('#ef4444'); // Crimson flame red
-
-  const color =
-    t < 0.45
-      ? lowColor.clone().lerp(midColor, t / 0.45)
-      : midColor.clone().lerp(highColor, (t - 0.45) / 0.55);
+  // Light activation: soft yellow/amber -> moderate: orange -> high: coral red
+  const t = clamp01(score);
+  const lowColor = new THREE.Color('#fcd34d');
+  const midColor = new THREE.Color('#fb923c');
+  const highColor = new THREE.Color('#ef4444');
+  const heatColor =
+    t < 0.38
+      ? lowColor.clone().lerp(midColor, t / 0.38)
+      : midColor.clone().lerp(highColor, (t - 0.38) / 0.62);
 
   return {
-    color,
-    emissive: color.clone(),
-    emissiveIntensity: themeMode === 'dark' ? 0.16 + t * 0.24 : 0.08 + t * 0.14,
+    color: baseSlate.clone().lerp(heatColor, 0.32 + t * 0.58),
+    emissive: heatColor.clone(),
+    emissiveIntensity: 0.08 + t * 0.22,
   };
+}
+
+function presetToVector(preset: CameraAnglePreset): THREE.Vector3 {
+  const dist = 2.75;
+  const y = 1.02;
+  switch (preset) {
+    case 'back':
+      return new THREE.Vector3(0, y, -dist);
+    case 'left':
+      return new THREE.Vector3(-dist, y, 0);
+    case 'right':
+      return new THREE.Vector3(dist, y, 0);
+    case 'front':
+    default:
+      return new THREE.Vector3(0, y, dist);
+  }
 }
 
 function Anatomy3DCanvasInner({
@@ -116,13 +103,22 @@ function Anatomy3DCanvasInner({
   profile,
   themeMode = 'dark',
   selectedSubKey = null,
+  selectedSubKeys,
   selectedMuscleSlug = null,
+  cameraPreset,
+  onCameraPresetChange,
   onSelectMuscle,
+  onToggleFullscreen,
+  onCaptureCloseup,
   compactHud = false,
+  showAngleBar = true,
+  showRotationBadge = false,
   height = 520,
 }: Anatomy3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [preset, setPreset] = useState<CameraPreset>('front');
+  const [internalPreset, setInternalPreset] = useState<CameraAnglePreset>('front');
+  const activePreset = cameraPreset ?? internalPreset;
+
   const [hoveredInfo, setHoveredInfo] = useState<MuscleSelectionInfo | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -130,9 +126,21 @@ function Anatomy3DCanvasInner({
 
   const onSelectRef = useRef(onSelectMuscle);
   onSelectRef.current = onSelectMuscle;
+  const onCaptureRef = useRef(onCaptureCloseup);
+  onCaptureRef.current = onCaptureCloseup;
+  const onPresetChangeRef = useRef(onCameraPresetChange);
+  onPresetChangeRef.current = onCameraPresetChange;
 
-  // Compute normalized activation scores from real workout volume per muscle slug.
-  const { distBySlug, maxVolKg, slugScores } = useMemo(() => {
+  const effectiveSelectedSubKeys = useMemo(() => {
+    const out = new Set<string>();
+    if (selectedSubKey) out.add(selectedSubKey);
+    for (const k of selectedSubKeys || []) {
+      if (k) out.add(k);
+    }
+    return out;
+  }, [selectedSubKey, selectedSubKeys]);
+
+  const { distBySlug, slugScores, subScores } = useMemo(() => {
     const map = new Map<string, AnatomyProfileDto['muscleDistribution'][number]>();
     let maxV = 0;
     for (const item of profile?.muscleDistribution || []) {
@@ -149,31 +157,39 @@ function Anatomy3DCanvasInner({
         scores.set(slug, clamp01(item.intensity));
       }
     }
-    return { distBySlug: map, maxVolKg: maxV, slugScores: scores };
+
+    const sScores = new Map<string, number>();
+    for (const [k, v] of Object.entries(profile?.subMuscleScores || {})) {
+      if ((Number(v) || 0) > 0) sScores.set(k, clamp01(Number(v) || 0));
+    }
+
+    return { distBySlug: map, slugScores: scores, subScores: sScores };
   }, [profile]);
 
   const dataRef = useRef({
     distBySlug,
     slugScores,
+    subScores,
     themeMode,
-    selectedSubKey,
+    effectiveSelectedSubKeys,
     selectedMuscleSlug,
   });
   dataRef.current = {
     distBySlug,
     slugScores,
+    subScores,
     themeMode,
-    selectedSubKey,
+    effectiveSelectedSubKeys,
     selectedMuscleSlug,
   };
 
-  // Refs to trigger smooth camera focus & material re-tint without rebuilding the WebGL scene.
   const controlsApiRef = useRef<{
-    setCameraPreset: (p: CameraPreset) => void;
+    setCameraPreset: (p: CameraAnglePreset) => void;
     zoomStep: (factor: number) => void;
     resetView: () => void;
-    focusMuscle: (subKey: string | null, slug: string | null) => void;
+    focusSelection: (subKeys: Set<string>, slug: string | null) => void;
     refreshMaterials: () => void;
+    captureCloseupFor: (subKeys: Set<string>, slug: string | null) => void;
     setZoomEnabled: (enabled: boolean) => void;
   } | null>(null);
 
@@ -197,20 +213,19 @@ function Anatomy3DCanvasInner({
         mat: THREE.MeshStandardMaterial;
       }
     >();
-      const regionByNode = new Map<string, AnatomyManifestRegion>();
-      const regionByMat = new Map<string, AnatomyManifestRegion>();
-      const regionBySubKey = new Map<string, AnatomyManifestRegion>();
-      const regionBySlug = new Map<string, AnatomyManifestRegion>();
-      let rigScale = 1;
-      const rigOffset = new THREE.Vector3();
+    const regionByNode = new Map<string, AnatomyManifestRegion>();
+    const regionByMat = new Map<string, AnatomyManifestRegion>();
+    const regionBySubKey = new Map<string, AnatomyManifestRegion>();
+    const regionBySlug = new Map<string, AnatomyManifestRegion>();
+    const allRegionsBySubKey = new Map<string, AnatomyManifestRegion[]>();
     let hoveredMesh: THREE.Mesh | null = null;
 
-    // Smooth one-shot camera lerp state (halts automatically when settled -> 0% idle CPU!)
+    let rigScale = 1;
+    const rigOffset = new THREE.Vector3();
     let lerpActive = false;
-    const desiredCamPos = new THREE.Vector3(0, 1.05, 2.65);
-    const desiredTarget = new THREE.Vector3(0, 0.96, 0);
-    const defaultFrontPos = new THREE.Vector3(0, 1.05, 2.65);
     const defaultTarget = new THREE.Vector3(0, 0.96, 0);
+    const desiredCamPos = presetToVector(activePreset);
+    const desiredTarget = defaultTarget.clone();
 
     const requestRender = () => {
       if (disposed || rafId !== 0 || !renderer || !scene || !camera || !controls) return;
@@ -220,8 +235,8 @@ function Anatomy3DCanvasInner({
 
         let needsMoreFrames = false;
         if (lerpActive) {
-          camera.position.lerp(desiredCamPos, 0.14);
-          controls.target.lerp(desiredTarget, 0.14);
+          camera.position.lerp(desiredCamPos, 0.16);
+          controls.target.lerp(desiredTarget, 0.16);
           if (
             camera.position.distanceTo(desiredCamPos) < 0.004 &&
             controls.target.distanceTo(desiredTarget) < 0.004
@@ -244,13 +259,13 @@ function Anatomy3DCanvasInner({
     };
 
     try {
-      const width = Math.max(240, host.clientWidth || 420);
-      const heightPx = Math.max(300, host.clientHeight || 500);
+      const width = Math.max(240, host.clientWidth || 460);
+      const heightPx = Math.max(300, host.clientHeight || 540);
 
       scene = new THREE.Scene();
 
       camera = new THREE.PerspectiveCamera(34, width / heightPx, 0.1, 40);
-      camera.position.copy(defaultFrontPos);
+      camera.position.copy(desiredCamPos);
 
       renderer = new THREE.WebGLRenderer({
         antialias: true,
@@ -261,7 +276,7 @@ function Anatomy3DCanvasInner({
       renderer.setSize(width, heightPx);
       renderer.shadowMap.enabled = false;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.08;
+      renderer.toneMappingExposure = 1.1;
       renderer.domElement.style.display = 'block';
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
@@ -276,89 +291,98 @@ function Anatomy3DCanvasInner({
       controls.dampingFactor = 0.09;
       controls.enablePan = false;
       controls.enableZoom = zoomInteractive;
-      controls.minDistance = 1.1;
-      controls.maxDistance = 4.5;
-      controls.minPolarAngle = 0.35;
-      controls.maxPolarAngle = Math.PI - 0.25;
+      controls.minDistance = 0.95;
+      controls.maxDistance = 4.6;
+      controls.minPolarAngle = 0.25;
+      controls.maxPolarAngle = Math.PI - 0.2;
       controls.addEventListener('change', requestRender);
 
-      // Clean 3-point futuristic cosmic lighting without shadow pass overhead
-      const hemi = new THREE.HemisphereLight('#c4b5fd', '#090d1f', 1.15);
+      // Sculptural anatomical lighting with violet & electric blue rim separation
+      const hemi = new THREE.HemisphereLight('#dbeafe', '#090d1f', 1.2);
       scene.add(hemi);
 
-      const keyLight = new THREE.DirectionalLight('#f8fafc', 1.75);
-      keyLight.position.set(2.4, 3.6, 3.2);
-      scene.add(keyLight);
+      const frontKey = new THREE.DirectionalLight('#fff7ed', 1.8);
+      frontKey.position.set(2.2, 3.2, 3.4);
+      scene.add(frontKey);
 
-      const backKeyLight = new THREE.DirectionalLight('#e2e8f0', 1.15);
-      backKeyLight.position.set(-1.6, 2.4, -3.2);
-      scene.add(backKeyLight);
+      const backKey = new THREE.DirectionalLight('#e2e8f0', 1.35);
+      backKey.position.set(-1.5, 2.5, -3.4);
+      scene.add(backKey);
 
-      const violetRim = new THREE.DirectionalLight('#8b5cf6', 1.35);
-      violetRim.position.set(-2.8, 1.4, -1.2);
+      const violetRim = new THREE.DirectionalLight('#8b5cf6', 1.45);
+      violetRim.position.set(-3.0, 1.6, -1.0);
       scene.add(violetRim);
 
-      const cyanRim = new THREE.DirectionalLight('#38bdf8', 1.05);
-      cyanRim.position.set(2.6, 1.1, -1.4);
-      scene.add(cyanRim);
+      const blueRim = new THREE.DirectionalLight('#3b82f6', 1.25);
+      blueRim.position.set(3.0, 1.4, -1.2);
+      scene.add(blueRim);
 
-      // Holographic pedestal ring on floor (static geometry -> zero per-frame redraws)
-      const ringGeoOuter = new THREE.RingGeometry(0.48, 0.505, 64);
+      // Floor neon holographic projection rings (static meshes -> zero idle CPU cost)
+      const ringGeoOuter = new THREE.RingGeometry(0.49, 0.52, 64);
       const ringMatOuter = new THREE.MeshBasicMaterial({
-        color: themeMode === 'dark' ? '#6366f1' : '#7c3aed',
+        color: '#6366f1',
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.65,
       });
       const ringOuter = new THREE.Mesh(ringGeoOuter, ringMatOuter);
       ringOuter.rotation.x = -Math.PI / 2;
       ringOuter.position.y = 0.004;
       scene.add(ringOuter);
 
-      const ringGeoInner = new THREE.RingGeometry(0.32, 0.334, 48);
+      const ringGeoInner = new THREE.RingGeometry(0.32, 0.34, 48);
       const ringMatInner = new THREE.MeshBasicMaterial({
         color: '#38bdf8',
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.52,
       });
       const ringInner = new THREE.Mesh(ringGeoInner, ringMatInner);
       ringInner.rotation.x = -Math.PI / 2;
       ringInner.position.y = 0.006;
       scene.add(ringInner);
 
+      const resolveRegionForHit = (
+        region: AnatomyManifestRegion,
+        selSet: Set<string>,
+        selSlug: string | null,
+      ): boolean => {
+        if (selSet.size > 0) return selSet.has(region.subKey);
+        if (selSlug) return region.muscleSlug === selSlug;
+        return false;
+      };
+
       const applyMaterialColors = () => {
         const {
           slugScores: sMap,
+          subScores: sbMap,
           themeMode: tm,
-          selectedSubKey: selSub,
+          effectiveSelectedSubKeys: selSet,
           selectedMuscleSlug: selSlug,
         } = dataRef.current;
 
         for (const [mesh, meta] of regionMeshMap.entries()) {
           const slug = meta.region.muscleSlug;
-          const score = sMap.get(slug) || 0;
+          const score = sbMap.get(meta.region.subKey) ?? sMap.get(slug) ?? 0;
           const heat = scoreToHeatColor(score, tm);
-          const isSelected =
-            (Boolean(selSub) && meta.region.subKey === selSub) ||
-            (!selSub && Boolean(selSlug) && slug === selSlug);
+          const isSelected = resolveRegionForHit(meta.region, selSet, selSlug);
           const isHovered = mesh === hoveredMesh;
 
           if (isSelected) {
-            meta.mat.color.copy(score > 0.01 ? heat.color : new THREE.Color('#a855f7'));
-            meta.mat.emissive.set('#38bdf8');
-            meta.mat.emissiveIntensity = 0.45;
-            meta.mat.roughness = 0.36;
+            meta.mat.color.set('#fb923c');
+            meta.mat.emissive.set('#ff7a00');
+            meta.mat.emissiveIntensity = 0.62;
+            meta.mat.roughness = 0.38;
           } else if (isHovered) {
-            meta.mat.color.copy(heat.color.clone().lerp(new THREE.Color('#38bdf8'), 0.28));
-            meta.mat.emissive.set('#6366f1');
-            meta.mat.emissiveIntensity = 0.36;
-            meta.mat.roughness = 0.4;
+            meta.mat.color.copy(heat.color).lerp(new THREE.Color('#c4b5fd'), 0.28);
+            meta.mat.emissive.set('#8b5cf6');
+            meta.mat.emissiveIntensity = 0.24;
+            meta.mat.roughness = 0.42;
           } else {
             meta.mat.color.copy(heat.color);
             meta.mat.emissive.copy(heat.emissive);
             meta.mat.emissiveIntensity = heat.emissiveIntensity;
-            meta.mat.roughness = 0.54;
+            meta.mat.roughness = 0.62;
           }
         }
         requestRender();
@@ -371,50 +395,132 @@ function Anatomy3DCanvasInner({
         requestRender();
       };
 
-      controlsApiRef.current = {
-        setCameraPreset: (p: CameraPreset) => {
-          setPreset(p);
-          if (p === 'back') {
-            startCameraTween(
-              new THREE.Vector3(0, defaultFrontPos.y, -defaultFrontPos.z),
-              defaultTarget,
-            );
-          } else {
-            startCameraTween(defaultFrontPos, defaultTarget);
+      const computeRegionFocusCenter = (
+        subKeys: Set<string>,
+        slug: string | null,
+      ): { target: THREE.Vector3; dir: THREE.Vector3 } | null => {
+        const matched: AnatomyManifestRegion[] = [];
+        for (const k of subKeys) {
+          for (const r of allRegionsBySubKey.get(k) || []) {
+            if (r.focusTarget) matched.push(r);
           }
+        }
+        if (matched.length === 0 && slug) {
+          const single = regionBySlug.get(slug);
+          if (single?.focusTarget) matched.push(single);
+        }
+        if (matched.length === 0) return null;
+
+        // Bilateral groups (e.g. Left + Right Chest) average X cleanly to 0 for symmetric close-up framing!
+        const sumTarget = new THREE.Vector3();
+        const sumDir = new THREE.Vector3();
+        for (const r of matched) {
+          sumTarget.add(new THREE.Vector3(...(r.focusTarget || [0, 1.0, 0])));
+          sumDir.add(new THREE.Vector3(...(r.focusDir || [0, 0.06, 1])));
+        }
+        sumTarget.divideScalar(matched.length).multiplyScalar(rigScale).add(rigOffset);
+        if (sumDir.lengthSq() < 0.01) sumDir.set(0, 0.06, 1);
+        sumDir.normalize();
+        // Force nearly straight-on X for bilateral symmetric pairs
+        if (matched.length >= 2) {
+          sumDir.x = 0;
+          sumDir.normalize();
+        }
+        return { target: sumTarget, dir: sumDir };
+      };
+
+      const captureCloseupFor = (subKeys: Set<string>, slug: string | null) => {
+        if (!renderer || !scene || !camera || !rootRig || !onCaptureRef.current) return;
+        const focus = computeRegionFocusCenter(subKeys, slug);
+        if (!focus) return;
+
+        try {
+          const glCanvas = renderer.domElement;
+          const cw = glCanvas.width;
+          const ch = glCanvas.height;
+          if (cw < 160 || ch < 160) return;
+
+          const snapSize = Math.min(200, cw, ch);
+          const closeupCam = new THREE.PerspectiveCamera(30, 1, 0.05, 12);
+          closeupCam.position.copy(focus.target).add(focus.dir.clone().multiplyScalar(0.72));
+          closeupCam.lookAt(focus.target);
+
+          // Render off-compositor square close-up frame inside tiny top-left scissor then restore full frame
+          renderer.setScissorTest(true);
+          const dpr = renderer.getPixelRatio() || 1;
+          const cssW = Math.max(1, glCanvas.clientWidth || Math.round(cw / dpr));
+          const cssH = Math.max(1, glCanvas.clientHeight || Math.round(ch / dpr));
+          // Three.js multiplies viewport/scissor args by dpr internally, so pass CSS pixels
+          const snapCss = Math.min(cssW, cssH, Math.max(120, Math.round(snapSize / dpr)));
+          const snapPx = Math.min(cw, ch, Math.round(snapCss * dpr));
+
+          renderer.setViewport(0, cssH - snapCss, snapCss, snapCss);
+          renderer.setScissor(0, cssH - snapCss, snapCss, snapCss);
+          renderer.clear();
+          renderer.render(scene, closeupCam);
+
+          const outCanvas = document.createElement('canvas');
+          outCanvas.width = 180;
+          outCanvas.height = 180;
+          const ctx = outCanvas.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#080d22';
+            ctx.fillRect(0, 0, 180, 180);
+            ctx.drawImage(glCanvas, 0, 0, snapPx, snapPx, 0, 0, 180, 180);
+            onCaptureRef.current(outCanvas.toDataURL('image/jpeg', 0.88));
+          }
+
+          renderer.setScissorTest(false);
+          renderer.setViewport(0, 0, cssW, cssH);
+          renderer.render(scene, camera);
+        } catch {
+          try {
+            renderer.setScissorTest(false);
+            if (renderer.domElement.clientWidth > 0 && renderer.domElement.clientHeight > 0) {
+              renderer.setViewport(0, 0, renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+              renderer.render(scene, camera);
+            }
+          } catch {
+            // ignore cleanup failures
+          }
+        }
+      };
+
+      controlsApiRef.current = {
+        setCameraPreset: (p: CameraAnglePreset) => {
+          if (cameraPreset === undefined) setInternalPreset(p);
+          onPresetChangeRef.current?.(p);
+          startCameraTween(presetToVector(p), defaultTarget);
         },
         zoomStep: (factor: number) => {
           if (!camera || !controls) return;
           const offset = camera.position.clone().sub(controls.target);
-          const nextDist = Math.max(controls.minDistance, Math.min(controls.maxDistance, offset.length() * factor));
+          const nextDist = Math.max(
+            controls.minDistance,
+            Math.min(controls.maxDistance, offset.length() * factor),
+          );
           offset.setLength(nextDist);
           startCameraTween(controls.target.clone().add(offset), controls.target.clone());
         },
         resetView: () => {
-          setPreset('front');
+          if (cameraPreset === undefined) setInternalPreset('front');
+          onPresetChangeRef.current?.('front');
           onSelectRef.current?.(null);
-          startCameraTween(defaultFrontPos, defaultTarget);
+          startCameraTween(presetToVector('front'), defaultTarget);
         },
-        focusMuscle: (subKey: string | null, slug: string | null) => {
-          const region =
-            (subKey && regionBySubKey.get(subKey)) ||
-            (slug && regionBySlug.get(slug)) ||
-            null;
-          if (!region?.focusTarget) return;
-          const tgt = new THREE.Vector3(...region.focusTarget)
-            .multiplyScalar(rigScale)
-            .add(rigOffset);
-          const dir = new THREE.Vector3(...(region.focusDir || [0, 0.08, 1])).normalize();
-          const camPos = tgt.clone().add(dir.multiplyScalar(1.35));
-          startCameraTween(camPos, tgt);
+        focusSelection: (subKeys: Set<string>, slug: string | null) => {
+          const focus = computeRegionFocusCenter(subKeys, slug);
+          if (!focus) return;
+          const camPos = focus.target.clone().add(focus.dir.clone().multiplyScalar(1.68));
+          startCameraTween(camPos, focus.target);
         },
         refreshMaterials: applyMaterialColors,
+        captureCloseupFor,
         setZoomEnabled: (enabled: boolean) => {
           if (controls) controls.enableZoom = enabled;
         },
       };
 
-      // Raycasting on pointer move / click without forcing continuous loop
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
       let pointerDownXY = { x: 0, y: 0 };
@@ -435,7 +541,10 @@ function Anatomy3DCanvasInner({
 
       const toSelectionInfo = (region: AnatomyManifestRegion): MuscleSelectionInfo => {
         const dist = dataRef.current.distBySlug.get(region.muscleSlug);
-        const score = dataRef.current.slugScores.get(region.muscleSlug) || 0;
+        const score =
+          dataRef.current.subScores.get(region.subKey) ??
+          dataRef.current.slugScores.get(region.muscleSlug) ??
+          0;
         return {
           subKey: region.subKey,
           muscleSlug: region.muscleSlug,
@@ -466,10 +575,14 @@ function Anatomy3DCanvasInner({
       const handlePointerUp = (ev: PointerEvent) => {
         if (renderer) renderer.domElement.style.cursor = hoveredMesh ? 'pointer' : 'grab';
         const dist = Math.hypot(ev.clientX - pointerDownXY.x, ev.clientY - pointerDownXY.y);
-        if (dist > 6) return; // Dragging orbit, not a click
+        if (dist > 6) return;
         const hit = findHitRegion(ev.clientX, ev.clientY);
         if (hit) {
-          onSelectRef.current?.(toSelectionInfo(hit.meta.region));
+          onSelectRef.current?.(toSelectionInfo(hit.meta.region), {
+            multiKey: ev.ctrlKey || ev.metaKey || ev.shiftKey,
+          });
+        } else {
+          onSelectRef.current?.(null);
         }
       };
 
@@ -490,7 +603,6 @@ function Anatomy3DCanvasInner({
       });
       resizeObs.observe(host);
 
-      // Load manifest + cached GLB ArrayBuffer cleanly
       const rigUrl = gender === 'female' ? '/anatomy/female.glb' : '/anatomy/male.glb';
       setLoading(true);
       setWebglError(null);
@@ -510,7 +622,6 @@ function Anatomy3DCanvasInner({
               if (disposed || !scene || !camera || !controls) return;
               rootRig = gltf.scene;
 
-              // Center figure cleanly above holographic floor rings
               const box = new THREE.Box3().setFromObject(rootRig);
               const size = box.getSize(new THREE.Vector3());
               const center = box.getCenter(new THREE.Vector3());
@@ -531,6 +642,9 @@ function Anatomy3DCanvasInner({
                 }
                 if (!regionBySubKey.has(reg.subKey)) regionBySubKey.set(reg.subKey, reg);
                 if (!regionBySlug.has(reg.muscleSlug)) regionBySlug.set(reg.muscleSlug, reg);
+                const bucket = allRegionsBySubKey.get(reg.subKey) || [];
+                bucket.push(reg);
+                allRegionsBySubKey.set(reg.subKey, bucket);
               }
 
               rootRig.traverse((obj) => {
@@ -544,9 +658,9 @@ function Anatomy3DCanvasInner({
                   regionByMat.get(origMatName);
                 if (region) {
                   const mat = new THREE.MeshStandardMaterial({
-                    color: '#6b2d3c',
-                    roughness: 0.54,
-                    metalness: 0.08,
+                    color: '#988682',
+                    roughness: 0.62,
+                    metalness: 0.06,
                   });
                   if (Array.isArray(obj.material)) {
                     obj.material.forEach((m) => m.dispose());
@@ -556,14 +670,35 @@ function Anatomy3DCanvasInner({
                   obj.material = mat;
                   regionMeshMap.set(obj, { region, mat });
                 } else {
-                  // Tendons / skeletal fascia / base mesh -> soft luminous slate-ivory
-                  const isBase = obj.name.toLowerCase().includes('body') || obj.name.toLowerCase().includes('skin');
+                  const lowerMat = origMatName.toLowerCase();
+                  const lowerNode = obj.name.toLowerCase();
+                  let ctxColor = '#887875';
+                  let ctxRoughness = 0.68;
+                  if (
+                    lowerMat === 'shorts_mat_base' ||
+                    lowerMat === 'bra_mat_base' ||
+                    lowerNode.includes('shorts') ||
+                    lowerNode.includes('bra')
+                  ) {
+                    ctxColor = '#1e2430';
+                    ctxRoughness = 0.82;
+                  } else if (lowerMat === 'hair_mat_charcoal' || lowerNode.includes('hair')) {
+                    ctxColor = '#30343e';
+                    ctxRoughness = 0.78;
+                  } else if (lowerMat.includes('bone') || lowerNode.includes('bone')) {
+                    ctxColor = '#bab2a8';
+                    ctxRoughness = 0.58;
+                  } else if (lowerMat.includes('tendon') || lowerNode.includes('tendon')) {
+                    ctxColor = '#c6bcb0';
+                    ctxRoughness = 0.55;
+                  } else if (lowerMat.includes('cartilage') || lowerNode.includes('cartilage')) {
+                    ctxColor = '#a6a098';
+                    ctxRoughness = 0.6;
+                  }
                   const neutralMat = new THREE.MeshStandardMaterial({
-                    color: isBase ? '#1e293b' : '#cbd5e1',
-                    roughness: isBase ? 0.72 : 0.45,
-                    metalness: 0.06,
-                    transparent: isBase,
-                    opacity: isBase ? 0.45 : 0.85,
+                    color: ctxColor,
+                    roughness: ctxRoughness,
+                    metalness: 0.04,
                   });
                   if (Array.isArray(obj.material)) {
                     obj.material.forEach((m) => m.dispose());
@@ -575,15 +710,21 @@ function Anatomy3DCanvasInner({
               });
 
               scene.add(rootRig);
-              defaultFrontPos.set(0, 1.02, 2.75);
-              defaultTarget.set(0, 0.96, 0);
-              camera.position.copy(defaultFrontPos);
+              camera.position.copy(desiredCamPos);
               controls.target.copy(defaultTarget);
               controls.update();
 
               applyMaterialColors();
               setLoading(false);
               requestRender();
+              window.setTimeout(() => {
+                if (!disposed) {
+                  captureCloseupFor(
+                    dataRef.current.effectiveSelectedSubKeys,
+                    dataRef.current.selectedMuscleSlug,
+                  );
+                }
+              }, 60);
             },
             (parseErr) => {
               if (!disposed) {
@@ -642,24 +783,35 @@ function Anatomy3DCanvasInner({
     }
   }, [gender]);
 
-  // Sync dynamic colors when workout metrics, theme, or selection change without tearing down WebGL!
+  // Apply dynamic material colors and regenerate close-up snapshot on selection change
   useEffect(() => {
     controlsApiRef.current?.refreshMaterials();
-  }, [distBySlug, slugScores, themeMode, selectedSubKey, selectedMuscleSlug]);
-
-  // Focus camera gently when a muscle is selected from outside (e.g. Muscle Explorer / Muscle Bars)
-  useEffect(() => {
-    if (selectedSubKey || selectedMuscleSlug) {
-      controlsApiRef.current?.focusMuscle(selectedSubKey, selectedMuscleSlug);
+    if (effectiveSelectedSubKeys.size === 0 && !selectedMuscleSlug) {
+      onCaptureRef.current?.(null);
+      return;
     }
-  }, [selectedSubKey, selectedMuscleSlug]);
+    const timer = window.setTimeout(() => {
+      controlsApiRef.current?.captureCloseupFor(
+        effectiveSelectedSubKeys,
+        selectedMuscleSlug,
+      );
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [distBySlug, slugScores, subScores, themeMode, effectiveSelectedSubKeys, selectedMuscleSlug]);
+
+  // Sync controlled camera preset smoothly when Front/Back/Left/Right angle changes
+  useEffect(() => {
+    if (cameraPreset) {
+      controlsApiRef.current?.setCameraPreset(cameraPreset);
+    }
+  }, [cameraPreset]);
 
   const fallbackImgUrl =
     gender === 'female'
-      ? preset === 'back'
+      ? activePreset === 'back'
         ? '/anatomy/body_back_female.png'
         : '/anatomy/body_front_female.png'
-      : preset === 'back'
+      : activePreset === 'back'
         ? '/anatomy/body_back.png'
         : '/anatomy/body_front.png';
 
@@ -668,23 +820,22 @@ function Anatomy3DCanvasInner({
       className="anatomy-stage"
       style={{ height: typeof height === 'number' ? `${height}px` : height }}
     >
-      {/* Progressive instant anatomy visual shown during fast cached decode or WebGL fallback */}
       {(loading || webglError) && (
         <div className="anatomy-progressive-fallback">
           <img
             src={fallbackImgUrl}
-            alt={`${gender} ${preset} anatomy`}
+            alt={`${gender} ${activePreset} anatomy`}
             className="anatomy-fallback-img"
           />
           <div className="anatomy-fallback-badge">
-            {webglError || `Loading 3D ${gender} anatomy (${Math.round(maxVolKg).toLocaleString()} kg peak)...`}
+            {webglError || `Loading 3D ${gender} musculature...`}
           </div>
         </div>
       )}
 
       <div ref={hostRef} className="anatomy-canvas-host" />
 
-      {/* Top HUD: Hover Telemetry Pill */}
+      {/* Hover Telemetry Pill */}
       {hoveredInfo && (
         <div className="anatomy-hover-pill">
           <span className="anatomy-hover-dot" />
@@ -697,58 +848,106 @@ function Anatomy3DCanvasInner({
         </div>
       )}
 
-      {/* Bottom HUD matching reference Frames 4 & 5: Front/Back + Rotate/Zoom/Reset */}
-      <div className={`anatomy-hud-bar ${compactHud ? 'compact' : ''}`}>
-        <div className="anatomy-hud-group">
-          <button
-            type="button"
-            className={`hud-pill-btn ${preset === 'front' ? 'active' : ''}`}
-            onClick={() => controlsApiRef.current?.setCameraPreset('front')}
-          >
-            Front
-          </button>
-          <button
-            type="button"
-            className={`hud-pill-btn ${preset === 'back' ? 'active' : ''}`}
-            onClick={() => controlsApiRef.current?.setCameraPreset('back')}
-          >
-            Back
-          </button>
-        </div>
+      {/* Top-Right Vertical Tool Stack matching Reference Modal (Reset, Fullscreen, Zoom+, Zoom-) */}
+      <div className="anatomy-vertical-tools">
+        <button
+          type="button"
+          className="tool-glass-btn"
+          title="Reset camera view"
+          aria-label="Reset camera view"
+          onClick={() => controlsApiRef.current?.resetView()}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+        </button>
 
-        <div className="anatomy-hud-group">
+        {onToggleFullscreen && (
           <button
             type="button"
-            className="hud-icon-btn"
-            title="Switch Front / Back orbit"
-            onClick={() =>
-              controlsApiRef.current?.setCameraPreset(preset === 'front' ? 'back' : 'front')
-            }
+            className="tool-glass-btn"
+            title="Toggle Fullscreen"
+            aria-label="Toggle Fullscreen"
+            onClick={onToggleFullscreen}
           >
-            Rotate
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+            </svg>
           </button>
-          <button
-            type="button"
-            className={`hud-icon-btn ${zoomInteractive ? 'active' : ''}`}
-            title="Toggle wheel zoom / Zoom in"
-            onClick={() => {
-              const next = !zoomInteractive;
-              setZoomInteractive(next);
-              controlsApiRef.current?.setZoomEnabled(next);
-              controlsApiRef.current?.zoomStep(0.86);
-            }}
-          >
-            Zoom +
-          </button>
-          <button
-            type="button"
-            className="hud-icon-btn"
-            title="Reset 3D view"
-            onClick={() => controlsApiRef.current?.resetView()}
-          >
-            Reset
-          </button>
-        </div>
+        )}
+
+        <button
+          type="button"
+          className="tool-glass-btn"
+          title="Zoom in"
+          aria-label="Zoom in"
+          onClick={() => controlsApiRef.current?.zoomStep(0.82)}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            <line x1="11" y1="8" x2="11" y2="14" />
+            <line x1="8" y1="11" x2="14" y2="11" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          className="tool-glass-btn"
+          title="Zoom out"
+          aria-label="Zoom out"
+          onClick={() => controlsApiRef.current?.zoomStep(1.22)}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            <line x1="8" y1="11" x2="14" y2="11" />
+          </svg>
+        </button>
+      </div>
+
+      {/* Bottom Angle Pills + 360 Rotation Indicator */}
+      <div className={`anatomy-hud-bar ${compactHud ? 'compact' : ''}`}>
+        {showAngleBar ? (
+          <div className="anatomy-hud-group" role="group" aria-label="Camera angles">
+            {(['front', 'back', 'left', 'right'] as const).map((angle) => (
+              <button
+                key={angle}
+                type="button"
+                className={`hud-pill-btn ${activePreset === angle ? 'active' : ''}`}
+                onClick={() => controlsApiRef.current?.setCameraPreset(angle)}
+              >
+                {angle.charAt(0).toUpperCase() + angle.slice(1)}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div />
+        )}
+
+        {showRotationBadge ? (
+          <div className="anatomy-360-indicator" aria-hidden="true">
+            <span>&lt;-</span>
+            <strong>360°</strong>
+            <span>-&gt;</span>
+          </div>
+        ) : (
+          <div className="anatomy-hud-group">
+            <button
+              type="button"
+              className={`hud-icon-btn ${zoomInteractive ? 'active' : ''}`}
+              title="Toggle scroll wheel zoom"
+              onClick={() => {
+                const next = !zoomInteractive;
+                setZoomInteractive(next);
+                controlsApiRef.current?.setZoomEnabled(next);
+              }}
+            >
+              {zoomInteractive ? 'Scroll Zoom On' : 'Scroll Zoom Off'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

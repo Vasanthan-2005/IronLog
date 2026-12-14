@@ -281,6 +281,43 @@ export interface AdminUserDetailResponse {
         completedSets: number;
         timedSeconds: number;
         sessions: Array<{ dateKey: string; volumeKg: number; completedSets: number; timedSeconds: number }>;
+        recentWorkouts?: Array<{
+          workoutId: string;
+          name: string;
+          startedAtMs: number;
+          dateKey: string;
+          volumeKg: number;
+          completedSets: number;
+          timedSeconds: number;
+        }>;
+        topExercises: Array<{
+          exerciseName: string;
+          role: string;
+          completedSets: number;
+          volumeKg: number;
+          timedSeconds: number;
+          maxWeightKg: number;
+          lastDateKey: string;
+        }>;
+      }
+    >;
+    muscleBreakdownBySubKey?: Record<
+      string,
+      {
+        subKey: string;
+        totalVolumeKg: number;
+        completedSets: number;
+        timedSeconds: number;
+        sessions: Array<{ dateKey: string; volumeKg: number; completedSets: number; timedSeconds: number }>;
+        recentWorkouts?: Array<{
+          workoutId: string;
+          name: string;
+          startedAtMs: number;
+          dateKey: string;
+          volumeKg: number;
+          completedSets: number;
+          timedSeconds: number;
+        }>;
         topExercises: Array<{
           exerciseName: string;
           role: string;
@@ -769,4 +806,28 @@ export async function fetchAdminUserDetail(
     `/api/v1/admin/users/${encodeURIComponent(userId)}?${qs.toString()}`,
     { token },
   );
+}
+
+export async function verifyAdminForPasswordReset(
+  adminEmail: string,
+  adminPassword: string,
+  onRetryStatus?: (msg: string) => void,
+): Promise<{ ok: boolean; verificationToken: string; expiresAtMs: number; message: string }> {
+  return apiRequest('/api/v1/auth/forgot-password-verify-admin', {
+    method: 'POST',
+    body: { adminEmail, adminPassword },
+    onRetryStatus,
+  });
+}
+
+export async function completeAdminPasswordReset(params: {
+  verificationToken: string;
+  userIdentifier: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<{ ok: boolean; message: string; user?: { userId: string; email: string } }> {
+  return apiRequest('/api/v1/auth/forgot-password-admin-reset', {
+    method: 'POST',
+    body: params,
+  });
 }

@@ -290,6 +290,19 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
   }
 
   void _setCameraPreset(String preset) {
+    if (preset == 'reset') {
+      final hadSel = _selectedSubKey != null;
+      setState(() {
+        _activePreset = 'front';
+        _selectedSubKey = null;
+      });
+      if (hadSel) {
+        widget.onSubMuscleSelected?.call(null);
+      }
+      _pushNativeState();
+      _channel?.invokeMethod('setCameraPreset', {'preset': 'reset'});
+      return;
+    }
     setState(() => _activePreset = preset);
     _channel?.invokeMethod('setCameraPreset', {'preset': preset});
   }
@@ -463,48 +476,146 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                     ),
                   ),
 
-                // Top-left model & orbit badge
-                Positioned(
-                  left: 10,
-                  top: 10,
-                  child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xAA0A0E14),
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.14),
+                // Top-left model & orbit badge OR active muscle activation HUD when tapped
+                if (selectedSpec != null)
+                  Positioned(
+                    left: 10,
+                    top: 10,
+                    right: widget.allowExpandModal ? 154 : 118,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: GestureDetector(
+                        onTap: () => _selectSubKey(null, focusCamera: false),
+                        child: Builder(
+                          builder: (context) {
+                            final selScore = subScores[selectedSpec.subKey] ?? 0;
+                            final selContribs =
+                                widget.profile?.contributionsBySubKey[selectedSpec.subKey] ??
+                                const <AnatomyExerciseContribution>[];
+                            final selStats = widget.statsLookup?.call(
+                              selectedSpec.subKey,
+                              selectedSpec.parentSlug,
+                            );
+                            final isActivated =
+                                selScore > 0.01 ||
+                                selContribs.isNotEmpty ||
+                                (selStats?.totalSets ?? 0) > 0;
+                            final reasonLine = _buildBriefReasonLine(
+                              score: selScore,
+                              contributions: selContribs,
+                              stats: selStats,
+                            );
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xD90A0E14),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isActivated
+                                      ? const Color(0xFFFF8C2B)
+                                      : Colors.white24,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: isActivated
+                                          ? const Color(0xFFFF8C2B)
+                                          : Colors.white38,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Flexible(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '${selectedSpec.shortLabel} · ${selectedSpec.parentName}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                        Text(
+                                          reasonLine,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            color: Colors.white70,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  const Icon(
+                                    Icons.close_rounded,
+                                    size: 14,
+                                    color: Colors.white60,
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            widget.bodyModel == 'female'
-                                ? Icons.accessibility_new_rounded
-                                : Icons.boy_rounded,
-                            size: 14,
-                            color: AnatomyThemePalette.of(context).heatMidColor,
+                    ),
+                  )
+                else
+                  Positioned(
+                    left: 10,
+                    top: 10,
+                    child: IgnorePointer(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xAA0A0E14),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.14),
                           ),
-                          const SizedBox(width: 5),
-                          Text(
-                            '${widget.bodyModel == 'female' ? 'FEMALE' : 'MALE'} 3D · DRAG TO ORBIT',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                              color: Colors.white,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              widget.bodyModel == 'female'
+                                  ? Icons.accessibility_new_rounded
+                                  : Icons.boy_rounded,
+                              size: 14,
+                              color: AnatomyThemePalette.of(context).heatMidColor,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 5),
+                            Text(
+                              '${widget.bodyModel == 'female' ? 'FEMALE' : 'MALE'} 3D · DRAG TO ORBIT',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.5,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
 
                 // Top-right camera zoom, reset, and fullscreen buttons
                 Positioned(
@@ -883,15 +994,44 @@ class _SelectedMuscleInspectorCard extends StatelessWidget {
               ),
             ],
           ),
-          if (score > 0.01) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Relative workout activation index: $relativeScore / 100 (based on logged sets and role weight)',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surface.withValues(alpha: 0.65),
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              border: Border.all(
+                color: (score > 0.01 || contributions.isNotEmpty || (stats?.totalSets ?? 0) > 0)
+                    ? theme.colorScheme.primary.withValues(alpha: 0.32)
+                    : theme.colorScheme.outline.withValues(alpha: 0.25),
               ),
             ),
-          ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Why activated',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _buildDetailedActivationReason(
+                    spec: spec,
+                    score: score,
+                    role: role,
+                    contributions: contributions,
+                    stats: stats,
+                    weightUnit: weightUnit,
+                  ),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
           if (stats != null) ...[
             const SizedBox(height: AppSpacing.xs),
             Wrap(
@@ -982,7 +1122,9 @@ class _SelectedMuscleInspectorCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '${c.sets} ${c.sets == 1 ? 'set' : 'sets'}',
+                      c.volumeGramReps > 0
+                          ? '${c.sets} ${c.sets == 1 ? 'set' : 'sets'} · ${_formatVolume(c.volumeGramReps, weightUnit)}'
+                          : '${c.sets} ${c.sets == 1 ? 'set' : 'sets'}',
                       style: AppTypography.metric(context, size: 12),
                     ),
                   ],
@@ -1002,6 +1144,73 @@ class _SelectedMuscleInspectorCard extends StatelessWidget {
     }
     return '${val.round()} ${unit.label}';
   }
+}
+
+String _buildBriefReasonLine({
+  required double score,
+  required List<AnatomyExerciseContribution> contributions,
+  required AnatomyMuscleStats? stats,
+}) {
+  if (contributions.isNotEmpty) {
+    final top = contributions
+        .take(2)
+        .map((c) => '${c.exerciseName} (${c.sets}s)')
+        .join(', ');
+    return 'Activated by $top';
+  }
+  if (stats != null && stats.totalSets > 0) {
+    return 'Activated across ${stats.totalSets} sets (${stats.exerciseCount} exercises)';
+  }
+  if (score > 0.01) {
+    return 'Activated in selected training · tap again to reset';
+  }
+  return 'Untrained in this period · tap again to reset';
+}
+
+String _buildDetailedActivationReason({
+  required AnatomySubMuscleSpec spec,
+  required double score,
+  required MuscleInvolvementRole role,
+  required List<AnatomyExerciseContribution> contributions,
+  required AnatomyMuscleStats? stats,
+  required WeightUnit weightUnit,
+}) {
+  if (contributions.isNotEmpty) {
+    final primaryList = contributions
+        .where((c) => c.role == MuscleInvolvementRole.primary)
+        .toList();
+    final secondaryList = contributions
+        .where((c) => c.role == MuscleInvolvementRole.secondary)
+        .toList();
+    final parts = <String>[];
+    if (primaryList.isNotEmpty) {
+      final summary = primaryList
+          .take(2)
+          .map((c) {
+            final volText = c.volumeGramReps > 0
+                ? ' · ${_SelectedMuscleInspectorCard._formatVolume(c.volumeGramReps, weightUnit)}'
+                : '';
+            return '${c.exerciseName} (${c.sets} ${c.sets == 1 ? 'set' : 'sets'}$volText)';
+          })
+          .join(' & ');
+      parts.add('Primary target in $summary');
+    }
+    if (secondaryList.isNotEmpty) {
+      final summary = secondaryList
+          .take(2)
+          .map((c) => '${c.exerciseName} (${c.sets}s)')
+          .join(' & ');
+      parts.add('Secondary involvement from $summary');
+    }
+    return '${parts.join('; ')}. Tap the muscle again to return to normal view.';
+  }
+  if (stats != null && stats.totalSets > 0) {
+    return 'Triggered across ${stats.totalSets} completed set(s) in ${stats.exerciseCount} exercise(s) (${stats.primarySets} primary, ${stats.secondarySets} secondary). Tap again to reset.';
+  }
+  if (score > 0.01) {
+    return 'Highlighted as ${role.label.toLowerCase()} muscle from your logged activity. Tap again to return to normal view.';
+  }
+  return 'No exercises targeted ${spec.displayName} in this workout or date window. Tap the muscle again to return to normal view.';
 }
 
 class _StatBadge extends StatelessWidget {

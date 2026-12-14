@@ -1,9 +1,21 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  Dumbbell,
+  Flame,
+  Sparkles,
+  Trophy,
+  Utensils,
+} from 'lucide-react';
+import {
   AdminAuthRevokedError,
   AdminUserDetailResponse,
   fetchAdminUserDetail,
 } from '../api';
+import { getSwrCache, makeCacheKey, setSwrCache } from '../swrCache';
+import { HoloCard } from './HoloCard';
 import {
   BarComparisonChart,
   ConsistencyHeatmap,
@@ -16,6 +28,9 @@ import type { MuscleSelectionInfo } from './Anatomy3DCanvas';
 const LazyAnatomy3DCanvas = lazy(() =>
   import('./Anatomy3DCanvas').then((m) => ({ default: m.Anatomy3DCanvas })),
 );
+const LazyAnatomyModal = lazy(() =>
+  import('./AnatomyModal').then((m) => ({ default: m.AnatomyModal })),
+);
 
 type DateRangePreset = '7d' | '30d' | '3m' | '6m' | '12m' | 'all' | 'custom';
 type ProfileTab =
@@ -26,6 +41,7 @@ type ProfileTab =
   | 'progress'
   | 'prs'
   | 'achievements'
+  | 'nutrition'
   | 'reports';
 
 const MUSCLE_CATALOG: Array<{
@@ -133,12 +149,14 @@ export function UserDetailPage({
   token,
   userId,
   themeMode,
+  anatomyModalTrigger = 0,
   onBack,
   onAuthExpired,
 }: {
   token: string;
   userId: string;
   themeMode: 'dark' | 'light';
+  anatomyModalTrigger?: number;
   onBack: () => void;
   onAuthExpired: () => void;
 }) {
@@ -153,10 +171,54 @@ export function UserDetailPage({
   const [nutritionPage, setNutritionPage] = useState(1);
   const [anatomyScope, setAnatomyScope] = useState<'range' | 'week'>('range');
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleSelectionInfo | null>(null);
-  const [selectedSlug, setSelectedSlug] = useState<string>('chest');
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [expandedWorkoutId, setExpandedWorkoutId] = useState<string | null>(null);
+  const [anatomyModalOpen, setAnatomyModalOpen] = useState<boolean>(anatomyModalTrigger > 0);
+
+  const handleCanvasMuscleSelect = useCallback(
+    (m: MuscleSelectionInfo | null) => {
+      if (!m) {
+        setSelectedMuscle(null);
+        setSelectedSlug(null);
+        return;
+      }
+      const isSameSelection =
+        (selectedMuscle && selectedMuscle.subKey === m.subKey) ||
+        (!selectedMuscle && selectedSlug === m.muscleSlug);
+      if (isSameSelection) {
+        setSelectedMuscle(null);
+        setSelectedSlug(null);
+      } else {
+        setSelectedMuscle(m);
+        setSelectedSlug(m.muscleSlug);
+      }
+    },
+    [selectedMuscle, selectedSlug],
+  );
+
+  useEffect(() => {
+    if (anatomyModalTrigger > 0) {
+      setAnatomyModalOpen(true);
+    }
+  }, [anatomyModalTrigger]);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    const cacheKey = makeCacheKey(
+      'user-detail',
+      userId,
+      preset,
+      customStart,
+      customEnd,
+      workoutsPage,
+      nutritionPage,
+    );
+    const cached = getSwrCache<AdminUserDetailResponse>(cacheKey);
+    if (cached) {
+      setDetail(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError('');
     try {
       let fromMs: number | null = null;
@@ -185,12 +247,15 @@ export function UserDetailPage({
         weekStartDay: 7,
       });
       setDetail(res);
+      setSwrCache(cacheKey, res);
     } catch (err) {
       if (err instanceof AdminAuthRevokedError) {
         onAuthExpired();
         return;
       }
-      setError(err instanceof Error ? err.message : 'Unable to load athlete telemetry.');
+      if (!cached) {
+        setError(err instanceof Error ? err.message : 'Unable to load athlete telemetry.');
+      }
     } finally {
       setLoading(false);
     }
@@ -299,22 +364,44 @@ export function UserDetailPage({
       meta: 'Recorded body weight',
     }));
 
-  const currentExplorerCatalog =
-    MUSCLE_CATALOG.find((m) => m.slug === selectedSlug) || MUSCLE_CATALOG[0];
-  const currentExplorerBreakdown = wa.muscleBreakdownBySlug?.[currentExplorerCatalog.slug];
-  const currentExplorerDist = (activeAnatomy?.muscleDistribution || []).find(
-    (m) => m.muscleSlug === currentExplorerCatalog.slug,
-  );
-  const currentExplorerVol =
-    currentExplorerBreakdown?.totalVolumeKg ?? Math.round(currentExplorerDist?.volumeKg || 0);
+  const currentExplorerCatalog = selectedSlug
+    ? MUSCLE_CATALOG.find((m) => m.slug === selectedSlug) || null
+    : null;
+  const activeSubBreakdown =
+    selectedMuscle?.subKey && wa.muscleBreakdownBySubKey?.[selectedMuscle.subKey]
+      ? wa.muscleBreakdownBySubKey[selectedMuscle.subKey]
+      : null;
+  const currentExplorerBreakdown = activeSubBreakdown
+    ? activeSubBreakdown
+    : currentExplorerCatalog
+    ? wa.muscleBreakdownBySlug?.[currentExplorerCatalog.slug]
+    : null;
+  const currentExplorerDist = currentExplorerCatalog
+    ? (activeAnatomy?.muscleDistribution || []).find(
+        (m) => m.muscleSlug === currentExplorerCatalog.slug,
+      )
+    : null;
+  const currentExplorerVol = currentExplorerCatalog
+    ? currentExplorerBreakdown?.totalVolumeKg ?? Math.round(currentExplorerDist?.volumeKg || 0)
+    : wa.totalVolumeKg;
 
   return (
     <div>
       {/* Top breadcrumb */}
       <div style={{ marginBottom: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-        <button type="button" className="link-btn" onClick={onBack} style={{ fontSize: 13 }}>
-          &lt;- Back to Users
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <button type="button" className="link-btn" onClick={onBack} style={{ fontSize: 13 }}>
+            &lt;- Back to Users
+          </button>
+          <button
+            type="button"
+            className="btn-neon-pill"
+            style={{ padding: '8px 16px', fontSize: 12 }}
+            onClick={() => setAnatomyModalOpen(true)}
+          >
+            <span>Explore 3D Anatomy</span>
+          </button>
+        </div>
 
         {/* Date range filter strip */}
         <div className="filter-pill-row">
@@ -422,6 +509,7 @@ export function UserDetailPage({
             ['progress', 'Progress'],
             ['prs', 'Personal Records'],
             ['achievements', 'Achievements'],
+            ['nutrition', 'Nutrition & Macros'],
             ['reports', 'Reports'],
           ] as const
         ).map(([tabId, label]) => (
@@ -450,6 +538,13 @@ export function UserDetailPage({
                 </div>
               </div>
               <div className="filter-pill-row">
+                <button
+                  type="button"
+                  className="nav-pill"
+                  onClick={() => setAnatomyModalOpen(true)}
+                >
+                  Open Modal
+                </button>
                 <button
                   type="button"
                   className={`nav-pill ${anatomyScope === 'range' ? 'active' : ''}`}
@@ -485,15 +580,61 @@ export function UserDetailPage({
                   selectedMuscleSlug={selectedSlug}
                   compactHud
                   height={470}
-                  onSelectMuscle={(m) => {
-                    setSelectedMuscle(m);
-                    if (m) setSelectedSlug(m.muscleSlug);
-                  }}
+                  onSelectMuscle={handleCanvasMuscleSelect}
                 />
               </Suspense>
 
-              <div>
-                <h3 className="section-title" style={{ marginBottom: 12 }}>Muscle Groups</h3>
+              <div className="anatomy-split-sidebar">
+                {currentExplorerCatalog ? (
+                  <div className="modal-info-card" style={{ marginBottom: 12, padding: '12px 14px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <div>
+                        <strong style={{ fontSize: 14 }}>
+                          {selectedMuscle?.label || currentExplorerCatalog.label}
+                        </strong>
+                        <div className="text-xs text-muted">
+                          {currentExplorerVol.toLocaleString()} kg · {currentExplorerBreakdown?.completedSets || 0} sets
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="nav-pill"
+                        style={{ padding: '4px 8px', fontSize: 11 }}
+                        onClick={() => {
+                          setSelectedMuscle(null);
+                          setSelectedSlug(null);
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    {(currentExplorerBreakdown?.topExercises || []).length > 0 ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 8 }}>
+                        <div className="text-xs text-muted" style={{ fontWeight: 700 }}>
+                          Why activated:
+                        </div>
+                        {currentExplorerBreakdown!.topExercises.slice(0, 3).map((ex) => (
+                          <div key={`${ex.exerciseName}-${ex.role}`} className="modal-activity-reason-row">
+                            <span className="modal-activity-name">{ex.exerciseName}</span>
+                            <span className={`modal-role-pill ${ex.role === 'secondary' ? 'secondary' : 'primary'}`}>
+                              {ex.role === 'secondary' ? 'Secondary' : 'Primary'} · {ex.completedSets}s
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-muted" style={{ marginTop: 6 }}>
+                        No sets activated this muscle in range.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-xs text-muted" style={{ marginBottom: 10 }}>
+                    Tap any muscle on the 3D body to see why it is activated.
+                  </div>
+                )}
+
+                <h3 className="section-title" style={{ marginBottom: 10 }}>Muscle Groups</h3>
                 <div className="muscle-bars-list">
                   {groupedMuscles.map((grp) => (
                     <button
@@ -501,8 +642,12 @@ export function UserDetailPage({
                       type="button"
                       className={`muscle-bar-btn ${selectedSlug === grp.slug ? 'active' : ''}`}
                       onClick={() => {
-                        setSelectedSlug(grp.slug);
-                        setSelectedMuscle(null);
+                        if (selectedSlug === grp.slug && !selectedMuscle) {
+                          setSelectedSlug(null);
+                        } else {
+                          setSelectedSlug(grp.slug);
+                          setSelectedMuscle(null);
+                        }
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
@@ -562,12 +707,12 @@ export function UserDetailPage({
 
       {/* ---------------- TAB 2: WORKOUT HISTORY ---------------- */}
       {activeTab === 'workouts' && (
-        <div className="glass-card glass-card-glow">
+        <HoloCard glow interactive={false}>
           <div className="section-header-row">
             <div>
               <h2 className="section-title">Workout History</h2>
               <div className="text-xs text-muted">
-                {wa.totalCompletedWorkouts} completed session(s) · {wa.totalCompletedSets || 0} completed sets
+                {wa.totalCompletedWorkouts} completed session(s) · {wa.totalCompletedSets || 0} completed sets · Click row to inspect exercises
               </div>
             </div>
           </div>
@@ -581,6 +726,7 @@ export function UserDetailPage({
                 <table className="data-table">
                   <thead>
                     <tr>
+                      <th style={{ width: 28 }} />
                       <th>Workout</th>
                       <th>Date</th>
                       <th>Duration</th>
@@ -592,22 +738,71 @@ export function UserDetailPage({
                     </tr>
                   </thead>
                   <tbody>
-                    {wa.workouts.map((w) => (
-                      <tr key={w.id}>
-                        <td style={{ fontWeight: 700 }}>{w.name}</td>
-                        <td className="text-muted">
-                          {new Date(w.startedAtMs).toLocaleDateString()}
-                        </td>
-                        <td>{Math.round((w.durationSeconds || 0) / 60)} min</td>
-                        <td className="text-muted">
-                          {w.warmupMinutes || 0}m / {w.cooldownMinutes || 0}m
-                        </td>
-                        <td>{w.completedSetCount}</td>
-                        <td>{w.volumeKg.toLocaleString()} kg</td>
-                        <td>{w.repsWorkload}</td>
-                        <td>{w.timedSeconds}s</td>
-                      </tr>
-                    ))}
+                    {wa.workouts.map((w) => {
+                      const isExpanded = expandedWorkoutId === w.id;
+                      return (
+                        <React.Fragment key={w.id}>
+                          <tr
+                            className="table-row-hover"
+                            onClick={() => setExpandedWorkoutId(isExpanded ? null : w.id)}
+                          >
+                            <td className="text-muted">
+                              {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                            </td>
+                            <td style={{ fontWeight: 700 }}>{w.name}</td>
+                            <td className="text-muted">
+                              {new Date(w.startedAtMs).toLocaleDateString()}
+                            </td>
+                            <td>{Math.round((w.durationSeconds || 0) / 60)} min</td>
+                            <td className="text-muted">
+                              {w.warmupMinutes || 0}m / {w.cooldownMinutes || 0}m
+                            </td>
+                            <td>{w.completedSetCount}</td>
+                            <td>{w.volumeKg.toLocaleString()} kg</td>
+                            <td>{w.repsWorkload}</td>
+                            <td>{w.timedSeconds}s</td>
+                          </tr>
+                          {isExpanded && (
+                            <tr>
+                              <td colSpan={9} style={{ background: 'rgba(139, 92, 246, 0.06)', padding: 14 }}>
+                                {(w.exercises || []).length === 0 ? (
+                                  <div className="text-xs text-muted">No exercise breakdown recorded for this session.</div>
+                                ) : (
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+                                    {w.exercises.map((ex, idx) => (
+                                      <div key={`${w.id}-ex-${idx}`} className="modal-info-card" style={{ padding: 11 }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                                          <Dumbbell size={14} color="#a78bfa" />
+                                          <strong style={{ fontSize: 12 }}>{ex.exerciseName}</strong>
+                                        </div>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                                          {(ex.sets || [])
+                                            .filter((st) => st.isCompleted !== false)
+                                            .map((st, sIdx) => {
+                                              const kg = Math.round(((st.effectiveLoadGrams ?? st.weightGrams ?? 0) / 1000) * 10) / 10;
+                                              const label =
+                                                ex.exerciseType === 'duration'
+                                                  ? `${st.durationSeconds || 0}s`
+                                                  : kg > 0
+                                                  ? `${kg}kg × ${st.reps || 0}`
+                                                  : `${st.reps || 0} reps`;
+                                              return (
+                                                <span key={`${st.id}-${sIdx}`} className="status-badge active" style={{ fontSize: 10 }}>
+                                                  {label}
+                                                </span>
+                                              );
+                                            })}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -636,7 +831,7 @@ export function UserDetailPage({
               </div>
             </>
           )}
-        </div>
+        </HoloCard>
       )}
 
       {/* ---------------- TAB 3: BODY ANALYTICS ---------------- */}
@@ -731,7 +926,7 @@ export function UserDetailPage({
       {/* ---------------- TAB 4: MUSCLE VOLUME / 3D EXPLORER (Panel 5) ---------------- */}
       {activeTab === 'muscle_volume' && (
         <div className="muscle-explorer-layout">
-          <div className="glass-card" style={{ padding: 14 }}>
+          <div className="glass-card muscle-explorer-sidebar" style={{ padding: 14 }}>
             <h2 className="section-title" style={{ marginBottom: 10 }}>Muscle Explorer</h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {MUSCLE_CATALOG.map((m) => (
@@ -741,8 +936,12 @@ export function UserDetailPage({
                   className={`sidebar-item ${selectedSlug === m.slug ? 'active' : ''}`}
                   style={{ padding: '8px 11px', fontSize: 13 }}
                   onClick={() => {
-                    setSelectedSlug(m.slug);
-                    setSelectedMuscle(null);
+                    if (selectedSlug === m.slug && !selectedMuscle) {
+                      setSelectedSlug(null);
+                    } else {
+                      setSelectedSlug(m.slug);
+                      setSelectedMuscle(null);
+                    }
                   }}
                 >
                   {m.label}
@@ -751,10 +950,22 @@ export function UserDetailPage({
             </div>
           </div>
 
-          <div className="glass-card glass-card-glow">
+          <div className="glass-card glass-card-glow muscle-explorer-stage-card">
             <div className="section-header-row">
-              <h2 className="section-title">Interactive 3D Muscle Anatomy</h2>
-              <span className="text-xs text-muted">{gender === 'female' ? 'Female Model' : 'Male Model'}</span>
+              <div>
+                <h2 className="section-title">Interactive 3D Muscle Anatomy</h2>
+                <span className="text-xs text-muted">
+                  {gender === 'female' ? 'Female Model' : 'Male Model'} · Click a muscle to inspect, click again to reset
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn-neon-pill"
+                style={{ padding: '7px 14px', fontSize: 12 }}
+                onClick={() => setAnatomyModalOpen(true)}
+              >
+                Open 3D Modal
+              </button>
             </div>
             <Suspense
               fallback={
@@ -772,86 +983,145 @@ export function UserDetailPage({
                 selectedSubKey={selectedMuscle?.subKey || null}
                 selectedMuscleSlug={selectedSlug}
                 height={540}
-                onSelectMuscle={(m) => {
-                  setSelectedMuscle(m);
-                  if (m) setSelectedSlug(m.muscleSlug);
-                }}
+                onSelectMuscle={handleCanvasMuscleSelect}
               />
             </Suspense>
           </div>
 
-          <div className="glass-card glass-card-glow" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
-              <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>
-                {selectedMuscle?.label || currentExplorerCatalog.label}
-              </h2>
-              <div className="text-xs text-muted" style={{ marginTop: 2 }}>
-                {currentExplorerCatalog.clinicalName}
+          <div className="glass-card glass-card-glow muscle-explorer-info-card">
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>
+                  {selectedMuscle?.label || currentExplorerCatalog?.label || 'Full Body Overview'}
+                </h2>
+                <div className="text-xs text-muted" style={{ marginTop: 2 }}>
+                  {currentExplorerCatalog?.clinicalName || 'Click any muscle to inspect activation source'}
+                </div>
               </div>
+              {currentExplorerCatalog && (
+                <button
+                  type="button"
+                  className="nav-pill"
+                  style={{ padding: '4px 9px', fontSize: 11 }}
+                  onClick={() => {
+                    setSelectedMuscle(null);
+                    setSelectedSlug(null);
+                  }}
+                >
+                  Reset
+                </button>
+              )}
             </div>
 
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: 12,
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <div className="text-xs text-muted">Primary function:</div>
-              <div style={{ fontSize: 13, fontWeight: 600, marginTop: 3 }}>
-                {currentExplorerCatalog.primaryFunction}
+            {currentExplorerCatalog ? (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="text-xs text-muted">Primary function:</div>
+                <div style={{ fontSize: 13, fontWeight: 600, marginTop: 3 }}>
+                  {currentExplorerCatalog.primaryFunction}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: 12,
+                }}
+              >
+                Touch any highlighted muscle region on the 3D body to reveal which exercises &amp; sessions activated it. Touch again to return to normal view.
+              </div>
+            )}
 
             <div>
-              <div className="text-xs text-muted">Your Volume</div>
+              <div className="text-xs text-muted">
+                {currentExplorerCatalog ? 'Muscle Volume' : 'Total Workout Volume'}
+              </div>
               <div style={{ fontSize: 28, fontWeight: 900, marginTop: 2 }}>
                 {currentExplorerVol.toLocaleString()} kg
               </div>
               <div className="text-xs text-muted">
-                {currentExplorerBreakdown?.completedSets || 0} completed set(s)
+                {currentExplorerCatalog
+                  ? `${currentExplorerBreakdown?.completedSets || 0} completed set(s)`
+                  : `${wa.totalCompletedSets} total completed set(s) across ${wa.totalCompletedWorkouts} workouts`}
               </div>
             </div>
 
-            <BarComparisonChart
-              data={(currentExplorerBreakdown?.sessions || []).map((s) => ({
-                label: s.dateKey.slice(5),
-                value: s.volumeKg,
-                meta: `${s.completedSets} sets`,
-              }))}
-              color="#8b5cf6"
-              secondaryColor="#38bdf8"
-              height={155}
-              valueSuffix=" kg"
-              emptyLabel="No sets logged targeting this muscle in range."
-            />
+            {currentExplorerCatalog && (
+              <BarComparisonChart
+                data={(currentExplorerBreakdown?.sessions || []).map((s) => ({
+                  label: s.dateKey.slice(5),
+                  value: s.volumeKg,
+                  meta: `${s.completedSets} sets`,
+                }))}
+                color="#8b5cf6"
+                secondaryColor="#38bdf8"
+                height={140}
+                valueSuffix=" kg"
+                emptyLabel="No sets logged targeting this muscle in range."
+              />
+            )}
 
-            {(currentExplorerBreakdown?.topExercises || []).length > 0 && (
-              <div>
-                <div className="text-xs text-muted" style={{ marginBottom: 6 }}>
-                  Top Exercises
-                </div>
+            <div>
+              <div className="text-xs text-muted" style={{ marginBottom: 6, fontWeight: 700 }}>
+                {currentExplorerCatalog ? 'Why Activated · Top Exercises' : 'Most Frequent Exercises'}
+              </div>
+              {currentExplorerCatalog ? (
+                (currentExplorerBreakdown?.topExercises || []).length > 0 ? (
+                  <div className="activity-list">
+                    {currentExplorerBreakdown!.topExercises.slice(0, 5).map((ex) => (
+                      <div key={`${ex.exerciseName}-${ex.role}`} className="pr-timeline-row">
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 12 }}>{ex.exerciseName}</div>
+                          <div className="text-xs text-muted">
+                            {ex.completedSets} sets
+                            {ex.timedSeconds > 0 ? ` · ${ex.timedSeconds}s` : ''}
+                            {ex.maxWeightKg > 0 ? ` · Max ${ex.maxWeightKg} kg` : ''}
+                          </div>
+                        </div>
+                        <span className={`modal-role-pill ${ex.role === 'secondary' ? 'secondary' : 'primary'}`}>
+                          {ex.role === 'secondary' ? 'Secondary' : 'Primary'}
+                        </span>
+                        <strong style={{ fontSize: 12 }}>{ex.volumeKg.toLocaleString()} kg</strong>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-xs text-muted">
+                    No sets activated {currentExplorerCatalog.label} in this range.
+                  </div>
+                )
+              ) : wa.exerciseBreakdown.length > 0 ? (
                 <div className="activity-list">
-                  {currentExplorerBreakdown!.topExercises.slice(0, 4).map((ex) => (
+                  {wa.exerciseBreakdown.slice(0, 5).map((ex) => (
                     <div key={ex.exerciseName} className="pr-timeline-row">
-                      <div style={{ flex: 1 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 12 }}>{ex.exerciseName}</div>
                         <div className="text-xs text-muted">
-                          {ex.role} · {ex.completedSets} sets · Max {ex.maxWeightKg} kg
+                          Target: {ex.primaryMuscleSlug} · {ex.completedSets} sets
                         </div>
                       </div>
-                      <strong style={{ fontSize: 12 }}>{ex.volumeKg.toLocaleString()} kg</strong>
+                      <strong style={{ fontSize: 12 }}>{ex.totalVolumeKg.toLocaleString()} kg</strong>
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
+              ) : (
+                <div className="text-xs text-muted">No exercises logged in range.</div>
+              )}
+            </div>
 
             <button
               type="button"
               className="btn-neon-pill"
-              style={{ width: '100%' }}
+              style={{ width: '100%', marginTop: 'auto' }}
               onClick={() => setActiveTab('workouts')}
             >
               View Details -&gt;
@@ -925,7 +1195,7 @@ export function UserDetailPage({
 
       {/* ---------------- TAB 7: ACHIEVEMENTS ---------------- */}
       {activeTab === 'achievements' && (
-        <div className="glass-card glass-card-glow">
+        <HoloCard glow interactive={false}>
           <div className="section-header-row">
             <div>
               <h2 className="section-title">Earned Athlete Achievements</h2>
@@ -942,7 +1212,9 @@ export function UserDetailPage({
             <div className="grid-2">
               {(ov.achievements || []).map((ach) => (
                 <div key={ach.id} className="achievement-card-item">
-                  <div className="trophy-pill">MS</div>
+                  <div className="trophy-pill">
+                    <Trophy size={15} />
+                  </div>
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 700, fontSize: 13 }}>{ach.title}</div>
                     <div className="text-xs text-muted">
@@ -953,22 +1225,171 @@ export function UserDetailPage({
               ))}
             </div>
           )}
-        </div>
+        </HoloCard>
       )}
 
-      {/* ---------------- TAB 8: REPORTS & NUTRITION ---------------- */}
+      {/* ---------------- TAB 8: NUTRITION & MACROS ---------------- */}
+      {activeTab === 'nutrition' && (() => {
+        const latestDay = na.dailyTrends[na.dailyTrends.length - 1] || null;
+        const avgDayCount = Math.max(1, na.dailyTrends.length);
+        const avgProtein = Math.round(na.dailyTrends.reduce((s, n) => s + (n.totalProteinGrams || 0), 0) / avgDayCount);
+        const avgCarbs = Math.round(na.dailyTrends.reduce((s, n) => s + (n.totalCarbsGrams || 0), 0) / avgDayCount);
+        const avgFat = Math.round(na.dailyTrends.reduce((s, n) => s + (n.totalFatGrams || 0), 0) / avgDayCount);
+        const tgtKcal = ov.nutritionTargets?.caloriesKcal || 2200;
+        const tgtP = ov.nutritionTargets?.proteinGrams || 140;
+        const tgtC = ov.nutritionTargets?.carbsGrams || 240;
+        const tgtF = ov.nutritionTargets?.fatGrams || 70;
+        const curKcal = latestDay ? Math.round(latestDay.totalCaloriesKcal) : na.avgDailyCalories;
+        const curP = latestDay ? Math.round(latestDay.totalProteinGrams) : avgProtein;
+        const curC = latestDay ? Math.round(latestDay.totalCarbsGrams) : avgCarbs;
+        const curF = latestDay ? Math.round(latestDay.totalFatGrams) : avgFat;
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className="macro-bars-grid">
+              {[
+                { label: latestDay ? `Calories (${latestDay.dateKey})` : 'Avg Daily Calories', val: curKcal, tgt: tgtKcal, unit: 'kcal', color: '#8b5cf6' },
+                { label: 'Protein', val: curP, tgt: tgtP, unit: 'g', color: '#38bdf8' },
+                { label: 'Carbohydrates', val: curC, tgt: tgtC, unit: 'g', color: '#22c55e' },
+                { label: 'Fats', val: curF, tgt: tgtF, unit: 'g', color: '#fb923c' },
+              ].map((m) => {
+                const pct = Math.min(100, Math.round((m.val / Math.max(1, m.tgt)) * 100));
+                return (
+                  <HoloCard key={m.label} className="macro-bar-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span className="text-xs text-muted">{m.label}</span>
+                      <span className="text-xs" style={{ color: m.color, fontWeight: 700 }}>{pct}%</span>
+                    </div>
+                    <div style={{ fontSize: 22, fontWeight: 900, marginTop: 6 }}>
+                      {m.val.toLocaleString()} <span className="text-xs text-muted">/ {m.tgt.toLocaleString()} {m.unit}</span>
+                    </div>
+                    <div className="macro-progress-track">
+                      <div className="macro-progress-fill" style={{ width: `${pct}%`, background: m.color }} />
+                    </div>
+                  </HoloCard>
+                );
+              })}
+            </div>
+
+            <HoloCard glow>
+              <div className="section-header-row">
+                <div>
+                  <h2 className="section-title">Daily Calorie Intake Trend</h2>
+                  <div className="text-xs text-muted">
+                    Avg {na.avgDailyCalories.toLocaleString()} kcal/day · {na.totalFoodEntries} logged food items
+                  </div>
+                </div>
+                <span className="status-badge active">
+                  <Flame size={12} /> Target {tgtKcal.toLocaleString()} kcal
+                </span>
+              </div>
+              <SparkAreaChart
+                data={(na.dailyTrends || []).map((n) => ({
+                  label: n.dateKey.slice(5),
+                  value: n.totalCaloriesKcal,
+                  meta: `P ${Math.round(n.totalProteinGrams)}g · C ${Math.round(n.totalCarbsGrams)}g · F ${Math.round(n.totalFatGrams)}g`,
+                }))}
+                color="#22c55e"
+                secondaryColor="#38bdf8"
+                valueSuffix=" kcal"
+                emptyLabel="No nutrition entries logged in this window."
+              />
+            </HoloCard>
+
+            <HoloCard interactive={false}>
+              <div className="section-header-row">
+                <div>
+                  <h2 className="section-title">Meal History</h2>
+                  <div className="text-xs text-muted">Synchronized daily food entries</div>
+                </div>
+                <span className="text-xs text-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Utensils size={13} /> {na.pagination.total} entries
+                </span>
+              </div>
+              {na.entries.length === 0 ? (
+                <div className="chart-empty-box" style={{ height: 110 }}>
+                  No meals logged in this range yet.
+                </div>
+              ) : (
+                <>
+                  <div className="table-scroll">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Food</th>
+                          <th>Date</th>
+                          <th>Meal</th>
+                          <th>Portion</th>
+                          <th>Calories</th>
+                          <th>Macros (P / C / F)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {na.entries.map((f) => (
+                          <tr key={f.id}>
+                            <td style={{ fontWeight: 700 }}>{f.foodName}</td>
+                            <td className="text-muted">{f.loggedDateKey}</td>
+                            <td>
+                              <span className="status-badge inactive" style={{ textTransform: 'capitalize' }}>
+                                {f.mealCategory}
+                              </span>
+                            </td>
+                            <td className="text-muted">
+                              {f.quantity} {f.unit}
+                              {f.estimatedGrams ? ` (${Math.round(f.estimatedGrams)}g)` : ''}
+                            </td>
+                            <td style={{ fontWeight: 700 }}>{Math.round(f.caloriesKcal)} kcal</td>
+                            <td className="text-muted">
+                              P {Math.round(f.proteinGrams)}g · C {Math.round(f.carbsGrams)}g · F {Math.round(f.fatGrams)}g
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="section-header-row" style={{ marginTop: 14, marginBottom: 0 }}>
+                    <span className="text-xs text-muted">
+                      Page {na.pagination.page} of {na.pagination.totalPages}
+                    </span>
+                    <div className="toolbar-row">
+                      <button
+                        type="button"
+                        className="nav-pill"
+                        disabled={na.pagination.page <= 1}
+                        onClick={() => setNutritionPage((p) => Math.max(1, p - 1))}
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        className="nav-pill"
+                        disabled={na.pagination.page >= na.pagination.totalPages}
+                        onClick={() => setNutritionPage((p) => p + 1)}
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </HoloCard>
+          </div>
+        );
+      })()}
+
+      {/* ---------------- TAB 9: REPORTS & CONSISTENCY ---------------- */}
       {activeTab === 'reports' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div className="glass-card glass-card-glow">
+          <HoloCard glow>
             <div className="section-header-row">
               <h2 className="section-title">12-Week Consistency Heatmap</h2>
               <span className="text-xs text-muted">{aa.activeDaysCount} active day(s)</span>
             </div>
             <ConsistencyHeatmap days={wa.consistencyHeatmap || []} />
-          </div>
+          </HoloCard>
 
           <div className="grid-2">
-            <div className="glass-card">
+            <HoloCard>
               <div className="section-header-row">
                 <h2 className="section-title">Monthly Volume Report</h2>
               </div>
@@ -980,29 +1401,40 @@ export function UserDetailPage({
                 }))}
                 valueSuffix=" kg"
               />
-            </div>
+            </HoloCard>
 
-            <div className="glass-card">
+            <HoloCard>
               <div className="section-header-row">
-                <h2 className="section-title">Nutrition Overview</h2>
-                <span className="text-xs text-muted">
-                  Avg {na.avgDailyCalories.toLocaleString()} kcal/day · {na.totalFoodEntries} entries
-                </span>
+                <h2 className="section-title">Yearly Volume Report</h2>
               </div>
-              <SparkAreaChart
-                data={(na.dailyTrends || []).map((n) => ({
-                  label: n.dateKey.slice(5),
-                  value: n.totalCaloriesKcal,
-                  meta: `P ${Math.round(n.totalProteinGrams)}g · C ${Math.round(n.totalCarbsGrams)}g`,
+              <BarComparisonChart
+                data={(wa.yearlyComparisons || []).map((y) => ({
+                  label: y.label,
+                  value: y.volumeKg,
+                  meta: `${y.workouts} workouts · ${y.activeDays} days`,
                 }))}
-                color="#22c55e"
-                secondaryColor="#38bdf8"
-                valueSuffix=" kcal"
-                emptyLabel="No nutrition entries logged in this window."
+                color="#38bdf8"
+                secondaryColor="#8b5cf6"
+                valueSuffix=" kg"
               />
-            </div>
+            </HoloCard>
           </div>
         </div>
+      )}
+
+      {anatomyModalOpen && (
+        <Suspense fallback={null}>
+          <LazyAnatomyModal
+            isOpen={anatomyModalOpen}
+            onClose={() => setAnatomyModalOpen(false)}
+            onViewAllWorkouts={() => setActiveTab('workouts')}
+            token={token}
+            userId={userId}
+            initialDetail={detail}
+            themeMode={themeMode}
+            initialSelectedSlug={selectedSlug}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import test from 'node:test';
 import { createNutritionBackendServer } from '../src/server.mjs';
 import { createInMemoryCloudStore, createResilientCloudStore } from '../src/cloud_store.mjs';
-import { hashPassword } from '../src/security.mjs';
+import { hashPassword, verifyPassword } from '../src/security.mjs';
 
 async function startTestServer(overrides = {}) {
   const cloudStore = overrides.cloudStore || createInMemoryCloudStore();
@@ -851,6 +852,10 @@ test('Admin overview KPIs, recentAchievements, user sorting, muscle breakdown & 
     assert.equal(detail.workoutAnalytics.totalPrs, 1);
     assert.ok(detail.workoutAnalytics.muscleBreakdownBySlug.chest);
     assert.equal(detail.workoutAnalytics.muscleBreakdownBySlug.chest.totalVolumeKg, 500);
+    assert.ok(detail.workoutAnalytics.muscleBreakdownBySubKey.chest_mid);
+    assert.equal(detail.workoutAnalytics.muscleBreakdownBySubKey.chest_mid.totalVolumeKg, 500);
+    assert.ok(detail.workoutAnalytics.muscleBreakdownBySubKey.triceps);
+    assert.equal(detail.workoutAnalytics.muscleBreakdownBySubKey.triceps.recentWorkouts[0].name, 'Upper Body Push');
     assert.ok(Array.isArray(detail.overview.achievements));
     assert.ok(detail.overview.achievements.length >= 1);
 
@@ -880,6 +885,129 @@ test('Admin overview KPIs, recentAchievements, user sorting, muscle breakdown & 
     assert.equal(loadedPref.prSoundKey, 'beast_mode');
     assert.equal(loadedPref.prSoundEnabled, true);
     assert.equal(loadedPref.prSoundVolume, 82);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Portable scrypt3 hash avoids OpenSSL memory limit and verifies legacy scrypt2 hashes', async () => {
+  const pwd = 'TestPassword#2026!';
+  const hash = hashPassword(pwd);
+  assert.ok(hash.startsWith('scrypt3$'));
+  assert.equal(verifyPassword(pwd, hash), true);
+  assert.equal(verifyPassword('wrong-pwd', hash), false);
+
+  // Simulate a legacy scrypt2$ (N=32768) hash stored earlier and ensure verifyPassword succeeds with 64MiB maxmem
+  const saltHex = crypto.randomBytes(16).toString('hex');
+  const legacyDerived = crypto
+    .scryptSync(pwd, saltHex, 64, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 })
+    .toString('hex');
+  const legacyHash = `scrypt2$${saltHex}$${legacyDerived}`;
+  assert.equal(verifyPassword(pwd, legacyHash), true);
+  assert.equal(verifyPassword('nope', legacyHash), false);
+});
+
+test('Precomputed user.stats.totalPrs & admin TTL cache invalidation stay consistent on new sync', async () => {
+  const { server, baseUrl, adminPwd } = await startTestServer();
+  try {
+    const regRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'fastcache@ironlog.test',
+        password: 'CacheUser#2026',
+        displayName: 'Fast Cache Athlete',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const { accessToken, user } = await regRes.json();
+
+    const adminLoginRes = await fetch(`${baseUrl}/api/v1/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@ironlog.test', password: adminPwd }),
+    });
+    const { accessToken: adminToken } = await adminLoginRes.json();
+
+    // Warm overview & users caches before workout sync
+    const ov1 = await (await fetch(`${baseUrl}/api/v1/admin/overview`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })).json();
+    assert.equal(ov1.kpis.totalWorkouts, 0);
+
+    const list1 = await (await fetch(`${baseUrl}/api/v1/admin/users`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })).json();
+    assert.equal(list1.users[0].totalPrs, 0);
+
+    // Sync a completed workout -> must immediately invalidate caches and update totalPrs / recentActivity
+    const syncRes = await fetch(`${baseUrl}/api/v1/sync/push`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        syncBatchId: 'cache-inv-1',
+        timezone: 'UTC',
+        records: [
+          {
+            queueId: 'w-cache-1',
+            entityType: 'workout',
+            entityId: 'wk_cache_1',
+            operation: 'upsert',
+            updatedAtMs: 1797200000000,
+            payload: {
+              id: 'wk_cache_1',
+              name: 'Pull Hypertrophy',
+              status: 'completed',
+              startedAtMs: 1797200000000,
+              completedAtMs: 1797202000000,
+              durationSeconds: 2000,
+              localDateKey: '2026-12-13',
+              bodyweightGramsSnapshot: 70000,
+            },
+          },
+          {
+            queueId: 's-cache-1',
+            entityType: 'workout_set',
+            entityId: 'st_cache_1',
+            operation: 'upsert',
+            updatedAtMs: 1797200100000,
+            payload: {
+              id: 'st_cache_1',
+              workoutId: 'wk_cache_1',
+              exerciseId: 'barbell_row',
+              exerciseName: 'Barbell Row',
+              exerciseType: 'weighted_reps',
+              primaryMuscleSlug: 'back',
+              secondaryMuscleSlugs: ['biceps'],
+              weightGrams: 80000,
+              effectiveLoadGrams: 80000,
+              reps: 8,
+              isCompleted: true,
+            },
+          },
+        ],
+      }),
+    });
+    assert.equal(syncRes.status, 200);
+    const syncJson = await syncRes.json();
+    assert.equal(syncJson.userStats.totalPrs, 1);
+    assert.equal(syncJson.userStats.lastWorkoutName, 'Pull Hypertrophy');
+
+    const ov2 = await (await fetch(`${baseUrl}/api/v1/admin/overview`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })).json();
+    assert.equal(ov2.kpis.totalWorkouts, 1);
+    assert.equal(ov2.kpis.totalPrs, 1);
+
+    const list2 = await (await fetch(`${baseUrl}/api/v1/admin/users`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })).json();
+    const row = list2.users.find((u) => u.userId === user.userId);
+    assert.equal(row.totalPrs, 1);
+    assert.equal(row.recentActivity, 'Completed Pull Hypertrophy');
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

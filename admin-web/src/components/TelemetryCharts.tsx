@@ -13,7 +13,34 @@ export const AnimatedMetric = React.memo(function AnimatedMetric({
   const [display, setDisplay] = useState(value);
 
   useEffect(() => {
-    setDisplay(value);
+    const startVal = 0;
+    const endVal = Number(value) || 0;
+    if (endVal === 0) {
+      setDisplay(0);
+      return;
+    }
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setDisplay(endVal);
+      return;
+    }
+    const duration = 420;
+    const startMs = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const p = Math.min(1, (now - startMs) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setDisplay(startVal + (endVal - startVal) * eased);
+      if (p < 1) {
+        raf = window.requestAnimationFrame(step);
+      } else {
+        setDisplay(endVal);
+      }
+    };
+    raf = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(raf);
   }, [value]);
 
   const text = formatter ? formatter(Math.round(display)) : Math.round(display).toLocaleString();

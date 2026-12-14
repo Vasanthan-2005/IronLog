@@ -381,7 +381,7 @@ class AnatomicalFilamentPlatformView(
             MotionEvent.ACTION_UP -> {
               v.parent?.requestDisallowInterceptTouchEvent(false)
               val elapsed = System.currentTimeMillis() - downTimeMs
-              if (!isDragging && !multiTouchActive && elapsed < 320L) {
+              if (!isDragging && !multiTouchActive && elapsed < 500L) {
                 performRayPick(event.x, event.y)
               }
               isDragging = false
