@@ -87,6 +87,8 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
 
       final syncService = ref.read(cloudAuthSyncServiceProvider);
       syncService.startEventDrivenSync();
+      // Wake cloud backend immediately on open even before account creation/login.
+      unawaited(syncService.wakeBackend());
       unawaited(syncService.runDueSyncIfNeeded(triggerSource: 'app_startup'));
     });
   }
@@ -100,11 +102,9 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(
-        ref
-            .read(cloudAuthSyncServiceProvider)
-            .runDueSyncIfNeeded(triggerSource: 'app_resumed'),
-      );
+      final syncService = ref.read(cloudAuthSyncServiceProvider);
+      unawaited(syncService.wakeBackend());
+      unawaited(syncService.runDueSyncIfNeeded(triggerSource: 'app_resumed'));
     }
   }
 

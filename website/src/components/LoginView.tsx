@@ -17,8 +17,12 @@ import {
 import {
   adminLogin,
   AdminSession,
+  BackendWakeStatus,
   completeAdminPasswordReset,
+  getBackendWakeStatus,
+  subscribeBackendWakeStatus,
   verifyAdminForPasswordReset,
+  wakeBackend,
 } from '../api';
 
 const LazyHeroHologram3DCanvas = lazy(() =>
@@ -61,6 +65,12 @@ export function LoginView({
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [statusHint, setStatusHint] = useState('');
+  const [wakeStatus, setWakeStatus] = useState<BackendWakeStatus>(() => getBackendWakeStatus());
+
+  useEffect(() => {
+    void wakeBackend();
+    return subscribeBackendWakeStatus(setWakeStatus);
+  }, []);
 
   // Forgot-password 2-step state (Step 1: Admin Verification -> Step 2: Athlete Password Reset)
   const [forgotStep, setForgotStep] = useState<1 | 2>(1);
@@ -212,16 +222,28 @@ export function LoginView({
               </div>
             </div>
 
-            {onBackToLanding && (
-              <button
-                type="button"
-                className="ghost-nav-link"
-                onClick={onBackToLanding}
-              >
-                <ArrowLeft size={14} />
-                <span>Home</span>
-              </button>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {wakeStatus === 'waking' && (
+                <span className="status-badge inactive" style={{ fontSize: 10 }}>
+                  Waking Server...
+                </span>
+              )}
+              {wakeStatus === 'ready' && (
+                <span className="status-badge active" style={{ fontSize: 10 }}>
+                  Cloud Ready
+                </span>
+              )}
+              {onBackToLanding && (
+                <button
+                  type="button"
+                  className="ghost-nav-link"
+                  onClick={onBackToLanding}
+                >
+                  <ArrowLeft size={14} />
+                  <span>Home</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <AnimatePresence mode="wait">

@@ -15,6 +15,7 @@ import {
   fetchAdminUserDetail,
 } from '../api';
 import { getSwrCache, makeCacheKey, setSwrCache } from '../swrCache';
+import { preloadAnatomyAssets } from '../utils/anatomyAssets';
 import { HoloCard } from './HoloCard';
 import {
   BarComparisonChart,
@@ -248,6 +249,15 @@ export function UserDetailPage({
       });
       setDetail(res);
       setSwrCache(cacheKey, res);
+      if (preset !== 'custom' && workoutsPage === 1 && nutritionPage === 1) {
+        setSwrCache(makeCacheKey('user-detail-modal', userId, preset), res);
+      }
+      const g =
+        res.overview.fitnessProfile?.gender === 'female' ||
+        res.overview.settings?.bodyModel === 'female'
+          ? 'female'
+          : 'male';
+      preloadAnatomyAssets(g);
     } catch (err) {
       if (err instanceof AdminAuthRevokedError) {
         onAuthExpired();

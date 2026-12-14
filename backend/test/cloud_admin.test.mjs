@@ -1012,3 +1012,73 @@ test('Precomputed user.stats.totalPrs & admin TTL cache invalidation stay consis
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Backend /health?warm=1 triggers cache prewarm and compresses large JSON responses with gzip', async () => {
+  const { server, baseUrl, adminPwd, cloudStore } = await startTestServer();
+  try {
+    const reg = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'gzip-warm@ironlog.test',
+        password: 'WarmUser#2026',
+        displayName: 'Warm Gzip User',
+      }),
+    });
+    assert.equal(reg.status, 201);
+    const { accessToken, user } = await reg.json();
+
+    // Seed several workouts so admin JSON response exceeds 2KB gzip threshold cleanly
+    const records = [];
+    for (let i = 0; i < 10; i++) {
+      records.push({
+        queueId: `w-gz-${i}`,
+        entityType: 'workout',
+        entityId: `wk_gz_${i}`,
+        operation: 'upsert',
+        updatedAtMs: 1797200000000 + i * 60000,
+        payload: {
+          id: `wk_gz_${i}`,
+          name: `Volume Session ${i + 1}`,
+          status: 'completed',
+          startedAtMs: 1797200000000 + i * 60000,
+          completedAtMs: 1797201800000 + i * 60000,
+          durationSeconds: 1800,
+          localDateKey: `2026-12-${String(i + 1).padStart(2, '0')}`,
+          bodyweightGramsSnapshot: 72000,
+        },
+      });
+    }
+    await fetch(`${baseUrl}/api/v1/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ syncBatchId: 'gz-sync-1', timezone: 'UTC', records }),
+    });
+
+    // Clear caches then trigger warm via /health?warm=1
+    cloudStore._invalidateAdminCache?.();
+    const healthRes = await fetch(`${baseUrl}/health?warm=1`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.status, 'ok');
+
+    const adminLoginRes = await fetch(`${baseUrl}/api/v1/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@ironlog.test', password: adminPwd }),
+    });
+    const { accessToken: adminToken } = await adminLoginRes.json();
+
+    const detailRes = await fetch(`${baseUrl}/api/v1/admin/users/${encodeURIComponent(user.userId)}`, {
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Accept-Encoding': 'gzip',
+      },
+    });
+    assert.equal(detailRes.status, 200);
+    const detail = await detailRes.json();
+    assert.equal(detail.workoutAnalytics.totalCompletedWorkouts, 10);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import zlib from 'node:zlib';
 import { analyzeFoodPhotoWithGemini } from './vision_analyzer.mjs';
 import { searchOnlineNutritionFoods } from './nutrition_reference.mjs';
 import { createInMemoryCloudStore, createResilientCloudStore } from './cloud_store.mjs';
@@ -106,8 +107,17 @@ function sendJson(res, statusCode, body, corsOrigin = '*') {
   if (corsOrigin !== '*') {
     headers.Vary = 'Origin';
   }
+  const payloadStr = JSON.stringify(body);
+  if (res.ironlogAcceptGzip && payloadStr.length >= 2048) {
+    const gzipped = zlib.gzipSync(payloadStr, { level: 6 });
+    headers['Content-Encoding'] = 'gzip';
+    headers.Vary = headers.Vary ? `${headers.Vary}, Accept-Encoding` : 'Accept-Encoding';
+    res.writeHead(statusCode, headers);
+    res.end(gzipped);
+    return;
+  }
   res.writeHead(statusCode, headers);
-  res.end(JSON.stringify(body));
+  res.end(payloadStr);
 }
 
 function sanitizeUser(user) {
@@ -244,6 +254,7 @@ export function createNutritionBackendServer({
 
   const httpServer = http.createServer(async (req, res) => {
     const origin = resolveCorsOrigin(allowedOrigins, req.headers.origin);
+    res.ironlogAcceptGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
     try {
       if (req.method === 'OPTIONS') {
         const preflightHeaders = {
@@ -305,6 +316,9 @@ export function createNutritionBackendServer({
       }
 
       if (req.method === 'GET' && url.pathname === '/health') {
+        if (url.searchParams.get('warm') === '1' && typeof cloudStore.prewarmIfReady === 'function') {
+          cloudStore.prewarmIfReady();
+        }
         const visionConfigured = Boolean(
           process.env.GEMINI_API_KEY &&
           process.env.GEMINI_API_KEY !== 'your_gemini_api_key_here',

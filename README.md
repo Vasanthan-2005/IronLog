@@ -27,7 +27,14 @@ IRONLOG is a completely offline-first, production-grade Android strength and wor
 
 ## Setup & Build Commands
 
+### Monorepo Directory Structure
+- `backend/` — Node.js cloud API, authentication, sync engine & nutrition vision backend (`render.yaml`)
+- `mobile/` — Flutter & Android native Filament 3D offline-first fitness tracker
+- `website/` — React + Vite + Three.js admin telemetry & analytics web console
+
+### Mobile App (`mobile/`)
 ```bash
+cd mobile
 flutter pub get
 dart run build_runner build --delete-conflicting-outputs
 dart format .
@@ -37,6 +44,22 @@ flutter build apk --release
 flutter build apk --split-per-abi
 ```
 
+### Backend (`backend/`)
+```bash
+cd backend
+npm install
+npm start
+node --test test/server.test.mjs test/cloud_admin.test.mjs
+```
+
+### Website (`website/`)
+```bash
+cd website
+npm install
+npm run dev
+npm run build
+```
+
 ### Windows Cross-Drive Note
 
-When the project directory (`D:\ironlog`) and Pub cache (`C:\Users\<user>\AppData\Local\Pub\Cache`) reside on different drives, `android/gradle.properties` sets `kotlin.incremental=false` to avoid Kotlin incremental cache path-root exceptions.
+When the project directory (`D:\ironlog\mobile`) and Pub cache (`C:\Users\<user>\AppData\Local\Pub\Cache`) reside on different drives, `mobile/android/gradle.properties` sets `kotlin.incremental=false` to avoid Kotlin incremental cache path-root exceptions.

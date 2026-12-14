@@ -1,12 +1,12 @@
 # IRONLOG Architecture
 
-IRONLOG is organized into three production tiers within a unified repository:
+IRONLOG is organized into three clean top-level directories:
 
-- **Mobile App (`lib/`, `android/`, `assets/`, `test/`, `integration_test/`)**: Offline-first Flutter + Android native Filament 3D anatomy tracker powered by Drift (SQLite) and background cloud sync (`pubspec.yaml` remains at root as required by Flutter & Gradle toolchains).
-- **Cloud & AI Backend (`backend/`)**: Dependency-lean Node.js HTTP service (`src/server.mjs`, `src/cloud_store.mjs`, `src/security.mjs`, `src/vision_analyzer.mjs`) deployed on Render (`render.yaml`) backed by MongoDB Atlas & Gemini Vision.
-- **Web Platform (`admin-web/`)**: React 19 + Vite + Three.js (`src/components/`, `src/api.ts`, `src/swrCache.ts`) dashboard and athlete 3D anatomy telemetry console.
+- **Backend API (`backend/`)**: Dependency-lean Node.js HTTP service (`src/server.mjs`, `src/cloud_store.mjs`, `src/security.mjs`, `src/vision_analyzer.mjs`) deployed on Render (`render.yaml` -> `rootDir: backend`) backed by MongoDB Atlas & Gemini Vision.
+- **Mobile App (`mobile/`)**: Offline-first Flutter + Android native Filament 3D anatomy tracker (`mobile/lib/`, `mobile/android/`, `mobile/assets/`, `mobile/test/`, `mobile/pubspec.yaml`) powered by Drift (SQLite) and background cloud sync.
+- **Website (`website/`)**: React 19 + Vite + Three.js (`website/src/`, `website/vercel.json`) telemetry dashboard and interactive 3D anatomy explorer.
 
-Inside `lib/`, the Flutter app uses a **feature-first, layered architecture** enforcing clean separation across presentation, domain, data, and core layers.
+Inside `mobile/lib/`, the Flutter app uses a **feature-first, layered architecture** enforcing clean separation across presentation, domain, data, and core layers.
 
 ## Directory Layout
 

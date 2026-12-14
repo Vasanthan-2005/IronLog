@@ -104,10 +104,19 @@ export function UsersPage({
 
   const prefetchUser = useCallback(
     (userId: string) => {
-      const key = makeCacheKey('user-detail', userId, 'all', '', '', 1, 1);
+      const key = makeCacheKey('user-detail', userId, '3m', '', '', 1, 1);
       if (getSwrCache(key)) return;
-      void fetchAdminUserDetail(token, userId, { limit: 12, weekStartDay: 7 })
-        .then((d) => setSwrCache(key, d))
+      const nowMs = Date.now();
+      void fetchAdminUserDetail(token, userId, {
+        fromMs: nowMs - 90 * 86400 * 1000,
+        toMs: nowMs,
+        limit: 12,
+        weekStartDay: 7,
+      })
+        .then((d) => {
+          setSwrCache(key, d);
+          setSwrCache(makeCacheKey('user-detail-modal', userId, '3m'), d);
+        })
         .catch(() => {});
     },
     [token],
