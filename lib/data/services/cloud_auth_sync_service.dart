@@ -1122,7 +1122,7 @@ class CloudAuthSyncService {
             weightUnit: Value('${s['weightUnit'] ?? 'kg'}'),
             distanceUnit: Value('${s['distanceUnit'] ?? 'km'}'),
             measurementUnit: Value('${s['measurementUnit'] ?? 'cm'}'),
-            weekStartDay: Value((s['weekStartDay'] as num?)?.toInt() ?? 1),
+            weekStartDay: Value((s['weekStartDay'] as num?)?.toInt() ?? 7),
             defaultRestSeconds: Value((s['defaultRestSeconds'] as num?)?.toInt() ?? 90),
             betweenExercisesRestSeconds: Value(
               (s['betweenExercisesRestSeconds'] as num?)?.toInt() ?? 120,
@@ -1136,6 +1136,9 @@ class CloudAuthSyncService {
             smartSupersetScrolling: Value(s['smartSupersetScrolling'] != false),
             hapticFeedback: Value(s['hapticFeedback'] != false),
             prNotifications: Value(s['prNotifications'] != false),
+            prSoundKey: Value('${s['prSoundKey'] ?? 'champion'}'),
+            prSoundEnabled: Value(s['prSoundEnabled'] != false),
+            prSoundVolume: Value((s['prSoundVolume'] as num?)?.toInt() ?? 85),
             includeWarmupsInPr: Value(s['includeWarmupsInPr'] == true),
             restTimerEnabled: Value(s['restTimerEnabled'] != false),
             restTimerMode: Value('${s['restTimerMode'] ?? 'in_app_and_notification'}'),

@@ -541,21 +541,6 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                   ),
                 ),
 
-                // Single Warm-Up & Cool-Down Duration Entry (Minutes per Workout)
-                _WarmupCooldownBar(
-                  warmupMinutes: w.warmupMinutes,
-                  cooldownMinutes: w.cooldownMinutes,
-                  onUpdate: ({int? warmupMinutes, int? cooldownMinutes}) {
-                    unawaited(
-                      ref.read(workoutRepositoryProvider).updateWorkoutMeta(
-                        workoutId: w.id,
-                        warmupMinutes: warmupMinutes,
-                        cooldownMinutes: cooldownMinutes,
-                      ),
-                    );
-                  },
-                ),
-
                 // Minimal Encouragement Pulse Banner
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 240),
@@ -665,6 +650,25 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                       ? ListView(
                           padding: const EdgeInsets.all(AppSpacing.md),
                           children: [
+                            _WarmupCooldownCard(
+                              warmupMinutes: w.warmupMinutes,
+                              cooldownMinutes: w.cooldownMinutes,
+                              onChanged: ({
+                                int? warmupMinutes,
+                                int? cooldownMinutes,
+                              }) {
+                                unawaited(
+                                  ref
+                                      .read(workoutRepositoryProvider)
+                                      .updateWorkoutMeta(
+                                        workoutId: w.id,
+                                        warmupMinutes: warmupMinutes,
+                                        cooldownMinutes: cooldownMinutes,
+                                      ),
+                                );
+                              },
+                            ),
+                            const SizedBox(height: AppSpacing.md),
                             AppEmptyState(
                               icon: Icons.add_circle_outline,
                               title: 'Ready to Train',
@@ -789,7 +793,30 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                               : const SizedBox.shrink(),
                           footer: Column(
                             children: [
-                              const SizedBox(height: AppSpacing.xs),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: AppSpacing.xs,
+                                  bottom: AppSpacing.sm,
+                                ),
+                                child: _WarmupCooldownCard(
+                                  warmupMinutes: w.warmupMinutes,
+                                  cooldownMinutes: w.cooldownMinutes,
+                                  onChanged: ({
+                                    int? warmupMinutes,
+                                    int? cooldownMinutes,
+                                  }) {
+                                    unawaited(
+                                      ref
+                                          .read(workoutRepositoryProvider)
+                                          .updateWorkoutMeta(
+                                            workoutId: w.id,
+                                            warmupMinutes: warmupMinutes,
+                                            cooldownMinutes: cooldownMinutes,
+                                          ),
+                                    );
+                                  },
+                                ),
+                              ),
                               AppButton(
                                 label: 'Add Exercise',
                                 icon: Icons.add,
@@ -972,6 +999,12 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                                               RestVibrationPattern.pulse,
                                           timerVolume:
                                               settings?.timerVolume ?? 85,
+                                          prSoundEnabled:
+                                              settings?.prSoundEnabled ?? true,
+                                          prSoundKey:
+                                              settings?.prSoundKey ?? 'champion',
+                                          prSoundVolume:
+                                              settings?.prSoundVolume ?? 85,
                                           weightUnit: weightUnit,
                                         );
                                     if (res.encouragementMessage != null) {
@@ -1019,191 +1052,189 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
   }
 }
 
-class _WarmupCooldownBar extends StatelessWidget {
-  const _WarmupCooldownBar({
+class _WarmupCooldownCard extends StatefulWidget {
+  const _WarmupCooldownCard({
     required this.warmupMinutes,
     required this.cooldownMinutes,
-    required this.onUpdate,
+    required this.onChanged,
   });
 
   final int warmupMinutes;
   final int cooldownMinutes;
-  final void Function({int? warmupMinutes, int? cooldownMinutes}) onUpdate;
+  final void Function({int? warmupMinutes, int? cooldownMinutes}) onChanged;
 
-  Future<void> _editMinutesDialog(
-    BuildContext context, {
-    required String title,
-    required int currentValue,
-    required ValueChanged<int> onSaved,
-  }) async {
-    final ctrl = TextEditingController(
-      text: currentValue > 0 ? '$currentValue' : '',
+  @override
+  State<_WarmupCooldownCard> createState() => _WarmupCooldownCardState();
+}
+
+class _WarmupCooldownCardState extends State<_WarmupCooldownCard> {
+  late final TextEditingController _warmupCtrl;
+  late final TextEditingController _cooldownCtrl;
+  final FocusNode _warmupFocus = FocusNode();
+  final FocusNode _cooldownFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _warmupCtrl = TextEditingController(
+      text: widget.warmupMinutes > 0 ? '${widget.warmupMinutes}' : '',
     );
-    final res = await showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('$title (minutes)'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            hintText: '0',
-            suffixText: 'min',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(ctx).pop(int.tryParse(ctrl.text.trim()) ?? 0),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+    _cooldownCtrl = TextEditingController(
+      text: widget.cooldownMinutes > 0 ? '${widget.cooldownMinutes}' : '',
     );
-    ctrl.dispose();
-    if (res != null) {
-      onSaved(res.clamp(0, 240));
+  }
+
+  @override
+  void didUpdateWidget(covariant _WarmupCooldownCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.warmupMinutes != widget.warmupMinutes &&
+        !_warmupFocus.hasFocus) {
+      _warmupCtrl.text =
+          widget.warmupMinutes > 0 ? '${widget.warmupMinutes}' : '';
+    }
+    if (oldWidget.cooldownMinutes != widget.cooldownMinutes &&
+        !_cooldownFocus.hasFocus) {
+      _cooldownCtrl.text =
+          widget.cooldownMinutes > 0 ? '${widget.cooldownMinutes}' : '';
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: 6,
-      ),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
-        border: Border(bottom: BorderSide(color: scheme.outline)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _SingleMinuteStepper(
-              icon: Icons.whatshot_outlined,
-              label: 'Warm-Up',
-              minutes: warmupMinutes,
-              accent: AppColors.warning,
-              onChanged: (v) => onUpdate(warmupMinutes: v),
-              onTapEdit: () => _editMinutesDialog(
-                context,
-                title: 'Warm-Up Duration',
-                currentValue: warmupMinutes,
-                onSaved: (v) => onUpdate(warmupMinutes: v),
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: _SingleMinuteStepper(
-              icon: Icons.self_improvement_rounded,
-              label: 'Cool-Down',
-              minutes: cooldownMinutes,
-              accent: scheme.secondary,
-              onChanged: (v) => onUpdate(cooldownMinutes: v),
-              onTapEdit: () => _editMinutesDialog(
-                context,
-                title: 'Cool-Down Duration',
-                currentValue: cooldownMinutes,
-                onSaved: (v) => onUpdate(cooldownMinutes: v),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  void dispose() {
+    _warmupFocus.dispose();
+    _cooldownFocus.dispose();
+    _warmupCtrl.dispose();
+    _cooldownCtrl.dispose();
+    super.dispose();
   }
-}
-
-class _SingleMinuteStepper extends StatelessWidget {
-  const _SingleMinuteStepper({
-    required this.icon,
-    required this.label,
-    required this.minutes,
-    required this.accent,
-    required this.onChanged,
-    required this.onTapEdit,
-  });
-
-  final IconData icon;
-  final String label;
-  final int minutes;
-  final Color accent;
-  final ValueChanged<int> onChanged;
-  final VoidCallback onTapEdit;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        border: Border.all(
-          color: minutes > 0
-              ? accent.withValues(alpha: 0.48)
-              : scheme.outline,
-        ),
-      ),
-      child: Row(
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 15, color: accent),
-          const SizedBox(width: 5),
-          Expanded(
-            child: InkWell(
-              onTap: onTapEdit,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 10,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  Text(
-                    '$minutes min',
-                    style: AppTypography.metric(context, size: 13).copyWith(
-                      color: minutes > 0 ? accent : scheme.onSurface,
-                    ),
-                  ),
-                ],
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: Icon(
+                  Icons.timer_outlined,
+                  color: scheme.primary,
+                  size: 20,
+                ),
               ),
-            ),
-          ),
-          InkWell(
-            onTap: minutes > 0 ? () => onChanged(minutes - 1) : null,
-            borderRadius: BorderRadius.circular(6),
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Icon(
-                Icons.remove_rounded,
-                size: 15,
-                color: minutes > 0
-                    ? scheme.onSurfaceVariant
-                    : scheme.onSurfaceVariant.withValues(alpha: 0.35),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Warm-Up & Cool-Down',
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    Text(
+                      'Optional duration log in minutes',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
-          InkWell(
-            onTap: () => onChanged((minutes + 1).clamp(0, 240)),
-            borderRadius: BorderRadius.circular(6),
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Icon(Icons.add_rounded, size: 15, color: accent),
-            ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Warm-Up (min)',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: AppColors.warning,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    TextField(
+                      key: const ValueKey('warmup-minutes-input'),
+                      controller: _warmupCtrl,
+                      focusNode: _warmupFocus,
+                      textAlign: TextAlign.center,
+                      keyboardType: TextInputType.number,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontFeatures: AppTypography.tabular,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: '0',
+                        suffixText: 'min',
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                      onChanged: (v) {
+                        final parsed = int.tryParse(v.trim()) ?? 0;
+                        widget.onChanged(
+                          warmupMinutes: parsed.clamp(0, 240),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Cool-Down (min)',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.secondary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    TextField(
+                      key: const ValueKey('cooldown-minutes-input'),
+                      controller: _cooldownCtrl,
+                      focusNode: _cooldownFocus,
+                      textAlign: TextAlign.center,
+                      keyboardType: TextInputType.number,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontFeatures: AppTypography.tabular,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: '0',
+                        suffixText: 'min',
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                      onChanged: (v) {
+                        final parsed = int.tryParse(v.trim()) ?? 0;
+                        widget.onChanged(
+                          cooldownMinutes: parsed.clamp(0, 240),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),

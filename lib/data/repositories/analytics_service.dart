@@ -19,7 +19,7 @@ class AnalyticsService {
 
   Future<TrainingDashboardStats> getDashboardStatsFiltered(
     AnalyticsFilter filter, {
-    int weekStartDay = 1,
+    int weekStartDay = 7,
     int weekOffset = 0,
     DateTime? nowOverride,
   }) {
@@ -42,7 +42,7 @@ class AnalyticsService {
     bool todayOnly = false,
     int? customStartMs,
     int? customEndMs,
-    int weekStartDay = 1,
+    int weekStartDay = 7,
     int weekOffset = 0,
     DateTime? nowOverride,
     String? exerciseId,
@@ -1010,7 +1010,7 @@ class AnalyticsService {
 
   Future<YearlyReportSummary> getYearlyReport(
     int year, {
-    int weekStartDay = 1,
+    int weekStartDay = 7,
   }) async {
     final startMs = DateTime(year, 1, 1).toUtc().millisecondsSinceEpoch;
     final endMs = DateTime(year + 1, 1, 1).toUtc().millisecondsSinceEpoch - 1;

@@ -33,7 +33,15 @@ function serveSharedAnatomyAssets(): Plugin {
       const destDir = path.resolve(__dirname, 'dist/anatomy');
       if (!fs.existsSync(sharedAnatomyDir)) return;
       fs.mkdirSync(destDir, { recursive: true });
-      for (const file of ['male.glb', 'female.glb', 'anatomy_manifest.json']) {
+      for (const file of [
+        'male.glb',
+        'female.glb',
+        'anatomy_manifest.json',
+        'body_front.png',
+        'body_back.png',
+        'body_front_female.png',
+        'body_back_female.png',
+      ]) {
         const src = path.join(sharedAnatomyDir, file);
         if (fs.existsSync(src)) {
           fs.copyFileSync(src, path.join(destDir, file));

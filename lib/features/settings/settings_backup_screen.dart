@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/theme/app_theme.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
@@ -165,46 +167,71 @@ class SettingsScreen extends ConsumerWidget {
           separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
           itemBuilder: (context, index) {
             if (index == SettingsCategory.values.length) {
-              return Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.sm),
-                child: AppCard(
-                  child: ListTile(
-                    leading: Icon(
-                      authSession != null
-                          ? Icons.logout_rounded
-                          : Icons.login_rounded,
-                      color: authSession != null
-                          ? scheme.error
-                          : scheme.primary,
-                    ),
-                    title: Text(
-                      authSession != null
-                          ? 'Log Out Safely'
-                          : 'Sign In / Create Account',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: authSession != null ? scheme.error : scheme.primary,
-                        fontWeight: FontWeight.w700,
+              final isSignedIn = authSession != null;
+              final accentColor = isSignedIn ? scheme.error : scheme.primary;
+              return AppCard(
+                onTap: () async {
+                  if (isSignedIn) {
+                    await performSafeSignOutFlow(context, ref);
+                  } else if (context.mounted) {
+                    context.go('/login');
+                  }
+                },
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: accentColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(AppRadius.sm),
+                      ),
+                      child: Icon(
+                        isSignedIn
+                            ? Icons.logout_rounded
+                            : Icons.login_rounded,
+                        color: accentColor,
+                        size: 20,
                       ),
                     ),
-                    subtitle: Text(
-                      authSession != null
-                          ? 'Uploads pending workout & nutrition changes before signing out'
-                          : 'Sign in with your IronLog account for cloud backup',
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isSignedIn
+                                ? 'Log Out Safely'
+                                : 'Sign In / Create Account',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: isSignedIn ? scheme.error : null,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            isSignedIn
+                                ? 'Upload pending workout & nutrition changes before signing out'
+                                : 'Sign in with your IronLog account for cloud backup',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    trailing: Icon(
+                    Icon(
                       Icons.chevron_right_rounded,
-                      color: authSession != null
+                      color: isSignedIn
                           ? scheme.error
                           : scheme.onSurfaceVariant,
                     ),
-                    onTap: () async {
-                      if (authSession != null) {
-                        await performSafeSignOutFlow(context, ref);
-                      } else if (context.mounted) {
-                        context.go('/login');
-                      }
-                    },
-                  ),
+                  ],
                 ),
               );
             }
@@ -1186,6 +1213,182 @@ class _SettingsCategoryScreenState
               ],
             ),
           ),
+          const SizedBox(height: AppSpacing.md),
+          AppCard(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.music_note_rounded,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'PR & Achievement Sound Studio',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              'Choose the motivational anthem played when you set a new Personal Record.',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Mute PR & Achievement Sounds'),
+                    subtitle: Text(
+                      settings.prSoundEnabled
+                          ? 'Active (${settings.prSoundVolume}% volume)'
+                          : 'Muted — haptic feedback only',
+                    ),
+                    value: !settings.prSoundEnabled,
+                    onChanged: (mute) => _update(
+                      settings,
+                      (x) => x.copyWith(prSoundEnabled: !mute),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 1.35,
+                    ),
+                    itemCount: WorkoutFeedbackService.prSoundOptions.length,
+                    itemBuilder: (context, index) {
+                      final opt = WorkoutFeedbackService.prSoundOptions[index];
+                      final selected = settings.prSoundKey == opt.key;
+                      final icon = switch (opt.key) {
+                        'victory' => Icons.emoji_events_rounded,
+                        'power_up' => Icons.bolt_rounded,
+                        'beast_mode' => Icons.local_fire_department_rounded,
+                        _ => Icons.workspace_premium_rounded,
+                      };
+                      return InkWell(
+                        key: ValueKey('pr-sound-card-${opt.key}'),
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => _update(
+                          settings,
+                          (x) => x.copyWith(prSoundKey: opt.key),
+                        ),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: selected
+                                  ? theme.colorScheme.primary
+                                  : theme.colorScheme.outlineVariant,
+                              width: selected ? 1.8 : 1,
+                            ),
+                            color: selected
+                                ? theme.colorScheme.primaryContainer.withValues(alpha: 0.25)
+                                : theme.colorScheme.surfaceContainerLow,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Icon(
+                                    icon,
+                                    size: 20,
+                                    color: selected
+                                        ? theme.colorScheme.primary
+                                        : theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                  IconButton(
+                                    key: ValueKey('pr-sound-preview-${opt.key}'),
+                                    tooltip: 'Preview ${opt.title}',
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 30,
+                                      minHeight: 30,
+                                    ),
+                                    onPressed: () {
+                                      unawaited(
+                                        feedback.previewPrSound(
+                                          soundKey: opt.key,
+                                          volumePercent: settings.prSoundVolume,
+                                        ),
+                                      );
+                                    },
+                                    icon: Icon(
+                                      Icons.play_circle_filled_rounded,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    opt.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    opt.subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('PR Sound Volume (${settings.prSoundVolume}%)'),
+                    subtitle: Slider(
+                      value: settings.prSoundVolume.toDouble(),
+                      min: 0,
+                      max: 100,
+                      divisions: 10,
+                      label: '${settings.prSoundVolume}%',
+                      onChanged: settings.prSoundEnabled
+                          ? (v) => _update(
+                              settings,
+                              (x) => x.copyWith(prSoundVolume: v.round()),
+                            )
+                          : null,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ];
 
       case SettingsCategory.sync:
@@ -1352,10 +1555,10 @@ class _SettingsCategoryScreenState
                   ),
                   trailing: SegmentedButton<int>(
                     segments: const [
-                      ButtonSegment(value: 1, label: Text('Mon')),
                       ButtonSegment(value: 7, label: Text('Sun')),
+                      ButtonSegment(value: 1, label: Text('Mon')),
                     ],
-                    selected: {settings.weekStartDay == 7 ? 7 : 1},
+                    selected: {settings.weekStartDay == 1 ? 1 : 7},
                     onSelectionChanged: (sel) => _update(
                       settings,
                       (x) => x.copyWith(weekStartDay: sel.first),

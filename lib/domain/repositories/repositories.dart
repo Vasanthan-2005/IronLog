@@ -200,6 +200,12 @@ abstract interface class WorkoutRepository {
     required String routineId,
     required String workoutId,
   });
+  Future<RoutineEntity> createRoutineFromWorkout({
+    required String workoutId,
+    String? name,
+    String? folderId,
+    String notes = '',
+  });
 
   Stream<List<WorkoutEntity>> watchCompletedWorkouts(
     WorkoutHistoryFilter filter,

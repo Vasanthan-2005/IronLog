@@ -9,6 +9,7 @@ import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/history/make_routine_dialog.dart';
 
 class HistoryFilterNotifier extends Notifier<WorkoutHistoryFilter> {
   @override
@@ -262,80 +263,146 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           ];
                           return AppCard(
                             onTap: () => context.push('/history/${w.id}'),
-                            child: Row(
+                            child: Column(
                               children: [
-                                Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.primaryContainer,
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.sm,
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.primaryContainer,
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.sm,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            DateFormat.MMM()
+                                                .format(local)
+                                                .toUpperCase(),
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color: theme
+                                                      .colorScheme.primary,
+                                                  fontSize: 10,
+                                                ),
+                                          ),
+                                          Text(
+                                            '${local.day}',
+                                            style: theme.textTheme.titleSmall,
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        DateFormat.MMM()
-                                            .format(local)
-                                            .toUpperCase(),
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                              color: theme.colorScheme.primary,
-                                              fontSize: 10,
-                                            ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            w.name,
+                                            style: theme.textTheme.titleMedium,
+                                          ),
+                                          Text(
+                                            subParts.join(' · '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodySmall,
+                                          ),
+                                        ],
                                       ),
-                                      Text(
-                                        '${local.day}',
-                                        style: theme.textTheme.titleSmall,
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: AppSpacing.xs,
+                                        vertical: 4,
                                       ),
-                                    ],
-                                  ),
+                                      decoration: BoxDecoration(
+                                        color: theme
+                                            .colorScheme
+                                            .surfaceContainerHighest,
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.sm,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        UnitConverter.formatDuration(
+                                          w.durationSeconds,
+                                        ),
+                                        style: AppTypography.metric(
+                                          context,
+                                          size: 13,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Icon(Icons.chevron_right),
+                                  ],
                                 ),
-                                const SizedBox(width: AppSpacing.sm),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        w.name,
-                                        style: theme.textTheme.titleMedium,
-                                      ),
-                                      Text(
-                                        subParts.join(' · '),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Divider(
+                                  height: 1,
+                                  color: theme.colorScheme.outline
+                                      .withValues(alpha: 0.45),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.xs,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        theme.colorScheme.surfaceContainerHighest,
+                                const SizedBox(height: 6),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: InkWell(
                                     borderRadius: BorderRadius.circular(
-                                      AppRadius.sm,
+                                      AppRadius.pill,
                                     ),
-                                  ),
-                                  child: Text(
-                                    UnitConverter.formatDuration(
-                                      w.durationSeconds,
-                                    ),
-                                    style: AppTypography.metric(
+                                    onTap: () => showMakeRoutineFromWorkoutDialog(
                                       context,
-                                      size: 13,
+                                      ref,
+                                      workoutId: w.id,
+                                      defaultName: w.name,
+                                      workoutNotes: w.notes,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.primary
+                                            .withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.pill,
+                                        ),
+                                        border: Border.all(
+                                          color: theme.colorScheme.primary
+                                              .withValues(alpha: 0.35),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.playlist_add_rounded,
+                                            size: 15,
+                                            color: theme.colorScheme.primary,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'Make Routine',
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color:
+                                                      theme.colorScheme.primary,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                const Icon(Icons.chevron_right),
                               ],
                             ),
                           );

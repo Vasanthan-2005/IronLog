@@ -83,8 +83,7 @@ class GymMonthlyCalendarView extends StatelessWidget {
     final now = DateTime.now();
     final todayKey = gymCalendarDateKey(now);
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
-    final firstWeekdayOffset =
-        (DateTime(month.year, month.month, 1).weekday - 1) % 7;
+    final firstWeekdayOffset = DateTime(month.year, month.month, 1).weekday % 7;
 
     var countedMonthDays = 0;
     for (var day = 1; day <= daysInMonth; day++) {
@@ -206,12 +205,12 @@ class GymMonthlyCalendarView extends StatelessWidget {
               const SizedBox(height: AppSpacing.sm),
               const Row(
                 children: [
+                  Expanded(child: _WeekdayLabel('S')),
                   Expanded(child: _WeekdayLabel('M')),
                   Expanded(child: _WeekdayLabel('T')),
                   Expanded(child: _WeekdayLabel('W')),
                   Expanded(child: _WeekdayLabel('T')),
                   Expanded(child: _WeekdayLabel('F')),
-                  Expanded(child: _WeekdayLabel('S')),
                   Expanded(child: _WeekdayLabel('S')),
                 ],
               ),

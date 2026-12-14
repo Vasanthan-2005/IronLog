@@ -782,7 +782,7 @@ class $UserSettingsTable extends UserSettings
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: false,
-    defaultValue: const Constant(1),
+    defaultValue: const Constant(7),
   );
   static const VerificationMeta _defaultRestSecondsMeta =
       const VerificationMeta('defaultRestSeconds');
@@ -934,6 +934,45 @@ class $UserSettingsTable extends UserSettings
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _prSoundKeyMeta = const VerificationMeta(
+    'prSoundKey',
+  );
+  @override
+  late final GeneratedColumn<String> prSoundKey = GeneratedColumn<String>(
+    'pr_sound_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('champion'),
+  );
+  static const VerificationMeta _prSoundEnabledMeta = const VerificationMeta(
+    'prSoundEnabled',
+  );
+  @override
+  late final GeneratedColumn<bool> prSoundEnabled = GeneratedColumn<bool>(
+    'pr_sound_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("pr_sound_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _prSoundVolumeMeta = const VerificationMeta(
+    'prSoundVolume',
+  );
+  @override
+  late final GeneratedColumn<int> prSoundVolume = GeneratedColumn<int>(
+    'pr_sound_volume',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(85),
+  );
   static const VerificationMeta _includeWarmupsInPrMeta =
       const VerificationMeta('includeWarmupsInPr');
   @override
@@ -1067,6 +1106,9 @@ class $UserSettingsTable extends UserSettings
     smartSupersetScrolling,
     hapticFeedback,
     prNotifications,
+    prSoundKey,
+    prSoundEnabled,
+    prSoundVolume,
     includeWarmupsInPr,
     restTimerEnabled,
     restTimerMode,
@@ -1238,6 +1280,33 @@ class $UserSettingsTable extends UserSettings
         ),
       );
     }
+    if (data.containsKey('pr_sound_key')) {
+      context.handle(
+        _prSoundKeyMeta,
+        prSoundKey.isAcceptableOrUnknown(
+          data['pr_sound_key']!,
+          _prSoundKeyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pr_sound_enabled')) {
+      context.handle(
+        _prSoundEnabledMeta,
+        prSoundEnabled.isAcceptableOrUnknown(
+          data['pr_sound_enabled']!,
+          _prSoundEnabledMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pr_sound_volume')) {
+      context.handle(
+        _prSoundVolumeMeta,
+        prSoundVolume.isAcceptableOrUnknown(
+          data['pr_sound_volume']!,
+          _prSoundVolumeMeta,
+        ),
+      );
+    }
     if (data.containsKey('include_warmups_in_pr')) {
       context.handle(
         _includeWarmupsInPrMeta,
@@ -1399,6 +1468,18 @@ class $UserSettingsTable extends UserSettings
         DriftSqlType.bool,
         data['${effectivePrefix}pr_notifications'],
       )!,
+      prSoundKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pr_sound_key'],
+      )!,
+      prSoundEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}pr_sound_enabled'],
+      )!,
+      prSoundVolume: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}pr_sound_volume'],
+      )!,
       includeWarmupsInPr: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}include_warmups_in_pr'],
@@ -1463,6 +1544,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
   final bool smartSupersetScrolling;
   final bool hapticFeedback;
   final bool prNotifications;
+  final String prSoundKey;
+  final bool prSoundEnabled;
+  final int prSoundVolume;
   final bool includeWarmupsInPr;
   final bool restTimerEnabled;
   final String restTimerMode;
@@ -1491,6 +1575,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     required this.smartSupersetScrolling,
     required this.hapticFeedback,
     required this.prNotifications,
+    required this.prSoundKey,
+    required this.prSoundEnabled,
+    required this.prSoundVolume,
     required this.includeWarmupsInPr,
     required this.restTimerEnabled,
     required this.restTimerMode,
@@ -1524,6 +1611,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     map['smart_superset_scrolling'] = Variable<bool>(smartSupersetScrolling);
     map['haptic_feedback'] = Variable<bool>(hapticFeedback);
     map['pr_notifications'] = Variable<bool>(prNotifications);
+    map['pr_sound_key'] = Variable<String>(prSoundKey);
+    map['pr_sound_enabled'] = Variable<bool>(prSoundEnabled);
+    map['pr_sound_volume'] = Variable<int>(prSoundVolume);
     map['include_warmups_in_pr'] = Variable<bool>(includeWarmupsInPr);
     map['rest_timer_enabled'] = Variable<bool>(restTimerEnabled);
     map['rest_timer_mode'] = Variable<String>(restTimerMode);
@@ -1562,6 +1652,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       smartSupersetScrolling: Value(smartSupersetScrolling),
       hapticFeedback: Value(hapticFeedback),
       prNotifications: Value(prNotifications),
+      prSoundKey: Value(prSoundKey),
+      prSoundEnabled: Value(prSoundEnabled),
+      prSoundVolume: Value(prSoundVolume),
       includeWarmupsInPr: Value(includeWarmupsInPr),
       restTimerEnabled: Value(restTimerEnabled),
       restTimerMode: Value(restTimerMode),
@@ -1606,6 +1699,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       ),
       hapticFeedback: serializer.fromJson<bool>(json['hapticFeedback']),
       prNotifications: serializer.fromJson<bool>(json['prNotifications']),
+      prSoundKey: serializer.fromJson<String>(json['prSoundKey']),
+      prSoundEnabled: serializer.fromJson<bool>(json['prSoundEnabled']),
+      prSoundVolume: serializer.fromJson<int>(json['prSoundVolume']),
       includeWarmupsInPr: serializer.fromJson<bool>(json['includeWarmupsInPr']),
       restTimerEnabled: serializer.fromJson<bool>(json['restTimerEnabled']),
       restTimerMode: serializer.fromJson<String>(json['restTimerMode']),
@@ -1645,6 +1741,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       'smartSupersetScrolling': serializer.toJson<bool>(smartSupersetScrolling),
       'hapticFeedback': serializer.toJson<bool>(hapticFeedback),
       'prNotifications': serializer.toJson<bool>(prNotifications),
+      'prSoundKey': serializer.toJson<String>(prSoundKey),
+      'prSoundEnabled': serializer.toJson<bool>(prSoundEnabled),
+      'prSoundVolume': serializer.toJson<int>(prSoundVolume),
       'includeWarmupsInPr': serializer.toJson<bool>(includeWarmupsInPr),
       'restTimerEnabled': serializer.toJson<bool>(restTimerEnabled),
       'restTimerMode': serializer.toJson<String>(restTimerMode),
@@ -1678,6 +1777,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     bool? smartSupersetScrolling,
     bool? hapticFeedback,
     bool? prNotifications,
+    String? prSoundKey,
+    bool? prSoundEnabled,
+    int? prSoundVolume,
     bool? includeWarmupsInPr,
     bool? restTimerEnabled,
     String? restTimerMode,
@@ -1708,6 +1810,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
         smartSupersetScrolling ?? this.smartSupersetScrolling,
     hapticFeedback: hapticFeedback ?? this.hapticFeedback,
     prNotifications: prNotifications ?? this.prNotifications,
+    prSoundKey: prSoundKey ?? this.prSoundKey,
+    prSoundEnabled: prSoundEnabled ?? this.prSoundEnabled,
+    prSoundVolume: prSoundVolume ?? this.prSoundVolume,
     includeWarmupsInPr: includeWarmupsInPr ?? this.includeWarmupsInPr,
     restTimerEnabled: restTimerEnabled ?? this.restTimerEnabled,
     restTimerMode: restTimerMode ?? this.restTimerMode,
@@ -1773,6 +1878,15 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
       prNotifications: data.prNotifications.present
           ? data.prNotifications.value
           : this.prNotifications,
+      prSoundKey: data.prSoundKey.present
+          ? data.prSoundKey.value
+          : this.prSoundKey,
+      prSoundEnabled: data.prSoundEnabled.present
+          ? data.prSoundEnabled.value
+          : this.prSoundEnabled,
+      prSoundVolume: data.prSoundVolume.present
+          ? data.prSoundVolume.value
+          : this.prSoundVolume,
       includeWarmupsInPr: data.includeWarmupsInPr.present
           ? data.includeWarmupsInPr.value
           : this.includeWarmupsInPr,
@@ -1822,6 +1936,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
           ..write('smartSupersetScrolling: $smartSupersetScrolling, ')
           ..write('hapticFeedback: $hapticFeedback, ')
           ..write('prNotifications: $prNotifications, ')
+          ..write('prSoundKey: $prSoundKey, ')
+          ..write('prSoundEnabled: $prSoundEnabled, ')
+          ..write('prSoundVolume: $prSoundVolume, ')
           ..write('includeWarmupsInPr: $includeWarmupsInPr, ')
           ..write('restTimerEnabled: $restTimerEnabled, ')
           ..write('restTimerMode: $restTimerMode, ')
@@ -1855,6 +1972,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
     smartSupersetScrolling,
     hapticFeedback,
     prNotifications,
+    prSoundKey,
+    prSoundEnabled,
+    prSoundVolume,
     includeWarmupsInPr,
     restTimerEnabled,
     restTimerMode,
@@ -1888,6 +2008,9 @@ class UserSetting extends DataClass implements Insertable<UserSetting> {
           other.smartSupersetScrolling == this.smartSupersetScrolling &&
           other.hapticFeedback == this.hapticFeedback &&
           other.prNotifications == this.prNotifications &&
+          other.prSoundKey == this.prSoundKey &&
+          other.prSoundEnabled == this.prSoundEnabled &&
+          other.prSoundVolume == this.prSoundVolume &&
           other.includeWarmupsInPr == this.includeWarmupsInPr &&
           other.restTimerEnabled == this.restTimerEnabled &&
           other.restTimerMode == this.restTimerMode &&
@@ -1918,6 +2041,9 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
   final Value<bool> smartSupersetScrolling;
   final Value<bool> hapticFeedback;
   final Value<bool> prNotifications;
+  final Value<String> prSoundKey;
+  final Value<bool> prSoundEnabled;
+  final Value<int> prSoundVolume;
   final Value<bool> includeWarmupsInPr;
   final Value<bool> restTimerEnabled;
   final Value<String> restTimerMode;
@@ -1947,6 +2073,9 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     this.smartSupersetScrolling = const Value.absent(),
     this.hapticFeedback = const Value.absent(),
     this.prNotifications = const Value.absent(),
+    this.prSoundKey = const Value.absent(),
+    this.prSoundEnabled = const Value.absent(),
+    this.prSoundVolume = const Value.absent(),
     this.includeWarmupsInPr = const Value.absent(),
     this.restTimerEnabled = const Value.absent(),
     this.restTimerMode = const Value.absent(),
@@ -1977,6 +2106,9 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     this.smartSupersetScrolling = const Value.absent(),
     this.hapticFeedback = const Value.absent(),
     this.prNotifications = const Value.absent(),
+    this.prSoundKey = const Value.absent(),
+    this.prSoundEnabled = const Value.absent(),
+    this.prSoundVolume = const Value.absent(),
     this.includeWarmupsInPr = const Value.absent(),
     this.restTimerEnabled = const Value.absent(),
     this.restTimerMode = const Value.absent(),
@@ -2008,6 +2140,9 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     Expression<bool>? smartSupersetScrolling,
     Expression<bool>? hapticFeedback,
     Expression<bool>? prNotifications,
+    Expression<String>? prSoundKey,
+    Expression<bool>? prSoundEnabled,
+    Expression<int>? prSoundVolume,
     Expression<bool>? includeWarmupsInPr,
     Expression<bool>? restTimerEnabled,
     Expression<String>? restTimerMode,
@@ -2041,6 +2176,9 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
         'smart_superset_scrolling': smartSupersetScrolling,
       if (hapticFeedback != null) 'haptic_feedback': hapticFeedback,
       if (prNotifications != null) 'pr_notifications': prNotifications,
+      if (prSoundKey != null) 'pr_sound_key': prSoundKey,
+      if (prSoundEnabled != null) 'pr_sound_enabled': prSoundEnabled,
+      if (prSoundVolume != null) 'pr_sound_volume': prSoundVolume,
       if (includeWarmupsInPr != null)
         'include_warmups_in_pr': includeWarmupsInPr,
       if (restTimerEnabled != null) 'rest_timer_enabled': restTimerEnabled,
@@ -2076,6 +2214,9 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     Value<bool>? smartSupersetScrolling,
     Value<bool>? hapticFeedback,
     Value<bool>? prNotifications,
+    Value<String>? prSoundKey,
+    Value<bool>? prSoundEnabled,
+    Value<int>? prSoundVolume,
     Value<bool>? includeWarmupsInPr,
     Value<bool>? restTimerEnabled,
     Value<String>? restTimerMode,
@@ -2108,6 +2249,9 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
           smartSupersetScrolling ?? this.smartSupersetScrolling,
       hapticFeedback: hapticFeedback ?? this.hapticFeedback,
       prNotifications: prNotifications ?? this.prNotifications,
+      prSoundKey: prSoundKey ?? this.prSoundKey,
+      prSoundEnabled: prSoundEnabled ?? this.prSoundEnabled,
+      prSoundVolume: prSoundVolume ?? this.prSoundVolume,
       includeWarmupsInPr: includeWarmupsInPr ?? this.includeWarmupsInPr,
       restTimerEnabled: restTimerEnabled ?? this.restTimerEnabled,
       restTimerMode: restTimerMode ?? this.restTimerMode,
@@ -2183,6 +2327,15 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
     if (prNotifications.present) {
       map['pr_notifications'] = Variable<bool>(prNotifications.value);
     }
+    if (prSoundKey.present) {
+      map['pr_sound_key'] = Variable<String>(prSoundKey.value);
+    }
+    if (prSoundEnabled.present) {
+      map['pr_sound_enabled'] = Variable<bool>(prSoundEnabled.value);
+    }
+    if (prSoundVolume.present) {
+      map['pr_sound_volume'] = Variable<int>(prSoundVolume.value);
+    }
     if (includeWarmupsInPr.present) {
       map['include_warmups_in_pr'] = Variable<bool>(includeWarmupsInPr.value);
     }
@@ -2241,6 +2394,9 @@ class UserSettingsCompanion extends UpdateCompanion<UserSetting> {
           ..write('smartSupersetScrolling: $smartSupersetScrolling, ')
           ..write('hapticFeedback: $hapticFeedback, ')
           ..write('prNotifications: $prNotifications, ')
+          ..write('prSoundKey: $prSoundKey, ')
+          ..write('prSoundEnabled: $prSoundEnabled, ')
+          ..write('prSoundVolume: $prSoundVolume, ')
           ..write('includeWarmupsInPr: $includeWarmupsInPr, ')
           ..write('restTimerEnabled: $restTimerEnabled, ')
           ..write('restTimerMode: $restTimerMode, ')
@@ -19900,6 +20056,9 @@ typedef $$UserSettingsTableCreateCompanionBuilder =
       Value<bool> smartSupersetScrolling,
       Value<bool> hapticFeedback,
       Value<bool> prNotifications,
+      Value<String> prSoundKey,
+      Value<bool> prSoundEnabled,
+      Value<int> prSoundVolume,
       Value<bool> includeWarmupsInPr,
       Value<bool> restTimerEnabled,
       Value<String> restTimerMode,
@@ -19931,6 +20090,9 @@ typedef $$UserSettingsTableUpdateCompanionBuilder =
       Value<bool> smartSupersetScrolling,
       Value<bool> hapticFeedback,
       Value<bool> prNotifications,
+      Value<String> prSoundKey,
+      Value<bool> prSoundEnabled,
+      Value<int> prSoundVolume,
       Value<bool> includeWarmupsInPr,
       Value<bool> restTimerEnabled,
       Value<String> restTimerMode,
@@ -20039,6 +20201,21 @@ class $$UserSettingsTableFilterComposer
 
   ColumnFilters<bool> get prNotifications => $composableBuilder(
     column: $table.prNotifications,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get prSoundKey => $composableBuilder(
+    column: $table.prSoundKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get prSoundEnabled => $composableBuilder(
+    column: $table.prSoundEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get prSoundVolume => $composableBuilder(
+    column: $table.prSoundVolume,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -20187,6 +20364,21 @@ class $$UserSettingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get prSoundKey => $composableBuilder(
+    column: $table.prSoundKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get prSoundEnabled => $composableBuilder(
+    column: $table.prSoundEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get prSoundVolume => $composableBuilder(
+    column: $table.prSoundVolume,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get includeWarmupsInPr => $composableBuilder(
     column: $table.includeWarmupsInPr,
     builder: (column) => ColumnOrderings(column),
@@ -20326,6 +20518,21 @@ class $$UserSettingsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get prSoundKey => $composableBuilder(
+    column: $table.prSoundKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get prSoundEnabled => $composableBuilder(
+    column: $table.prSoundEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get prSoundVolume => $composableBuilder(
+    column: $table.prSoundVolume,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<bool> get includeWarmupsInPr => $composableBuilder(
     column: $table.includeWarmupsInPr,
     builder: (column) => column,
@@ -20419,6 +20626,9 @@ class $$UserSettingsTableTableManager
                 Value<bool> smartSupersetScrolling = const Value.absent(),
                 Value<bool> hapticFeedback = const Value.absent(),
                 Value<bool> prNotifications = const Value.absent(),
+                Value<String> prSoundKey = const Value.absent(),
+                Value<bool> prSoundEnabled = const Value.absent(),
+                Value<int> prSoundVolume = const Value.absent(),
                 Value<bool> includeWarmupsInPr = const Value.absent(),
                 Value<bool> restTimerEnabled = const Value.absent(),
                 Value<String> restTimerMode = const Value.absent(),
@@ -20448,6 +20658,9 @@ class $$UserSettingsTableTableManager
                 smartSupersetScrolling: smartSupersetScrolling,
                 hapticFeedback: hapticFeedback,
                 prNotifications: prNotifications,
+                prSoundKey: prSoundKey,
+                prSoundEnabled: prSoundEnabled,
+                prSoundVolume: prSoundVolume,
                 includeWarmupsInPr: includeWarmupsInPr,
                 restTimerEnabled: restTimerEnabled,
                 restTimerMode: restTimerMode,
@@ -20479,6 +20692,9 @@ class $$UserSettingsTableTableManager
                 Value<bool> smartSupersetScrolling = const Value.absent(),
                 Value<bool> hapticFeedback = const Value.absent(),
                 Value<bool> prNotifications = const Value.absent(),
+                Value<String> prSoundKey = const Value.absent(),
+                Value<bool> prSoundEnabled = const Value.absent(),
+                Value<int> prSoundVolume = const Value.absent(),
                 Value<bool> includeWarmupsInPr = const Value.absent(),
                 Value<bool> restTimerEnabled = const Value.absent(),
                 Value<String> restTimerMode = const Value.absent(),
@@ -20508,6 +20724,9 @@ class $$UserSettingsTableTableManager
                 smartSupersetScrolling: smartSupersetScrolling,
                 hapticFeedback: hapticFeedback,
                 prNotifications: prNotifications,
+                prSoundKey: prSoundKey,
+                prSoundEnabled: prSoundEnabled,
+                prSoundVolume: prSoundVolume,
                 includeWarmupsInPr: includeWarmupsInPr,
                 restTimerEnabled: restTimerEnabled,
                 restTimerMode: restTimerMode,

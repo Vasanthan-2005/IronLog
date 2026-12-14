@@ -104,8 +104,9 @@ class MainActivity : FlutterActivity() {
         }
 
         "playPrChime" -> {
+          val soundKey = call.argument<String>("soundKey") ?: "champion"
           val volume = (call.argument<Number>("volume"))?.toInt() ?: 85
-          RestTimerAlarmManager.playPrChime(this, volume)
+          RestTimerAlarmManager.playPrChime(this, soundKey, volume)
           result.success(null)
         }
 

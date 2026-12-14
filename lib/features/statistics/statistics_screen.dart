@@ -172,7 +172,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
     final settings = ref.watch(userSettingsProvider).asData?.value;
     final profile = ref.watch(userProfileProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
-    final weekStartDay = settings?.weekStartDay ?? 1;
+    final weekStartDay = settings?.weekStartDay ?? 7;
     final bodyModel =
         profile?.gender.dbValue ?? settings?.bodyModel.dbValue ?? 'male';
     ref.watch(activeWorkoutProvider);

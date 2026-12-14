@@ -477,17 +477,32 @@ class _AnatomyFigurePainter extends CustomPainter {
         width: r.width,
         height: r.height,
       );
-      final tint = Paint()
-        ..color = c
-        ..blendMode = BlendMode.color
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2);
-      canvas.drawOval(local, tint);
+      // High-density 2D colorization: rich hue saturation + multiplicative/overlay glaze
+      // so both front and back views pop clearly while preserving fiber lines.
+      final denseHueAlpha = (c.a * 1.42 + 0.22).clamp(0.72, 1.0);
+      final fillAlpha = (c.a * 0.68 + 0.16).clamp(0.32, 0.72);
+      final glowAlpha = (c.a * 0.54).clamp(0.20, 0.46);
+
       canvas.drawOval(
         local,
         Paint()
-          ..color = c.withValues(alpha: (0.28 * c.a).clamp(0.12, 0.34))
+          ..color = c.withValues(alpha: denseHueAlpha)
+          ..blendMode = BlendMode.color
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.4),
+      );
+      canvas.drawOval(
+        local,
+        Paint()
+          ..color = c.withValues(alpha: fillAlpha)
           ..blendMode = BlendMode.srcATop
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.0),
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2),
+      );
+      canvas.drawOval(
+        local,
+        Paint()
+          ..color = c.withValues(alpha: glowAlpha)
+          ..blendMode = BlendMode.overlay
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.8),
       );
       canvas.restore();
     }

@@ -748,3 +748,139 @@ test('Permanent session protection: long-lived access + sliding refresh + explic
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Admin overview KPIs, recentAchievements, user sorting, muscle breakdown & sound preferences persist cleanly', async () => {
+  const { server, baseUrl, adminPwd } = await startTestServer();
+  try {
+    const reg = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'pr-athlete@ironlog.dev',
+        password: 'AthletePass#2026',
+        displayName: 'PR Athlete',
+      }),
+    });
+    assert.equal(reg.status, 201);
+    const { accessToken, user } = await reg.json();
+
+    const syncRes = await fetch(`${baseUrl}/api/v1/sync/push`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        syncBatchId: 'batch-pr-sound-1',
+        timezone: 'UTC',
+        triggerSource: 'workout_completed',
+        records: [
+          {
+            queueId: 'w1',
+            entityType: 'workout',
+            entityId: 'wk_pr_1',
+            operation: 'upsert',
+            updatedAtMs: 1797200000000,
+            payload: {
+              id: 'wk_pr_1',
+              name: 'Upper Body Push',
+              status: 'completed',
+              startedAtMs: 1797200000000,
+              completedAtMs: 1797203600000,
+              durationSeconds: 3600,
+              localDateKey: '2026-12-13',
+              bodyweightGramsSnapshot: 75000,
+              exercises: [
+                {
+                  id: 'we1',
+                  exerciseId: 'ex_bench',
+                  exerciseName: 'Barbell Bench Press',
+                  exerciseType: 'weighted_reps',
+                  primaryMuscleSlug: 'chest',
+                  secondaryMuscleSlugs: ['triceps', 'shoulders'],
+                  sets: [
+                    {
+                      id: 's1',
+                      setOrder: 0,
+                      weightGrams: 100000,
+                      reps: 5,
+                      isCompleted: true,
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+    assert.equal(syncRes.status, 200);
+
+    const adminLoginRes = await fetch(`${baseUrl}/api/v1/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@ironlog.test', password: adminPwd }),
+    });
+    assert.equal(adminLoginRes.status, 200);
+    const { accessToken: adminToken } = await adminLoginRes.json();
+
+    const ovRes = await fetch(`${baseUrl}/api/v1/admin/overview`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(ovRes.status, 200);
+    const ov = await ovRes.json();
+    assert.equal(ov.kpis.totalUsers, 1);
+    assert.equal(typeof ov.kpis.inactiveUsers, 'number');
+    assert.equal(ov.kpis.totalPrs, 1);
+    assert.ok(Array.isArray(ov.recentAchievements));
+    assert.ok(ov.recentAchievements.some((a) => a.title.includes('Barbell Bench Press')));
+
+    const listRes = await fetch(`${baseUrl}/api/v1/admin/users?sortBy=prs&sortDir=desc`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(listRes.status, 200);
+    const listed = await listRes.json();
+    assert.equal(listed.users[0].totalPrs, 1);
+    assert.equal(listed.users[0].recentActivity, 'Completed Upper Body Push');
+
+    const detailRes = await fetch(`${baseUrl}/api/v1/admin/users/${encodeURIComponent(user.userId)}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(detailRes.status, 200);
+    const detail = await detailRes.json();
+    assert.equal(detail.workoutAnalytics.totalPrs, 1);
+    assert.ok(detail.workoutAnalytics.muscleBreakdownBySlug.chest);
+    assert.equal(detail.workoutAnalytics.muscleBreakdownBySlug.chest.totalVolumeKg, 500);
+    assert.ok(Array.isArray(detail.overview.achievements));
+    assert.ok(detail.overview.achievements.length >= 1);
+
+    // Sound preferences CRUD
+    const putPrefRes = await fetch(`${baseUrl}/api/v1/admin/preferences`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        prSoundKey: 'beast_mode',
+        prSoundEnabled: true,
+        prSoundVolume: 82,
+      }),
+    });
+    assert.equal(putPrefRes.status, 200);
+    const savedPref = await putPrefRes.json();
+    assert.equal(savedPref.prSoundKey, 'beast_mode');
+    assert.equal(savedPref.prSoundVolume, 82);
+
+    const getPrefRes = await fetch(`${baseUrl}/api/v1/admin/preferences`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(getPrefRes.status, 200);
+    const loadedPref = await getPrefRes.json();
+    assert.equal(loadedPref.prSoundKey, 'beast_mode');
+    assert.equal(loadedPref.prSoundEnabled, true);
+    assert.equal(loadedPref.prSoundVolume, 82);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

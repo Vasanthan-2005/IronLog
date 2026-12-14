@@ -54,7 +54,7 @@ class AppDatabase extends _$AppDatabase {
   static const String globalSyncMetadataId = 'global';
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -70,6 +70,7 @@ class AppDatabase extends _$AppDatabase {
         await m.createAll();
         await _ensureV12Schema();
         await _ensureV13Schema();
+        await _ensureV14Schema();
         await seedInitialData();
       },
       onUpgrade: (Migrator m, int from, int to) async {
@@ -109,6 +110,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 13) {
           await _ensureV13Schema();
         }
+        if (from < 14) {
+          await _ensureV14Schema();
+        }
       },
       beforeOpen: (OpeningDetails details) async {
         await customStatement('PRAGMA foreign_keys = ON;');
@@ -117,6 +121,7 @@ class AppDatabase extends _$AppDatabase {
         await customStatement('PRAGMA temp_store = MEMORY;');
         await _ensureV12Schema();
         await _ensureV13Schema();
+        await _ensureV14Schema();
         if (!details.wasCreated) {
           if (details.hadUpgrade) {
             await _ensureSeedIntegrity();
@@ -271,12 +276,13 @@ class AppDatabase extends _$AppDatabase {
       await m.addColumn(userProfiles, userProfiles.currentWeightGrams);
     }
 
-    // Carry over any previously chosen anatomical body_model into general profile gender.
-    final settingsRow =
-        await (select(userSettings)
-              ..where((t) => t.id.equals(defaultSettingsId)))
-            .getSingleOrNull();
-    if (settingsRow != null && settingsRow.bodyModel == 'female') {
+    // Carry over any previously chosen anatomical body_model into general profile gender
+    // using raw SQL so future columns never break historical v6/v7 -> current upgrades.
+    final row = await customSelect(
+      'SELECT body_model FROM user_settings WHERE id = ? LIMIT 1;',
+      variables: [Variable.withString(defaultSettingsId)],
+    ).getSingleOrNull();
+    if (row != null && row.data['body_model'] == 'female') {
       await (update(userProfiles)
             ..where((t) => t.id.equals(defaultProfileId)))
           .write(const UserProfilesCompanion(gender: Value('female')));
@@ -477,6 +483,30 @@ class AppDatabase extends _$AppDatabase {
     if (!names.contains('cooldown_minutes')) {
       await customStatement(
         'ALTER TABLE workouts ADD COLUMN cooldown_minutes INTEGER NOT NULL DEFAULT 0;',
+      );
+    }
+  }
+
+  Future<void> _ensureV14Schema() async {
+    final sCheck = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'user_settings';",
+    ).get();
+    if (sCheck.isEmpty) return;
+    final cols = await customSelect('PRAGMA table_info(user_settings);').get();
+    final names = cols.map((r) => r.read<String>('name')).toSet();
+    if (!names.contains('pr_sound_key')) {
+      await customStatement(
+        "ALTER TABLE user_settings ADD COLUMN pr_sound_key TEXT NOT NULL DEFAULT 'champion';",
+      );
+    }
+    if (!names.contains('pr_sound_enabled')) {
+      await customStatement(
+        'ALTER TABLE user_settings ADD COLUMN pr_sound_enabled INTEGER NOT NULL DEFAULT 1;',
+      );
+    }
+    if (!names.contains('pr_sound_volume')) {
+      await customStatement(
+        'ALTER TABLE user_settings ADD COLUMN pr_sound_volume INTEGER NOT NULL DEFAULT 85;',
       );
     }
   }
