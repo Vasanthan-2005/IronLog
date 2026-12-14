@@ -55,6 +55,9 @@ class WorkoutInteractionCoordinator {
     String soundKey = 'cling',
     RestVibrationPattern vibrationPattern = RestVibrationPattern.pulse,
     int timerVolume = 85,
+    bool prSoundEnabled = true,
+    String prSoundKey = 'champion',
+    int prSoundVolume = 85,
     WeightUnit weightUnit = WeightUnit.kg,
   }) async {
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -92,8 +95,9 @@ class WorkoutInteractionCoordinator {
     if (prAchieved != null) {
       unawaited(
         _feedback.playPrAchievementChime(
-          soundEnabled: soundEnabled,
-          volumePercent: timerVolume,
+          soundEnabled: prSoundEnabled,
+          soundKey: prSoundKey,
+          volumePercent: prSoundVolume,
           hapticEnabled: hapticEnabled,
         ),
       );

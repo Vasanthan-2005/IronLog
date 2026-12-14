@@ -47,6 +47,9 @@ object RestTimerAlarmManager {
   @Volatile
   private var activePlayer: MediaPlayer? = null
 
+  @Volatile
+  private var prSoundGeneration: Long = 0L
+
   fun scheduleRestAlarm(
     context: Context,
     targetAtMs: Long,
@@ -308,31 +311,105 @@ object RestTimerAlarmManager {
   }
 
   /**
-   * Plays an uplifting multi-note crystal chime fanfare when a user achieves a genuine PR.
-   * Synthesized locally via PCM AudioTrack so it plays reliably even offline.
+   * Plays a motivational multi-harmonic PR/achievement fanfare via PCM AudioTrack.
+   * Supports four distinct sound profiles:
+   * - "victory"    (Epic & Inspiring ascending major fanfare)
+   * - "power_up"   (Energetic fast electric synth arpeggio)
+   * - "beast_mode" (Intense sub punch + power chord stab)
+   * - "champion"   (Cinematic wide uplifting chord fanfare)
    */
-  fun playPrChime(context: Context, volumePercent: Int) {
+  fun playPrChime(
+    context: Context,
+    soundKey: String = "champion",
+    volumePercent: Int = 85,
+  ) {
     val safeVol = (volumePercent.coerceIn(0, 100) / 100f)
     if (safeVol <= 0.01f) return
+    val normalizedKey = soundKey.trim().lowercase()
+    val gen = ++prSoundGeneration
     Thread {
+      var track: AudioTrack? = null
       try {
         val sampleRate = 44100
-        val notes = doubleArrayOf(523.25, 659.25, 783.99, 1046.50) // C5 -> E5 -> G5 -> C6
-        val noteDurSec = doubleArrayOf(0.11, 0.11, 0.13, 0.36)
-        val totalSamples = noteDurSec.sum().let { (it * sampleRate).toInt() }
+        data class ToneStep(
+          val freqs: DoubleArray,
+          val durSec: Double,
+          val waveform: String = "chime",
+          val gain: Double = 0.56,
+        )
+
+        val steps: List<ToneStep> = when (normalizedKey) {
+          "victory" -> listOf(
+            ToneStep(doubleArrayOf(392.00, 783.99), 0.11, "brass", 0.52),
+            ToneStep(doubleArrayOf(523.25, 261.63), 0.11, "brass", 0.54),
+            ToneStep(doubleArrayOf(659.25, 329.63), 0.13, "brass", 0.56),
+            ToneStep(doubleArrayOf(783.99, 392.00), 0.14, "brass", 0.58),
+            ToneStep(doubleArrayOf(1046.50, 783.99, 523.25), 0.44, "brass", 0.62),
+          )
+          "power_up" -> listOf(
+            ToneStep(doubleArrayOf(587.33), 0.075, "synth", 0.55),
+            ToneStep(doubleArrayOf(739.99), 0.075, "synth", 0.55),
+            ToneStep(doubleArrayOf(880.00), 0.08, "synth", 0.57),
+            ToneStep(doubleArrayOf(1174.66), 0.09, "synth", 0.59),
+            ToneStep(doubleArrayOf(1479.98, 739.99), 0.11, "synth", 0.60),
+            ToneStep(doubleArrayOf(1760.00, 1174.66, 880.00), 0.28, "synth", 0.62),
+          )
+          "beast_mode" -> listOf(
+            ToneStep(doubleArrayOf(82.41, 164.81, 246.94), 0.14, "power", 0.68),
+            ToneStep(doubleArrayOf(98.00, 196.00, 293.66), 0.13, "power", 0.68),
+            ToneStep(doubleArrayOf(123.47, 246.94, 369.99), 0.14, "power", 0.70),
+            ToneStep(doubleArrayOf(164.81, 329.63, 493.88, 659.25), 0.44, "power", 0.72),
+          )
+          else -> listOf(
+            ToneStep(doubleArrayOf(349.23, 174.61), 0.13, "cinematic", 0.52),
+            ToneStep(doubleArrayOf(440.00, 220.00), 0.13, "cinematic", 0.54),
+            ToneStep(doubleArrayOf(523.25, 261.63), 0.15, "cinematic", 0.56),
+            ToneStep(doubleArrayOf(659.25, 329.63), 0.16, "cinematic", 0.58),
+            ToneStep(doubleArrayOf(698.46, 523.25, 880.00, 1046.50), 0.52, "cinematic", 0.64),
+          )
+        }
+
+        val totalSamples = steps.sumOf { (it.durSec * sampleRate).toInt() }
         val pcm = ShortArray(totalSamples)
         var cursor = 0
-        for (idx in notes.indices) {
-          val freq = notes[idx]
-          val len = (noteDurSec[idx] * sampleRate).toInt().coerceAtMost(totalSamples - cursor)
+        for (idx in steps.indices) {
+          val step = steps[idx]
+          val len = (step.durSec * sampleRate).toInt().coerceAtMost(totalSamples - cursor)
+          val isLast = idx == steps.lastIndex
           for (i in 0 until len) {
             val t = i.toDouble() / sampleRate
             val progress = i.toDouble() / len.coerceAtLeast(1)
-            val env = kotlin.math.sin(kotlin.math.min(1.0, progress * 8.0) * (Math.PI / 2.0)) *
-              kotlin.math.exp(-progress * (if (idx == notes.lastIndex) 3.4 else 2.2))
-            val harmonic = kotlin.math.sin(2.0 * Math.PI * freq * t) * 0.72 +
-              kotlin.math.sin(2.0 * Math.PI * (freq * 2.0) * t) * 0.28
-            val sample = (harmonic * env * safeVol * Short.MAX_VALUE * 0.55)
+            val attack = kotlin.math.min(1.0, t / 0.012)
+            val decay = kotlin.math.exp(-progress * (if (isLast) 2.3 else 3.2))
+            val env = attack * decay
+            var mix = 0.0
+            for (freq in step.freqs) {
+              val twoPiF = 2.0 * Math.PI * freq
+              mix += when (step.waveform) {
+                "synth" -> (
+                  0.65 * kotlin.math.sin(twoPiF * t) +
+                    0.25 * kotlin.math.sin(twoPiF * 2.0 * t) +
+                    0.12 * kotlin.math.sin(twoPiF * 3.0 * t)
+                  )
+                "power" -> (
+                  0.58 * kotlin.math.sin(twoPiF * t) +
+                    0.30 * kotlin.math.tanh(1.8 * kotlin.math.sin(twoPiF * t)) +
+                    0.16 * kotlin.math.sin(twoPiF * 2.0 * t)
+                  )
+                "cinematic" -> (
+                  0.66 * kotlin.math.sin(twoPiF * t) +
+                    0.22 * kotlin.math.sin(twoPiF * 2.0 * t) +
+                    0.12 * kotlin.math.sin(twoPiF * 1.5 * t)
+                  )
+                else -> (
+                  0.68 * kotlin.math.sin(twoPiF * t) +
+                    0.24 * kotlin.math.sin(twoPiF * 2.0 * t) +
+                    0.10 * kotlin.math.sin(twoPiF * 3.0 * t)
+                  )
+              }
+            }
+            val normMix = mix / step.freqs.size.coerceAtLeast(1)
+            val sample = (normMix * env * safeVol * Short.MAX_VALUE * step.gain)
               .toInt()
               .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
               .toShort()
@@ -340,12 +417,14 @@ object RestTimerAlarmManager {
           }
           cursor += len
         }
+        if (gen != prSoundGeneration) return@Thread
+
         val minBuf = AudioTrack.getMinBufferSize(
           sampleRate,
           AudioFormat.CHANNEL_OUT_MONO,
           AudioFormat.ENCODING_PCM_16BIT,
         )
-        val track = AudioTrack.Builder()
+        track = AudioTrack.Builder()
           .setAudioAttributes(
             AudioAttributes.Builder()
               .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -364,13 +443,23 @@ object RestTimerAlarmManager {
           .build()
         track.write(pcm, 0, pcm.size)
         track.play()
-        Thread.sleep(950L)
+        val waitMs = ((totalSamples.toDouble() / sampleRate) * 1000).toLong() + 120L
+        var elapsed = 0L
+        while (elapsed < waitMs && gen == prSoundGeneration) {
+          Thread.sleep(50L)
+          elapsed += 50L
+        }
         try {
           track.stop()
         } catch (_: Exception) {}
         track.release()
       } catch (_: Exception) {
-        playSound(context, "chime", volumePercent)
+        try {
+          track?.release()
+        } catch (_: Exception) {}
+        if (gen == prSoundGeneration) {
+          playSound(context, "chime", volumePercent)
+        }
       }
     }.start()
   }

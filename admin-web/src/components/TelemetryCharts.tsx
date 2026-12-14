@@ -1,60 +1,41 @@
-import { useEffect, useId, useMemo, useState } from 'react';
-import type {
-  ConsistencyHeatmapDay,
-  PrTimelineItem,
-  StrengthProgressionExercise,
-} from '../api';
+import React, { useEffect, useId, useMemo, useState } from 'react';
+import type { ConsistencyHeatmapDay, PrTimelineItem, StrengthProgressionExercise } from '../api';
 
-export function AnimatedMetric({
+export const AnimatedMetric = React.memo(function AnimatedMetric({
   value,
   suffix = '',
-  decimals = 0,
+  formatter,
 }: {
   value: number;
   suffix?: string;
-  decimals?: number;
+  formatter?: (val: number) => string;
 }) {
   const [display, setDisplay] = useState(value);
 
   useEffect(() => {
-    const startVal = 0;
-    const endVal = Number(value) || 0;
-    const duration = 620;
-    const startTime = performance.now();
-    let raf = 0;
-
-    const tick = (now: number) => {
-      const progress = Math.min(1, (now - startTime) / duration);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplay(startVal + (endVal - startVal) * eased);
-      if (progress < 1) {
-        raf = window.requestAnimationFrame(tick);
-      }
-    };
-    raf = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(raf);
+    setDisplay(value);
   }, [value]);
 
-  const formatted =
-    decimals > 0 ? display.toFixed(decimals) : Math.round(display).toLocaleString();
-
+  const text = formatter ? formatter(Math.round(display)) : Math.round(display).toLocaleString();
   return (
     <span>
-      {formatted}
-      {suffix ? <span style={{ fontSize: '0.6em', opacity: 0.78, marginLeft: 4 }}>{suffix}</span> : null}
+      {text}
+      {suffix}
     </span>
   );
-}
+});
 
-export function SparkAreaChart({
+export const SparkAreaChart = React.memo(function SparkAreaChart({
   data,
-  color = '#ff6b35',
-  height = 178,
+  color = '#8b5cf6',
+  secondaryColor = '#3b82f6',
+  height = 190,
   valueSuffix = '',
-  emptyLabel = 'No activity recorded in this window yet.',
+  emptyLabel = 'No activity recorded in selected window.',
 }: {
   data: Array<{ label: string; value: number; meta?: string }>;
   color?: string;
+  secondaryColor?: string;
   height?: number;
   valueSuffix?: string;
   emptyLabel?: string;
@@ -72,26 +53,25 @@ export function SparkAreaChart({
 
   const w = 640;
   const h = height;
-  const padX = 28;
-  const padY = 20;
-  const maxV = Math.max(...data.map((d) => d.value), 1);
+  const padX = 24;
+  const padTop = 22;
+  const padBottom = 26;
+  const maxVal = Math.max(...data.map((d) => d.value), 1);
 
-  const coords = data.map((d, i) => {
+  const coords = data.map((d, idx) => {
     const x =
       data.length === 1
         ? w / 2
-        : padX + (i / (data.length - 1)) * (w - padX * 2);
-    const y = h - padY - (d.value / maxV) * (h - padY * 2);
-    return { x, y, ...d };
+        : padX + (idx / (data.length - 1)) * (w - padX * 2);
+    const y = h - padBottom - (d.value / maxVal) * (h - padTop - padBottom);
+    return { ...d, x, y };
   });
 
-  const linePath = coords
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(' ');
+  const linePath = coords.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
   const areaPath =
-    coords.length === 1
-      ? ''
-      : `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(h - padY).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(h - padY).toFixed(1)} Z`;
+    coords.length > 0
+      ? `${linePath} L ${coords[coords.length - 1].x} ${h - padBottom} L ${coords[0].x} ${h - padBottom} Z`
+      : '';
 
   const active = hoverIdx !== null ? coords[hoverIdx] : coords[coords.length - 1];
 
@@ -110,13 +90,17 @@ export function SparkAreaChart({
       <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
         <defs>
           <linearGradient id={`area-${gradId}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.34" />
-            <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+            <stop offset="0%" stopColor={color} stopOpacity="0.42" />
+            <stop offset="100%" stopColor={secondaryColor} stopOpacity="0.02" />
+          </linearGradient>
+          <linearGradient id={`stroke-${gradId}`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor={color} />
+            <stop offset="100%" stopColor={secondaryColor} />
           </linearGradient>
         </defs>
 
         {[0.25, 0.5, 0.75].map((ratio) => {
-          const y = padY + ratio * (h - padY * 2);
+          const y = padTop + ratio * (h - padTop - padBottom);
           return (
             <line
               key={ratio}
@@ -124,35 +108,45 @@ export function SparkAreaChart({
               x2={w - padX}
               y1={y}
               y2={y}
-              stroke="rgba(148, 163, 184, 0.16)"
-              strokeDasharray="4 4"
+              stroke="rgba(148, 163, 184, 0.14)"
+              strokeDasharray="3 4"
             />
           );
         })}
 
         {areaPath && <path d={areaPath} fill={`url(#area-${gradId})`} />}
-        {coords.length > 1 && (
-          <path d={linePath} fill="none" stroke={color} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+        {linePath && (
+          <path
+            d={linePath}
+            fill="none"
+            stroke={`url(#stroke-${gradId})`}
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         )}
 
-        {coords.map((p, idx) => (
-          <g
-            key={`${p.label}-${idx}`}
-            onMouseEnter={() => setHoverIdx(idx)}
-            onMouseLeave={() => setHoverIdx(null)}
-            style={{ cursor: 'pointer' }}
-          >
-            <circle cx={p.x} cy={p.y} r="14" fill="transparent" />
-            <circle
-              cx={p.x}
-              cy={p.y}
-              r={hoverIdx === idx ? 5.2 : coords.length <= 16 ? 3.5 : 2.2}
-              fill={color}
-              stroke="#080d1a"
-              strokeWidth="1.5"
-            />
-          </g>
-        ))}
+        {coords.map((pt, i) => {
+          const isActive = hoverIdx === i || (hoverIdx === null && i === coords.length - 1);
+          return (
+            <g
+              key={`${pt.label}-${i}`}
+              onMouseEnter={() => setHoverIdx(i)}
+              onMouseLeave={() => setHoverIdx(null)}
+              style={{ cursor: 'pointer' }}
+            >
+              <circle cx={pt.x} cy={pt.y} r={14} fill="transparent" />
+              <circle
+                cx={pt.x}
+                cy={pt.y}
+                r={isActive ? 5.5 : 3}
+                fill={isActive ? '#fff' : color}
+                stroke={color}
+                strokeWidth="2"
+              />
+            </g>
+          );
+        })}
 
         {coords.length > 0 && (
           <>
@@ -172,17 +166,17 @@ export function SparkAreaChart({
       </svg>
     </div>
   );
-}
+});
 
-export function BarComparisonChart({
+export const BarComparisonChart = React.memo(function BarComparisonChart({
   data,
-  color = '#ff6b35',
+  color = '#8b5cf6',
   secondaryColor = '#38bdf8',
   height = 190,
   valueSuffix = '',
   emptyLabel = 'No comparison data in selected window.',
 }: {
-  data: Array<{ label: string; value: number; meta?: string; secondaryValue?: number }>;
+  data: Array<{ label: string; value: number; meta?: string }>;
   color?: string;
   secondaryColor?: string;
   height?: number;
@@ -207,7 +201,7 @@ export function BarComparisonChart({
   const padBottom = 26;
   const maxVal = Math.max(...data.map((d) => d.value), 1);
   const slotW = (w - padX * 2) / Math.max(data.length, 1);
-  const barW = Math.min(38, Math.max(10, slotW * 0.58));
+  const barW = Math.min(36, Math.max(10, slotW * 0.58));
   const active = hoverIdx !== null ? data[hoverIdx] : data[data.length - 1];
 
   return (
@@ -287,9 +281,9 @@ export function BarComparisonChart({
       </svg>
     </div>
   );
-}
+});
 
-export function ConsistencyHeatmap({
+export const ConsistencyHeatmap = React.memo(function ConsistencyHeatmap({
   days,
 }: {
   days: ConsistencyHeatmapDay[];
@@ -333,10 +327,10 @@ export function ConsistencyHeatmap({
           const bg = !entry
             ? 'rgba(148, 163, 184, 0.14)'
             : intensity > 0.72
-            ? '#ef233c'
+            ? '#8b5cf6'
             : intensity > 0.48
-            ? '#ff6b35'
-            : '#f59e0b';
+            ? '#6366f1'
+            : '#38bdf8';
           return (
             <button
               key={cell.dateKey}
@@ -363,28 +357,25 @@ export function ConsistencyHeatmap({
         <div className="heatmap-legend">
           <span className="text-xs text-muted">Rest</span>
           <span className="heatmap-dot" style={{ background: 'rgba(148, 163, 184, 0.14)' }} />
-          <span className="heatmap-dot" style={{ background: '#f59e0b' }} />
-          <span className="heatmap-dot" style={{ background: '#ff6b35' }} />
-          <span className="heatmap-dot" style={{ background: '#ef233c' }} />
-          <span className="text-xs text-muted">High Load</span>
+          <span className="heatmap-dot" style={{ background: '#38bdf8' }} />
+          <span className="heatmap-dot" style={{ background: '#6366f1' }} />
+          <span className="heatmap-dot" style={{ background: '#8b5cf6' }} />
+          <span className="text-xs text-muted">Peak</span>
         </div>
       </div>
     </div>
   );
-}
+});
 
-export function ExerciseStrengthChart({
+export const ExerciseStrengthChart = React.memo(function ExerciseStrengthChart({
   exercises,
 }: {
   exercises: StrengthProgressionExercise[];
 }) {
-  const [selectedName, setSelectedName] = useState<string>(
-    exercises[0]?.exerciseName || '',
-  );
+  const [selectedName, setSelectedName] = useState<string>(exercises[0]?.exerciseName || '');
   const [metricMode, setMetricMode] = useState<'e1rm' | 'weight'>('e1rm');
 
-  const activeEx =
-    exercises.find((e) => e.exerciseName === selectedName) || exercises[0] || null;
+  const activeEx = exercises.find((e) => e.exerciseName === selectedName) || exercises[0] || null;
 
   useEffect(() => {
     if (exercises.length > 0 && !exercises.some((e) => e.exerciseName === selectedName)) {
@@ -408,10 +399,10 @@ export function ExerciseStrengthChart({
 
   return (
     <div>
-      <div className="row-wrap" style={{ marginBottom: 12 }}>
+      <div className="toolbar-row" style={{ marginBottom: 12, justifyContent: 'space-between' }}>
         <select
           className="select"
-          style={{ maxWidth: 260, padding: '7px 10px' }}
+          style={{ maxWidth: 260 }}
           value={activeEx.exerciseName}
           onChange={(e) => setSelectedName(e.target.value)}
         >
@@ -421,7 +412,7 @@ export function ExerciseStrengthChart({
             </option>
           ))}
         </select>
-        <div className="segment-group">
+        <div className="filter-pill-row">
           <button
             type="button"
             className={`nav-pill ${metricMode === 'e1rm' ? 'active' : ''}`}
@@ -440,15 +431,19 @@ export function ExerciseStrengthChart({
       </div>
       <SparkAreaChart
         data={series}
-        color={metricMode === 'e1rm' ? '#ff6b35' : '#38bdf8'}
+        color={metricMode === 'e1rm' ? '#8b5cf6' : '#38bdf8'}
         valueSuffix=" kg"
         height={176}
       />
     </div>
   );
-}
+});
 
-export function PrTimelineCard({ items }: { items: PrTimelineItem[] }) {
+export const PrTimelineCard = React.memo(function PrTimelineCard({
+  items,
+}: {
+  items: PrTimelineItem[];
+}) {
   if (items.length === 0) {
     return (
       <div className="chart-empty-box" style={{ height: 150 }}>
@@ -466,9 +461,9 @@ export function PrTimelineCard({ items }: { items: PrTimelineItem[] }) {
             <div style={{ fontWeight: 700, fontSize: 13 }}>{pr.exerciseName}</div>
             <div className="text-xs text-muted">{pr.dateKey}</div>
           </div>
-          <span className="badge badge-active">{pr.valueLabel}</span>
+          <span className="status-badge active">{pr.valueLabel}</span>
         </div>
       ))}
     </div>
   );
-}
+});

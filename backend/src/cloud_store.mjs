@@ -120,6 +120,152 @@ function computeSetWorkloads(setDoc, exerciseType = 'weighted_reps', fallbackBwG
   };
 }
 
+const VALID_PR_SOUND_KEYS = new Set(['victory', 'power_up', 'beast_mode', 'champion']);
+
+function sanitizeAdminPreferences(raw = {}, adminEmail = 'admin') {
+  const keyRaw = String(raw.prSoundKey || '').trim().toLowerCase();
+  const prSoundKey = VALID_PR_SOUND_KEYS.has(keyRaw) ? keyRaw : 'champion';
+  const prSoundEnabled = raw.prSoundEnabled !== undefined ? Boolean(raw.prSoundEnabled) : true;
+  const volNum = Number(raw.prSoundVolume);
+  const prSoundVolume = Number.isFinite(volNum) ? Math.max(0, Math.min(100, Math.round(volNum))) : 70;
+  return {
+    adminEmail: String(adminEmail || 'admin').trim().toLowerCase(),
+    prSoundKey,
+    prSoundEnabled,
+    prSoundVolume,
+    updatedAtMs: Number(raw.updatedAtMs) || Date.now(),
+  };
+}
+
+/**
+ * Resolves chronological PR breakthroughs and earned milestones from real DB records.
+ */
+function buildChronologicalUserPrsAndMilestones({ workouts = [], setsByWorkout = new Map(), user = null } = {}) {
+  const chrono = [...workouts]
+    .filter((w) => !w.deleted && w.status === 'completed')
+    .sort((a, b) => (a.startedAtMs || 0) - (b.startedAtMs || 0));
+
+  const prBest = new Map();
+  const prEvents = [];
+  let cumulativeVolumeKg = 0;
+
+  for (const w of chrono) {
+    const wSets = setsByWorkout.get(w.id) || [];
+    const dk = w.localDateKey || toDateKeyUtc(w.startedAtMs || 0);
+    for (const s of wSets) {
+      if (!s.isCompleted || s.deleted) continue;
+      const resolvedName = String(s.exerciseName || s.exerciseId || 'Workout Exercise').trim();
+      const resolvedType = String(s.exerciseType || 'weighted_reps');
+      const wl = computeSetWorkloads(s, resolvedType, w.bodyweightGramsSnapshot || 0);
+      cumulativeVolumeKg += wl.weightedVol / 1000;
+      const topWeightKg = round1((Number(s.effectiveLoadGrams || s.weightGrams) || 0) / 1000);
+      const repsVal = Number(s.reps) || 0;
+      const prev = prBest.get(resolvedName) || { maxWeightKg: 0, maxReps: 0, maxDur: 0 };
+
+      if (resolvedType === 'duration' && wl.timedSec > prev.maxDur) {
+        prev.maxDur = wl.timedSec;
+        prEvents.push({
+          id: `pr_${w.id}_${prEvents.length}`,
+          type: 'pr',
+          userId: w.userId,
+          userName: user?.displayName || 'Athlete',
+          dateKey: dk,
+          startedAtMs: w.startedAtMs,
+          timestampMs: w.startedAtMs,
+          exerciseName: resolvedName,
+          recordType: 'longest_duration',
+          valueLabel: `${wl.timedSec}s`,
+          valueNumeric: wl.timedSec,
+          title: `New PR! ${wl.timedSec}s ${resolvedName}`,
+          subtitle: `${user?.displayName || 'Athlete'} · Timed Hold`,
+        });
+      } else if (topWeightKg > prev.maxWeightKg && repsVal > 0) {
+        prev.maxWeightKg = topWeightKg;
+        prEvents.push({
+          id: `pr_${w.id}_${prEvents.length}`,
+          type: 'pr',
+          userId: w.userId,
+          userName: user?.displayName || 'Athlete',
+          dateKey: dk,
+          startedAtMs: w.startedAtMs,
+          timestampMs: w.startedAtMs,
+          exerciseName: resolvedName,
+          recordType: 'heaviest_weight',
+          valueLabel: `${topWeightKg} kg × ${repsVal}`,
+          valueNumeric: topWeightKg,
+          title: `New PR! ${topWeightKg} kg ${resolvedName}`,
+          subtitle: `${user?.displayName || 'Athlete'} · ${repsVal} reps`,
+        });
+      } else if (resolvedType === 'bodyweight_reps' && repsVal > prev.maxReps) {
+        prev.maxReps = repsVal;
+        prEvents.push({
+          id: `pr_${w.id}_${prEvents.length}`,
+          type: 'pr',
+          userId: w.userId,
+          userName: user?.displayName || 'Athlete',
+          dateKey: dk,
+          startedAtMs: w.startedAtMs,
+          timestampMs: w.startedAtMs,
+          exerciseName: resolvedName,
+          recordType: 'most_reps',
+          valueLabel: `${repsVal} reps`,
+          valueNumeric: repsVal,
+          title: `New PR! ${repsVal} reps ${resolvedName}`,
+          subtitle: `${user?.displayName || 'Athlete'} · Bodyweight`,
+        });
+      }
+      prBest.set(resolvedName, prev);
+    }
+  }
+
+  const milestones = [];
+  const sessionThresholds = [
+    { count: 1, title: 'First Workout Logged', badge: 'first_session' },
+    { count: 5, title: '5 Workouts Completed', badge: 'sessions_5' },
+    { count: 10, title: '10 Workouts Milestone', badge: 'sessions_10' },
+    { count: 25, title: '25 Workouts Veteran', badge: 'sessions_25' },
+    { count: 50, title: '50 Workouts Elite', badge: 'sessions_50' },
+  ];
+  for (const th of sessionThresholds) {
+    if (chrono.length >= th.count) {
+      const targetW = chrono[th.count - 1];
+      milestones.push({
+        id: `ms_${th.badge}_${user?.userId || targetW.userId}`,
+        type: 'milestone',
+        badge: th.badge,
+        userId: user?.userId || targetW.userId,
+        userName: user?.displayName || 'Athlete',
+        title: th.title,
+        subtitle: targetW.name || 'Completed Workout',
+        timestampMs: targetW.startedAtMs,
+        dateKey: targetW.localDateKey || toDateKeyUtc(targetW.startedAtMs || 0),
+      });
+    }
+  }
+  const volumeMilestones = [1000, 10000, 50000, 100000];
+  for (const volKg of volumeMilestones) {
+    if (cumulativeVolumeKg >= volKg) {
+      const latestW = chrono[chrono.length - 1];
+      milestones.push({
+        id: `ms_vol_${volKg}_${user?.userId || latestW?.userId || 'u'}`,
+        type: 'milestone',
+        badge: `volume_${volKg}`,
+        userId: user?.userId || latestW?.userId || '',
+        userName: user?.displayName || 'Athlete',
+        title: `${volKg.toLocaleString()} kg Total Volume`,
+        subtitle: `Cumulative strength output`,
+        timestampMs: latestW?.startedAtMs || Date.now(),
+        dateKey: latestW?.localDateKey || toDateKeyUtc(Date.now()),
+      });
+    }
+  }
+
+  return {
+    prEvents,
+    milestones,
+  };
+}
+
 /**
  * Shared analytics & sync aggregation logic parameterized over either
  * MongoDB collections or in-memory collection wrappers.
@@ -915,12 +1061,43 @@ class BaseCloudStore {
     };
   }
 
-  async getAdminOverview() {
+  async getAdminPreferences(adminEmail = 'admin') {
+    const key = String(adminEmail || 'admin').trim().toLowerCase();
+    const doc = await this.c.admin_preferences.findOne({ adminEmail: key });
+    return sanitizeAdminPreferences(doc || {}, key);
+  }
+
+  async saveAdminPreferences(adminEmail = 'admin', prefs = {}) {
+    const key = String(adminEmail || 'admin').trim().toLowerCase();
+    const clean = sanitizeAdminPreferences(prefs, key);
+    await this.c.admin_preferences.upsertOne({ adminEmail: key }, clean);
+    return clean;
+  }
+
+  async getAdminOverview({ fromMs = null, toMs = null } = {}) {
     const users = await this.c.users.findMany({});
     const syncLogs = await this.c.sync_logs.findMany({});
-    const activities = (await this.c.daily_activities.findMany({})).filter((a) => !a.deleted);
-    const workouts = (await this.c.workouts.findMany({})).filter((w) => !w.deleted && w.status === 'completed');
-    const foods = (await this.c.food_entries.findMany({})).filter((f) => !f.deleted);
+    const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
+    const to = toMs != null && toMs !== '' ? Number(toMs) : null;
+    const inRange = (ms) => {
+      if (from != null && Number.isFinite(from) && ms < from) return false;
+      if (to != null && Number.isFinite(to) && ms > to) return false;
+      return true;
+    };
+
+    const allActivities = (await this.c.daily_activities.findMany({})).filter((a) => !a.deleted);
+    const allCompletedWorkouts = (await this.c.workouts.findMany({})).filter(
+      (w) => !w.deleted && w.status === 'completed',
+    );
+    const workouts = allCompletedWorkouts.filter((w) => inRange(w.startedAtMs || 0));
+    const foods = (await this.c.food_entries.findMany({})).filter(
+      (f) => !f.deleted && inRange(f.loggedAtMs || 0),
+    );
+    const activities = allActivities.filter((a) => {
+      if (from == null && to == null) return true;
+      const ms = Date.parse(`${a.dateKey}T12:00:00Z`);
+      return Number.isFinite(ms) ? inRange(ms) : true;
+    });
 
     const now = Date.now();
     const dayMs = 86400 * 1000;
@@ -941,16 +1118,23 @@ class BaseCloudStore {
       if ((stats.lastSyncAtMs || 0) >= oneDayAgo) {
         syncedLast24h++;
       }
-      totalWeightedVolumeGramReps += Number(stats.totalWeightedVolumeGramReps) || 0;
-      totalRepsWorkload += Number(stats.totalRepsWorkload) || 0;
-      totalTimedDurationSeconds += Number(stats.totalTimedDurationSeconds) || 0;
+      if (from == null && to == null) {
+        totalWeightedVolumeGramReps += Number(stats.totalWeightedVolumeGramReps) || 0;
+        totalRepsWorkload += Number(stats.totalRepsWorkload) || 0;
+        totalTimedDurationSeconds += Number(stats.totalTimedDurationSeconds) || 0;
+      }
     }
 
-    // 14-day daily activity & user growth buckets (UTC day keys)
+    // Daily activity & user growth window (defaults to 14d when unfiltered, up to 90d when filtered)
+    const spanDays =
+      from != null && Number.isFinite(from)
+        ? Math.max(7, Math.min(90, Math.ceil(((to || now) - from) / dayMs) + 1))
+        : 14;
+    const windowEndMs = to != null && Number.isFinite(to) ? to : now;
     const growthMap = new Map();
     const dailyStatsMap = new Map();
-    for (let i = 13; i >= 0; i--) {
-      const dk = toDateKeyUtc(now - i * dayMs);
+    for (let i = spanDays - 1; i >= 0; i--) {
+      const dk = toDateKeyUtc(windowEndMs - i * dayMs);
       growthMap.set(dk, { dateKey: dk, newUsers: 0, cumulativeUsers: 0 });
       dailyStatsMap.set(dk, {
         dateKey: dk,
@@ -969,7 +1153,7 @@ class BaseCloudStore {
       }
     }
     const baselineBeforeWindow = users.filter(
-      (u) => (u.registeredAtMs || now) < now - 13 * dayMs,
+      (u) => (u.registeredAtMs || now) < windowEndMs - (spanDays - 1) * dayMs,
     ).length;
     let runningUsers = baselineBeforeWindow;
     for (const entry of growthMap.values()) {
@@ -1005,19 +1189,21 @@ class BaseCloudStore {
         timestampMs: f.loggedAtMs,
         meta: `${Math.round(f.caloriesKcal || 0)} kcal (${f.mealCategory})`,
       })),
-      ...syncLogs.map((s) => ({
-        type: 'sync',
-        userId: s.userId,
-        userName: userById.get(s.userId)?.displayName || 'User',
-        title: `Synced ${s.processedCount} record(s)`,
-        timestampMs: s.syncedAtMs,
-        meta: s.triggerSource || 'sync',
-      })),
+      ...syncLogs
+        .filter((s) => inRange(s.syncedAtMs || 0))
+        .map((s) => ({
+          type: 'sync',
+          userId: s.userId,
+          userName: userById.get(s.userId)?.displayName || 'User',
+          title: `Synced ${s.processedCount} record(s)`,
+          timestampMs: s.syncedAtMs,
+          meta: s.triggerSource || 'sync',
+        })),
     ]
       .sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0))
-      .slice(0, 15);
+      .slice(0, 18);
 
-    // Platform Monthly & Yearly rollups for Reports (#10)
+    // Platform Monthly, Yearly rollups + PR/Achievement scan from real workout_sets
     const platformMonthlyMap = new Map();
     const platformYearlyMap = new Map();
     const allWorkoutSets = (await this.c.workout_sets.findMany({})).filter((s) => !s.deleted && s.isCompleted);
@@ -1029,12 +1215,43 @@ class BaseCloudStore {
     const muscleGroupTotalsMap = new Map();
     const exerciseFreqMap = new Map();
 
+    // Compute real chronological PRs and milestones per user across all completed workouts, then scope to selected range
+    const workoutsByUser = new Map();
+    for (const w of allCompletedWorkouts) {
+      if (!workoutsByUser.has(w.userId)) workoutsByUser.set(w.userId, []);
+      workoutsByUser.get(w.userId).push(w);
+    }
+    let totalPrsCount = 0;
+    const allAchievements = [];
+    for (const [uid, uWorkouts] of workoutsByUser.entries()) {
+      const { prEvents, milestones } = buildChronologicalUserPrsAndMilestones({
+        workouts: uWorkouts,
+        setsByWorkout: setsByWorkoutOverview,
+        user: userById.get(uid) || null,
+      });
+      for (const pr of prEvents) {
+        if (inRange(pr.startedAtMs || 0)) {
+          totalPrsCount++;
+          allAchievements.push(pr);
+        }
+      }
+      for (const ms of milestones) {
+        if (inRange(ms.timestampMs || 0)) {
+          allAchievements.push(ms);
+        }
+      }
+    }
+    const recentAchievements = allAchievements
+      .sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0))
+      .slice(0, 20);
+
     for (const w of workouts) {
       const dk = w.localDateKey || toDateKeyUtc(w.startedAtMs || now);
       const mk = dk.slice(0, 7);
       const yk = dk.slice(0, 4);
       const wSets = setsByWorkoutOverview.get(w.id) || [];
       let wVolKg = 0;
+      let wWeightedGramReps = 0;
       let wReps = 0;
       let wSetsCnt = 0;
       let wTimedSec = 0;
@@ -1042,6 +1259,7 @@ class BaseCloudStore {
         const wl = computeSetWorkloads(s, s.exerciseType, w.bodyweightGramsSnapshot || 0);
         const sVolKg = wl.weightedVol / 1000;
         wVolKg += sVolKg;
+        wWeightedGramReps += wl.weightedVol;
         wReps += Number(s.reps) || 0;
         wSetsCnt += 1;
         wTimedSec += wl.timedSec;
@@ -1059,6 +1277,11 @@ class BaseCloudStore {
         prevEx.totalVolumeKg += Math.round(sVolKg);
         prevEx.maxWeightKg = Math.max(prevEx.maxWeightKg, round1((Number(s.effectiveLoadGrams || s.weightGrams) || 0) / 1000));
         exerciseFreqMap.set(exName, prevEx);
+      }
+      if (from != null || to != null) {
+        totalWeightedVolumeGramReps += wWeightedGramReps;
+        totalRepsWorkload += wReps;
+        totalTimedDurationSeconds += wTimedSec;
       }
       const mb = platformMonthlyMap.get(mk) || {
         monthKey: mk,
@@ -1133,7 +1356,9 @@ class BaseCloudStore {
       kpis: {
         totalUsers: users.length,
         activeUsers7d: activeUsers,
+        inactiveUsers: Math.max(0, users.length - activeUsers),
         totalWorkouts: workouts.length,
+        totalPrs: totalPrsCount,
         totalFoodEntries: foods.length,
         totalVolumeKg: Math.round(totalWeightedVolumeGramReps / 1000),
         totalRepsWorkload,
@@ -1156,16 +1381,43 @@ class BaseCloudStore {
         .sort((a, b) => b.totalVolumeKg - a.totalVolumeKg)
         .slice(0, 12),
       recentActivity,
+      recentAchievements,
     };
   }
 
-  async listAdminUsers({ q = '', status = 'all', page = 1, limit = 20 } = {}) {
+  async listAdminUsers({
+    q = '',
+    status = 'all',
+    sortBy = 'registered',
+    sortDir = 'desc',
+    fromMs = null,
+    toMs = null,
+    page = 1,
+    limit = 20,
+  } = {}) {
     const query = String(q || '').trim().toLowerCase();
     const { page: p, limit: l, skip } = clampPageLimit(page, limit);
     let list = await this.c.users.findMany({});
 
+    const from = fromMs != null && fromMs !== '' ? Number(fromMs) : null;
+    const to = toMs != null && toMs !== '' ? Number(toMs) : null;
+    const now = Date.now();
+    const sevenDaysAgo = now - 7 * 86400 * 1000;
+
     if (status && status !== 'all') {
-      list = list.filter((u) => (u.accountStatus || 'active') === status);
+      if (status === 'recently_active') {
+        list = list.filter((u) => (u.stats?.lastActivityAtMs || u.lastLoginAtMs || 0) >= sevenDaysAgo);
+      } else if (status === 'inactive') {
+        list = list.filter((u) => (u.stats?.lastActivityAtMs || u.lastLoginAtMs || 0) < sevenDaysAgo);
+      } else {
+        list = list.filter((u) => (u.accountStatus || 'active') === status);
+      }
+    }
+    if (from != null && Number.isFinite(from)) {
+      list = list.filter((u) => (u.stats?.lastActivityAtMs || u.lastLoginAtMs || u.registeredAtMs || 0) >= from);
+    }
+    if (to != null && Number.isFinite(to)) {
+      list = list.filter((u) => (u.registeredAtMs || 0) <= to);
     }
     if (query) {
       list = list.filter(
@@ -1175,25 +1427,78 @@ class BaseCloudStore {
           String(u.userId || '').toLowerCase().includes(query),
       );
     }
-    list.sort((a, b) => (b.registeredAtMs || 0) - (a.registeredAtMs || 0));
 
-    const total = list.length;
-    const sliced = list.slice(skip, skip + l).map((u) => ({
-      userId: u.userId,
-      displayName: u.displayName,
-      email: u.email,
-      photoUrl: u.photoUrl || null,
-      accountStatus: u.accountStatus || 'active',
-      registeredAtMs: u.registeredAtMs,
-      lastLoginAtMs: u.lastLoginAtMs,
-      lastSyncAtMs: u.stats?.lastSyncAtMs || null,
-      lastActivityAtMs: u.stats?.lastActivityAtMs || null,
-      totalWorkouts: u.stats?.totalWorkouts || 0,
-      totalFoodEntries: u.stats?.totalFoodEntries || 0,
-      totalVolumeKg: Math.round((u.stats?.totalWeightedVolumeGramReps || 0) / 1000),
-      totalRepsWorkload: u.stats?.totalRepsWorkload || 0,
-      totalTimedDurationSeconds: u.stats?.totalTimedDurationSeconds || 0,
-    }));
+    const completedWorkouts = (await this.c.workouts.findMany({})).filter(
+      (w) => !w.deleted && w.status === 'completed',
+    );
+    const completedSets = (await this.c.workout_sets.findMany({})).filter(
+      (s) => !s.deleted && s.isCompleted,
+    );
+    const setsByWorkout = new Map();
+    for (const s of completedSets) {
+      if (!setsByWorkout.has(s.workoutId)) setsByWorkout.set(s.workoutId, []);
+      setsByWorkout.get(s.workoutId).push(s);
+    }
+    const workoutsByUser = new Map();
+    for (const w of completedWorkouts) {
+      if (!workoutsByUser.has(w.userId)) workoutsByUser.set(w.userId, []);
+      workoutsByUser.get(w.userId).push(w);
+    }
+
+    const enriched = list.map((u) => {
+      const uWorkouts = workoutsByUser.get(u.userId) || [];
+      const { prEvents } = buildChronologicalUserPrsAndMilestones({
+        workouts: uWorkouts,
+        setsByWorkout,
+        user: u,
+      });
+      const latestWorkout = [...uWorkouts].sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0))[0];
+      const recentActivity = latestWorkout
+        ? `Completed ${latestWorkout.name}`
+        : (u.stats?.lastSyncAtMs ? 'Synced telemetry' : (u.lastLoginAtMs ? 'Signed in' : 'Registered'));
+
+      return {
+        userId: u.userId,
+        displayName: u.displayName,
+        email: u.email,
+        photoUrl: u.photoUrl || null,
+        accountStatus: u.accountStatus || 'active',
+        isRecentlyActive: (u.stats?.lastActivityAtMs || u.lastLoginAtMs || 0) >= sevenDaysAgo,
+        registeredAtMs: u.registeredAtMs,
+        lastLoginAtMs: u.lastLoginAtMs,
+        lastSyncAtMs: u.stats?.lastSyncAtMs || null,
+        lastActivityAtMs: u.stats?.lastActivityAtMs || null,
+        totalWorkouts: u.stats?.totalWorkouts || 0,
+        totalPrs: prEvents.length,
+        totalFoodEntries: u.stats?.totalFoodEntries || 0,
+        totalVolumeKg: Math.round((u.stats?.totalWeightedVolumeGramReps || 0) / 1000),
+        totalRepsWorkload: u.stats?.totalRepsWorkload || 0,
+        totalTimedDurationSeconds: u.stats?.totalTimedDurationSeconds || 0,
+        recentActivity,
+      };
+    });
+
+    const dir = String(sortDir || 'desc').toLowerCase() === 'asc' ? 1 : -1;
+    enriched.sort((a, b) => {
+      switch (String(sortBy || 'registered')) {
+        case 'name':
+          return dir * String(a.displayName || '').localeCompare(String(b.displayName || ''));
+        case 'lastActive':
+          return dir * ((a.lastActivityAtMs || a.lastLoginAtMs || 0) - (b.lastActivityAtMs || b.lastLoginAtMs || 0));
+        case 'workouts':
+          return dir * ((a.totalWorkouts || 0) - (b.totalWorkouts || 0));
+        case 'volume':
+          return dir * ((a.totalVolumeKg || 0) - (b.totalVolumeKg || 0));
+        case 'prs':
+          return dir * ((a.totalPrs || 0) - (b.totalPrs || 0));
+        case 'registered':
+        default:
+          return dir * ((a.registeredAtMs || 0) - (b.registeredAtMs || 0));
+      }
+    });
+
+    const total = enriched.length;
+    const sliced = enriched.slice(skip, skip + l);
 
     return {
       users: sliced,
@@ -1319,6 +1624,8 @@ class BaseCloudStore {
     const exerciseProgressMap = new Map();
     const anatomyWorkloadsMap = new Map();
     const weeklyWorkloadsMap = new Map();
+    const muscleSessionMap = new Map();
+    const muscleExerciseMap = new Map();
     const weeklyBucketsMap = new Map();
     const monthlyBucketsMap = new Map();
     const yearlyBucketsMap = new Map();
@@ -1495,6 +1802,44 @@ class BaseCloudStore {
           prevAn.totalTimedSeconds += wl.timedSec;
           anatomyWorkloadsMap.set(anatKey, prevAn);
 
+          const addMuscleTelemetry = (slug, factor, role) => {
+            if (!slug || slug === 'other') return;
+            if (!muscleSessionMap.has(slug)) muscleSessionMap.set(slug, new Map());
+            const mDays = muscleSessionMap.get(slug);
+            const dayRow = mDays.get(wDateKey) || {
+              dateKey: wDateKey,
+              volumeKg: 0,
+              completedSets: 0,
+              timedSeconds: 0,
+            };
+            dayRow.volumeKg += Math.round((wl.weightedVol / 1000) * factor);
+            dayRow.completedSets += 1;
+            dayRow.timedSeconds += wl.timedSec;
+            mDays.set(wDateKey, dayRow);
+
+            if (!muscleExerciseMap.has(slug)) muscleExerciseMap.set(slug, new Map());
+            const mExs = muscleExerciseMap.get(slug);
+            const exRow = mExs.get(resolvedExName) || {
+              exerciseName: resolvedExName,
+              role,
+              completedSets: 0,
+              volumeKg: 0,
+              timedSeconds: 0,
+              maxWeightKg: 0,
+              lastDateKey: wDateKey,
+            };
+            exRow.completedSets += 1;
+            exRow.volumeKg += Math.round((wl.weightedVol / 1000) * factor);
+            exRow.timedSeconds += wl.timedSec;
+            exRow.maxWeightKg = Math.max(exRow.maxWeightKg, topWeightKg);
+            exRow.lastDateKey = wDateKey;
+            mExs.set(resolvedExName, exRow);
+          };
+          addMuscleTelemetry(pSlug, 1.0, 'primary');
+          for (const secSlug of sSlugs) {
+            if (secSlug !== pSlug) addMuscleTelemetry(secSlug, 0.5, 'secondary');
+          }
+
           if (isInCurrentWeek) {
             const prevWk = weeklyWorkloadsMap.get(anatKey) || {
               exerciseName: resolvedExName,
@@ -1605,6 +1950,30 @@ class BaseCloudStore {
     const anatomyProfile = computeAnatomyProfile(Array.from(anatomyWorkloadsMap.values()));
     const weeklyAnatomyProfile = computeAnatomyProfile(Array.from(weeklyWorkloadsMap.values()));
 
+    const muscleBreakdownBySlug = {};
+    for (const [slug, dayMap] of muscleSessionMap.entries()) {
+      const sessions = Array.from(dayMap.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+      const exercises = Array.from(muscleExerciseMap.get(slug)?.values() || []).sort(
+        (a, b) => b.volumeKg - a.volumeKg || b.completedSets - a.completedSets,
+      );
+      muscleBreakdownBySlug[slug] = {
+        muscleSlug: slug,
+        totalVolumeKg: Math.round(
+          Number(anatomyProfile.muscleVolume?.[slug] || sessions.reduce((s, d) => s + d.volumeKg, 0)),
+        ),
+        completedSets: sessions.reduce((s, d) => s + d.completedSets, 0),
+        timedSeconds: sessions.reduce((s, d) => s + d.timedSeconds, 0),
+        sessions: sessions.slice(-14),
+        topExercises: exercises.slice(0, 8),
+      };
+    }
+
+    const { milestones: userMilestones } = buildChronologicalUserPrsAndMilestones({
+      workouts: allWorkouts,
+      setsByWorkout,
+      user,
+    });
+
     const strengthProgression = Array.from(exerciseProgressMap.values())
       .filter((ep) => ep.maxWeightKg > 0 || ep.totalReps > 0)
       .sort((a, b) => b.completedSets - a.completedSets)
@@ -1699,9 +2068,11 @@ class BaseCloudStore {
         settings: user.settings || {},
         latestMeasurement: bodyMeasurements[0] || null,
         bodyMeasurements,
+        achievements: userMilestones,
       },
       workoutAnalytics: {
         totalCompletedWorkouts: allWorkouts.length,
+        totalPrs: prTimeline.length,
         workoutsPerWeek,
         currentWeekWorkouts,
         currentWeekVolumeKg,
@@ -1747,6 +2118,7 @@ class BaseCloudStore {
           (a, b) => b.completedSets - a.completedSets,
         ),
         muscleDistribution: anatomyProfile.muscleDistribution,
+        muscleBreakdownBySlug,
         anatomyProfile,
         weeklyAnatomyProfile,
         workouts: pagedWorkouts,
@@ -1870,6 +2242,7 @@ export function createInMemoryCloudStore() {
     deleted_tombstones: new MemoryCollection(['userId', 'id']),
     password_reset_logs: new MemoryCollection(['id']),
     password_reset_tokens: new MemoryCollection(['tokenHash']),
+    admin_preferences: new MemoryCollection(['adminEmail']),
   });
 }
 
@@ -1964,6 +2337,7 @@ export async function connectCloudStore({
     ['password_reset_logs', { createdAtMs: -1 }, {}],
     ['password_reset_tokens', { tokenHash: 1 }, { unique: true }],
     ['password_reset_tokens', { expiresAtMs: 1 }, {}],
+    ['admin_preferences', { adminEmail: 1 }, { unique: true }],
   ];
 
   const withTimeout = (promise, ms, label) => {
@@ -2061,6 +2435,7 @@ export async function connectCloudStore({
       deleted_tombstones: new MongoCollectionAdapter(db.collection('deleted_tombstones')),
       password_reset_logs: new MongoCollectionAdapter(db.collection('password_reset_logs')),
       password_reset_tokens: new MongoCollectionAdapter(db.collection('password_reset_tokens')),
+      admin_preferences: new MongoCollectionAdapter(db.collection('admin_preferences')),
     },
     {
       isMongo: true,
@@ -2168,6 +2543,8 @@ export async function createResilientCloudStore({
     'getAdminOverview',
     'listAdminUsers',
     'getAdminUserDetail',
+    'getAdminPreferences',
+    'saveAdminPreferences',
   ];
 
   const facade = {

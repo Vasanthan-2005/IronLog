@@ -1,192 +1,287 @@
-import { useEffect, useState } from 'react';
-import { AdminUsersListResponse, fetchAdminUsers } from '../api';
-import { HoloCard } from './HoloCard';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AdminAuthRevokedError,
+  AdminUserSummaryExtended,
+  fetchAdminUsers,
+  PaginationMeta,
+} from '../api';
 
-function formatDate(ms: number | null) {
-  if (!ms) return '—';
-  return new Date(ms).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
-function initialsOf(name: string, email: string) {
-  const src = (name || email || 'AT').trim();
-  const parts = src.split(/\s+/);
-  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  return src.slice(0, 2).toUpperCase();
+function formatDateTime(ms?: number | null): string {
+  if (!ms) return 'Never';
+  const d = new Date(ms);
+  return `${d.toLocaleDateString()} · ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 export function UsersPage({
   token,
   onSelectUser,
+  onAuthExpired,
 }: {
   token: string;
   onSelectUser: (userId: string) => void;
+  onAuthExpired: () => void;
 }) {
-  const [search, setSearch] = useState('');
-  const [debounced, setDebounced] = useState('');
+  const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
+  const [sortBy, setSortBy] = useState('registered');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [rangeWindow, setRangeWindow] = useState<'all' | '7d' | '30d' | '90d'>('all');
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<AdminUsersListResponse | null>(null);
+  const [users, setUsers] = useState<AdminUserSummaryExtended[]>([]);
+  const [pagination, setPagination] = useState<PaginationMeta>({
+    page: 1,
+    limit: 12,
+    total: 0,
+    totalPages: 1,
+  });
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState('');
 
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      setDebounced(search);
-      setPage(1);
-    }, 260);
-    return () => window.clearTimeout(id);
-  }, [search]);
-
-  useEffect(() => {
-    let cancelled = false;
+  const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
-    fetchAdminUsers(token, { q: debounced, status, page, limit: 15 })
-      .then((res) => {
-        if (!cancelled) setData(res);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load athletes.');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+    setError('');
+    try {
+      const now = Date.now();
+      const dayMs = 86400 * 1000;
+      const fromMs =
+        rangeWindow === '7d'
+          ? now - 7 * dayMs
+          : rangeWindow === '30d'
+          ? now - 30 * dayMs
+          : rangeWindow === '90d'
+          ? now - 90 * dayMs
+          : null;
+
+      const res = await fetchAdminUsers(token, {
+        q: query.trim(),
+        status,
+        sortBy,
+        sortDir,
+        fromMs,
+        page,
+        limit: 12,
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [token, debounced, status, page]);
+      setUsers(res.users);
+      setPagination(res.pagination);
+    } catch (err) {
+      if (err instanceof AdminAuthRevokedError) {
+        onAuthExpired();
+        return;
+      }
+      setError(err instanceof Error ? err.message : 'Unable to load athletes.');
+    } finally {
+      setLoading(false);
+    }
+  }, [token, query, status, sortBy, sortDir, rangeWindow, page, onAuthExpired]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [load]);
 
   return (
-    <div className="stack-gap-lg">
+    <div>
       <div className="page-header-row">
         <div>
-          <div className="eyebrow">ATHLETE ROSTER</div>
-          <h2 className="page-title">Athletes &amp; Cloud Accounts</h2>
-          <p className="text-muted text-sm" style={{ margin: '4px 0 0' }}>
-            Search and open any athlete profile to inspect their interactive 3D anatomy &amp; training analytics.
+          <h1 className="page-title">User Management</h1>
+          <p className="page-sub">
+            {pagination.total} registered athlete account(s) synced with IronLog Cloud.
           </p>
         </div>
-        {data && <span className="badge badge-cyan">{data.pagination.total} total athletes</span>}
-      </div>
 
-      <HoloCard>
-        <div className="row-wrap">
+        <div className="toolbar-row">
           <input
+            type="search"
             className="input"
-            style={{ flex: 2, minWidth: 220 }}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by athlete name, email, or user ID..."
+            placeholder="Search name, email, or ID..."
+            value={query}
+            onChange={(e) => {
+              setPage(1);
+              setQuery(e.target.value);
+            }}
+            style={{ minWidth: 220 }}
           />
           <select
             className="select"
-            style={{ width: 170 }}
             value={status}
             onChange={(e) => {
-              setStatus(e.target.value);
               setPage(1);
+              setStatus(e.target.value);
             }}
           >
-            <option value="all">All Statuses</option>
-            <option value="active">Active</option>
+            <option value="all">All Accounts</option>
+            <option value="recently_active">Active (7d)</option>
+            <option value="inactive">Inactive (7d+)</option>
             <option value="disabled">Disabled</option>
           </select>
+          <select
+            className="select"
+            value={rangeWindow}
+            onChange={(e) => {
+              setPage(1);
+              setRangeWindow(e.target.value as 'all' | '7d' | '30d' | '90d');
+            }}
+          >
+            <option value="all">All Activity Dates</option>
+            <option value="7d">Active Last 7 Days</option>
+            <option value="30d">Active Last 30 Days</option>
+            <option value="90d">Active Last 90 Days</option>
+          </select>
+          <select
+            className="select"
+            value={sortBy}
+            onChange={(e) => {
+              setPage(1);
+              setSortBy(e.target.value);
+            }}
+          >
+            <option value="registered">Sort: Registration Date</option>
+            <option value="lastActive">Sort: Last Active</option>
+            <option value="workouts">Sort: Total Workouts</option>
+            <option value="prs">Sort: Total PRs</option>
+            <option value="volume">Sort: Total Volume</option>
+            <option value="name">Sort: Name</option>
+          </select>
+          <button
+            type="button"
+            className="nav-pill"
+            onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+          >
+            {sortDir === 'desc' ? 'Desc' : 'Asc'}
+          </button>
         </div>
-      </HoloCard>
+      </div>
 
-      {error && <div className="alert-error">{error}</div>}
+      {error && (
+        <div
+          className="glass-card"
+          style={{
+            marginBottom: 16,
+            borderColor: 'rgba(239, 68, 68, 0.4)',
+            color: '#fca5a5',
+          }}
+        >
+          {error}
+        </div>
+      )}
 
-      <HoloCard>
-        {loading && !data ? (
-          <div className="chart-empty-box" style={{ height: 140 }}>
-            Loading athletes from MongoDB...
-          </div>
-        ) : (data?.users.length ?? 0) === 0 ? (
-          <div className="chart-empty-box" style={{ height: 140 }}>
-            No athletes match your filter criteria.
-          </div>
-        ) : (
-          <>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Athlete</th>
-                    <th>Workouts</th>
-                    <th>Volume</th>
-                    <th>Food Logs</th>
-                    <th>Last Sync</th>
-                    <th>Registered</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data!.users.map((u) => (
+      <div className="glass-card glass-card-glow">
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Athlete</th>
+                <th>Registered</th>
+                <th>Last Active</th>
+                <th>Status</th>
+                <th>Workouts</th>
+                <th>PRs</th>
+                <th>Total Volume</th>
+                <th>Recent Activity</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="text-muted" style={{ padding: 28, textAlign: 'center' }}>
+                    Loading synchronized athlete profiles...
+                  </td>
+                </tr>
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="text-muted" style={{ padding: 28, textAlign: 'center' }}>
+                    No athletes match your filters.
+                  </td>
+                </tr>
+              ) : (
+                users.map((u) => {
+                  const statusClass =
+                    u.accountStatus === 'disabled'
+                      ? 'disabled'
+                      : u.isRecentlyActive === false
+                      ? 'inactive'
+                      : 'active';
+                  const statusLabel =
+                    u.accountStatus === 'disabled'
+                      ? 'Disabled'
+                      : u.isRecentlyActive === false
+                      ? 'Inactive'
+                      : 'Active';
+                  return (
                     <tr
                       key={u.userId}
-                      className="clickable-row"
+                      className="table-row-hover"
                       onClick={() => onSelectUser(u.userId)}
                     >
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <div className="avatar-badge">{initialsOf(u.displayName, u.email)}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+                          <div className="avatar-circle">
+                            {u.photoUrl ? (
+                              <img src={u.photoUrl} alt={u.displayName} />
+                            ) : (
+                              (u.displayName || 'U').slice(0, 2).toUpperCase()
+                            )}
+                          </div>
                           <div>
                             <div style={{ fontWeight: 700 }}>{u.displayName}</div>
                             <div className="text-xs text-muted">{u.email}</div>
                           </div>
                         </div>
                       </td>
-                      <td style={{ fontWeight: 700 }}>{u.totalWorkouts}</td>
-                      <td>{u.totalVolumeKg.toLocaleString()} kg</td>
-                      <td>{u.totalFoodEntries}</td>
-                      <td className="text-muted">{formatDate(u.lastSyncAtMs)}</td>
-                      <td className="text-muted">{formatDate(u.registeredAtMs)}</td>
-                      <td>
-                        <span
-                          className={`badge ${
-                            u.accountStatus === 'disabled' ? 'badge-warn' : 'badge-active'
-                          }`}
-                        >
-                          {u.accountStatus || 'active'}
-                        </span>
+                      <td className="text-muted">{new Date(u.registeredAtMs).toLocaleDateString()}</td>
+                      <td className="text-muted">
+                        {formatDateTime(u.lastActivityAtMs || u.lastLoginAtMs)}
                       </td>
+                      <td>
+                        <span className={`status-badge ${statusClass}`}>{statusLabel}</span>
+                      </td>
+                      <td>{u.totalWorkouts}</td>
+                      <td>{u.totalPrs ?? 0}</td>
+                      <td>{u.totalVolumeKg.toLocaleString()} kg</td>
+                      <td className="text-muted">{u.recentActivity || 'Synced'}</td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
 
-            <div className="pagination-bar">
-              <div className="text-xs text-muted">
-                Page {data!.pagination.page} of {data!.pagination.totalPages} ({data!.pagination.total}{' '}
-                athletes)
-              </div>
-              <div className="row-wrap">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-xs"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-xs"
-                  disabled={page >= data!.pagination.totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </HoloCard>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginTop: 16,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border-subtle)',
+          }}
+        >
+          <span className="text-xs text-muted">
+            Page {pagination.page} of {pagination.totalPages} · {pagination.total} users
+          </span>
+          <div className="toolbar-row">
+            <button
+              type="button"
+              className="nav-pill"
+              disabled={pagination.page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="nav-pill"
+              disabled={pagination.page >= pagination.totalPages}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -73,7 +73,7 @@ class UserSettingsEntity {
     this.weightUnit = WeightUnit.kg,
     this.distanceUnit = DistanceUnit.km,
     this.measurementUnit = BodyMeasurementUnit.cm,
-    this.weekStartDay = 1,
+    this.weekStartDay = 7,
     this.defaultRestSeconds = 90,
     this.betweenExercisesRestSeconds = 150,
     this.timerSoundEnabled = true,
@@ -84,6 +84,9 @@ class UserSettingsEntity {
     this.smartSupersetScrolling = true,
     this.hapticFeedback = true,
     this.prNotifications = true,
+    this.prSoundKey = 'champion',
+    this.prSoundEnabled = true,
+    this.prSoundVolume = 85,
     this.includeWarmupsInPr = false,
     this.restTimerEnabled = true,
     this.restTimerMode = RestTimerMode.auto,
@@ -112,6 +115,9 @@ class UserSettingsEntity {
   final bool smartSupersetScrolling;
   final bool hapticFeedback;
   final bool prNotifications;
+  final String prSoundKey;
+  final bool prSoundEnabled;
+  final int prSoundVolume;
   final bool includeWarmupsInPr;
   final bool restTimerEnabled;
   final RestTimerMode restTimerMode;
@@ -139,6 +145,9 @@ class UserSettingsEntity {
     bool? smartSupersetScrolling,
     bool? hapticFeedback,
     bool? prNotifications,
+    String? prSoundKey,
+    bool? prSoundEnabled,
+    int? prSoundVolume,
     bool? includeWarmupsInPr,
     bool? restTimerEnabled,
     RestTimerMode? restTimerMode,
@@ -169,6 +178,9 @@ class UserSettingsEntity {
           smartSupersetScrolling ?? this.smartSupersetScrolling,
       hapticFeedback: hapticFeedback ?? this.hapticFeedback,
       prNotifications: prNotifications ?? this.prNotifications,
+      prSoundKey: prSoundKey ?? this.prSoundKey,
+      prSoundEnabled: prSoundEnabled ?? this.prSoundEnabled,
+      prSoundVolume: prSoundVolume ?? this.prSoundVolume,
       includeWarmupsInPr: includeWarmupsInPr ?? this.includeWarmupsInPr,
       restTimerEnabled: restTimerEnabled ?? this.restTimerEnabled,
       restTimerMode: restTimerMode ?? this.restTimerMode,

@@ -13,6 +13,7 @@ import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/history/make_routine_dialog.dart';
 
 final workoutDetailProvider =
     FutureProvider.family<WorkoutDetailEntity, String>((ref, id) {
@@ -195,6 +196,17 @@ class WorkoutDetailScreen extends ConsumerWidget {
             title: Text(w.name),
             actions: [
               IconButton(
+                tooltip: 'Make Routine',
+                icon: const Icon(Icons.playlist_add_rounded),
+                onPressed: () => showMakeRoutineFromWorkoutDialog(
+                  context,
+                  ref,
+                  workoutId: workoutId,
+                  defaultName: w.name,
+                  workoutNotes: w.notes,
+                ),
+              ),
+              IconButton(
                 tooltip: 'Edit Workout',
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: () async {
@@ -207,6 +219,14 @@ class WorkoutDetailScreen extends ConsumerWidget {
                 onSelected: (action) async {
                   final repo = ref.read(workoutRepositoryProvider);
                   switch (action) {
+                    case 'make_routine':
+                      await showMakeRoutineFromWorkoutDialog(
+                        context,
+                        ref,
+                        workoutId: workoutId,
+                        defaultName: w.name,
+                        workoutNotes: w.notes,
+                      );
                     case 'start_again':
                       if (activeWorkout != null) {
                         unawaited(context.push('/workout/active'));
@@ -237,6 +257,10 @@ class WorkoutDetailScreen extends ConsumerWidget {
                   }
                 },
                 itemBuilder: (ctx) => [
+                  const PopupMenuItem(
+                    value: 'make_routine',
+                    child: Text('Make Routine (Add to Split)'),
+                  ),
                   const PopupMenuItem(
                     value: 'start_again',
                     child: Text('Start Workout From This'),

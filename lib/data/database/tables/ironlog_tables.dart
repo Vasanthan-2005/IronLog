@@ -29,7 +29,7 @@ class UserSettings extends Table {
   TextColumn get weightUnit => text().withDefault(const Constant('kg'))();
   TextColumn get distanceUnit => text().withDefault(const Constant('km'))();
   TextColumn get measurementUnit => text().withDefault(const Constant('cm'))();
-  IntColumn get weekStartDay => integer().withDefault(const Constant(1))();
+  IntColumn get weekStartDay => integer().withDefault(const Constant(7))();
   IntColumn get defaultRestSeconds =>
       integer().withDefault(const Constant(90))();
   IntColumn get betweenExercisesRestSeconds =>
@@ -49,6 +49,12 @@ class UserSettings extends Table {
       boolean().withDefault(const Constant(true))();
   BoolColumn get prNotifications =>
       boolean().withDefault(const Constant(true))();
+  TextColumn get prSoundKey =>
+      text().withDefault(const Constant('champion'))();
+  BoolColumn get prSoundEnabled =>
+      boolean().withDefault(const Constant(true))();
+  IntColumn get prSoundVolume =>
+      integer().withDefault(const Constant(85))();
   BoolColumn get includeWarmupsInPr =>
       boolean().withDefault(const Constant(false))();
   BoolColumn get restTimerEnabled =>

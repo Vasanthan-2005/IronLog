@@ -50,7 +50,8 @@ class _MonthlyReportDashboardViewState
     final now = DateTime.now();
     final isCurrentMonth = report.year == now.year && report.month == now.month;
     final daysInMonth = DateUtils.getDaysInMonth(report.year, report.month);
-    final firstWeekday = DateTime(report.year, report.month, 1).weekday;
+    final firstWeekdayOffset =
+        DateTime(report.year, report.month, 1).weekday % 7;
     final activeDaySet = report.activeDays.toSet();
     final consistencyPct = daysInMonth > 0
         ? ((activeDaySet.length / daysInMonth) * 100).round()
@@ -379,7 +380,7 @@ class _MonthlyReportDashboardViewState
               const SizedBox(height: AppSpacing.sm),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+                children: ['S', 'M', 'T', 'W', 'T', 'F', 'S']
                     .map(
                       (d) => Expanded(
                         child: Center(
@@ -404,10 +405,10 @@ class _MonthlyReportDashboardViewState
                   crossAxisSpacing: 6,
                   childAspectRatio: 1.25,
                 ),
-                itemCount: (firstWeekday - 1) + daysInMonth,
+                itemCount: firstWeekdayOffset + daysInMonth,
                 itemBuilder: (_, idx) {
-                  if (idx < firstWeekday - 1) return const SizedBox.shrink();
-                  final day = idx - (firstWeekday - 1) + 1;
+                  if (idx < firstWeekdayOffset) return const SizedBox.shrink();
+                  final day = idx - firstWeekdayOffset + 1;
                   final trained = activeDaySet.contains(day);
                   return Container(
                     alignment: Alignment.center,

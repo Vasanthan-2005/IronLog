@@ -782,8 +782,26 @@ export function createNutritionBackendServer({
 
       if (req.method === 'GET' && url.pathname === '/api/v1/admin/overview') {
         requireAdminAuth(req);
-        const overview = await cloudStore.getAdminOverview();
+        const overview = await cloudStore.getAdminOverview({
+          fromMs: url.searchParams.get('fromMs'),
+          toMs: url.searchParams.get('toMs'),
+        });
         sendJson(res, 200, overview, origin);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/admin/preferences') {
+        const admin = requireAdminAuth(req);
+        const prefs = await cloudStore.getAdminPreferences(admin.email || admin.sub || 'admin');
+        sendJson(res, 200, prefs, origin);
+        return;
+      }
+
+      if (req.method === 'PUT' && url.pathname === '/api/v1/admin/preferences') {
+        const admin = requireAdminAuth(req);
+        const body = await readJsonBody(req);
+        const saved = await cloudStore.saveAdminPreferences(admin.email || admin.sub || 'admin', body);
+        sendJson(res, 200, saved, origin);
         return;
       }
 
@@ -792,6 +810,10 @@ export function createNutritionBackendServer({
         const result = await cloudStore.listAdminUsers({
           q: url.searchParams.get('q') || '',
           status: url.searchParams.get('status') || 'all',
+          sortBy: url.searchParams.get('sortBy') || 'registered',
+          sortDir: url.searchParams.get('sortDir') || 'desc',
+          fromMs: url.searchParams.get('fromMs'),
+          toMs: url.searchParams.get('toMs'),
           page: url.searchParams.get('page') || 1,
           limit: url.searchParams.get('limit') || 20,
         });

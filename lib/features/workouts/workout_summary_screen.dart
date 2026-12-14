@@ -73,8 +73,9 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
       );
     });
     ref.read(feedbackServiceProvider).playPrAchievementChime(
-      soundEnabled: settings?.timerSoundEnabled ?? true,
-      volumePercent: settings?.timerVolume ?? 90,
+      soundEnabled: settings?.prSoundEnabled ?? true,
+      soundKey: settings?.prSoundKey ?? 'champion',
+      volumePercent: settings?.prSoundVolume ?? 85,
       hapticEnabled: settings?.hapticFeedback ?? true,
     );
   }

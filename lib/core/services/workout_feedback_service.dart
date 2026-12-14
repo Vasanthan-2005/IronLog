@@ -297,27 +297,54 @@ class WorkoutFeedbackService {
     _recentCelebratedPrKeys.add(dedupKey);
   }
 
-  /// Plays an uplifting crystal achievement chime and milestone haptic on a new PR.
+  static DateTime? _lastPrChimeAt;
+
+  static const List<({String key, String title, String subtitle})> prSoundOptions = [
+    (key: 'victory', title: 'Victory', subtitle: 'Epic & Inspiring'),
+    (key: 'power_up', title: 'Power Up', subtitle: 'Energetic'),
+    (key: 'beast_mode', title: 'Beast Mode', subtitle: 'Intense'),
+    (key: 'champion', title: 'Champion', subtitle: 'Cinematic'),
+  ];
+
+  /// Plays the selected motivational fanfare and milestone haptic on a genuine new PR.
   Future<void> playPrAchievementChime({
     bool soundEnabled = true,
-    int volumePercent = 90,
+    String soundKey = 'champion',
+    int volumePercent = 85,
     bool hapticEnabled = true,
   }) async {
+    final now = DateTime.now();
+    if (_lastPrChimeAt != null &&
+        now.difference(_lastPrChimeAt!) < const Duration(milliseconds: 1200)) {
+      return;
+    }
+    _lastPrChimeAt = now;
     if (hapticEnabled) {
       unawaited(triggerMilestoneHaptic(true));
     }
-    if (!soundEnabled) return;
+    if (!soundEnabled || volumePercent <= 0) return;
+    await previewPrSound(soundKey: soundKey, volumePercent: volumePercent);
+  }
+
+  /// Previews one of the 4 motivational PR sounds immediately without triggering PR haptics.
+  Future<void> previewPrSound({
+    required String soundKey,
+    int volumePercent = 85,
+  }) async {
+    final safeVol = volumePercent.clamp(0, 100);
+    if (safeVol <= 0) return;
     if (_isAndroid) {
       try {
         await _restTimerChannel.invokeMethod<void>('playPrChime', {
-          'volume': volumePercent.clamp(0, 100),
+          'soundKey': soundKey,
+          'volume': safeVol,
         });
         return;
       } catch (_) {
         try {
           await _restTimerChannel.invokeMethod<void>('playSound', {
             'soundKey': 'chime',
-            'volume': volumePercent.clamp(0, 100),
+            'volume': safeVol,
           });
           return;
         } catch (_) {}

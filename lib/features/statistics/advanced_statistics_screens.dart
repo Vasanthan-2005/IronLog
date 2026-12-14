@@ -36,7 +36,7 @@ class _SetCountMuscleScreenState extends ConsumerState<SetCountMuscleScreen> {
         child: FutureBuilder<TrainingDashboardStats>(
           future: analytics.getDashboardStats(
             range: _range,
-            weekStartDay: settings?.weekStartDay ?? 1,
+            weekStartDay: settings?.weekStartDay ?? 7,
           ),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
@@ -168,13 +168,13 @@ class _MuscleDistributionChartScreenState
               range: TimeFilterRange.custom,
               customStartMs: curStart,
               customEndMs: curEnd,
-              weekStartDay: settings?.weekStartDay ?? 1,
+              weekStartDay: settings?.weekStartDay ?? 7,
             ),
             analytics.getDashboardStats(
               range: TimeFilterRange.custom,
               customStartMs: prevStart,
               customEndMs: prevEnd,
-              weekStartDay: settings?.weekStartDay ?? 1,
+              weekStartDay: settings?.weekStartDay ?? 7,
             ),
           ]).then((list) => (list[0], list[1])),
           builder: (context, snapshot) {
@@ -370,7 +370,7 @@ class _MuscleDistributionBodyScreenState
         child: FutureBuilder<TrainingDashboardStats>(
           future: analytics.getDashboardStats(
             range: _range,
-            weekStartDay: settings?.weekStartDay ?? 1,
+            weekStartDay: settings?.weekStartDay ?? 7,
             weekOffset: _weekOffset,
           ),
           builder: (context, snapshot) {
@@ -533,7 +533,7 @@ class _MainExercisesScreenState extends ConsumerState<MainExercisesScreen> {
         child: FutureBuilder<TrainingDashboardStats>(
           future: analytics.getDashboardStats(
             range: _range,
-            weekStartDay: settings?.weekStartDay ?? 1,
+            weekStartDay: settings?.weekStartDay ?? 7,
           ),
           builder: (context, snapshot) {
             if (!snapshot.hasData) {

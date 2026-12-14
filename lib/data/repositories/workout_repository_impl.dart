@@ -6,6 +6,7 @@ import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
+import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
@@ -1574,6 +1575,114 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       await (_db.update(_db.routines)..where((t) => t.id.equals(routineId)))
           .write(RoutinesCompanion(updatedAtMs: Value(now)));
     });
+  }
+
+  @override
+  Future<RoutineEntity> createRoutineFromWorkout({
+    required String workoutId,
+    String? name,
+    String? folderId,
+    String notes = '',
+  }) async {
+    final detail = await getWorkoutDetail(workoutId);
+    final rawName =
+        (name != null && name.trim().isNotEmpty) ? name.trim() : detail.workout.name.trim();
+    final routineName = rawName.isEmpty ? 'Saved Routine' : rawName;
+    final cleanNotes =
+        notes.trim().isNotEmpty ? notes.trim() : detail.workout.notes.trim();
+
+    final existing = await _db.select(_db.routines).get();
+    final nextOrder = existing.isEmpty
+        ? 0
+        : existing.map((r) => r.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
+
+    final routineId = _uuid.v4();
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final supersetMap = <String, String>{};
+    var totalSetsCount = 0;
+
+    await _db.transaction(() async {
+      await _db.into(_db.routines).insert(
+        RoutinesCompanion.insert(
+          id: routineId,
+          folderId: Value(folderId),
+          name: routineName,
+          notes: Value(cleanNotes),
+          sortOrder: nextOrder,
+          createdAtMs: now,
+          updatedAtMs: now,
+        ),
+      );
+
+      for (var i = 0; i < detail.exercises.length; i++) {
+        final ex = detail.exercises[i];
+        final reId = _uuid.v4();
+        final supersetId = ex.supersetGroupId == null
+            ? null
+            : supersetMap.putIfAbsent(ex.supersetGroupId!, _uuid.v4);
+
+        await _db.into(_db.routineExercises).insert(
+          RoutineExercisesCompanion.insert(
+            id: reId,
+            routineId: routineId,
+            exerciseId: ex.exerciseId,
+            sortOrder: i,
+            supersetGroupId: Value(supersetId),
+            supersetOrder: Value(ex.supersetOrder),
+            restSeconds: Value(ex.restSeconds),
+            notes: Value(ex.notes),
+          ),
+        );
+
+        if (ex.sets.isNotEmpty) {
+          for (var j = 0; j < ex.sets.length; j++) {
+            final s = ex.sets[j];
+            totalSetsCount++;
+            await _db.into(_db.routineSets).insert(
+              RoutineSetsCompanion.insert(
+                id: _uuid.v4(),
+                routineExerciseId: reId,
+                sortOrder: j,
+                setType: Value(s.setType.dbValue),
+                targetWeightGrams: Value(s.weightGrams),
+                targetReps: Value(s.reps),
+                targetDurationSeconds: Value(s.durationSeconds),
+                targetDistanceMm: Value(s.distanceMm),
+              ),
+            );
+          }
+        } else {
+          final defaults = TrainingCalculators.buildDefaultSetSpecs(
+            ex.exerciseType,
+          );
+          for (var j = 0; j < defaults.length; j++) {
+            final spec = defaults[j];
+            totalSetsCount++;
+            await _db.into(_db.routineSets).insert(
+              RoutineSetsCompanion.insert(
+                id: _uuid.v4(),
+                routineExerciseId: reId,
+                sortOrder: j,
+                targetReps: Value(spec.reps),
+                targetDurationSeconds: Value(spec.durationSeconds),
+              ),
+            );
+          }
+        }
+      }
+    });
+
+    return RoutineEntity(
+      id: routineId,
+      folderId: folderId,
+      name: routineName,
+      notes: cleanNotes,
+      sortOrder: nextOrder,
+      createdAtMs: now,
+      updatedAtMs: now,
+      exerciseCount: detail.exercises.length,
+      setCount: totalSetsCount,
+    );
   }
 
   @override

@@ -6,11 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
+import 'package:ironlog/core/widgets/anatomy_heatmap.dart';
 import 'package:ironlog/core/widgets/pr_celebration_overlay.dart';
+import 'package:ironlog/core/widgets/workout_calendar_widget.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/data/repositories/nutrition_repository_impl.dart';
 import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
+import 'package:ironlog/data/repositories/routine_repository_impl.dart';
 import 'package:ironlog/data/repositories/settings_repository_impl.dart';
 import 'package:ironlog/data/repositories/workout_repository_impl.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
@@ -18,11 +21,13 @@ import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
 import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/history/history_screen.dart';
 import 'package:ironlog/features/nutrition/nutrition_dashboard_screen.dart';
 import 'package:ironlog/features/profile/profile_screen.dart';
 import 'package:ironlog/features/settings/settings_backup_screen.dart';
 import 'package:ironlog/features/statistics/monthly_yearly_reports_view.dart';
 import 'package:ironlog/features/workouts/active_workout_controller.dart';
+import 'package:ironlog/features/workouts/active_workout_screen.dart';
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -399,6 +404,221 @@ void main() {
       );
       expect(find.text('Chicken Rice'), findsOneWidget);
       expect(find.text('+ Enter Food'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(db.close);
+    });
+
+    test('createRoutineFromWorkout converts historical workout into Routine + Split Folder & Settings defaults to Sunday', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final settingsRepo = SettingsRepositoryImpl(db);
+      final defaultSettings = await settingsRepo.getSettings();
+      expect(defaultSettings.weekStartDay, 7);
+
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+      final routineRepo = RoutineRepositoryImpl(db);
+
+      final benchId = ExerciseSeedCatalog.exercises
+          .firstWhere((e) => e.name == 'Barbell Bench Press')
+          .id;
+      final w = await workoutRepo.startEmptyWorkout(name: 'Upper Push Split');
+      final bench = await workoutRepo.addExerciseToWorkout(
+        workoutId: w.workout.id,
+        exerciseId: benchId,
+      );
+      await workoutRepo.updateSet(
+        bench.sets[0].copyWith(
+          weightGrams: () => 65000,
+          reps: () => 10,
+          isCompleted: true,
+          completedAtMs: () => DateTime.now().toUtc().millisecondsSinceEpoch,
+        ),
+      );
+      await workoutRepo.finishWorkout(w.workout.id);
+
+      final folder = await routineRepo.createFolder('Custom 4-Day Split');
+      final createdRoutine = await workoutRepo.createRoutineFromWorkout(
+        workoutId: w.workout.id,
+        name: 'Day 1 · Upper Push',
+        folderId: folder.id,
+      );
+
+      expect(createdRoutine.name, 'Day 1 · Upper Push');
+      expect(createdRoutine.folderId, folder.id);
+      expect(createdRoutine.exerciseCount, 1);
+      expect(createdRoutine.setCount, 3);
+
+      final rDetail = await routineRepo.getRoutineDetail(createdRoutine.id);
+      expect(rDetail.exercises.first.exerciseId, benchId);
+      expect(rDetail.exercises.first.sets.first.targetWeightGrams, 65000);
+    });
+
+    testWidgets('Sunday calendars, inline warm-up/cool-down card, 2D density & History Make Routine UI work cleanly', (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // 1. Calendar starts on Sunday
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: GymMonthlyCalendarView(
+              month: DateTime(2026, 6, 1), // June 1 2026 is Monday -> Sunday offset 1
+              activeDateKeys: const {'2026-6-1'},
+              onPrevMonth: () {},
+              onNextMonth: () {},
+              onSelectDay: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('S'), findsNWidgets(2));
+      // Day 1 cell under Monday column should be to the right of Sunday header:
+      final firstSunX = tester.getCenter(find.text('S').first).dx;
+      final monX = tester.getCenter(find.text('M')).dx;
+      final day1X = tester.getCenter(find.text('1')).dx;
+      expect((day1X - monX).abs(), lessThan(8.0));
+      expect(day1X, greaterThan(firstSunX));
+
+      // 2. ActiveWorkoutScreen renders Warm-Up & Cool-Down inside scrollable list with single editable min inputs
+      final db = AppDatabase(NativeDatabase.memory());
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+      final authService = CloudAuthSyncService(db, enableBackgroundTimers: false);
+
+      late final String wId;
+      await tester.runAsync(() async {
+        final started = await workoutRepo.startEmptyWorkout(name: 'Card Warmup Check');
+        wId = started.workout.id;
+        await workoutRepo.addExerciseToWorkout(
+          workoutId: wId,
+          exerciseId: ExerciseSeedCatalog.exercises.first.id,
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            cloudAuthSyncServiceProvider.overrideWithValue(authService),
+          ],
+          child: const MaterialApp(home: ActiveWorkoutScreen()),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await tester.scrollUntilVisible(
+        find.text('Warm-Up & Cool-Down'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Warm-Up & Cool-Down'), findsOneWidget);
+      expect(find.byKey(const ValueKey('warmup-minutes-input')), findsOneWidget);
+      expect(find.byKey(const ValueKey('cooldown-minutes-input')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('warmup-minutes-input')),
+        '12',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('cooldown-minutes-input')),
+        '7',
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      final updatedDetail = await tester.runAsync(() => workoutRepo.getWorkoutDetail(wId));
+      expect(updatedDetail!.workout.warmupMinutes, 12);
+      expect(updatedDetail.workout.cooldownMinutes, 7);
+
+      // Finish workout and verify HistoryScreen shows Make Routine button cleanly
+      await tester.runAsync(() => workoutRepo.finishWorkout(wId));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            cloudAuthSyncServiceProvider.overrideWithValue(authService),
+          ],
+          child: const MaterialApp(home: HistoryScreen()),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('Card Warmup Check'), findsOneWidget);
+      expect(find.text('Make Routine'), findsOneWidget);
+
+      // 3. 2D Front & Back Anatomy heatmap renders cleanly
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AnatomicalBodyMap(
+              muscleIntensity: {'chest': 0.9, 'back': 0.65, 'shoulders': 0.35},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Front'), findsOneWidget);
+      expect(find.text('Back'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(db.close);
+    });
+
+    testWidgets('PR & Achievement Sound Studio saves selected theme, volume, and mute preference', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final settingsRepo = SettingsRepositoryImpl(db);
+      final authService = CloudAuthSyncService(db, enableBackgroundTimers: false);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            cloudAuthSyncServiceProvider.overrideWithValue(authService),
+          ],
+          child: const MaterialApp(
+            home: SettingsCategoryScreen(categoryId: 'notifications'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final beastCard = find.byKey(const ValueKey('pr-sound-card-beast_mode'));
+      await tester.ensureVisible(beastCard);
+      await tester.pumpAndSettle();
+      expect(find.text('PR & Achievement Sound Studio'), findsOneWidget);
+      expect(find.text('Victory'), findsOneWidget);
+      expect(find.text('Power Up'), findsOneWidget);
+      expect(find.text('Beast Mode'), findsOneWidget);
+      expect(find.text('Champion'), findsOneWidget);
+
+      await tester.tap(beastCard);
+      await tester.pumpAndSettle();
+
+      final muteTile = find.text('Mute PR & Achievement Sounds');
+      await tester.ensureVisible(muteTile);
+      await tester.pumpAndSettle();
+      await tester.tap(muteTile);
+      await tester.pumpAndSettle();
+
+      final saved = await tester.runAsync(() => settingsRepo.getSettings());
+      expect(saved!.prSoundKey, 'beast_mode');
+      expect(saved.prSoundEnabled, false);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 100));

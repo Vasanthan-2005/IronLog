@@ -239,9 +239,11 @@ export interface AdminUserDetailResponse {
     };
     latestMeasurement: BodyMeasurementDto | null;
     bodyMeasurements: BodyMeasurementDto[];
+    achievements?: AdminAchievementItem[];
   };
   workoutAnalytics: {
     totalCompletedWorkouts: number;
+    totalPrs?: number;
     workoutsPerWeek: number;
     currentWeekWorkouts: number;
     currentWeekVolumeKg: number;
@@ -271,6 +273,25 @@ export interface AdminUserDetailResponse {
       totalVolumeKg: number;
     }>;
     muscleDistribution: AnatomyProfileDto['muscleDistribution'];
+    muscleBreakdownBySlug?: Record<
+      string,
+      {
+        muscleSlug: string;
+        totalVolumeKg: number;
+        completedSets: number;
+        timedSeconds: number;
+        sessions: Array<{ dateKey: string; volumeKg: number; completedSets: number; timedSeconds: number }>;
+        topExercises: Array<{
+          exerciseName: string;
+          role: string;
+          completedSets: number;
+          volumeKg: number;
+          timedSeconds: number;
+          maxWeightKg: number;
+          lastDateKey: string;
+        }>;
+      }
+    >;
     anatomyProfile: AnatomyProfileDto;
     weeklyAnatomyProfile: AnatomyProfileDto;
     workouts: Array<{
@@ -351,6 +372,48 @@ export interface AdminUserDetailResponse {
   };
 }
 
+export interface AdminAchievementItem {
+  id: string;
+  type: 'pr' | 'milestone' | string;
+  badge?: string;
+  userId: string;
+  userName: string;
+  title: string;
+  subtitle?: string;
+  exerciseName?: string;
+  valueLabel?: string;
+  timestampMs: number;
+  dateKey?: string;
+}
+
+export type AdminOverviewExtended = Omit<AdminOverviewResponse, 'kpis'> & {
+  kpis: AdminOverviewResponse['kpis'] & {
+    inactiveUsers?: number;
+    totalPrs?: number;
+  };
+  recentAchievements?: AdminAchievementItem[];
+};
+
+export interface AdminUserSummaryExtended extends AdminUserSummary {
+  photoUrl?: string | null;
+  totalPrs?: number;
+  recentActivity?: string;
+  isRecentlyActive?: boolean;
+}
+
+export interface AdminUsersListExtendedResponse {
+  users: AdminUserSummaryExtended[];
+  pagination: PaginationMeta;
+}
+
+export interface AdminSoundPreferences {
+  adminEmail?: string;
+  prSoundKey: 'victory' | 'power_up' | 'beast_mode' | 'champion';
+  prSoundEnabled: boolean;
+  prSoundVolume: number;
+  updatedAtMs?: number;
+}
+
 function normalizeApiBaseUrl(raw: string | undefined): string {
   const trimmed = String(raw || '').trim().replace(/\/+$/, '');
   if (!trimmed) return 'https://ironlog-jgxq.onrender.com';
@@ -421,7 +484,7 @@ function sleep(ms: number) {
 async function rawFetchJson<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST';
+    method?: 'GET' | 'POST' | 'PUT';
     token?: string;
     body?: unknown;
     onRetryStatus?: (msg: string) => void;
@@ -512,7 +575,7 @@ export async function refreshAdminSession(): Promise<AdminSession | null> {
 async function apiRequest<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST';
+    method?: 'GET' | 'POST' | 'PUT';
     token?: string;
     body?: unknown;
     onRetryStatus?: (msg: string) => void;
@@ -583,20 +646,102 @@ export async function adminLogin(
   });
 }
 
-export async function fetchAdminOverview(token: string): Promise<AdminOverviewResponse> {
-  return apiRequest<AdminOverviewResponse>('/api/v1/admin/overview', { token });
+const SOUND_PREF_STORAGE_KEY = 'ironlog_admin_sound_prefs_v1';
+
+export function loadLocalSoundPreferences(): AdminSoundPreferences {
+  try {
+    const raw = window.localStorage.getItem(SOUND_PREF_STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<AdminSoundPreferences>;
+      const valid = ['victory', 'power_up', 'beast_mode', 'champion'];
+      return {
+        prSoundKey: valid.includes(String(p.prSoundKey))
+          ? (p.prSoundKey as AdminSoundPreferences['prSoundKey'])
+          : 'champion',
+        prSoundEnabled: p.prSoundEnabled !== false,
+        prSoundVolume:
+          typeof p.prSoundVolume === 'number'
+            ? Math.max(0, Math.min(100, Math.round(p.prSoundVolume)))
+            : 70,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { prSoundKey: 'champion', prSoundEnabled: true, prSoundVolume: 70 };
+}
+
+export function saveLocalSoundPreferences(prefs: AdminSoundPreferences): void {
+  try {
+    window.localStorage.setItem(SOUND_PREF_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function fetchAdminPreferences(token: string): Promise<AdminSoundPreferences> {
+  const res = await apiRequest<AdminSoundPreferences>('/api/v1/admin/preferences', { token });
+  saveLocalSoundPreferences(res);
+  return res;
+}
+
+export async function saveAdminPreferences(
+  token: string,
+  prefs: AdminSoundPreferences,
+): Promise<AdminSoundPreferences> {
+  saveLocalSoundPreferences(prefs);
+  const res = await apiRequest<AdminSoundPreferences>('/api/v1/admin/preferences', {
+    method: 'PUT',
+    token,
+    body: prefs,
+  });
+  saveLocalSoundPreferences(res);
+  return res;
+}
+
+const overviewInflight = new Map<string, Promise<AdminOverviewExtended>>();
+
+export async function fetchAdminOverview(
+  token: string,
+  params: { fromMs?: number | null; toMs?: number | null } = {},
+): Promise<AdminOverviewExtended> {
+  const qs = new URLSearchParams();
+  if (params.fromMs != null) qs.set('fromMs', String(params.fromMs));
+  if (params.toMs != null) qs.set('toMs', String(params.toMs));
+  const key = qs.toString();
+  const existing = overviewInflight.get(key);
+  if (existing) return existing;
+  const path = key ? `/api/v1/admin/overview?${key}` : '/api/v1/admin/overview';
+  const req = apiRequest<AdminOverviewExtended>(path, { token }).finally(() => {
+    overviewInflight.delete(key);
+  });
+  overviewInflight.set(key, req);
+  return req;
 }
 
 export async function fetchAdminUsers(
   token: string,
-  params: { q?: string; status?: string; page?: number; limit?: number },
-): Promise<AdminUsersListResponse> {
+  params: {
+    q?: string;
+    status?: string;
+    sortBy?: string;
+    sortDir?: 'asc' | 'desc';
+    fromMs?: number | null;
+    toMs?: number | null;
+    page?: number;
+    limit?: number;
+  },
+): Promise<AdminUsersListExtendedResponse> {
   const qs = new URLSearchParams();
   if (params.q) qs.set('q', params.q);
   if (params.status) qs.set('status', params.status);
+  if (params.sortBy) qs.set('sortBy', params.sortBy);
+  if (params.sortDir) qs.set('sortDir', params.sortDir);
+  if (params.fromMs != null) qs.set('fromMs', String(params.fromMs));
+  if (params.toMs != null) qs.set('toMs', String(params.toMs));
   if (params.page) qs.set('page', String(params.page));
   if (params.limit) qs.set('limit', String(params.limit));
-  return apiRequest<AdminUsersListResponse>(`/api/v1/admin/users?${qs.toString()}`, {
+  return apiRequest<AdminUsersListExtendedResponse>(`/api/v1/admin/users?${qs.toString()}`, {
     token,
   });
 }
