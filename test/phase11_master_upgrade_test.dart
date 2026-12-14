@@ -858,6 +858,8 @@ void main() {
           -200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Workout Preferences'));
+        await tester.pump();
         await tester.tap(find.text('Workout Preferences'));
         await tester.pump();
         await tester.runAsync(

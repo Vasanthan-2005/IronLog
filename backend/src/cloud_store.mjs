@@ -266,7 +266,7 @@ class BaseCloudStore {
     return doc;
   }
 
-  async issueRefreshToken(userId, ttlDays = 45) {
+  async issueRefreshToken(userId, ttlDays = 3650) {
     const rawToken = `irf_${crypto.randomBytes(36).toString('base64url')}`;
     const tokenHash = sha256Hex(rawToken);
     const now = Date.now();
@@ -278,6 +278,7 @@ class BaseCloudStore {
         createdAtMs: now,
         expiresAtMs: now + ttlDays * 86400 * 1000,
         revoked: false,
+        explicitlyRevoked: false,
       },
     );
     return rawToken;
@@ -287,12 +288,13 @@ class BaseCloudStore {
     if (!rawToken) return null;
     const tokenHash = sha256Hex(rawToken);
     const record = await this.c.refresh_tokens.findOne({ tokenHash });
-    if (!record || record.revoked || record.expiresAtMs <= Date.now()) {
+    const now = Date.now();
+    if (!record || record.revoked || record.explicitlyRevoked || record.expiresAtMs <= now) {
       return null;
     }
     await this.c.refresh_tokens.upsertOne(
       { tokenHash },
-      { ...record, revoked: true, rotatedAtMs: Date.now() },
+      { ...record, revoked: true, rotatedAtMs: now },
     );
     const user = await this.getUserById(record.userId);
     if (!user || user.accountStatus === 'disabled') return null;
@@ -307,7 +309,7 @@ class BaseCloudStore {
     if (record) {
       await this.c.refresh_tokens.upsertOne(
         { tokenHash },
-        { ...record, revoked: true, revokedAtMs: Date.now() },
+        { ...record, revoked: true, explicitlyRevoked: true, revokedAtMs: Date.now() },
       );
     }
   }
@@ -316,12 +318,58 @@ class BaseCloudStore {
     const list = await this.c.refresh_tokens.findMany({ userId });
     const now = Date.now();
     for (const r of list) {
-      if (!r.revoked) {
+      if (!r.revoked || !r.explicitlyRevoked) {
         await this.c.refresh_tokens.upsertOne(
           { tokenHash: r.tokenHash },
-          { ...r, revoked: true, revokedAtMs: now },
+          { ...r, revoked: true, explicitlyRevoked: true, revokedAtMs: now },
         );
       }
+    }
+  }
+
+  async issueAdminRefreshToken(adminEmail, ttlDays = 365) {
+    const rawToken = `iar_${crypto.randomBytes(36).toString('base64url')}`;
+    const tokenHash = sha256Hex(rawToken);
+    const now = Date.now();
+    await this.c.admin_refresh_tokens.upsertOne(
+      { tokenHash },
+      {
+        tokenHash,
+        adminEmail: String(adminEmail || '').trim().toLowerCase(),
+        createdAtMs: now,
+        expiresAtMs: now + ttlDays * 86400 * 1000,
+        revoked: false,
+        explicitlyRevoked: false,
+      },
+    );
+    return rawToken;
+  }
+
+  async rotateAdminRefreshToken(rawToken) {
+    if (!rawToken) return null;
+    const tokenHash = sha256Hex(rawToken);
+    const record = await this.c.admin_refresh_tokens.findOne({ tokenHash });
+    const now = Date.now();
+    if (!record || record.revoked || record.explicitlyRevoked || record.expiresAtMs <= now) {
+      return null;
+    }
+    await this.c.admin_refresh_tokens.upsertOne(
+      { tokenHash },
+      { ...record, revoked: true, rotatedAtMs: now },
+    );
+    const nextRefreshToken = await this.issueAdminRefreshToken(record.adminEmail);
+    return { adminEmail: record.adminEmail, nextRefreshToken };
+  }
+
+  async revokeAdminRefreshToken(rawToken) {
+    if (!rawToken) return;
+    const tokenHash = sha256Hex(rawToken);
+    const record = await this.c.admin_refresh_tokens.findOne({ tokenHash });
+    if (record) {
+      await this.c.admin_refresh_tokens.upsertOne(
+        { tokenHash },
+        { ...record, revoked: true, explicitlyRevoked: true, revokedAtMs: Date.now() },
+      );
     }
   }
 
@@ -554,6 +602,8 @@ class BaseCloudStore {
           startedAtMs,
           endedAtMs: payload.endedAtMs ?? existingWorkout?.endedAtMs ?? null,
           durationSeconds: Number(payload.durationSeconds) || 0,
+          warmupMinutes: payload.warmupMinutes ?? existingWorkout?.warmupMinutes ?? 0,
+          cooldownMinutes: payload.cooldownMinutes ?? existingWorkout?.cooldownMinutes ?? 0,
           bodyweightGramsSnapshot: payload.bodyweightGramsSnapshot ?? existingWorkout?.bodyweightGramsSnapshot ?? null,
           localDateKey: dateKey,
           exercises: cleanedExercises,
@@ -967,6 +1017,118 @@ class BaseCloudStore {
       .sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0))
       .slice(0, 15);
 
+    // Platform Monthly & Yearly rollups for Reports (#10)
+    const platformMonthlyMap = new Map();
+    const platformYearlyMap = new Map();
+    const allWorkoutSets = (await this.c.workout_sets.findMany({})).filter((s) => !s.deleted && s.isCompleted);
+    const setsByWorkoutOverview = new Map();
+    for (const s of allWorkoutSets) {
+      if (!setsByWorkoutOverview.has(s.workoutId)) setsByWorkoutOverview.set(s.workoutId, []);
+      setsByWorkoutOverview.get(s.workoutId).push(s);
+    }
+    const muscleGroupTotalsMap = new Map();
+    const exerciseFreqMap = new Map();
+
+    for (const w of workouts) {
+      const dk = w.localDateKey || toDateKeyUtc(w.startedAtMs || now);
+      const mk = dk.slice(0, 7);
+      const yk = dk.slice(0, 4);
+      const wSets = setsByWorkoutOverview.get(w.id) || [];
+      let wVolKg = 0;
+      let wReps = 0;
+      let wSetsCnt = 0;
+      let wTimedSec = 0;
+      for (const s of wSets) {
+        const wl = computeSetWorkloads(s, s.exerciseType, w.bodyweightGramsSnapshot || 0);
+        const sVolKg = wl.weightedVol / 1000;
+        wVolKg += sVolKg;
+        wReps += Number(s.reps) || 0;
+        wSetsCnt += 1;
+        wTimedSec += wl.timedSec;
+        const pSlug = s.primaryMuscleSlug || 'other';
+        muscleGroupTotalsMap.set(pSlug, (muscleGroupTotalsMap.get(pSlug) || 0) + Math.round(sVolKg));
+        const exName = String(s.exerciseName || s.exerciseId || 'Workout Exercise').trim();
+        const prevEx = exerciseFreqMap.get(exName) || {
+          exerciseName: exName,
+          primaryMuscleSlug: pSlug,
+          completedSets: 0,
+          totalVolumeKg: 0,
+          maxWeightKg: 0,
+        };
+        prevEx.completedSets += 1;
+        prevEx.totalVolumeKg += Math.round(sVolKg);
+        prevEx.maxWeightKg = Math.max(prevEx.maxWeightKg, round1((Number(s.effectiveLoadGrams || s.weightGrams) || 0) / 1000));
+        exerciseFreqMap.set(exName, prevEx);
+      }
+      const mb = platformMonthlyMap.get(mk) || {
+        monthKey: mk,
+        label: mk,
+        workouts: 0,
+        volumeKg: 0,
+        totalSets: 0,
+        totalReps: 0,
+        timedSeconds: 0,
+        activeDays: new Set(),
+        activeUsers: new Set(),
+      };
+      mb.workouts += 1;
+      mb.volumeKg += Math.round(wVolKg);
+      mb.totalSets += wSetsCnt;
+      mb.totalReps += wReps;
+      mb.timedSeconds += wTimedSec;
+      mb.activeDays.add(dk);
+      mb.activeUsers.add(w.userId);
+      platformMonthlyMap.set(mk, mb);
+
+      const yb = platformYearlyMap.get(yk) || {
+        yearKey: yk,
+        label: yk,
+        workouts: 0,
+        volumeKg: 0,
+        totalSets: 0,
+        totalReps: 0,
+        timedSeconds: 0,
+        activeDays: new Set(),
+        activeUsers: new Set(),
+      };
+      yb.workouts += 1;
+      yb.volumeKg += Math.round(wVolKg);
+      yb.totalSets += wSetsCnt;
+      yb.totalReps += wReps;
+      yb.timedSeconds += wTimedSec;
+      yb.activeDays.add(dk);
+      yb.activeUsers.add(w.userId);
+      platformYearlyMap.set(yk, yb);
+    }
+
+    const monthlyReports = Array.from(platformMonthlyMap.values())
+      .map((m) => ({
+        monthKey: m.monthKey,
+        label: m.label,
+        workouts: m.workouts,
+        volumeKg: m.volumeKg,
+        totalSets: m.totalSets,
+        totalReps: m.totalReps,
+        timedSeconds: m.timedSeconds,
+        activeDays: m.activeDays.size,
+        activeUsers: m.activeUsers.size,
+      }))
+      .sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+
+    const yearlyReports = Array.from(platformYearlyMap.values())
+      .map((y) => ({
+        yearKey: y.yearKey,
+        label: y.label,
+        workouts: y.workouts,
+        volumeKg: y.volumeKg,
+        totalSets: y.totalSets,
+        totalReps: y.totalReps,
+        timedSeconds: y.timedSeconds,
+        activeDays: y.activeDays.size,
+        activeUsers: y.activeUsers.size,
+      }))
+      .sort((a, b) => a.yearKey.localeCompare(b.yearKey));
+
     return {
       kpis: {
         totalUsers: users.length,
@@ -985,6 +1147,14 @@ class BaseCloudStore {
       },
       userGrowth: Array.from(growthMap.values()),
       dailyActivityStats: Array.from(dailyStatsMap.values()),
+      monthlyReports,
+      yearlyReports,
+      muscleGroupVolume: Array.from(muscleGroupTotalsMap.entries())
+        .map(([muscleSlug, volumeKg]) => ({ muscleSlug, volumeKg }))
+        .sort((a, b) => b.volumeKg - a.volumeKg),
+      topExercises: Array.from(exerciseFreqMap.values())
+        .sort((a, b) => b.totalVolumeKg - a.totalVolumeKg)
+        .slice(0, 12),
       recentActivity,
     };
   }
@@ -1151,6 +1321,7 @@ class BaseCloudStore {
     const weeklyWorkloadsMap = new Map();
     const weeklyBucketsMap = new Map();
     const monthlyBucketsMap = new Map();
+    const yearlyBucketsMap = new Map();
     const consistencyMap = new Map();
     const strengthSeriesMap = new Map();
     const prRecordBestMap = new Map();
@@ -1158,6 +1329,8 @@ class BaseCloudStore {
     let totalRangeWeightedVol = 0;
     let totalRangeReps = 0;
     let totalRangeTimedSec = 0;
+    let totalRangeSets = 0;
+    let totalRangeAllReps = 0;
     let currentWeekWorkouts = 0;
     let currentWeekVolumeKg = 0;
 
@@ -1208,6 +1381,8 @@ class BaseCloudStore {
 
         if (s.isCompleted) {
           wCompletedSets++;
+          totalRangeSets++;
+          totalRangeAllReps += Number(s.reps) || 0;
           const muscles = resolveExerciseMuscleMetadata({
             exerciseName: resolvedExName,
             primaryMuscleSlug: s.primaryMuscleSlug || exMeta.primaryMuscleSlug || '',
@@ -1397,13 +1572,34 @@ class BaseCloudStore {
         repsWorkload: 0,
         timedSeconds: 0,
         completedSets: 0,
+        activeDays: new Set(),
       };
       mb.workouts += 1;
       mb.volumeKg += wVolKg;
       mb.repsWorkload += wBwReps;
       mb.timedSeconds += wTimedSec;
       mb.completedSets += wCompletedSets;
+      mb.activeDays.add(wDateKey);
       monthlyBucketsMap.set(monthKey, mb);
+
+      const yearKey = wDateKey.slice(0, 4);
+      const yb = yearlyBucketsMap.get(yearKey) || {
+        yearKey,
+        label: yearKey,
+        workouts: 0,
+        volumeKg: 0,
+        repsWorkload: 0,
+        timedSeconds: 0,
+        completedSets: 0,
+        activeDays: new Set(),
+      };
+      yb.workouts += 1;
+      yb.volumeKg += wVolKg;
+      yb.repsWorkload += wBwReps;
+      yb.timedSeconds += wTimedSec;
+      yb.completedSets += wCompletedSets;
+      yb.activeDays.add(wDateKey);
+      yearlyBucketsMap.set(yearKey, yb);
     }
 
     const anatomyProfile = computeAnatomyProfile(Array.from(anatomyWorkloadsMap.values()));
@@ -1451,6 +1647,8 @@ class BaseCloudStore {
         name: w.name,
         startedAtMs: w.startedAtMs,
         durationSeconds: w.durationSeconds,
+        warmupMinutes: Number(w.warmupMinutes) || 0,
+        cooldownMinutes: Number(w.cooldownMinutes) || 0,
         volumeKg: Math.round(wWeightedVol / 1000),
         repsWorkload: wBwReps,
         timedSeconds: wTimedSec,
@@ -1508,6 +1706,8 @@ class BaseCloudStore {
         currentWeekWorkouts,
         currentWeekVolumeKg,
         totalVolumeKg: Math.round(totalRangeWeightedVol / 1000),
+        totalCompletedSets: totalRangeSets,
+        totalRepsCount: totalRangeAllReps,
         totalRepsWorkload: totalRangeReps,
         totalTimedDurationSeconds: totalRangeTimedSec,
         volumeTrend,
@@ -1517,9 +1717,30 @@ class BaseCloudStore {
         weeklyComparisons: Array.from(weeklyBucketsMap.values()).sort((a, b) =>
           a.weekStartKey.localeCompare(b.weekStartKey),
         ),
-        monthlyComparisons: Array.from(monthlyBucketsMap.values()).sort((a, b) =>
-          a.monthKey.localeCompare(b.monthKey),
-        ),
+        monthlyComparisons: Array.from(monthlyBucketsMap.values())
+          .map((m) => ({
+            monthKey: m.monthKey,
+            label: m.label,
+            workouts: m.workouts,
+            volumeKg: m.volumeKg,
+            repsWorkload: m.repsWorkload,
+            timedSeconds: m.timedSeconds,
+            completedSets: m.completedSets,
+            activeDays: m.activeDays.size,
+          }))
+          .sort((a, b) => a.monthKey.localeCompare(b.monthKey)),
+        yearlyComparisons: Array.from(yearlyBucketsMap.values())
+          .map((y) => ({
+            yearKey: y.yearKey,
+            label: y.label,
+            workouts: y.workouts,
+            volumeKg: y.volumeKg,
+            repsWorkload: y.repsWorkload,
+            timedSeconds: y.timedSeconds,
+            completedSets: y.completedSets,
+            activeDays: y.activeDays.size,
+          }))
+          .sort((a, b) => a.yearKey.localeCompare(b.yearKey)),
         strengthProgression,
         prTimeline: prTimeline.slice(-25).reverse(),
         exerciseBreakdown: Array.from(exerciseProgressMap.values()).sort(
@@ -1645,6 +1866,7 @@ export function createInMemoryCloudStore() {
     nutrition_summaries: new MemoryCollection(['userId', 'dateKey']),
     sync_logs: new MemoryCollection(['userId', 'syncBatchId']),
     refresh_tokens: new MemoryCollection(['tokenHash']),
+    admin_refresh_tokens: new MemoryCollection(['tokenHash']),
     deleted_tombstones: new MemoryCollection(['userId', 'id']),
     password_reset_logs: new MemoryCollection(['id']),
     password_reset_tokens: new MemoryCollection(['tokenHash']),
@@ -1737,6 +1959,7 @@ export async function connectCloudStore({
     ['sync_logs', { userId: 1, syncBatchId: 1 }, { unique: true }],
     ['sync_logs', { syncedAtMs: -1 }, {}],
     ['refresh_tokens', { tokenHash: 1 }, { unique: true }],
+    ['admin_refresh_tokens', { tokenHash: 1 }, { unique: true }],
     ['deleted_tombstones', { userId: 1, id: 1 }, { unique: true }],
     ['password_reset_logs', { createdAtMs: -1 }, {}],
     ['password_reset_tokens', { tokenHash: 1 }, { unique: true }],
@@ -1834,6 +2057,7 @@ export async function connectCloudStore({
       nutrition_summaries: new MongoCollectionAdapter(db.collection('nutrition_summaries')),
       sync_logs: new MongoCollectionAdapter(db.collection('sync_logs')),
       refresh_tokens: new MongoCollectionAdapter(db.collection('refresh_tokens')),
+      admin_refresh_tokens: new MongoCollectionAdapter(db.collection('admin_refresh_tokens')),
       deleted_tombstones: new MongoCollectionAdapter(db.collection('deleted_tombstones')),
       password_reset_logs: new MongoCollectionAdapter(db.collection('password_reset_logs')),
       password_reset_tokens: new MongoCollectionAdapter(db.collection('password_reset_tokens')),
@@ -1936,6 +2160,9 @@ export async function createResilientCloudStore({
     'rotateRefreshToken',
     'revokeRefreshToken',
     'revokeAllUserRefreshTokens',
+    'issueAdminRefreshToken',
+    'rotateAdminRefreshToken',
+    'revokeAdminRefreshToken',
     'pushSyncBatch',
     'pullUserSnapshot',
     'getAdminOverview',

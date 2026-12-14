@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/core/widgets/pr_celebration_overlay.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -25,6 +27,57 @@ class WorkoutSummaryScreen extends ConsumerStatefulWidget {
 
 class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
   bool _routineUpdated = false;
+  PrCelebrationPayload? _prCelebration;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeTriggerPrCelebration());
+  }
+
+  void _maybeTriggerPrCelebration() {
+    if (!mounted || widget.summary.newRecords.isEmpty) return;
+    final settings = ref.read(userSettingsProvider).asData?.value;
+    if (!(settings?.prNotifications ?? true)) return;
+    final wu = settings?.weightUnit ?? WeightUnit.kg;
+    final workoutId = widget.summary.workout.id;
+    PersonalRecordEntity? uncelebrated;
+    for (final pr in widget.summary.newRecords) {
+      final k = '$workoutId:${pr.exerciseId}:${pr.recordType.dbValue}:${pr.valuePrimary}';
+      if (!WorkoutFeedbackService.consumePrCelebratedFlag(k)) {
+        uncelebrated = pr;
+        WorkoutFeedbackService.markPrCelebrated(k);
+        break;
+      }
+    }
+    if (uncelebrated == null) return;
+    final valLabel = switch (uncelebrated.recordType) {
+      PersonalRecordType.heaviestWeight ||
+      PersonalRecordType.estimated1Rm => UnitConverter.formatWeight(
+        uncelebrated.valuePrimary,
+        wu,
+      ),
+      PersonalRecordType.bestReps => '${uncelebrated.valuePrimary} reps',
+      PersonalRecordType.longestDuration => '${uncelebrated.valuePrimary}s hold',
+      PersonalRecordType.bestSetVolume ||
+      PersonalRecordType.bestWorkoutVolume =>
+        '${UnitConverter.gramsToWeight(uncelebrated.valuePrimary, wu).round()} ${wu.label}',
+      PersonalRecordType.greatestDistance => '${uncelebrated.valuePrimary}m',
+    };
+    setState(() {
+      _prCelebration = PrCelebrationPayload(
+        exerciseName: uncelebrated!.exerciseName ?? 'Lift',
+        recordTypeLabel: uncelebrated.recordType.label,
+        valueLabel: valLabel,
+        dedupKey: '${uncelebrated.id}_summary',
+      );
+    });
+    ref.read(feedbackServiceProvider).playPrAchievementChime(
+      soundEnabled: settings?.timerSoundEnabled ?? true,
+      volumePercent: settings?.timerVolume ?? 90,
+      hapticEnabled: settings?.hapticFeedback ?? true,
+    );
+  }
 
   Future<void> _updateOriginalRoutine() async {
     final routineId = widget.summary.sourceRoutineId;
@@ -54,6 +107,8 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(userSettingsProvider).asData?.value;
+    final profile = ref.watch(userProfileProvider).asData?.value;
+    final bodyModel = profile?.gender.dbValue ?? settings?.bodyModel.dbValue ?? 'male';
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
     final distanceUnit = settings?.distanceUnit ?? DistanceUnit.km;
     final theme = Theme.of(context);
@@ -138,8 +193,10 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
         ? summary.exerciseCount
         : summary.exercises.length;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Workout Complete')),
+    return Stack(
+      children: [
+        Scaffold(
+          appBar: AppBar(title: const Text('Workout Complete')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -274,6 +331,18 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
                             ),
                             highlight: true,
                           ),
+                          if (workout.warmupMinutes > 0)
+                            _TimeStampChip(
+                              icon: Icons.whatshot_outlined,
+                              label: 'Warm-Up',
+                              value: '${workout.warmupMinutes}m',
+                            ),
+                          if (workout.cooldownMinutes > 0)
+                            _TimeStampChip(
+                              icon: Icons.self_improvement_rounded,
+                              label: 'Cool-Down',
+                              value: '${workout.cooldownMinutes}m',
+                            ),
                         ],
                       ),
                     ),
@@ -427,7 +496,7 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
               const SizedBox(height: AppSpacing.xs),
               AppCard(
                 child: AnatomicalBodyMap(
-                  bodyModel: settings?.bodyModel.dbValue ?? 'male',
+                  bodyModel: bodyModel,
                   profile: summary.anatomyProfile,
                   muscleIntensity: summary.muscleIntensity,
                   muscleSetCounts: summary.muscleSetCounts,
@@ -436,7 +505,7 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
                   onOpen3DViewModal: (selectedSlug, viewPreset) {
                     showRotatable3DMuscleModal(
                       context,
-                      bodyModel: settings?.bodyModel.dbValue ?? 'male',
+                      bodyModel: bodyModel,
                       anatomyProfile: summary.anatomyProfile,
                       muscleIntensity: summary.muscleIntensity,
                       muscleSetCounts: summary.muscleSetCounts,
@@ -604,6 +673,16 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
           ],
         ),
       ),
+    ),
+        if (_prCelebration != null)
+          PrCelebrationOverlay(
+            key: ValueKey('pr-sum-${_prCelebration!.dedupKey}'),
+            payload: _prCelebration!,
+            onDismissed: () {
+              if (mounted) setState(() => _prCelebration = null);
+            },
+          ),
+      ],
     );
   }
 }

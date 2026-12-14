@@ -17,11 +17,13 @@ export function OverviewPage({
   onSelectUser,
   onRefresh,
   onNavigateUsers,
+  onNavigateReports,
 }: {
   data: AdminOverviewResponse;
   onSelectUser: (userId: string) => void;
   onRefresh: () => void;
   onNavigateUsers: () => void;
+  onNavigateReports?: () => void;
 }) {
   const volumeChart = data.dailyActivityStats.map((d) => ({
     label: d.dateKey.slice(5),
@@ -52,6 +54,11 @@ export function OverviewPage({
           </p>
         </div>
         <div className="row-wrap">
+          {onNavigateReports && (
+            <button type="button" className="btn btn-secondary" onClick={onNavigateReports}>
+              Monthly &amp; Yearly Reports →
+            </button>
+          )}
           <button type="button" className="btn btn-secondary" onClick={onNavigateUsers}>
             Athlete Roster →
           </button>

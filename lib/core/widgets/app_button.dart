@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 
-enum AppButtonVariant { primary, secondary, tonal, ghost, danger }
+enum AppButtonVariant { primary, secondary, tonal, ghost, danger, destructiveText }
 
 class AppButton extends StatelessWidget {
   const AppButton({
@@ -53,6 +53,11 @@ class AppButton extends StatelessWidget {
         scheme.error,
         scheme.onError,
         Colors.transparent,
+      ),
+      AppButtonVariant.destructiveText => (
+        scheme.error.withValues(alpha: 0.10),
+        scheme.error,
+        scheme.error.withValues(alpha: 0.35),
       ),
     };
 

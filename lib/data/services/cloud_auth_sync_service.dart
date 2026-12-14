@@ -49,6 +49,7 @@ class CloudAuthSyncService {
   StreamSubscription<String>? _mutationSub;
   Timer? _debounceSyncTimer;
   Timer? _retryBackoffTimer;
+  Future<AuthSessionEntity?>? _refreshInFlight;
   bool _isSyncing = false;
   bool _lastKnownOnline = true;
   bool _disposed = false;
@@ -847,27 +848,45 @@ class CloudAuthSyncService {
     await configurePlatformNoonSync();
   }
 
-  Future<AuthSessionEntity?> _ensureValidAccessToken(String baseUrl) async {
+  Future<AuthSessionEntity?> _ensureValidAccessToken(
+    String baseUrl, {
+    bool forceRefresh = false,
+  }) async {
     final session = await getCurrentSession();
     if (session == null) return null;
-    if (!session.isAccessTokenExpired()) return session;
+    if (!forceRefresh && !session.isAccessTokenExpired()) return session;
 
+    final inflight = _refreshInFlight;
+    if (inflight != null) {
+      return inflight;
+    }
+
+    final future = () async {
+      try {
+        final resp = await _postJson(
+          uri: Uri.parse('$baseUrl/api/v1/auth/refresh'),
+          body: {'refreshToken': session.refreshToken},
+          maxWakeRetries: 2,
+        );
+        return await _persistAuthResponseForRefresh(resp, session);
+      } on ValidationFailure catch (e) {
+        // Keep the local authenticated session intact until explicit Logout (Requirement #5);
+        // record sync error cleanly so pending data remains safely queued for re-auth/retry.
+        await _recordSyncError('Cloud sync paused (${e.message})');
+        rethrow;
+      } on AppFailure catch (e) {
+        // Backend sleeping or transient network outage: preserve persistent session & retry later.
+        await _recordSyncError('Session refresh deferred: ${e.message}');
+        rethrow;
+      }
+    }();
+    _refreshInFlight = future;
     try {
-      final resp = await _postJson(
-        uri: Uri.parse('$baseUrl/api/v1/auth/refresh'),
-        body: {'refreshToken': session.refreshToken},
-        maxWakeRetries: 2,
-      );
-      return await _persistAuthResponseForRefresh(resp, session);
-    } on ValidationFailure catch (e) {
-      // Explicit HTTP 401/403 invalid/revoked refresh token — force re-login.
-      await _recordSyncError('Session expired: ${e.message}');
-      await attemptSignOutSafely(forceOfflinePreserve: true);
-      rethrow;
-    } on AppFailure catch (e) {
-      // Backend sleeping or transient network outage: preserve offline session & retry later.
-      await _recordSyncError('Session refresh deferred: ${e.message}');
-      rethrow;
+      return await future;
+    } finally {
+      if (identical(_refreshInFlight, future)) {
+        _refreshInFlight = null;
+      }
     }
   }
 
@@ -967,15 +986,29 @@ class CloudAuthSyncService {
   }) async {
     final resolvedBaseUrl = baseUrl ?? await resolveBackendBaseUrl();
     if (resolvedBaseUrl.isEmpty) return;
-    final session = await getCurrentSession();
-    final token = bearerToken ?? session?.accessToken;
+    final resolvedSession = await _ensureValidAccessToken(resolvedBaseUrl);
+    final token = bearerToken ?? resolvedSession?.accessToken;
     if (token == null || token.isEmpty) return;
 
-    final snapshot = await _getJson(
-      uri: Uri.parse('$resolvedBaseUrl/api/v1/sync/pull'),
-      bearerToken: token,
-      maxWakeRetries: 2,
-    );
+    Map<String, dynamic> snapshot;
+    try {
+      snapshot = await _getJson(
+        uri: Uri.parse('$resolvedBaseUrl/api/v1/sync/pull'),
+        bearerToken: token,
+        maxWakeRetries: 2,
+      );
+    } on ValidationFailure {
+      final refreshed = await _ensureValidAccessToken(
+        resolvedBaseUrl,
+        forceRefresh: true,
+      );
+      if (refreshed == null) rethrow;
+      snapshot = await _getJson(
+        uri: Uri.parse('$resolvedBaseUrl/api/v1/sync/pull'),
+        bearerToken: refreshed.accessToken,
+        maxWakeRetries: 1,
+      );
+    }
 
     final tombstones = await _db.listDeletedEntityKeys();
     final existingQueueRows = await _db.select(_db.syncQueue).get();
@@ -1009,7 +1042,7 @@ class CloudAuthSyncService {
       await _db.recordDeletedTombstone(
         entityType: tType,
         entityId: tId,
-        userId: session?.userId ?? '',
+        userId: resolvedSession?.userId ?? '',
         deletedAtMs: deletedAt,
       );
       tombstones.add('$tType::$tId');
@@ -1161,6 +1194,8 @@ class CloudAuthSyncService {
             startedAtMs: Value(startedAt),
             endedAtMs: Value((rawW['endedAtMs'] as num?)?.toInt()),
             durationSeconds: Value((rawW['durationSeconds'] as num?)?.toInt() ?? 0),
+            warmupMinutes: Value((rawW['warmupMinutes'] as num?)?.toInt() ?? 0),
+            cooldownMinutes: Value((rawW['cooldownMinutes'] as num?)?.toInt() ?? 0),
             bodyweightGramsSnapshot: Value(
               (rawW['bodyweightGramsSnapshot'] as num?)?.toInt(),
             ),
@@ -1590,8 +1625,8 @@ class CloudAuthSyncService {
     _isSyncing = true;
     _syncActivityController.add(true);
     try {
-      final activeSession = await _ensureValidAccessToken(baseUrl);
-      if (activeSession == null) {
+      var ensuredSession = await _ensureValidAccessToken(baseUrl);
+      if (ensuredSession == null) {
         return SyncRunResult(
           success: false,
           syncedCount: 0,
@@ -1600,6 +1635,7 @@ class CloudAuthSyncService {
           message: 'No authenticated session.',
         );
       }
+      var activeSession = ensuredSession;
 
       String tzName = 'UTC';
       try {
@@ -1673,17 +1709,38 @@ class CloudAuthSyncService {
         _syncActivityController.add(true);
 
         try {
-          final res = await _postJson(
-            uri: Uri.parse('$baseUrl/api/v1/sync/push'),
-            bearerToken: activeSession.accessToken,
-            maxWakeRetries: forceImmediate ? 2 : 0,
-            body: {
-              'syncBatchId': batchId,
-              'timezone': tzName,
-              'triggerSource': triggerSource,
-              'records': recordsPayload,
-            },
-          );
+          Map<String, dynamic> res;
+          try {
+            res = await _postJson(
+              uri: Uri.parse('$baseUrl/api/v1/sync/push'),
+              bearerToken: activeSession.accessToken,
+              maxWakeRetries: forceImmediate ? 2 : 0,
+              body: {
+                'syncBatchId': batchId,
+                'timezone': tzName,
+                'triggerSource': triggerSource,
+                'records': recordsPayload,
+              },
+            );
+          } on ValidationFailure {
+            final refreshed = await _ensureValidAccessToken(
+              baseUrl,
+              forceRefresh: true,
+            );
+            if (refreshed == null) rethrow;
+            activeSession = refreshed;
+            res = await _postJson(
+              uri: Uri.parse('$baseUrl/api/v1/sync/push'),
+              bearerToken: refreshed.accessToken,
+              maxWakeRetries: 1,
+              body: {
+                'syncBatchId': batchId,
+                'timezone': tzName,
+                'triggerSource': triggerSource,
+                'records': recordsPayload,
+              },
+            );
+          }
           final acked = (res['ackedIds'] as List<dynamic>? ?? const [])
               .map((e) => '$e')
               .toSet();
@@ -1901,7 +1958,10 @@ class CloudAuthSyncService {
 
         final msg = decoded['error'] as String? ??
             'Cloud service returned HTTP ${resp.status}.';
-        if (resp.status == 401 || resp.status == 403 || resp.status == 429) {
+        if (resp.status == 429) {
+          throw NetworkApiFailure(msg);
+        }
+        if (resp.status == 401 || resp.status == 403) {
           throw ValidationFailure(msg);
         }
         throw NetworkApiFailure(msg);

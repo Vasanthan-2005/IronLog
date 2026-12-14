@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { AnatomyProfileDto } from '../api';
 
 interface ManifestRegion {
@@ -43,9 +44,9 @@ function lerp(a: number, b: number, t: number) {
 function getHeatPalette(themeMode: 'dark' | 'light') {
   if (themeMode === 'light') {
     return {
-      low: new THREE.Color(0xd97706),
-      mid: new THREE.Color(0xea580c),
-      high: new THREE.Color(0xb91c1c),
+      low: new THREE.Color(0xf59e0b), // Light yellow/orange
+      mid: new THREE.Color(0xea580c), // Orange
+      high: new THREE.Color(0xdc2626), // Red
       inactive: new THREE.Color(0xd6cbc2),
       context: new THREE.Color(0xc5bab1),
       bone: new THREE.Color(0xede5dc),
@@ -56,12 +57,12 @@ function getHeatPalette(themeMode: 'dark' | 'light') {
     };
   }
   return {
-    low: new THREE.Color(0xfbbf24),
-    mid: new THREE.Color(0xff6b2c),
-    high: new THREE.Color(0xe11d48),
-    inactive: new THREE.Color(0x5c4c4b),
-    context: new THREE.Color(0x463b3b),
-    bone: new THREE.Color(0xa1978c),
+    low: new THREE.Color(0xfcd34d), // Light yellow/orange
+    mid: new THREE.Color(0xfb923c), // Moderate orange
+    high: new THREE.Color(0xef4444), // High red
+    inactive: new THREE.Color(0x635554),
+    context: new THREE.Color(0x4c403f),
+    bone: new THREE.Color(0xb0a599),
     shorts: new THREE.Color(0x1b212d),
     bgTop: '#0d1526',
     bgBottom: '#060a14',
@@ -74,11 +75,13 @@ function scoreToHeatColor(score: number, isSecondary: boolean, themeMode: 'dark'
   if (score <= 0.01) return palette.inactive;
   const effective = isSecondary
     ? Math.max(0.14, Math.min(0.7, score * 0.72))
-    : Math.max(0.18, Math.min(1.0, score));
-  if (effective < 0.38) {
-    return palette.low.clone().lerp(palette.mid, effective / 0.38);
-  }
-  return palette.mid.clone().lerp(palette.high, Math.min(1, (effective - 0.38) / 0.62));
+    : Math.max(0.16, Math.min(1.0, score));
+  const pure = effective < 0.42
+    ? palette.low.clone().lerp(palette.mid, effective / 0.42)
+    : palette.mid.clone().lerp(palette.high, Math.min(1, (effective - 0.42) / 0.58));
+  // Soft translucent visual wash over sculpted anatomical base so striation and muscle lines stay crisp.
+  const washAlpha = Math.max(0.38, Math.min(0.74, 0.38 + effective * 0.36));
+  return palette.inactive.clone().lerp(pure, washAlpha);
 }
 
 function scoreForParentOrFallback(profile: AnatomyProfileDto | null, slug: string): number {
@@ -167,18 +170,18 @@ export function Anatomy3DCanvas({
         baseCol = palette.context.clone().multiplyScalar(hasSel ? 0.74 : 0.94);
       } else if (score > 0.01) {
         const heat = scoreToHeatColor(score, isSecondary, themeMode);
-        const factor = isSelected ? 1.1 : hasSel ? 0.58 : 1.0;
+        const factor = isSelected ? 1.04 : hasSel ? 0.62 : 1.0;
         baseCol = heat.clone().multiplyScalar(factor);
         emissiveCol = heat.clone();
         emissiveIntensity = isSelected
-          ? 0.28 + score * 0.14
+          ? 0.14
           : hasSel
-          ? score * 0.05
-          : score * 0.17;
+          ? score * 0.025
+          : score * 0.055;
       } else if (isSelected) {
-        baseCol = palette.inactive.clone().lerp(palette.low, 0.5);
+        baseCol = palette.inactive.clone().lerp(palette.low, 0.42);
         emissiveCol = palette.mid.clone();
-        emissiveIntensity = 0.18;
+        emissiveIntensity = 0.09;
       } else {
         baseCol = palette.inactive.clone().multiplyScalar(hasSel ? 0.72 : 1.0);
       }
@@ -245,7 +248,9 @@ export function Anatomy3DCanvas({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = themeMode === 'light' ? 1.08 : 1.18;
+    renderer.toneMappingExposure = themeMode === 'light' ? 1.05 : 1.14;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 440);
@@ -257,30 +262,36 @@ export function Anatomy3DCanvas({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envTarget.texture;
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.05, 50);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.enablePan = false;
-    controls.minDistance = 0.55;
-    controls.maxDistance = 5.0;
-    controls.maxPolarAngle = Math.PI * 0.85;
-    controls.minPolarAngle = Math.PI * 0.12;
+    controls.dampingFactor = 0.07;
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
+    controls.minDistance = 0.45;
+    controls.maxDistance = 5.2;
+    controls.maxPolarAngle = Math.PI * 0.92;
+    controls.minPolarAngle = Math.PI * 0.08;
     controlsRef.current = controls;
 
-    // 3-point clinical anatomical studio lighting
-    const hemi = new THREE.HemisphereLight(0xfefefe, 0x3b2f2f, themeMode === 'light' ? 1.1 : 0.85);
+    // Studio anatomical lighting with sculptural silhouette contrast
+    const hemi = new THREE.HemisphereLight(0xfff7ed, 0x2c2424, themeMode === 'light' ? 0.95 : 0.7);
     scene.add(hemi);
-    const keyLight = new THREE.DirectionalLight(0xfff1e6, 2.25);
-    keyLight.position.set(2.4, 3.8, 3.4);
+    const keyLight = new THREE.DirectionalLight(0xfff1e6, 2.05);
+    keyLight.position.set(2.4, 3.8, 3.6);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0xdbeafe, 1.05);
-    fillLight.position.set(-2.6, 2.2, 2.4);
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.95);
+    fillLight.position.set(-2.6, 2.2, 2.6);
     scene.add(fillLight);
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.35);
-    rimLight.position.set(0, 2.6, -3.5);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.45);
+    rimLight.position.set(0, 2.6, -3.8);
     scene.add(rimLight);
 
     let rootGroup: THREE.Object3D | null = null;
@@ -324,17 +335,33 @@ export function Anatomy3DCanvas({
 
         rootGroup.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh)) return;
+          if (!obj.geometry.attributes.normal) {
+            obj.geometry.computeVertexNormals();
+          }
+          obj.castShadow = true;
+          obj.receiveShadow = true;
           const reg = nodeToRegion.get(obj.name);
           const origMats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          const clonedMats: THREE.MeshStandardMaterial[] = [];
+          const clonedMats: THREE.MeshPhysicalMaterial[] = [];
 
           for (const om of origMats) {
             const mName = String(om?.name || '');
-            const std = new THREE.MeshStandardMaterial({
+            const srcMat = om as THREE.MeshStandardMaterial | undefined;
+            const std = new THREE.MeshPhysicalMaterial({
               name: mName,
-              color: 0x5c4c4b,
-              roughness: 0.66,
-              metalness: 0.08,
+              color: 0x635554,
+              map: srcMat?.map || null,
+              normalMap: srcMat?.normalMap || null,
+              normalScale: srcMat?.normalScale ? srcMat.normalScale.clone() : new THREE.Vector2(1.15, 1.15),
+              roughnessMap: srcMat?.roughnessMap || null,
+              aoMap: srcMat?.aoMap || null,
+              aoMapIntensity: srcMat?.aoMapIntensity ?? 1.0,
+              bumpMap: srcMat?.bumpMap || null,
+              roughness: 0.46,
+              metalness: 0.04,
+              clearcoat: 0.14,
+              clearcoatRoughness: 0.5,
+              envMapIntensity: 0.85,
             });
             clonedMats.push(std);
 
@@ -486,6 +513,8 @@ export function Anatomy3DCanvas({
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       resizeObserver.disconnect();
       controls.dispose();
+      envTarget.dispose();
+      pmrem.dispose();
       if (rootGroup) {
         rootGroup.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
@@ -827,6 +856,44 @@ export function Anatomy3DCanvas({
               {p}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => {
+              const cam = cameraRef.current;
+              const ctrl = controlsRef.current;
+              if (!cam || !ctrl) return;
+              const offset = cam.position.clone().sub(ctrl.target);
+              offset.multiplyScalar(0.8);
+              if (offset.length() >= 0.55) {
+                cam.position.copy(ctrl.target).add(offset);
+                ctrl.update();
+              }
+            }}
+            className="nav-pill"
+            style={{ padding: '4px 9px', fontSize: 12, fontWeight: 800 }}
+            title="Zoom In"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const cam = cameraRef.current;
+              const ctrl = controlsRef.current;
+              if (!cam || !ctrl) return;
+              const offset = cam.position.clone().sub(ctrl.target);
+              offset.multiplyScalar(1.22);
+              if (offset.length() <= 4.8) {
+                cam.position.copy(ctrl.target).add(offset);
+                ctrl.update();
+              }
+            }}
+            className="nav-pill"
+            style={{ padding: '4px 9px', fontSize: 12, fontWeight: 800 }}
+            title="Zoom Out"
+          >
+            −
+          </button>
         </div>
       )}
     </div>

@@ -54,7 +54,7 @@ class AppDatabase extends _$AppDatabase {
   static const String globalSyncMetadataId = 'global';
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -69,6 +69,7 @@ class AppDatabase extends _$AppDatabase {
       onCreate: (Migrator m) async {
         await m.createAll();
         await _ensureV12Schema();
+        await _ensureV13Schema();
         await seedInitialData();
       },
       onUpgrade: (Migrator m, int from, int to) async {
@@ -105,6 +106,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 12) {
           await _ensureV12Schema();
         }
+        if (from < 13) {
+          await _ensureV13Schema();
+        }
       },
       beforeOpen: (OpeningDetails details) async {
         await customStatement('PRAGMA foreign_keys = ON;');
@@ -112,6 +116,7 @@ class AppDatabase extends _$AppDatabase {
         await customStatement('PRAGMA synchronous = NORMAL;');
         await customStatement('PRAGMA temp_store = MEMORY;');
         await _ensureV12Schema();
+        await _ensureV13Schema();
         if (!details.wasCreated) {
           if (details.hadUpgrade) {
             await _ensureSeedIntegrity();
@@ -454,6 +459,25 @@ class AppDatabase extends _$AppDatabase {
           'ALTER TABLE sync_metadata ADD COLUMN last_active_user_id TEXT;',
         );
       }
+    }
+  }
+
+  Future<void> _ensureV13Schema() async {
+    final wCheck = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'workouts';",
+    ).get();
+    if (wCheck.isEmpty) return;
+    final cols = await customSelect('PRAGMA table_info(workouts);').get();
+    final names = cols.map((r) => r.read<String>('name')).toSet();
+    if (!names.contains('warmup_minutes')) {
+      await customStatement(
+        'ALTER TABLE workouts ADD COLUMN warmup_minutes INTEGER NOT NULL DEFAULT 0;',
+      );
+    }
+    if (!names.contains('cooldown_minutes')) {
+      await customStatement(
+        'ALTER TABLE workouts ADD COLUMN cooldown_minutes INTEGER NOT NULL DEFAULT 0;',
+      );
     }
   }
 

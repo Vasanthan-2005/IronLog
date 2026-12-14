@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -24,6 +25,7 @@ class _NutritionDashboardScreenState
     extends ConsumerState<NutritionDashboardScreen> {
   late DateTime _selectedDate = _todayLocal;
   bool _showDetails = false;
+  MealCategory? _selectedMealFilter;
 
   DateTime get _todayLocal {
     final now = DateTime.now();
@@ -69,6 +71,7 @@ class _NutritionDashboardScreenState
   }
 
   MealCategory _suggestMealForCurrentTime() {
+    if (_selectedMealFilter != null) return _selectedMealFilter!;
     final hour = DateTime.now().hour;
     if (hour < 11) return MealCategory.breakfast;
     if (hour < 16) return MealCategory.lunch;
@@ -149,9 +152,14 @@ class _NutritionDashboardScreenState
                 ref.invalidate(dailyNutritionSummaryProvider(_dateKey)),
           ),
           data: (summary) {
+            final filteredEntries = _selectedMealFilter == null
+                ? summary.entries
+                : (summary.entriesByMeal[_selectedMealFilter!] ??
+                      const <FoodEntryEntity>[]);
+
             return LayoutBuilder(
               builder: (context, constraints) {
-                final isWide = constraints.maxWidth >= 840;
+                final isWide = constraints.maxWidth >= 860;
                 final horizontalPad = isWide ? AppSpacing.lg : AppSpacing.md;
 
                 return Align(
@@ -181,17 +189,18 @@ class _NutritionDashboardScreenState
                                 flex: 5,
                                 child: Column(
                                   children: [
-                                    _CalorieAndMacroOverviewCard(
+                                    _CalorieHeroSection(
                                       summary: summary,
+                                      onEditTargets: () =>
+                                          showNutritionTargetsSheet(
+                                            context,
+                                            currentTargets: summary.targets,
+                                          ),
                                     ),
                                     const SizedBox(height: AppSpacing.md),
-                                    _MealWiseSummaryCard(
-                                      summary: summary,
-                                      onTapMeal: (meal) =>
-                                          _openEnterFood(meal: meal),
-                                    ),
+                                    _ThreeMacroBentoRow(summary: summary),
                                     const SizedBox(height: AppSpacing.md),
-                                    _CollapsibleMicronutrientsCard(
+                                    _CollapsibleNutrientDetailsCard(
                                       summary: summary,
                                       expanded: _showDetails,
                                       onToggle: () => setState(
@@ -209,28 +218,54 @@ class _NutritionDashboardScreenState
                               const SizedBox(width: AppSpacing.lg),
                               Expanded(
                                 flex: 6,
-                                child: _DailyFoodLogSection(
-                                  dateKey: _dateKey,
-                                  isToday: _isToday,
-                                  summary: summary,
-                                  onEditEntry: (entry) =>
-                                      _openEnterFood(existingEntry: entry),
-                                  onDeleteEntry: (id) => ref
-                                      .read(nutritionRepositoryProvider)
-                                      .deleteFoodEntry(id),
+                                child: Column(
+                                  children: [
+                                    _MealFilterAndQuickAddBar(
+                                      summary: summary,
+                                      selectedMeal: _selectedMealFilter,
+                                      onSelectMeal: (m) => setState(
+                                        () => _selectedMealFilter = m,
+                                      ),
+                                      onAddMealFood: (m) =>
+                                          _openEnterFood(meal: m),
+                                    ),
+                                    const SizedBox(height: AppSpacing.md),
+                                    _DailyFoodLogSection(
+                                      dateKey: _dateKey,
+                                      isToday: _isToday,
+                                      entries: filteredEntries,
+                                      selectedMealFilter: _selectedMealFilter,
+                                      onEditEntry: (entry) =>
+                                          _openEnterFood(existingEntry: entry),
+                                      onDeleteEntry: (id) => ref
+                                          .read(nutritionRepositoryProvider)
+                                          .deleteFoodEntry(id),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           )
                         else ...[
-                          _CalorieAndMacroOverviewCard(summary: summary),
-                          const SizedBox(height: AppSpacing.md),
-                          _MealWiseSummaryCard(
+                          _CalorieHeroSection(
                             summary: summary,
-                            onTapMeal: (meal) => _openEnterFood(meal: meal),
+                            onEditTargets: () => showNutritionTargetsSheet(
+                              context,
+                              currentTargets: summary.targets,
+                            ),
                           ),
                           const SizedBox(height: AppSpacing.md),
-                          _CollapsibleMicronutrientsCard(
+                          _ThreeMacroBentoRow(summary: summary),
+                          const SizedBox(height: AppSpacing.md),
+                          _MealFilterAndQuickAddBar(
+                            summary: summary,
+                            selectedMeal: _selectedMealFilter,
+                            onSelectMeal: (m) =>
+                                setState(() => _selectedMealFilter = m),
+                            onAddMealFood: (m) => _openEnterFood(meal: m),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          _CollapsibleNutrientDetailsCard(
                             summary: summary,
                             expanded: _showDetails,
                             onToggle: () =>
@@ -244,7 +279,8 @@ class _NutritionDashboardScreenState
                           _DailyFoodLogSection(
                             dateKey: _dateKey,
                             isToday: _isToday,
-                            summary: summary,
+                            entries: filteredEntries,
+                            selectedMealFilter: _selectedMealFilter,
                             onEditEntry: (entry) =>
                                 _openEnterFood(existingEntry: entry),
                             onDeleteEntry: (id) => ref
@@ -371,48 +407,93 @@ class _DateStepperBar extends StatelessWidget {
   }
 }
 
-class _CalorieAndMacroOverviewCard extends StatelessWidget {
-  const _CalorieAndMacroOverviewCard({required this.summary});
+class _CalorieHeroSection extends StatelessWidget {
+  const _CalorieHeroSection({
+    required this.summary,
+    required this.onEditTargets,
+  });
 
   final DailyNutritionSummary summary;
+  final VoidCallback onEditTargets;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final targets = summary.targets;
+    final targetCal = targets.caloriesKcal.clamp(1, 20000);
     final consumedCal = summary.totalCaloriesKcal.round();
-    final targetCal = targets.caloriesKcal;
     final remainingCal = targetCal - consumedCal;
     final isOver = remainingCal < 0;
-    final calFraction = summary.caloriesProgress.clamp(0.0, 1.0);
-    final calPct = targetCal <= 0
-        ? 0
-        : ((consumedCal * 100) / targetCal).round().clamp(0, 999);
+    final calFraction = (consumedCal / targetCal).clamp(0.0, 1.0);
+    final calPct = ((consumedCal / targetCal) * 100).round();
 
-    return AppCard(
+    final pKcal = summary.totalProteinGrams * 4.0;
+    final cKcal = summary.totalCarbsGrams * 4.0;
+    final fKcal = summary.totalFatGrams * 9.0;
+    final hasAnyMacros = (pKcal + cKcal + fKcal) > 0;
+
+    return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            scheme.primaryContainer.withValues(alpha: 0.52),
+            scheme.surface,
+          ],
+        ),
+        border: Border.all(
+          color: scheme.primary.withValues(alpha: 0.3),
+        ),
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              // Clean Radial Calorie Ring
+              // Clean Macro Donut / Progress Ring
               SizedBox(
-                width: 88,
-                height: 88,
+                width: 96,
+                height: 96,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    SizedBox(
-                      width: 82,
-                      height: 82,
-                      child: CircularProgressIndicator(
-                        value: calFraction,
-                        strokeWidth: 8,
-                        strokeCap: StrokeCap.round,
-                        color: isOver ? AppColors.warning : scheme.primary,
-                        backgroundColor: scheme.surfaceContainerHighest,
+                    PieChart(
+                      PieChartData(
+                        startDegreeOffset: -90,
+                        centerSpaceRadius: 31,
+                        sectionsSpace: hasAnyMacros ? 2.5 : 0,
+                        sections: hasAnyMacros
+                            ? [
+                                PieChartSectionData(
+                                  value: math.max(1, pKcal),
+                                  color: AppColors.ember,
+                                  radius: 10,
+                                  showTitle: false,
+                                ),
+                                PieChartSectionData(
+                                  value: math.max(1, cKcal),
+                                  color: AppColors.cyan,
+                                  radius: 10,
+                                  showTitle: false,
+                                ),
+                                PieChartSectionData(
+                                  value: math.max(1, fKcal),
+                                  color: AppColors.gold,
+                                  radius: 10,
+                                  showTitle: false,
+                                ),
+                              ]
+                            : [
+                                PieChartSectionData(
+                                  value: 1,
+                                  color: scheme.surfaceContainerHighest,
+                                  radius: 9,
+                                  showTitle: false,
+                                ),
+                              ],
                       ),
                     ),
                     Column(
@@ -420,8 +501,9 @@ class _CalorieAndMacroOverviewCard extends StatelessWidget {
                       children: [
                         Text(
                           '$calPct%',
-                          style: AppTypography.metric(context, size: 17).copyWith(
+                          style: AppTypography.metric(context, size: 19).copyWith(
                             color: isOver ? AppColors.warning : scheme.primary,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                         Text(
@@ -441,38 +523,122 @@ class _CalorieAndMacroOverviewCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'DAILY CALORIES',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.primary,
-                        letterSpacing: 0.9,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
                     Row(
                       children: [
                         Expanded(
-                          child: _CalorieKpiColumn(
+                          child: Text(
+                            'DAILY CALORIES',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.primary,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: onEditTargets,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHighest.withValues(
+                                alpha: 0.7,
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.tune_rounded,
+                                  size: 12,
+                                  color: scheme.primary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Targets',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              '$consumedCal',
+                              style: AppTypography.metric(
+                                context,
+                                size: 28,
+                              ).copyWith(fontWeight: FontWeight.w900),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              '/ $targetCal kcal',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      child: LinearProgressIndicator(
+                        value: calFraction,
+                        minHeight: 7,
+                        color: isOver ? AppColors.warning : scheme.primary,
+                        backgroundColor: scheme.surfaceContainerHighest,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _HeroStatCell(
                             label: 'Consumed',
                             value: '$consumedCal',
-                            unit: 'kcal',
                             valueColor: scheme.onSurface,
                           ),
                         ),
+                        const SizedBox(width: 6),
                         Expanded(
-                          child: _CalorieKpiColumn(
+                          child: _HeroStatCell(
                             label: 'Target',
                             value: '$targetCal',
-                            unit: 'kcal',
                             valueColor: scheme.onSurfaceVariant,
                           ),
                         ),
+                        const SizedBox(width: 6),
                         Expanded(
-                          child: _CalorieKpiColumn(
-                            label: isOver ? 'Over' : 'Remaining',
-                            value: '${remainingCal.abs()}',
-                            unit: 'kcal',
+                          child: _HeroStatCell(
+                            label: 'Remaining',
+                            value: isOver
+                                ? '+${remainingCal.abs()}'
+                                : '$remainingCal',
                             valueColor: isOver
                                 ? AppColors.warning
                                 : AppColors.success,
@@ -485,81 +651,50 @@ class _CalorieAndMacroOverviewCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.md),
-          const Divider(height: 1),
-          const SizedBox(height: AppSpacing.md),
-
-          // Three Primary Macronutrients (Protein, Carbs, Fat) with clear Remaining
-          _MacroProgressRow(
-            label: 'Protein',
-            consumed: summary.totalProteinGrams,
-            target: targets.proteinGrams,
-            color: AppColors.ember,
-            icon: Icons.egg_alt_outlined,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _MacroProgressRow(
-            label: 'Carbs',
-            consumed: summary.totalCarbsGrams,
-            target: targets.carbsGrams,
-            color: AppColors.cyan,
-            icon: Icons.grain_rounded,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _MacroProgressRow(
-            label: 'Fat',
-            consumed: summary.totalFatGrams,
-            target: targets.fatGrams,
-            color: AppColors.gold,
-            icon: Icons.water_drop_outlined,
-          ),
         ],
       ),
     );
   }
 }
 
-class _CalorieKpiColumn extends StatelessWidget {
-  const _CalorieKpiColumn({
+class _HeroStatCell extends StatelessWidget {
+  const _HeroStatCell({
     required this.label,
     required this.value,
-    required this.unit,
     required this.valueColor,
   });
 
   final String label;
   final String value;
-  final String unit;
   final Color valueColor;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: 10,
+              color: scheme.onSurfaceVariant,
+            ),
           ),
         ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.metric(context, size: 17).copyWith(
-            color: valueColor,
-          ),
-        ),
-        Text(
-          unit,
-          style: theme.textTheme.labelSmall?.copyWith(
-            fontSize: 10,
-            color: theme.colorScheme.onSurfaceVariant,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            style: AppTypography.metric(context, size: 13).copyWith(
+              color: valueColor,
+              fontWeight: FontWeight.w800,
+            ),
           ),
         ),
       ],
@@ -567,187 +702,139 @@ class _CalorieKpiColumn extends StatelessWidget {
   }
 }
 
-class _MacroProgressRow extends StatelessWidget {
-  const _MacroProgressRow({
+class _ThreeMacroBentoRow extends StatelessWidget {
+  const _ThreeMacroBentoRow({required this.summary});
+
+  final DailyNutritionSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = summary.targets;
+    return Row(
+      children: [
+        Expanded(
+          child: _MacroCardTile(
+            label: 'Protein',
+            consumed: summary.totalProteinGrams,
+            target: t.proteinGrams,
+            color: AppColors.ember,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        Expanded(
+          child: _MacroCardTile(
+            label: 'Carbs',
+            consumed: summary.totalCarbsGrams,
+            target: t.carbsGrams,
+            color: AppColors.cyan,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        Expanded(
+          child: _MacroCardTile(
+            label: 'Fat',
+            consumed: summary.totalFatGrams,
+            target: t.fatGrams,
+            color: AppColors.gold,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MacroCardTile extends StatelessWidget {
+  const _MacroCardTile({
     required this.label,
     required this.consumed,
     required this.target,
     required this.color,
-    required this.icon,
   });
 
   final String label;
   final double consumed;
   final double target;
   final Color color;
-  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final pct = target <= 0 ? 0.0 : (consumed / target).clamp(0.0, 1.0);
-    final diff = target - consumed;
-    final isOver = diff < -0.05;
-    final remLabel = target <= 0
-        ? '${consumed.toStringAsFixed(1)} g'
-        : isOver
-        ? '+${diff.abs().toStringAsFixed(1)} g over'
-        : '${diff.abs().toStringAsFixed(1)} g left';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Icon(icon, size: 15, color: color),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 2,
-                children: [
-                  Text(
-                    label,
-                    style: theme.textTheme.titleSmall?.copyWith(fontSize: 13.5),
-                  ),
-                  Text(
-                    '${consumed.toStringAsFixed(1)} / ${target.round()} g · $remLabel',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: isOver
-                          ? AppColors.warning
-                          : scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: AppTypography.tabular,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 5),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          child: LinearProgressIndicator(
-            value: pct,
-            minHeight: 7,
-            color: isOver ? AppColors.warning : color,
-            backgroundColor: scheme.surfaceContainerHighest,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _MealWiseSummaryCard extends StatelessWidget {
-  const _MealWiseSummaryCard({
-    required this.summary,
-    required this.onTapMeal,
-  });
-
-  final DailyNutritionSummary summary;
-  final ValueChanged<MealCategory> onTapMeal;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    const meals = MealCategory.values;
-
-    Widget buildMealTile(MealCategory meal) {
-      final items = summary.entriesByMeal[meal] ?? const <FoodEntryEntity>[];
-      final kcal = items.fold<double>(0, (s, e) => s + e.caloriesKcal);
-      final prot = items.fold<double>(0, (s, e) => s + e.proteinGrams);
-      return Expanded(
-        child: InkWell(
-          onTap: () => onTapMeal(meal),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              border: Border.all(
-                color: items.isEmpty
-                    ? scheme.outline.withValues(alpha: 0.5)
-                    : scheme.primary.withValues(alpha: 0.35),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        meal.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      '${kcal.round()}',
-                      style: AppTypography.metric(context, size: 13).copyWith(
-                        color: items.isEmpty
-                            ? scheme.onSurfaceVariant
-                            : scheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  items.isEmpty
-                      ? '+ Tap to add'
-                      : '${items.length} item${items.length == 1 ? '' : 's'} · P ${prot.toStringAsFixed(0)}g',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 10.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
+    final rem = target - consumed;
+    final isOver = rem < -0.5;
 
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.sm),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 2, bottom: AppSpacing.xs),
-            child: Text(
-              'Meal-Wise Summary',
-              style: theme.textTheme.titleSmall,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '${(pct * 100).round()}%',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontSize: 10,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          SizedBox(
+            width: double.infinity,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    consumed.round().toString(),
+                    style: AppTypography.metric(context, size: 19),
+                  ),
+                  Text(
+                    '/${target.round()}g',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          Row(
-            children: [
-              buildMealTile(meals[0]),
-              const SizedBox(width: AppSpacing.xs),
-              buildMealTile(meals[1]),
-            ],
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            child: LinearProgressIndicator(
+              value: pct,
+              minHeight: 6,
+              color: isOver ? AppColors.warning : color,
+              backgroundColor: scheme.surfaceContainerHighest,
+            ),
           ),
-          const SizedBox(height: AppSpacing.xs),
-          Row(
-            children: [
-              buildMealTile(meals[2]),
-              const SizedBox(width: AppSpacing.xs),
-              buildMealTile(meals[3]),
-            ],
+          const SizedBox(height: 5),
+          Text(
+            isOver ? '+${rem.abs().round()}g over' : '${rem.round()}g left',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: 10,
+              color: isOver ? AppColors.warning : scheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -755,8 +842,95 @@ class _MealWiseSummaryCard extends StatelessWidget {
   }
 }
 
-class _CollapsibleMicronutrientsCard extends StatelessWidget {
-  const _CollapsibleMicronutrientsCard({
+class _MealFilterAndQuickAddBar extends StatelessWidget {
+  const _MealFilterAndQuickAddBar({
+    required this.summary,
+    required this.selectedMeal,
+    required this.onSelectMeal,
+    required this.onAddMealFood,
+  });
+
+  final DailyNutritionSummary summary;
+  final MealCategory? selectedMeal;
+  final ValueChanged<MealCategory?> onSelectMeal;
+  final ValueChanged<MealCategory> onAddMealFood;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(
+              child: Text(
+                'Meal-Wise Summary',
+                style: theme.textTheme.titleSmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Text(
+              'Filter · + to add',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              FilterChip(
+                label: Text('All (${summary.entries.length})'),
+                selected: selectedMeal == null,
+                onSelected: (_) => onSelectMeal(null),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              ...MealCategory.values.map((meal) {
+                final items =
+                    summary.entriesByMeal[meal] ?? const <FoodEntryEntity>[];
+                final kcal = items
+                    .fold<double>(0, (s, e) => s + e.caloriesKcal)
+                    .round();
+                final isSelected = selectedMeal == meal;
+                return Padding(
+                  padding: const EdgeInsets.only(right: AppSpacing.xs),
+                  child: InputChip(
+                    label: Text(
+                      items.isEmpty ? meal.label : '${meal.label} · $kcal',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                      ),
+                    ),
+                    selected: isSelected,
+                    onSelected: (_) => onSelectMeal(isSelected ? null : meal),
+                    onDeleted: () => onAddMealFood(meal),
+                    deleteIcon: Icon(
+                      Icons.add_circle_outline_rounded,
+                      size: 16,
+                      color: scheme.primary,
+                    ),
+                    deleteButtonTooltipMessage: 'Add to ${meal.label}',
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CollapsibleNutrientDetailsCard extends StatelessWidget {
+  const _CollapsibleNutrientDetailsCard({
     required this.summary,
     required this.expanded,
     required this.onToggle,
@@ -785,6 +959,9 @@ class _CollapsibleMicronutrientsCard extends StatelessWidget {
       0.0,
       summary.totalCarbsGrams - summary.totalFiberGrams,
     );
+    final fibPct = targets.fiberGrams <= 0
+        ? 0.0
+        : (summary.totalFiberGrams / targets.fiberGrams).clamp(0.0, 1.0);
 
     return AppCard(
       padding: EdgeInsets.zero,
@@ -815,10 +992,12 @@ class _CollapsibleMicronutrientsCard extends StatelessWidget {
                           style: theme.textTheme.titleSmall,
                         ),
                         Text(
-                          'Fiber ${summary.totalFiberGrams.toStringAsFixed(1)} / ${targets.fiberGrams.round()} g · Net carbs ${netCarbs.toStringAsFixed(1)} g',
+                          'Fiber ${summary.totalFiberGrams.toStringAsFixed(1)}/${targets.fiberGrams.round()}g · Net Carbs ${netCarbs.toStringAsFixed(1)}g',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -845,47 +1024,32 @@ class _CollapsibleMicronutrientsCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Divider(height: 16),
-                  _MacroProgressRow(
-                    label: 'Dietary Fiber',
-                    consumed: summary.totalFiberGrams,
-                    target: targets.fiberGrams,
-                    color: AppColors.success,
-                    icon: Icons.spa_outlined,
+                  const Divider(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Dietary Fiber', style: theme.textTheme.labelMedium),
+                      Text(
+                        '${summary.totalFiberGrams.toStringAsFixed(1)} / ${targets.fiberGrams.round()} g',
+                        style: AppTypography.metric(context, size: 12),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    child: LinearProgressIndicator(
+                      value: fibPct,
+                      minHeight: 6,
+                      color: AppColors.success,
+                      backgroundColor: scheme.surfaceContainerHighest,
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
                     'Calorie Share by Macro',
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    child: SizedBox(
-                      height: 10,
-                      child: hasAnyMacros
-                          ? Row(
-                              children: [
-                                if (pKcal > 0)
-                                  Expanded(
-                                    flex: math.max(1, pKcal.round()),
-                                    child: Container(color: AppColors.ember),
-                                  ),
-                                if (cKcal > 0)
-                                  Expanded(
-                                    flex: math.max(1, cKcal.round()),
-                                    child: Container(color: AppColors.cyan),
-                                  ),
-                                if (fKcal > 0)
-                                  Expanded(
-                                    flex: math.max(1, fKcal.round()),
-                                    child: Container(color: AppColors.gold),
-                                  ),
-                              ],
-                            )
-                          : Container(color: scheme.surfaceContainerHighest),
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -909,7 +1073,7 @@ class _CollapsibleMicronutrientsCard extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Wrap(
-                    spacing: AppSpacing.sm,
+                    spacing: AppSpacing.xs,
                     runSpacing: 6,
                     children: [
                       Chip(
@@ -921,13 +1085,13 @@ class _CollapsibleMicronutrientsCard extends StatelessWidget {
                       Chip(
                         visualDensity: VisualDensity.compact,
                         label: Text(
-                          'Atwater Check: ${(pKcal + cKcal + fKcal).round()} kcal',
+                          'Atwater: ${(pKcal + cKcal + fKcal).round()} kcal',
                         ),
                       ),
                       ActionChip(
                         visualDensity: VisualDensity.compact,
                         avatar: const Icon(Icons.tune_rounded, size: 15),
-                        label: const Text('Adjust Daily Targets'),
+                        label: const Text('Adjust Targets'),
                         onPressed: onEditTargets,
                       ),
                     ],
@@ -973,14 +1137,16 @@ class _DailyFoodLogSection extends StatelessWidget {
   const _DailyFoodLogSection({
     required this.dateKey,
     required this.isToday,
-    required this.summary,
+    required this.entries,
+    required this.selectedMealFilter,
     required this.onEditEntry,
     required this.onDeleteEntry,
   });
 
   final String dateKey;
   final bool isToday;
-  final DailyNutritionSummary summary;
+  final List<FoodEntryEntity> entries;
+  final MealCategory? selectedMealFilter;
   final ValueChanged<FoodEntryEntity> onEditEntry;
   final ValueChanged<String> onDeleteEntry;
 
@@ -988,33 +1154,37 @@ class _DailyFoodLogSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final titlePrefix = selectedMealFilter != null
+        ? selectedMealFilter!.label
+        : (isToday ? "Today's Foods" : 'Daily Food Log');
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         AppSectionHeader(
-          title: isToday
-              ? "Today's Foods (${summary.entries.length})"
-              : 'Daily Food Log (${summary.entries.length})',
-          subtitle: 'Tap any food to edit weight, quantity, or macros',
+          title: '$titlePrefix (${entries.length})',
+          subtitle: 'Tap any entry to edit portion, meal, or weight',
         ),
         const SizedBox(height: AppSpacing.xs),
-        if (summary.entries.isEmpty)
+        if (entries.isEmpty)
           AppCard(
             child: Column(
               children: [
                 Icon(
                   Icons.restaurant_menu_outlined,
-                  size: 36,
+                  size: 34,
                   color: scheme.primary.withValues(alpha: 0.75),
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'No foods logged yet for this day',
+                  selectedMealFilter != null
+                      ? 'No items in ${selectedMealFilter!.label}'
+                      : 'No foods logged yet for this day',
                   style: theme.textTheme.titleSmall,
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Tap + Enter Food below to search Indian & fitness foods, log manually, or scan a meal photo.',
+                  'Tap + Enter Food below to search Indian & global foods, enter manually, or scan a meal photo.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall,
                 ),
@@ -1029,12 +1199,12 @@ class _DailyFoodLogSection extends StatelessWidget {
             ),
             child: Column(
               children: [
-                for (var i = 0; i < summary.entries.length; i++) ...[
+                for (var i = 0; i < entries.length; i++) ...[
                   if (i > 0) const Divider(height: AppSpacing.xs),
                   _FoodEntryTile(
-                    entry: summary.entries[i],
-                    onTap: () => onEditEntry(summary.entries[i]),
-                    onDelete: () => onDeleteEntry(summary.entries[i].id),
+                    entry: entries[i],
+                    onTap: () => onEditEntry(entries[i]),
+                    onDelete: () => onDeleteEntry(entries[i].id),
                   ),
                 ],
               ],
@@ -1185,7 +1355,11 @@ class _FoodEntryTile extends StatelessWidget {
             ),
             IconButton(
               tooltip: 'Delete entry',
-              icon: const Icon(Icons.delete_outline_rounded, size: 18),
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                size: 18,
+                color: scheme.error,
+              ),
               onPressed: onDelete,
             ),
           ],

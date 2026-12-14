@@ -285,7 +285,10 @@ class _CustomExerciseFormScreenState
                         _uploadedImagePath = null;
                         _clearExistingImage = true;
                       }),
-                      icon: const Icon(Icons.delete_outline),
+                      icon: Icon(
+                        Icons.delete_outline,
+                        color: theme.colorScheme.error,
+                      ),
                     ),
                   ],
                 ],

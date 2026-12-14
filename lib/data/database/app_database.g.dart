@@ -7214,6 +7214,30 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _warmupMinutesMeta = const VerificationMeta(
+    'warmupMinutes',
+  );
+  @override
+  late final GeneratedColumn<int> warmupMinutes = GeneratedColumn<int>(
+    'warmup_minutes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _cooldownMinutesMeta = const VerificationMeta(
+    'cooldownMinutes',
+  );
+  @override
+  late final GeneratedColumn<int> cooldownMinutes = GeneratedColumn<int>(
+    'cooldown_minutes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
@@ -7345,6 +7369,8 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
     pausedAtMs,
     accumulatedPausedMs,
     durationSeconds,
+    warmupMinutes,
+    cooldownMinutes,
     status,
     notes,
     activeTimerStartedAtMs,
@@ -7429,6 +7455,24 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
         durationSeconds.isAcceptableOrUnknown(
           data['duration_seconds']!,
           _durationSecondsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('warmup_minutes')) {
+      context.handle(
+        _warmupMinutesMeta,
+        warmupMinutes.isAcceptableOrUnknown(
+          data['warmup_minutes']!,
+          _warmupMinutesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cooldown_minutes')) {
+      context.handle(
+        _cooldownMinutesMeta,
+        cooldownMinutes.isAcceptableOrUnknown(
+          data['cooldown_minutes']!,
+          _cooldownMinutesMeta,
         ),
       );
     }
@@ -7570,6 +7614,14 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
         DriftSqlType.int,
         data['${effectivePrefix}duration_seconds'],
       )!,
+      warmupMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}warmup_minutes'],
+      )!,
+      cooldownMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}cooldown_minutes'],
+      )!,
       status: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}status'],
@@ -7632,6 +7684,8 @@ class Workout extends DataClass implements Insertable<Workout> {
   final int? pausedAtMs;
   final int accumulatedPausedMs;
   final int durationSeconds;
+  final int warmupMinutes;
+  final int cooldownMinutes;
   final String status;
   final String notes;
   final int? activeTimerStartedAtMs;
@@ -7652,6 +7706,8 @@ class Workout extends DataClass implements Insertable<Workout> {
     this.pausedAtMs,
     required this.accumulatedPausedMs,
     required this.durationSeconds,
+    required this.warmupMinutes,
+    required this.cooldownMinutes,
     required this.status,
     required this.notes,
     this.activeTimerStartedAtMs,
@@ -7681,6 +7737,8 @@ class Workout extends DataClass implements Insertable<Workout> {
     }
     map['accumulated_paused_ms'] = Variable<int>(accumulatedPausedMs);
     map['duration_seconds'] = Variable<int>(durationSeconds);
+    map['warmup_minutes'] = Variable<int>(warmupMinutes);
+    map['cooldown_minutes'] = Variable<int>(cooldownMinutes);
     map['status'] = Variable<String>(status);
     map['notes'] = Variable<String>(notes);
     if (!nullToAbsent || activeTimerStartedAtMs != null) {
@@ -7727,6 +7785,8 @@ class Workout extends DataClass implements Insertable<Workout> {
           : Value(pausedAtMs),
       accumulatedPausedMs: Value(accumulatedPausedMs),
       durationSeconds: Value(durationSeconds),
+      warmupMinutes: Value(warmupMinutes),
+      cooldownMinutes: Value(cooldownMinutes),
       status: Value(status),
       notes: Value(notes),
       activeTimerStartedAtMs: activeTimerStartedAtMs == null && nullToAbsent
@@ -7771,6 +7831,8 @@ class Workout extends DataClass implements Insertable<Workout> {
         json['accumulatedPausedMs'],
       ),
       durationSeconds: serializer.fromJson<int>(json['durationSeconds']),
+      warmupMinutes: serializer.fromJson<int>(json['warmupMinutes']),
+      cooldownMinutes: serializer.fromJson<int>(json['cooldownMinutes']),
       status: serializer.fromJson<String>(json['status']),
       notes: serializer.fromJson<String>(json['notes']),
       activeTimerStartedAtMs: serializer.fromJson<int?>(
@@ -7808,6 +7870,8 @@ class Workout extends DataClass implements Insertable<Workout> {
       'pausedAtMs': serializer.toJson<int?>(pausedAtMs),
       'accumulatedPausedMs': serializer.toJson<int>(accumulatedPausedMs),
       'durationSeconds': serializer.toJson<int>(durationSeconds),
+      'warmupMinutes': serializer.toJson<int>(warmupMinutes),
+      'cooldownMinutes': serializer.toJson<int>(cooldownMinutes),
       'status': serializer.toJson<String>(status),
       'notes': serializer.toJson<String>(notes),
       'activeTimerStartedAtMs': serializer.toJson<int?>(activeTimerStartedAtMs),
@@ -7839,6 +7903,8 @@ class Workout extends DataClass implements Insertable<Workout> {
     Value<int?> pausedAtMs = const Value.absent(),
     int? accumulatedPausedMs,
     int? durationSeconds,
+    int? warmupMinutes,
+    int? cooldownMinutes,
     String? status,
     String? notes,
     Value<int?> activeTimerStartedAtMs = const Value.absent(),
@@ -7859,6 +7925,8 @@ class Workout extends DataClass implements Insertable<Workout> {
     pausedAtMs: pausedAtMs.present ? pausedAtMs.value : this.pausedAtMs,
     accumulatedPausedMs: accumulatedPausedMs ?? this.accumulatedPausedMs,
     durationSeconds: durationSeconds ?? this.durationSeconds,
+    warmupMinutes: warmupMinutes ?? this.warmupMinutes,
+    cooldownMinutes: cooldownMinutes ?? this.cooldownMinutes,
     status: status ?? this.status,
     notes: notes ?? this.notes,
     activeTimerStartedAtMs: activeTimerStartedAtMs.present
@@ -7901,6 +7969,12 @@ class Workout extends DataClass implements Insertable<Workout> {
       durationSeconds: data.durationSeconds.present
           ? data.durationSeconds.value
           : this.durationSeconds,
+      warmupMinutes: data.warmupMinutes.present
+          ? data.warmupMinutes.value
+          : this.warmupMinutes,
+      cooldownMinutes: data.cooldownMinutes.present
+          ? data.cooldownMinutes.value
+          : this.cooldownMinutes,
       status: data.status.present ? data.status.value : this.status,
       notes: data.notes.present ? data.notes.value : this.notes,
       activeTimerStartedAtMs: data.activeTimerStartedAtMs.present
@@ -7944,6 +8018,8 @@ class Workout extends DataClass implements Insertable<Workout> {
           ..write('pausedAtMs: $pausedAtMs, ')
           ..write('accumulatedPausedMs: $accumulatedPausedMs, ')
           ..write('durationSeconds: $durationSeconds, ')
+          ..write('warmupMinutes: $warmupMinutes, ')
+          ..write('cooldownMinutes: $cooldownMinutes, ')
           ..write('status: $status, ')
           ..write('notes: $notes, ')
           ..write('activeTimerStartedAtMs: $activeTimerStartedAtMs, ')
@@ -7960,7 +8036,7 @@ class Workout extends DataClass implements Insertable<Workout> {
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     routineId,
     name,
@@ -7969,6 +8045,8 @@ class Workout extends DataClass implements Insertable<Workout> {
     pausedAtMs,
     accumulatedPausedMs,
     durationSeconds,
+    warmupMinutes,
+    cooldownMinutes,
     status,
     notes,
     activeTimerStartedAtMs,
@@ -7980,7 +8058,7 @@ class Workout extends DataClass implements Insertable<Workout> {
     bodyweightGramsSnapshot,
     createdAtMs,
     updatedAtMs,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -7993,6 +8071,8 @@ class Workout extends DataClass implements Insertable<Workout> {
           other.pausedAtMs == this.pausedAtMs &&
           other.accumulatedPausedMs == this.accumulatedPausedMs &&
           other.durationSeconds == this.durationSeconds &&
+          other.warmupMinutes == this.warmupMinutes &&
+          other.cooldownMinutes == this.cooldownMinutes &&
           other.status == this.status &&
           other.notes == this.notes &&
           other.activeTimerStartedAtMs == this.activeTimerStartedAtMs &&
@@ -8016,6 +8096,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
   final Value<int?> pausedAtMs;
   final Value<int> accumulatedPausedMs;
   final Value<int> durationSeconds;
+  final Value<int> warmupMinutes;
+  final Value<int> cooldownMinutes;
   final Value<String> status;
   final Value<String> notes;
   final Value<int?> activeTimerStartedAtMs;
@@ -8037,6 +8119,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     this.pausedAtMs = const Value.absent(),
     this.accumulatedPausedMs = const Value.absent(),
     this.durationSeconds = const Value.absent(),
+    this.warmupMinutes = const Value.absent(),
+    this.cooldownMinutes = const Value.absent(),
     this.status = const Value.absent(),
     this.notes = const Value.absent(),
     this.activeTimerStartedAtMs = const Value.absent(),
@@ -8059,6 +8143,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     this.pausedAtMs = const Value.absent(),
     this.accumulatedPausedMs = const Value.absent(),
     this.durationSeconds = const Value.absent(),
+    this.warmupMinutes = const Value.absent(),
+    this.cooldownMinutes = const Value.absent(),
     this.status = const Value.absent(),
     this.notes = const Value.absent(),
     this.activeTimerStartedAtMs = const Value.absent(),
@@ -8085,6 +8171,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     Expression<int>? pausedAtMs,
     Expression<int>? accumulatedPausedMs,
     Expression<int>? durationSeconds,
+    Expression<int>? warmupMinutes,
+    Expression<int>? cooldownMinutes,
     Expression<String>? status,
     Expression<String>? notes,
     Expression<int>? activeTimerStartedAtMs,
@@ -8108,6 +8196,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
       if (accumulatedPausedMs != null)
         'accumulated_paused_ms': accumulatedPausedMs,
       if (durationSeconds != null) 'duration_seconds': durationSeconds,
+      if (warmupMinutes != null) 'warmup_minutes': warmupMinutes,
+      if (cooldownMinutes != null) 'cooldown_minutes': cooldownMinutes,
       if (status != null) 'status': status,
       if (notes != null) 'notes': notes,
       if (activeTimerStartedAtMs != null)
@@ -8138,6 +8228,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     Value<int?>? pausedAtMs,
     Value<int>? accumulatedPausedMs,
     Value<int>? durationSeconds,
+    Value<int>? warmupMinutes,
+    Value<int>? cooldownMinutes,
     Value<String>? status,
     Value<String>? notes,
     Value<int?>? activeTimerStartedAtMs,
@@ -8160,6 +8252,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
       pausedAtMs: pausedAtMs ?? this.pausedAtMs,
       accumulatedPausedMs: accumulatedPausedMs ?? this.accumulatedPausedMs,
       durationSeconds: durationSeconds ?? this.durationSeconds,
+      warmupMinutes: warmupMinutes ?? this.warmupMinutes,
+      cooldownMinutes: cooldownMinutes ?? this.cooldownMinutes,
       status: status ?? this.status,
       notes: notes ?? this.notes,
       activeTimerStartedAtMs:
@@ -8207,6 +8301,12 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     }
     if (durationSeconds.present) {
       map['duration_seconds'] = Variable<int>(durationSeconds.value);
+    }
+    if (warmupMinutes.present) {
+      map['warmup_minutes'] = Variable<int>(warmupMinutes.value);
+    }
+    if (cooldownMinutes.present) {
+      map['cooldown_minutes'] = Variable<int>(cooldownMinutes.value);
     }
     if (status.present) {
       map['status'] = Variable<String>(status.value);
@@ -8270,6 +8370,8 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
           ..write('pausedAtMs: $pausedAtMs, ')
           ..write('accumulatedPausedMs: $accumulatedPausedMs, ')
           ..write('durationSeconds: $durationSeconds, ')
+          ..write('warmupMinutes: $warmupMinutes, ')
+          ..write('cooldownMinutes: $cooldownMinutes, ')
           ..write('status: $status, ')
           ..write('notes: $notes, ')
           ..write('activeTimerStartedAtMs: $activeTimerStartedAtMs, ')
@@ -25116,6 +25218,8 @@ typedef $$WorkoutsTableCreateCompanionBuilder = WorkoutsCompanion Function({
   Value<int?> pausedAtMs,
   Value<int> accumulatedPausedMs,
   Value<int> durationSeconds,
+  Value<int> warmupMinutes,
+  Value<int> cooldownMinutes,
   Value<String> status,
   Value<String> notes,
   Value<int?> activeTimerStartedAtMs,
@@ -25138,6 +25242,8 @@ typedef $$WorkoutsTableUpdateCompanionBuilder = WorkoutsCompanion Function({
   Value<int?> pausedAtMs,
   Value<int> accumulatedPausedMs,
   Value<int> durationSeconds,
+  Value<int> warmupMinutes,
+  Value<int> cooldownMinutes,
   Value<String> status,
   Value<String> notes,
   Value<int?> activeTimerStartedAtMs,
@@ -25293,6 +25399,16 @@ class $$WorkoutsTableFilterComposer
 
   ColumnFilters<int> get durationSeconds => $composableBuilder(
     column: $table.durationSeconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get warmupMinutes => $composableBuilder(
+    column: $table.warmupMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get cooldownMinutes => $composableBuilder(
+    column: $table.cooldownMinutes,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -25519,6 +25635,16 @@ class $$WorkoutsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get warmupMinutes => $composableBuilder(
+    column: $table.warmupMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get cooldownMinutes => $composableBuilder(
+    column: $table.cooldownMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
@@ -25633,6 +25759,16 @@ class $$WorkoutsTableAnnotationComposer
 
   GeneratedColumn<int> get durationSeconds => $composableBuilder(
     column: $table.durationSeconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get warmupMinutes => $composableBuilder(
+    column: $table.warmupMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get cooldownMinutes => $composableBuilder(
+    column: $table.cooldownMinutes,
     builder: (column) => column,
   );
 
@@ -25853,6 +25989,8 @@ class $$WorkoutsTableTableManager
                 Value<int?> pausedAtMs = const Value.absent(),
                 Value<int> accumulatedPausedMs = const Value.absent(),
                 Value<int> durationSeconds = const Value.absent(),
+                Value<int> warmupMinutes = const Value.absent(),
+                Value<int> cooldownMinutes = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<String> notes = const Value.absent(),
                 Value<int?> activeTimerStartedAtMs = const Value.absent(),
@@ -25874,6 +26012,8 @@ class $$WorkoutsTableTableManager
                 pausedAtMs: pausedAtMs,
                 accumulatedPausedMs: accumulatedPausedMs,
                 durationSeconds: durationSeconds,
+                warmupMinutes: warmupMinutes,
+                cooldownMinutes: cooldownMinutes,
                 status: status,
                 notes: notes,
                 activeTimerStartedAtMs: activeTimerStartedAtMs,
@@ -25897,6 +26037,8 @@ class $$WorkoutsTableTableManager
                 Value<int?> pausedAtMs = const Value.absent(),
                 Value<int> accumulatedPausedMs = const Value.absent(),
                 Value<int> durationSeconds = const Value.absent(),
+                Value<int> warmupMinutes = const Value.absent(),
+                Value<int> cooldownMinutes = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<String> notes = const Value.absent(),
                 Value<int?> activeTimerStartedAtMs = const Value.absent(),
@@ -25918,6 +26060,8 @@ class $$WorkoutsTableTableManager
                 pausedAtMs: pausedAtMs,
                 accumulatedPausedMs: accumulatedPausedMs,
                 durationSeconds: durationSeconds,
+                warmupMinutes: warmupMinutes,
+                cooldownMinutes: cooldownMinutes,
                 status: status,
                 notes: notes,
                 activeTimerStartedAtMs: activeTimerStartedAtMs,

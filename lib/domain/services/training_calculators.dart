@@ -511,9 +511,9 @@ abstract final class TrainingCalculators {
   }
 
   /// Centralized default set specification for newly added exercises.
-  /// - Rep-based strength/bodyweight exercises default to 3 sets: 12, 10, 8 reps.
+  /// - Every exercise defaults to 3 structured sets.
+  /// - Weighted and bodyweight rep exercises default to 12, 10, 8 reps.
   /// - Timed/isometric exercises default to 3 sets of 30s (never forced onto 12/10/8 reps).
-  /// - Cardio/distance exercises start with 1 flexible interval set.
   static List<({int? reps, int? durationSeconds})> buildDefaultSetSpecs(
     ExerciseType exerciseType,
   ) {
@@ -531,8 +531,17 @@ abstract final class TrainingCalculators {
         (reps: 8, durationSeconds: null),
       ];
     }
+    if (exerciseType.tracksDuration) {
+      return const [
+        (reps: null, durationSeconds: 300),
+        (reps: null, durationSeconds: 300),
+        (reps: null, durationSeconds: 300),
+      ];
+    }
     return const [
-      (reps: null, durationSeconds: null),
+      (reps: 12, durationSeconds: null),
+      (reps: 10, durationSeconds: null),
+      (reps: 8, durationSeconds: null),
     ];
   }
 }

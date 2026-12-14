@@ -95,10 +95,21 @@ class AppDialog {
             ),
             FilledButton(
               style: destructive
-                  ? FilledButton.styleFrom(backgroundColor: scheme.error)
+                  ? FilledButton.styleFrom(
+                      backgroundColor: scheme.error.withValues(alpha: 0.14),
+                      foregroundColor: scheme.error,
+                    )
                   : null,
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(confirmLabel),
+              child: Text(
+                confirmLabel,
+                style: destructive
+                    ? TextStyle(
+                        color: scheme.error,
+                        fontWeight: FontWeight.w700,
+                      )
+                    : null,
+              ),
             ),
           ],
         );

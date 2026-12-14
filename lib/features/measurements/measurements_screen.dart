@@ -549,7 +549,10 @@ class _MeasurementsScreenState extends ConsumerState<MeasurementsScreen> {
                             ),
                           ),
                           IconButton(
-                            icon: const Icon(Icons.delete_outline),
+                            icon: Icon(
+                              Icons.delete_outline,
+                              color: theme.colorScheme.error,
+                            ),
                             onPressed: () async {
                               final ok = await AppDialog.confirm(
                                 context: context,

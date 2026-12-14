@@ -156,6 +156,8 @@ class SyncOutboxWriter {
       'startedAtMs': d.workout.startedAtMs,
       'endedAtMs': d.workout.endedAtMs,
       'durationSeconds': d.workout.durationSeconds,
+      'warmupMinutes': d.workout.warmupMinutes,
+      'cooldownMinutes': d.workout.cooldownMinutes,
       'bodyweightGramsSnapshot': d.workout.bodyweightGramsSnapshot,
       'localDateKey': localDateKey,
       'exercises': [

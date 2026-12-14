@@ -208,7 +208,7 @@ export function createNutritionBackendServer({
     return payload;
   }
 
-  function issueUserSession(user, refreshToken, ttlSeconds = 3600) {
+  function issueUserSession(user, refreshToken, ttlSeconds = 7 * 86400) {
     const accessToken = signJwt(
       {
         sub: user.userId,
@@ -224,6 +224,21 @@ export function createNutritionBackendServer({
       refreshToken,
       expiresAtMs: Date.now() + ttlSeconds * 1000,
       user: sanitizeUser(user),
+    };
+  }
+
+  function issueAdminSession(adminEmailStr, refreshToken, ttlSeconds = 7 * 86400) {
+    const cleanEmail = String(adminEmailStr || '').trim().toLowerCase();
+    const accessToken = signJwt(
+      { sub: `admin:${cleanEmail}`, email: cleanEmail, role: 'admin' },
+      adminJwtSecret,
+      ttlSeconds,
+    );
+    return {
+      accessToken,
+      refreshToken,
+      expiresAtMs: Date.now() + ttlSeconds * 1000,
+      admin: { email: cleanEmail, role: 'admin' },
     };
   }
 
@@ -278,6 +293,8 @@ export function createNutritionBackendServer({
               '/api/v1/sync/pull',
               '/api/v1/sync/status',
               '/api/v1/admin/login',
+              '/api/v1/admin/refresh',
+              '/api/v1/admin/logout',
               '/api/v1/admin/overview',
               '/api/v1/admin/users',
             ],
@@ -727,22 +744,33 @@ export function createNutritionBackendServer({
           sendJson(res, 401, { error: 'Invalid administrator credentials.' }, origin);
           return;
         }
-        const ttlSeconds = 8 * 3600;
-        const token = signJwt(
-          { sub: `admin:${adminEmail.toLowerCase()}`, email: adminEmail.toLowerCase(), role: 'admin' },
-          adminJwtSecret,
-          ttlSeconds,
-        );
-        sendJson(
-          res,
-          200,
-          {
-            accessToken: token,
-            expiresAtMs: Date.now() + ttlSeconds * 1000,
-            admin: { email: adminEmail.toLowerCase(), role: 'admin' },
-          },
-          origin,
-        );
+        const refreshToken = await cloudStore.issueAdminRefreshToken(adminEmail);
+        sendJson(res, 200, issueAdminSession(adminEmail, refreshToken), origin);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/admin/refresh') {
+        const body = await readJsonBody(req, 16 * 1024);
+        const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken.trim() : '';
+        const rotated = await cloudStore.rotateAdminRefreshToken(refreshToken);
+        if (!rotated) {
+          sendJson(
+            res,
+            401,
+            { error: 'Admin session expired. Please sign in again.', code: 'ADMIN_REFRESH_EXPIRED' },
+            origin,
+          );
+          return;
+        }
+        sendJson(res, 200, issueAdminSession(rotated.adminEmail, rotated.nextRefreshToken), origin);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/v1/admin/logout') {
+        const body = await readJsonBody(req, 16 * 1024);
+        const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken.trim() : '';
+        await cloudStore.revokeAdminRefreshToken(refreshToken);
+        sendJson(res, 200, { ok: true }, origin);
         return;
       }
 

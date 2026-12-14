@@ -665,3 +665,86 @@ test('Admin-authorized forgot-password reset, rate limiting, set tombstones, bod
     await new Promise((resolve) => srv.close(resolve));
   }
 });
+
+test('Permanent session protection: long-lived access + sliding refresh + explicit logout revocation', async () => {
+  const { server, baseUrl, adminPwd } = await startTestServer();
+  try {
+    // User register + refresh rotation issues long-lived 7-day token
+    const regRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'persistent@ironlog.dev',
+        password: 'PersistUser#2026',
+        displayName: 'Persistent Athlete',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const regData = await regRes.json();
+    assert.ok(regData.expiresAtMs - Date.now() >= 6 * 86400 * 1000);
+
+    const firstRefresh = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: regData.refreshToken }),
+    });
+    assert.equal(firstRefresh.status, 200);
+    const retrySession = await firstRefresh.json();
+
+    // Explicit logout revokes refresh token immediately
+    const logoutRes = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: retrySession.refreshToken }),
+    });
+    assert.equal(logoutRes.status, 200);
+    const afterLogoutRefresh = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: retrySession.refreshToken }),
+    });
+    assert.equal(afterLogoutRefresh.status, 401);
+
+    // Admin login returns refreshToken, refresh rotates session, explicit admin logout revokes it
+    const adminLoginRes = await fetch(`${baseUrl}/api/v1/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@ironlog.test', password: adminPwd }),
+    });
+    assert.equal(adminLoginRes.status, 200);
+    const adminSess = await adminLoginRes.json();
+    assert.ok(adminSess.accessToken);
+    assert.ok(adminSess.refreshToken);
+
+    const adminRefRes = await fetch(`${baseUrl}/api/v1/admin/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: adminSess.refreshToken }),
+    });
+    assert.equal(adminRefRes.status, 200);
+    const adminRefData = await adminRefRes.json();
+    assert.ok(adminRefData.accessToken);
+    assert.ok(adminRefData.refreshToken);
+
+    const adminOverviewRes = await fetch(`${baseUrl}/api/v1/admin/overview`, {
+      headers: { Authorization: `Bearer ${adminRefData.accessToken}` },
+    });
+    assert.equal(adminOverviewRes.status, 200);
+
+    const adminLogoutRes = await fetch(`${baseUrl}/api/v1/admin/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: adminRefData.refreshToken }),
+    });
+    assert.equal(adminLogoutRes.status, 200);
+
+    const revokedAdminRefRes = await fetch(`${baseUrl}/api/v1/admin/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: adminRefData.refreshToken }),
+    });
+    assert.equal(revokedAdminRefRes.status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

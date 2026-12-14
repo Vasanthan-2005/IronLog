@@ -130,10 +130,10 @@ class AnatomicalFilamentPlatformView(
     private val SHORTS_CHARCOAL = srgbColorToLinearRgb(30, 36, 48)
     private val HAIR_CHARCOAL = srgbColorToLinearRgb(48, 52, 62)
 
-    // Progressive activation palette: Low -> Amber Gold, Moderate -> Ember Orange, High -> Clinical Crimson
-    private val HEAT_LOW = srgbColorToLinearRgb(251, 191, 36)
-    private val HEAT_MID = srgbColorToLinearRgb(255, 107, 44)
-    private val HEAT_HIGH = srgbColorToLinearRgb(225, 29, 72)
+    // Progressive activation palette: Low -> Light Yellow/Orange, Moderate -> Orange, High -> Red
+    private val HEAT_LOW = srgbColorToLinearRgb(252, 211, 77)
+    private val HEAT_MID = srgbColorToLinearRgb(251, 146, 60)
+    private val HEAT_HIGH = srgbColorToLinearRgb(239, 68, 68)
 
     // Subtle cool-neutral dim when a specific muscle is focused/selected
     private const val DIM_INACTIVE_MULTIPLIER = 0.72f
@@ -785,33 +785,37 @@ class AnatomicalFilamentPlatformView(
         )
         emissiveRgb = floatArrayOf(0f, 0f, 0f)
       } else if (score > 0.01f) {
-        val effectiveScore = if (isSecondary) (score * 0.72f).coerceIn(0.10f, 0.72f) else score
+        val effectiveScore = if (isSecondary) (score * 0.72f).coerceIn(0.10f, 0.70f) else score.coerceIn(0.12f, 1.0f)
         val heatColor = when {
-          effectiveScore < 0.38f -> lerpColor3(
+          effectiveScore < 0.42f -> lerpColor3(
             heatLowColorRgb,
             heatMidColorRgb,
-            (effectiveScore / 0.38f).coerceIn(0f, 1f),
+            (effectiveScore / 0.42f).coerceIn(0f, 1f),
           )
           else -> lerpColor3(
             heatMidColorRgb,
             heatHighColorRgb,
-            ((effectiveScore - 0.38f) / 0.62f).coerceIn(0f, 1f),
+            ((effectiveScore - 0.42f) / 0.58f).coerceIn(0f, 1f),
           )
         }
+        // Translucent visual wash blended gently over anatomical muscle base so fiber shading
+        // and muscle separation stay crisp instead of heavy opaque textures.
+        val washAlpha = if (isSelected) 0.76f else (0.38f + effectiveScore * 0.34f).coerceIn(0.38f, 0.72f)
+        val blended = lerpColor3(inactiveMuscleRgb, heatColor, washAlpha)
         val dimFactor = when {
-          isSelected -> 1.08f
-          hasAnySelection -> 0.56f
+          isSelected -> 1.04f
+          hasAnySelection -> 0.58f
           else -> 1.0f
         }
         colorRgb = floatArrayOf(
-          (heatColor[0] * dimFactor).coerceIn(0f, 1f),
-          (heatColor[1] * dimFactor).coerceIn(0f, 1f),
-          (heatColor[2] * dimFactor).coerceIn(0f, 1f),
+          (blended[0] * dimFactor).coerceIn(0f, 1f),
+          (blended[1] * dimFactor).coerceIn(0f, 1f),
+          (blended[2] * dimFactor).coerceIn(0f, 1f),
         )
         val emBoost = when {
-          isSelected -> 0.28f + effectiveScore * 0.14f
-          hasAnySelection -> effectiveScore * 0.04f
-          else -> effectiveScore * 0.16f
+          isSelected -> 0.14f
+          hasAnySelection -> effectiveScore * 0.02f
+          else -> effectiveScore * 0.055f
         }
         emissiveRgb = floatArrayOf(
           heatColor[0] * emBoost,

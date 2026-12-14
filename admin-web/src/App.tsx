@@ -1,16 +1,22 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import {
   ADMIN_API_BASE_URL,
+  AdminAuthRevokedError,
   AdminOverviewResponse,
   AdminSession,
+  adminLogout,
   fetchAdminOverview,
   loadSavedAdminSession,
+  refreshAdminSession,
   saveAdminSession,
+  subscribeAdminSession,
 } from './api';
 import { LoginView } from './components/LoginView';
 import { OverviewPage } from './components/OverviewPage';
 import { UsersPage } from './components/UsersPage';
 import { UserDetailPage } from './components/UserDetailPage';
+import { ReportsPage } from './components/ReportsPage';
+import { SettingsPage } from './components/SettingsPage';
 
 const LazyEquipmentCanvas = lazy(() =>
   import('./components/FitnessEquipmentCanvas').then((m) => ({ default: m.FitnessEquipmentCanvas })),
@@ -19,6 +25,8 @@ const LazyEquipmentCanvas = lazy(() =>
 type Route =
   | { view: 'overview' }
   | { view: 'users' }
+  | { view: 'reports' }
+  | { view: 'settings' }
   | { view: 'userDetail'; userId: string };
 
 export function App() {
@@ -37,6 +45,19 @@ export function App() {
     window.localStorage.setItem('ironlog_admin_theme', themeMode);
   }, [themeMode]);
 
+  useEffect(() => {
+    return subscribeAdminSession((updated) => {
+      setSession(updated);
+    });
+  }, []);
+
+  useEffect(() => {
+    const cur = loadSavedAdminSession();
+    if (cur?.refreshToken && cur.expiresAtMs - 120_000 <= Date.now()) {
+      void refreshAdminSession();
+    }
+  }, []);
+
   const loadOverview = useCallback(async (tok: string) => {
     setLoadingOverview(true);
     setOverviewError(null);
@@ -44,11 +65,11 @@ export function App() {
       const data = await fetchAdminOverview(tok);
       setOverview(data);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to load telemetry.';
-      if (msg.toLowerCase().includes('authorization') || msg.includes('401') || msg.includes('403')) {
+      if (err instanceof AdminAuthRevokedError) {
         saveAdminSession(null);
         setSession(null);
       } else {
+        const msg = err instanceof Error ? err.message : 'Failed to load telemetry.';
         setOverviewError(msg);
       }
     } finally {
@@ -69,7 +90,8 @@ export function App() {
   };
 
   const handleLogout = () => {
-    saveAdminSession(null);
+    const rt = session?.refreshToken;
+    void adminLogout(rt);
     setSession(null);
     setOverview(null);
     setRoute({ view: 'overview' });
@@ -125,23 +147,27 @@ export function App() {
           >
             Athletes
           </button>
+          <button
+            type="button"
+            className={`nav-pill ${route.view === 'reports' ? 'active' : ''}`}
+            onClick={() => setRoute({ view: 'reports' })}
+          >
+            Reports
+          </button>
+          <button
+            type="button"
+            className={`nav-pill ${route.view === 'settings' ? 'active' : ''}`}
+            onClick={() => setRoute({ view: 'settings' })}
+          >
+            Settings
+          </button>
           {route.view === 'userDetail' && (
             <span className="nav-pill active">Athlete Profile</span>
           )}
         </nav>
 
         <div className="row-wrap" style={{ alignItems: 'center' }}>
-          <button
-            type="button"
-            className="btn btn-secondary btn-xs"
-            onClick={() => setThemeMode((m) => (m === 'dark' ? 'light' : 'dark'))}
-          >
-            {themeMode === 'dark' ? 'Light Mode' : 'Dark Mode'}
-          </button>
-          <span className="text-xs text-muted">{session.admin.email}</span>
-          <button type="button" className="btn btn-secondary btn-xs" onClick={handleLogout}>
-            Sign Out
-          </button>
+          <span className="badge badge-cyan">{session.admin.email}</span>
         </div>
       </header>
 
@@ -163,6 +189,7 @@ export function App() {
                 onSelectUser={(userId) => setRoute({ view: 'userDetail', userId })}
                 onRefresh={() => void loadOverview(session.accessToken)}
                 onNavigateUsers={() => setRoute({ view: 'users' })}
+                onNavigateReports={() => setRoute({ view: 'reports' })}
               />
             ) : null}
           </>
@@ -181,6 +208,17 @@ export function App() {
             userId={route.userId}
             themeMode={themeMode}
             onBack={() => setRoute({ view: 'users' })}
+          />
+        )}
+
+        {route.view === 'reports' && overview && <ReportsPage data={overview} />}
+
+        {route.view === 'settings' && (
+          <SettingsPage
+            session={session}
+            themeMode={themeMode}
+            onToggleTheme={() => setThemeMode((m) => (m === 'dark' ? 'light' : 'dark'))}
+            onLogout={handleLogout}
           />
         )}
       </main>

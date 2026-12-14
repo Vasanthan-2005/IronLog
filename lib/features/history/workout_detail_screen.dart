@@ -37,7 +37,8 @@ class WorkoutDetailScreen extends ConsumerWidget {
     final profile = ref.watch(userProfileProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
     final distanceUnit = settings?.distanceUnit ?? DistanceUnit.km;
-    final bodyModel = settings?.bodyModel.dbValue ?? 'male';
+    final bodyModel =
+        profile?.gender.dbValue ?? settings?.bodyModel.dbValue ?? 'male';
     final activeWorkout = ref.watch(activeWorkoutProvider).asData?.value;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -235,16 +236,25 @@ class WorkoutDetailScreen extends ConsumerWidget {
                       }
                   }
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
+                itemBuilder: (ctx) => [
+                  const PopupMenuItem(
                     value: 'start_again',
                     child: Text('Start Workout From This'),
                   ),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                     value: 'duplicate',
                     child: Text('Duplicate in History'),
                   ),
-                  PopupMenuItem(value: 'delete', child: Text('Delete Workout')),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(
+                      'Delete Workout',
+                      style: TextStyle(
+                        color: Theme.of(ctx).colorScheme.error,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -327,6 +337,24 @@ class WorkoutDetailScreen extends ConsumerWidget {
                           fontWeight: FontWeight.w800,
                         ),
                       ),
+                      if (w.warmupMinutes > 0 || w.cooldownMinutes > 0) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            if (w.warmupMinutes > 0)
+                              AppChip(
+                                label: 'Warm-Up ${w.warmupMinutes} min',
+                                selected: true,
+                              ),
+                            if (w.cooldownMinutes > 0)
+                              AppChip(
+                                label: 'Cool-Down ${w.cooldownMinutes} min',
+                              ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 2),
                       Text(
                         DateFormat.yMMMMEEEEd().format(startLocal),

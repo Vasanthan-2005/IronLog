@@ -103,6 +103,12 @@ class MainActivity : FlutterActivity() {
           result.success(null)
         }
 
+        "playPrChime" -> {
+          val volume = (call.argument<Number>("volume"))?.toInt() ?: 85
+          RestTimerAlarmManager.playPrChime(this, volume)
+          result.success(null)
+        }
+
         "testVibration" -> {
           val pattern = call.argument<String>("pattern") ?: "pulse"
           RestTimerAlarmManager.triggerVibration(this, pattern)

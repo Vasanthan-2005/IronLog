@@ -10,6 +10,7 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/core/widgets/pr_celebration_overlay.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -38,6 +39,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
   bool _reorderMode = false;
   String? _encouragementMessage;
   Timer? _encouragementTimer;
+  PrCelebrationPayload? _activePrCelebration;
   WorkoutFeedbackService? _feedbackService;
 
   @override
@@ -193,6 +195,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
       WorkoutInteractionCoordinator(
         workoutRepository: ref.read(workoutRepositoryProvider),
         feedbackService: ref.read(feedbackServiceProvider),
+        prRepository: ref.read(personalRecordRepositoryProvider),
       );
 
   Future<void> _addExercise(String workoutId) async {
@@ -392,8 +395,10 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
           weightUnit,
         ).round();
 
-        return Scaffold(
-          appBar: AppBar(
+        return Stack(
+          children: [
+            Scaffold(
+              appBar: AppBar(
             leading: IconButton(
               tooltip: 'Minimize Workout',
               icon: const Icon(Icons.keyboard_arrow_down),
@@ -536,6 +541,21 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                   ),
                 ),
 
+                // Single Warm-Up & Cool-Down Duration Entry (Minutes per Workout)
+                _WarmupCooldownBar(
+                  warmupMinutes: w.warmupMinutes,
+                  cooldownMinutes: w.cooldownMinutes,
+                  onUpdate: ({int? warmupMinutes, int? cooldownMinutes}) {
+                    unawaited(
+                      ref.read(workoutRepositoryProvider).updateWorkoutMeta(
+                        workoutId: w.id,
+                        warmupMinutes: warmupMinutes,
+                        cooldownMinutes: cooldownMinutes,
+                      ),
+                    );
+                  },
+                ),
+
                 // Minimal Encouragement Pulse Banner
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 240),
@@ -656,7 +676,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                             AppButton(
                               label: 'Discard Workout',
                               icon: Icons.delete_outline,
-                              variant: AppButtonVariant.ghost,
+                              variant: AppButtonVariant.destructiveText,
                               onPressed: () => _discardWorkout(w.id),
                             ),
                           ],
@@ -780,7 +800,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                               AppButton(
                                 label: 'Discard Workout',
                                 icon: Icons.delete_outline,
-                                variant: AppButtonVariant.ghost,
+                                variant: AppButtonVariant.destructiveText,
                                 onPressed: () => _discardWorkout(w.id),
                               ),
                               const SizedBox(height: AppSpacing.xxl),
@@ -959,6 +979,12 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                                         res.encouragementMessage!,
                                       );
                                     }
+                                    if (res.prAchieved != null && mounted) {
+                                      setState(
+                                        () => _activePrCelebration =
+                                            res.prAchieved,
+                                      );
+                                    }
                                     if (res.scrollToExerciseId != null) {
                                       await _scrollToExercise(
                                         res.scrollToExerciseId!,
@@ -975,8 +1001,212 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
               ],
             ),
           ),
+        ),
+            if (_activePrCelebration != null)
+              PrCelebrationOverlay(
+                key: ValueKey('pr-${_activePrCelebration!.dedupKey}'),
+                payload: _activePrCelebration!,
+                onDismissed: () {
+                  if (mounted) {
+                    setState(() => _activePrCelebration = null);
+                  }
+                },
+              ),
+          ],
         );
       },
+    );
+  }
+}
+
+class _WarmupCooldownBar extends StatelessWidget {
+  const _WarmupCooldownBar({
+    required this.warmupMinutes,
+    required this.cooldownMinutes,
+    required this.onUpdate,
+  });
+
+  final int warmupMinutes;
+  final int cooldownMinutes;
+  final void Function({int? warmupMinutes, int? cooldownMinutes}) onUpdate;
+
+  Future<void> _editMinutesDialog(
+    BuildContext context, {
+    required String title,
+    required int currentValue,
+    required ValueChanged<int> onSaved,
+  }) async {
+    final ctrl = TextEditingController(
+      text: currentValue > 0 ? '$currentValue' : '',
+    );
+    final res = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('$title (minutes)'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            hintText: '0',
+            suffixText: 'min',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(ctx).pop(int.tryParse(ctrl.text.trim()) ?? 0),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (res != null) {
+      onSaved(res.clamp(0, 240));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: 6,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        border: Border(bottom: BorderSide(color: scheme.outline)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _SingleMinuteStepper(
+              icon: Icons.whatshot_outlined,
+              label: 'Warm-Up',
+              minutes: warmupMinutes,
+              accent: AppColors.warning,
+              onChanged: (v) => onUpdate(warmupMinutes: v),
+              onTapEdit: () => _editMinutesDialog(
+                context,
+                title: 'Warm-Up Duration',
+                currentValue: warmupMinutes,
+                onSaved: (v) => onUpdate(warmupMinutes: v),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: _SingleMinuteStepper(
+              icon: Icons.self_improvement_rounded,
+              label: 'Cool-Down',
+              minutes: cooldownMinutes,
+              accent: scheme.secondary,
+              onChanged: (v) => onUpdate(cooldownMinutes: v),
+              onTapEdit: () => _editMinutesDialog(
+                context,
+                title: 'Cool-Down Duration',
+                currentValue: cooldownMinutes,
+                onSaved: (v) => onUpdate(cooldownMinutes: v),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SingleMinuteStepper extends StatelessWidget {
+  const _SingleMinuteStepper({
+    required this.icon,
+    required this.label,
+    required this.minutes,
+    required this.accent,
+    required this.onChanged,
+    required this.onTapEdit,
+  });
+
+  final IconData icon;
+  final String label;
+  final int minutes;
+  final Color accent;
+  final ValueChanged<int> onChanged;
+  final VoidCallback onTapEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(
+          color: minutes > 0
+              ? accent.withValues(alpha: 0.48)
+              : scheme.outline,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 15, color: accent),
+          const SizedBox(width: 5),
+          Expanded(
+            child: InkWell(
+              onTap: onTapEdit,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    '$minutes min',
+                    style: AppTypography.metric(context, size: 13).copyWith(
+                      color: minutes > 0 ? accent : scheme.onSurface,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          InkWell(
+            onTap: minutes > 0 ? () => onChanged(minutes - 1) : null,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(
+                Icons.remove_rounded,
+                size: 15,
+                color: minutes > 0
+                    ? scheme.onSurfaceVariant
+                    : scheme.onSurfaceVariant.withValues(alpha: 0.35),
+              ),
+            ),
+          ),
+          InkWell(
+            onTap: () => onChanged((minutes + 1).clamp(0, 240)),
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(Icons.add_rounded, size: 15, color: accent),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1715,17 +1945,26 @@ class _WorkoutExerciseCard extends ConsumerWidget {
                       child: Text('Group Superset'),
                     ),
                     if (exercise.supersetGroupId != null)
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'unsuperset',
-                        child: Text('Remove from Superset'),
+                        child: Text(
+                          'Remove from Superset',
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
                       ),
                     const PopupMenuItem(
                       value: 'replace',
                       child: Text('Replace Exercise'),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'remove',
-                      child: Text('Remove Exercise'),
+                      child: Text(
+                        'Remove Exercise',
+                        style: TextStyle(
+                          color: theme.colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -2123,7 +2362,16 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                 const PopupMenuItem(value: 'up', child: Text('Move Up')),
               if (widget.index < widget.totalCount - 1)
                 const PopupMenuItem(value: 'down', child: Text('Move Down')),
-              const PopupMenuItem(value: 'del', child: Text('Delete Set')),
+              PopupMenuItem(
+                value: 'del',
+                child: Text(
+                  'Delete Set',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ],
             child: Container(
               width: 30,
@@ -2334,7 +2582,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                 child: Icon(
                   Icons.delete_outline_rounded,
                   size: 18,
-                  color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
+                  color: theme.colorScheme.error,
                 ),
               ),
             ),
@@ -2368,9 +2616,17 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
               style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(ctx).colorScheme.error,
+                backgroundColor:
+                    Theme.of(ctx).colorScheme.error.withValues(alpha: 0.14),
+                foregroundColor: Theme.of(ctx).colorScheme.error,
               ),
-              child: const Text('Delete Set'),
+              child: Text(
+                'Delete Set',
+                style: TextStyle(
+                  color: Theme.of(ctx).colorScheme.error,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),

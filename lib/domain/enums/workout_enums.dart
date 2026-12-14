@@ -37,6 +37,10 @@ enum ExerciseType {
   final bool tracksDuration;
   final bool tracksDistance;
 
+  bool get isBodyweight =>
+      this == ExerciseType.bodyweightReps ||
+      this == ExerciseType.assistedBodyweight;
+
   /// Canonical 3-category exercise tracking modality:
   /// 1) weightBased (`Weight × Reps`)
   /// 2) repBased (`Total Reps` + optional bodyweight/external load)

@@ -935,7 +935,10 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
               const SizedBox(height: AppSpacing.md),
               Builder(
                 builder: (context) {
+                  final userProfile =
+                      ref.watch(userProfileProvider).asData?.value;
                   final bodyModel =
+                      userProfile?.gender.dbValue ??
                       ref
                           .watch(userSettingsProvider)
                           .asData
@@ -1010,7 +1013,10 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
                       child: Text(n.note, style: theme.textTheme.bodyMedium),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.delete_outline),
+                      icon: Icon(
+                        Icons.delete_outline,
+                        color: theme.colorScheme.error,
+                      ),
                       onPressed: () async {
                         await ref
                             .read(exerciseRepositoryProvider)

@@ -9,6 +9,7 @@ import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/features/statistics/hevy_statistics_sections.dart';
+import 'package:ironlog/features/statistics/monthly_yearly_reports_view.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -169,9 +170,11 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(userSettingsProvider).asData?.value;
+    final profile = ref.watch(userProfileProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
     final weekStartDay = settings?.weekStartDay ?? 1;
-    final bodyModel = settings?.bodyModel.dbValue ?? 'male';
+    final bodyModel =
+        profile?.gender.dbValue ?? settings?.bodyModel.dbValue ?? 'male';
     ref.watch(activeWorkoutProvider);
     ref.watch(completedWorkoutsProvider);
     ref.watch(recentPersonalRecordsProvider);
@@ -843,181 +846,31 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                       ? AppErrorView(message: snapshot.error.toString())
                       : const AppLoadingIndicator();
                 }
-                final report = snapshot.data!;
-                final monthLabel = DateFormat.yMMMM().format(
-                  DateTime(report.year, report.month),
-                );
-                final deltaWorkouts =
-                    report.workoutsCompleted - report.previousMonthWorkouts;
-                final volRounded = UnitConverter.gramsToWeight(
-                  report.totalVolumeGramReps,
-                  weightUnit,
-                ).round();
-                final prevVolRounded = UnitConverter.gramsToWeight(
-                  report.previousMonthVolumeGramReps,
-                  weightUnit,
-                ).round();
-                final deltaVol = volRounded - prevVolRounded;
-
-                return ListView(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.chevron_left),
-                          onPressed: () => setState(() {
-                            final prev = DateTime(
-                              _selectedReportYear,
-                              _selectedReportMonth - 1,
-                            );
-                            _selectedReportYear = prev.year;
-                            _selectedReportMonth = prev.month;
-                          }),
-                        ),
-                        Expanded(
-                          child: Text(
-                            monthLabel,
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleLarge,
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.chevron_right),
-                          onPressed: () => setState(() {
-                            final next = DateTime(
-                              _selectedReportYear,
-                              _selectedReportMonth + 1,
-                            );
-                            _selectedReportYear = next.year;
-                            _selectedReportMonth = next.month;
-                          }),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    GridView.count(
-                      crossAxisCount: 2,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: AppSpacing.xs,
-                      crossAxisSpacing: AppSpacing.xs,
-                      childAspectRatio: 1.7,
-                      children: [
-                        _StatTile(
-                          label: 'Workouts',
-                          value:
-                              '${report.workoutsCompleted} (${deltaWorkouts >= 0 ? '+$deltaWorkouts' : '$deltaWorkouts'} vs prev)',
-                        ),
-                        _StatTile(
-                          label: 'Duration',
-                          value: UnitConverter.formatDuration(
-                            report.totalDurationSeconds,
-                          ),
-                        ),
-                        _StatTile(
-                          label:
-                              'Volume (${deltaVol >= 0 ? '+$deltaVol' : '$deltaVol'} vs prev)',
-                          value: '$volRounded ${weightUnit.label}',
-                        ),
-                        _StatTile(
-                          label: 'Completed Sets',
-                          value: '${report.completedSets}',
-                        ),
-                        _StatTile(
-                          label: 'Active Days',
-                          value: '${report.activeDays.length}',
-                        ),
-                        _StatTile(
-                          label: 'PRs Achieved',
-                          value: '${report.prCount}',
-                        ),
-                      ],
-                    ),
-                    if (report.muscleDistribution.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      const AppSectionHeader(title: 'Muscle Breakdown'),
-                      const SizedBox(height: AppSpacing.xs),
-                      ...report.muscleDistribution.take(5).map((m) {
-                        final maxS = report.muscleDistribution.first.setCount
-                            .clamp(1, 99999);
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                          child: AppCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      m.muscleName,
-                                      style: theme.textTheme.titleSmall,
-                                    ),
-                                    Text(
-                                      '${m.setCount} sets',
-                                      style: AppTypography.metric(
-                                        context,
-                                        size: 13,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.pill,
-                                  ),
-                                  child: LinearProgressIndicator(
-                                    value: (m.setCount / maxS).clamp(0.0, 1.0),
-                                    minHeight: 7,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }),
-                    ],
-                    const SizedBox(height: AppSpacing.md),
-                    const AppSectionHeader(title: 'Top Exercises'),
-                    const SizedBox(height: AppSpacing.xs),
-                    if (report.topExercises.isEmpty)
-                      AppCard(
-                        child: Text(
-                          'No exercises logged in $monthLabel.',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      )
-                    else
-                      ...report.topExercises.map(
-                        (ex) => Padding(
-                          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                          child: AppCard(
-                            onTap: () =>
-                                context.push('/exercises/${ex.exerciseId}'),
-                            onLongPress: () =>
-                                context.push('/exercises/${ex.exerciseId}'),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(child: Text(ex.exerciseName)),
-                                Text(
-                                  ex.exerciseType == ExerciseType.duration
-                                      ? '${ex.workoutCount} sessions • ${ex.setCount} sets · ${UnitConverter.formatDuration(ex.totalDurationSeconds > 0 ? ex.totalDurationSeconds : ex.isometricDurationSeconds)}'
-                                      : '${ex.workoutCount} sessions • ${ex.setCount} sets',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+                return MonthlyReportDashboardView(
+                  report: snapshot.data!,
+                  weightUnit: weightUnit,
+                  bodyModel: bodyModel,
+                  onPrevMonth: () => setState(() {
+                    final prev = DateTime(
+                      _selectedReportYear,
+                      _selectedReportMonth - 1,
+                    );
+                    _selectedReportYear = prev.year;
+                    _selectedReportMonth = prev.month;
+                  }),
+                  onNextMonth: () => setState(() {
+                    final next = DateTime(
+                      _selectedReportYear,
+                      _selectedReportMonth + 1,
+                    );
+                    _selectedReportYear = next.year;
+                    _selectedReportMonth = next.month;
+                  }),
+                  onJumpToday: () => setState(() {
+                    final now = DateTime.now();
+                    _selectedReportYear = now.year;
+                    _selectedReportMonth = now.month;
+                  }),
                 );
               },
             ),
@@ -1033,170 +886,12 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                       ? AppErrorView(message: snapshot.error.toString())
                       : const AppLoadingIndicator();
                 }
-                final yearly = snapshot.data!;
-                final topMonthName = yearly.mostProductiveMonth == null
-                    ? '—'
-                    : DateFormat.MMMM().format(
-                        DateTime(yearly.year, yearly.mostProductiveMonth!),
-                      );
-
-                return ListView(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.chevron_left),
-                          onPressed: () =>
-                              setState(() => _selectedReportYear--),
-                        ),
-                        Expanded(
-                          child: Text(
-                            '${yearly.year} Annual Report',
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleLarge,
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.chevron_right),
-                          onPressed: () =>
-                              setState(() => _selectedReportYear++),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    GridView.count(
-                      crossAxisCount: 2,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: AppSpacing.xs,
-                      crossAxisSpacing: AppSpacing.xs,
-                      childAspectRatio: 1.7,
-                      children: [
-                        _StatTile(
-                          label: 'Annual Workouts',
-                          value: '${yearly.totalWorkouts}',
-                        ),
-                        _StatTile(
-                          label: 'Total Volume',
-                          value:
-                              '${UnitConverter.gramsToWeight(yearly.totalVolumeGramReps, weightUnit).round()} ${weightUnit.label}',
-                        ),
-                        _StatTile(
-                          label: 'Total Reps',
-                          value: '${yearly.totalReps}',
-                        ),
-                        _StatTile(
-                          label: 'Total Duration',
-                          value: UnitConverter.formatDuration(
-                            yearly.totalDurationSeconds,
-                          ),
-                        ),
-                        _StatTile(label: 'Top Month', value: topMonthName),
-                        _StatTile(
-                          label: 'Longest Streak',
-                          value: '${yearly.longestWeeklyStreak} weeks',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    AppCard(
-                      child: Row(
-                        children: [
-                          const Icon(Icons.emoji_events, color: AppColors.gold),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: Text(
-                              'Annual PRs Achieved: ${yearly.prCount}',
-                              style: theme.textTheme.titleMedium,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (yearly.muscleDistribution.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      const AppSectionHeader(title: 'Muscle Distribution'),
-                      const SizedBox(height: AppSpacing.xs),
-                      ...yearly.muscleDistribution.take(5).map((m) {
-                        final maxS = yearly.muscleDistribution.first.setCount
-                            .clamp(1, 99999);
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                          child: AppCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      m.muscleName,
-                                      style: theme.textTheme.titleSmall,
-                                    ),
-                                    Text(
-                                      '${m.setCount} sets',
-                                      style: AppTypography.metric(
-                                        context,
-                                        size: 13,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.pill,
-                                  ),
-                                  child: LinearProgressIndicator(
-                                    value: (m.setCount / maxS).clamp(0.0, 1.0),
-                                    minHeight: 7,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }),
-                    ],
-                    if (yearly.topExercises.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      const AppSectionHeader(title: 'Top Annual Exercises'),
-                      const SizedBox(height: AppSpacing.xs),
-                      ...yearly.topExercises
-                          .take(8)
-                          .map(
-                            (ex) => Padding(
-                              padding: const EdgeInsets.only(
-                                bottom: AppSpacing.xs,
-                              ),
-                              child: AppCard(
-                                onTap: () =>
-                                    context.push('/exercises/${ex.exerciseId}'),
-                                onLongPress: () =>
-                                    context.push('/exercises/${ex.exerciseId}'),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(child: Text(ex.exerciseName)),
-                                    Text(
-                                      ex.exerciseType == ExerciseType.duration
-                                          ? '${ex.workoutCount} sessions • ${ex.setCount} sets · ${UnitConverter.formatDuration(ex.totalDurationSeconds > 0 ? ex.totalDurationSeconds : ex.isometricDurationSeconds)}'
-                                          : '${ex.workoutCount} sessions • ${ex.setCount} sets',
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                    ],
-                  ],
+                return YearlyReportDashboardView(
+                  yearly: snapshot.data!,
+                  weightUnit: weightUnit,
+                  bodyModel: bodyModel,
+                  onPrevYear: () => setState(() => _selectedReportYear--),
+                  onNextYear: () => setState(() => _selectedReportYear++),
                 );
               },
             ),
