@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
+import 'package:ironlog/core/widgets/pr_celebration_overlay.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -11,10 +12,15 @@ import 'package:ironlog/domain/services/training_calculators.dart';
 
 @immutable
 class SetToggleResult {
-  const SetToggleResult({this.scrollToExerciseId, this.encouragementMessage});
+  const SetToggleResult({
+    this.scrollToExerciseId,
+    this.encouragementMessage,
+    this.prAchieved,
+  });
 
   final String? scrollToExerciseId;
   final String? encouragementMessage;
+  final PrCelebrationPayload? prAchieved;
 }
 
 /// Encapsulates intelligent rest timer transitions (Auto & Manual modes),
@@ -23,11 +29,14 @@ class WorkoutInteractionCoordinator {
   WorkoutInteractionCoordinator({
     required WorkoutRepository workoutRepository,
     required WorkoutFeedbackService feedbackService,
+    PersonalRecordRepository? prRepository,
   }) : _repo = workoutRepository,
-       _feedback = feedbackService;
+       _feedback = feedbackService,
+       _prRepo = prRepository;
 
   final WorkoutRepository _repo;
   final WorkoutFeedbackService _feedback;
+  final PersonalRecordRepository? _prRepo;
 
   /// Persists set completion/uncompletion, cancels active rest timers on untick,
   /// assigns research-backed rest when Auto mode is active, and returns superset/PR info.
@@ -64,13 +73,31 @@ class WorkoutInteractionCoordinator {
       return const SetToggleResult();
     }
 
-    // Detect live volume / weight / set-count milestone against previous session.
-    final milestone = _detectMilestone(
+    // Detect genuine new personal record (strictly exceeding prior all-time record & session sets).
+    final prAchieved = await _detectGenuineLivePr(
+      workoutId: detail.workout.id,
       exercise: exercise,
       completedSet: updated,
       weightUnit: weightUnit,
     );
-    if (milestone != null) {
+
+    // Detect live volume / weight / set-count milestone against previous session.
+    final milestone = prAchieved != null
+        ? 'New PR on ${prAchieved.exerciseName}: ${prAchieved.valueLabel}!'
+        : _detectMilestone(
+            exercise: exercise,
+            completedSet: updated,
+            weightUnit: weightUnit,
+          );
+    if (prAchieved != null) {
+      unawaited(
+        _feedback.playPrAchievementChime(
+          soundEnabled: soundEnabled,
+          volumePercent: timerVolume,
+          hapticEnabled: hapticEnabled,
+        ),
+      );
+    } else if (milestone != null) {
       unawaited(_feedback.triggerMilestoneHaptic(hapticEnabled));
     } else {
       unawaited(_feedback.triggerSetCheckedHaptic(hapticEnabled));
@@ -82,7 +109,10 @@ class WorkoutInteractionCoordinator {
         setIndex >= 0 &&
         setIndex + 1 < exercise.sets.length &&
         exercise.sets[setIndex + 1].setType == SetType.dropSet) {
-      return SetToggleResult(encouragementMessage: milestone);
+      return SetToggleResult(
+        encouragementMessage: milestone,
+        prAchieved: prAchieved,
+      );
     }
 
     // Superset progression: move straight to paired incomplete exercise within round.
@@ -106,6 +136,7 @@ class WorkoutInteractionCoordinator {
             return SetToggleResult(
               scrollToExerciseId: smartSupersetScrolling ? candidate.id : null,
               encouragementMessage: milestone,
+              prAchieved: prAchieved,
             );
           }
         }
@@ -169,7 +200,108 @@ class WorkoutInteractionCoordinator {
       }
     }
 
-    return SetToggleResult(encouragementMessage: milestone);
+    return SetToggleResult(
+      encouragementMessage: milestone,
+      prAchieved: prAchieved,
+    );
+  }
+
+  Future<PrCelebrationPayload?> _detectGenuineLivePr({
+    required String workoutId,
+    required WorkoutExerciseEntity exercise,
+    required WorkoutSetEntity completedSet,
+    required WeightUnit weightUnit,
+  }) async {
+    if (completedSet.setType == SetType.warmup) return null;
+    final prRepo = _prRepo;
+    if (prRepo == null) return null;
+    final priorRecords = await prRepo.getRecordsForExercise(exercise.exerciseId);
+    if (priorRecords.isEmpty) return null;
+
+    var priorBestWeight = 0;
+    var priorBestReps = 0;
+    var priorBestDuration = 0;
+    for (final rec in priorRecords) {
+      if (rec.workoutId == workoutId) continue;
+      if (rec.recordType == PersonalRecordType.heaviestWeight &&
+          rec.valuePrimary > priorBestWeight) {
+        priorBestWeight = rec.valuePrimary;
+      } else if (rec.recordType == PersonalRecordType.bestReps &&
+          rec.valuePrimary > priorBestReps) {
+        priorBestReps = rec.valuePrimary;
+      } else if (rec.recordType == PersonalRecordType.longestDuration &&
+          rec.valuePrimary > priorBestDuration) {
+        priorBestDuration = rec.valuePrimary;
+      }
+    }
+
+    var sessionOtherWeight = 0;
+    var sessionOtherReps = 0;
+    var sessionOtherDuration = 0;
+    for (final s in exercise.sets) {
+      if (s.id == completedSet.id || !s.isCompleted || s.setType == SetType.warmup) {
+        continue;
+      }
+      if ((s.weightGrams ?? 0) > sessionOtherWeight) {
+        sessionOtherWeight = s.weightGrams!;
+      }
+      if ((s.reps ?? 0) > sessionOtherReps) {
+        sessionOtherReps = s.reps!;
+      }
+      if ((s.durationSeconds ?? 0) > sessionOtherDuration) {
+        sessionOtherDuration = s.durationSeconds!;
+      }
+    }
+
+    final exType = exercise.exerciseType;
+    final wg = completedSet.weightGrams ?? 0;
+    final reps = completedSet.reps ?? 0;
+    final dur = completedSet.durationSeconds ?? 0;
+
+    if (exType == ExerciseType.duration &&
+        priorBestDuration > 0 &&
+        dur > priorBestDuration &&
+        dur > sessionOtherDuration) {
+      final key = '$workoutId:${exercise.exerciseId}:longest_duration:$dur';
+      WorkoutFeedbackService.markPrCelebrated(key);
+      return PrCelebrationPayload(
+        exerciseName: exercise.exerciseName,
+        recordTypeLabel: 'Duration PR',
+        valueLabel: '${dur}s hold',
+        dedupKey: key,
+      );
+    }
+
+    if (exType.tracksWeight &&
+        priorBestWeight > 0 &&
+        wg > priorBestWeight &&
+        wg > sessionOtherWeight) {
+      final key = '$workoutId:${exercise.exerciseId}:heaviest_weight:$wg';
+      WorkoutFeedbackService.markPrCelebrated(key);
+      final repsSuffix = reps > 0 ? ' × $reps' : '';
+      return PrCelebrationPayload(
+        exerciseName: exercise.exerciseName,
+        recordTypeLabel: 'Weight PR',
+        valueLabel: '${UnitConverter.formatWeight(wg, weightUnit)}$repsSuffix',
+        dedupKey: key,
+      );
+    }
+
+    if (exType.isBodyweight &&
+        priorBestReps > 0 &&
+        reps > priorBestReps &&
+        reps > sessionOtherReps) {
+      final key = '$workoutId:${exercise.exerciseId}:best_reps:$reps';
+      WorkoutFeedbackService.markPrCelebrated(key);
+      return PrCelebrationPayload(
+        exerciseName: exercise.exerciseName,
+        recordTypeLabel: 'Reps PR',
+        valueLabel: '$reps reps',
+        dedupKey: key,
+      );
+    }
+
+    return null;
   }
 
   String? _detectMilestone({

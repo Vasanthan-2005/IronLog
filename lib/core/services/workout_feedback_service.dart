@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -280,6 +282,50 @@ class WorkoutFeedbackService {
         });
       } catch (_) {}
     }
+  }
+
+  static final Set<String> _recentCelebratedPrKeys = <String>{};
+
+  static bool consumePrCelebratedFlag(String dedupKey) {
+    return _recentCelebratedPrKeys.contains(dedupKey);
+  }
+
+  static void markPrCelebrated(String dedupKey) {
+    if (_recentCelebratedPrKeys.length > 100) {
+      _recentCelebratedPrKeys.clear();
+    }
+    _recentCelebratedPrKeys.add(dedupKey);
+  }
+
+  /// Plays an uplifting crystal achievement chime and milestone haptic on a new PR.
+  Future<void> playPrAchievementChime({
+    bool soundEnabled = true,
+    int volumePercent = 90,
+    bool hapticEnabled = true,
+  }) async {
+    if (hapticEnabled) {
+      unawaited(triggerMilestoneHaptic(true));
+    }
+    if (!soundEnabled) return;
+    if (_isAndroid) {
+      try {
+        await _restTimerChannel.invokeMethod<void>('playPrChime', {
+          'volume': volumePercent.clamp(0, 100),
+        });
+        return;
+      } catch (_) {
+        try {
+          await _restTimerChannel.invokeMethod<void>('playSound', {
+            'soundKey': 'chime',
+            'volume': volumePercent.clamp(0, 100),
+          });
+          return;
+        } catch (_) {}
+      }
+    }
+    try {
+      await SystemSound.play(SystemSoundType.click);
+    } catch (_) {}
   }
 
   Future<void> testRestVibration({required String pattern}) async {

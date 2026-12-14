@@ -127,11 +127,13 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
       final pNorm = AnatomyCatalog.normalizeParentSlug(
         widget.primaryMuscleSlug!,
       );
-      if (slug == pNorm) return palette.heatHighColor;
+      if (slug == pNorm) return palette.overlayColorForScore(1.0);
       final secSet = widget.secondaryMuscleSlugs
           .map(AnatomyCatalog.normalizeParentSlug)
           .toSet();
-      if (secSet.contains(slug)) return palette.heatLowColor;
+      if (secSet.contains(slug)) {
+        return palette.overlayColorForScore(0.45, isSecondary: true);
+      }
     }
 
     final intensity = (parentScores[slug] ?? 0.0).clamp(0.0, 1.0);
@@ -478,14 +480,14 @@ class _AnatomyFigurePainter extends CustomPainter {
       final tint = Paint()
         ..color = c
         ..blendMode = BlendMode.color
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.2);
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2);
       canvas.drawOval(local, tint);
       canvas.drawOval(
         local,
         Paint()
-          ..color = c.withValues(alpha: (0.42 * c.a).clamp(0.18, 0.46))
+          ..color = c.withValues(alpha: (0.28 * c.a).clamp(0.12, 0.34))
           ..blendMode = BlendMode.srcATop
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0),
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.0),
       );
       canvas.restore();
     }

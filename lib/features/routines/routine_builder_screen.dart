@@ -427,9 +427,15 @@ class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
                                       value: 'dissolve',
                                       child: Text('Dissolve Superset'),
                                     ),
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'remove',
-                                    child: Text('Remove Exercise'),
+                                    child: Text(
+                                      'Remove Exercise',
+                                      style: TextStyle(
+                                        color: theme.colorScheme.error,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -736,7 +742,11 @@ class _RoutineSetEditorRow extends StatelessWidget {
             ),
           ],
           IconButton(
-            icon: const Icon(Icons.close, size: 18),
+            icon: Icon(
+              Icons.close,
+              size: 18,
+              color: Theme.of(context).colorScheme.error,
+            ),
             onPressed: onRemove,
           ),
         ],

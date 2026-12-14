@@ -320,14 +320,20 @@ class WorkoutsRoutinesScreen extends ConsumerWidget {
                                         }
                                       }
                                     },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
+                                    itemBuilder: (ctx) => [
+                                      const PopupMenuItem(
                                         value: 'rename',
                                         child: Text('Rename Folder'),
                                       ),
                                       PopupMenuItem(
                                         value: 'delete',
-                                        child: Text('Delete Folder'),
+                                        child: Text(
+                                          'Delete Folder',
+                                          style: TextStyle(
+                                            color: Theme.of(ctx).colorScheme.error,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -459,12 +465,21 @@ class _RoutineTile extends ConsumerWidget {
                     if (ok) await repo.deleteRoutine(routine.id);
                 }
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit Routine')),
-                PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
-                PopupMenuItem(value: 'move', child: Text('Move to Folder')),
-                PopupMenuItem(value: 'archive', child: Text('Archive')),
-                PopupMenuItem(value: 'delete', child: Text('Delete')),
+              itemBuilder: (ctx) => [
+                const PopupMenuItem(value: 'edit', child: Text('Edit Routine')),
+                const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
+                const PopupMenuItem(value: 'move', child: Text('Move to Folder')),
+                const PopupMenuItem(value: 'archive', child: Text('Archive')),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text(
+                    'Delete',
+                    style: TextStyle(
+                      color: Theme.of(ctx).colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               ],
             ),
           ],

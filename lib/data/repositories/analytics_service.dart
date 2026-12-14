@@ -946,6 +946,17 @@ class AnalyticsService {
         )
         .getSingle();
 
+    final prevPrRow = await _db
+        .customSelect(
+          '''
+      SELECT COUNT(*) AS pr_count
+      FROM personal_records
+      WHERE achieved_at_ms >= ? AND achieved_at_ms <= ?;
+      ''',
+          variables: [Variable.withInt(prevStartMs), Variable.withInt(prevEndMs)],
+        )
+        .getSingle();
+
     final dayRows = await _db
         .customSelect(
           '''
@@ -982,6 +993,18 @@ class AnalyticsService {
       topExercises: stats.topExercises,
       previousMonthWorkouts: prevStats.totalWorkouts,
       previousMonthVolumeGramReps: prevStats.totalVolumeGramReps,
+      totalReps: stats.totalReps,
+      previousMonthSets: prevStats.totalCompletedSets,
+      previousMonthReps: prevStats.totalReps,
+      previousMonthPrCount: prevPrRow.read<int>('pr_count'),
+      volumeSeries: stats.volumeSeries,
+      setsSeries: stats.setsSeries,
+      repsSeries: stats.repsSeries,
+      recentRecords: stats.recentRecords,
+      anatomyProfile: stats.anatomyProfile,
+      subMuscleStats: stats.subMuscleStats,
+      parentMuscleStats: stats.parentMuscleStats,
+      totalDurationVolumeSeconds: stats.totalDurationVolumeSeconds,
     );
   }
 
@@ -991,11 +1014,19 @@ class AnalyticsService {
   }) async {
     final startMs = DateTime(year, 1, 1).toUtc().millisecondsSinceEpoch;
     final endMs = DateTime(year + 1, 1, 1).toUtc().millisecondsSinceEpoch - 1;
+    final prevStartMs = DateTime(year - 1, 1, 1).toUtc().millisecondsSinceEpoch;
+    final prevEndMs = startMs - 1;
 
     final stats = await getDashboardStats(
       range: TimeFilterRange.custom,
       customStartMs: startMs,
       customEndMs: endMs,
+    );
+
+    final prevYearStats = await getDashboardStats(
+      range: TimeFilterRange.custom,
+      customStartMs: prevStartMs,
+      customEndMs: prevEndMs,
     );
 
     final durRow = await _db
@@ -1009,16 +1040,25 @@ class AnalyticsService {
         )
         .getSingle();
 
-    final prRow = await _db
+    final prRows = await _db
         .customSelect(
           '''
-      SELECT COUNT(*) AS pr_count
+      SELECT achieved_at_ms
       FROM personal_records
       WHERE achieved_at_ms >= ? AND achieved_at_ms <= ?;
       ''',
           variables: [Variable.withInt(startMs), Variable.withInt(endMs)],
         )
-        .getSingle();
+        .get();
+
+    final monthPrCounts = <int, int>{};
+    for (final r in prRows) {
+      final m = DateTime.fromMillisecondsSinceEpoch(
+        r.read<int>('achieved_at_ms'),
+        isUtc: true,
+      ).toLocal().month;
+      monthPrCounts[m] = (monthPrCounts[m] ?? 0) + 1;
+    }
 
     final dateRows = await _db
         .customSelect(
@@ -1032,18 +1072,57 @@ class AnalyticsService {
         )
         .get();
 
-    final monthCounts = <int, int>{};
+    final monthWorkouts = <int, int>{};
+    final activeDayKeys = <String>{};
     for (final r in dateRows) {
-      final m = DateTime.fromMillisecondsSinceEpoch(
+      final dt = DateTime.fromMillisecondsSinceEpoch(
         r.read<int>('started_at_ms'),
         isUtc: true,
-      ).toLocal().month;
-      monthCounts[m] = (monthCounts[m] ?? 0) + 1;
+      ).toLocal();
+      monthWorkouts[dt.month] = (monthWorkouts[dt.month] ?? 0) + 1;
+      activeDayKeys.add('${dt.year}-${dt.month}-${dt.day}');
     }
+
+    final monthVolumes = <int, int>{};
+    for (final pt in stats.volumeSeries) {
+      final m = DateTime.fromMillisecondsSinceEpoch(
+        pt.timestampMs,
+        isUtc: true,
+      ).toLocal().month;
+      monthVolumes[m] = (monthVolumes[m] ?? 0) + pt.value;
+    }
+    final monthSets = <int, int>{};
+    for (final pt in stats.setsSeries) {
+      final m = DateTime.fromMillisecondsSinceEpoch(
+        pt.timestampMs,
+        isUtc: true,
+      ).toLocal().month;
+      monthSets[m] = (monthSets[m] ?? 0) + pt.value;
+    }
+    final monthReps = <int, int>{};
+    for (final pt in stats.repsSeries) {
+      final m = DateTime.fromMillisecondsSinceEpoch(
+        pt.timestampMs,
+        isUtc: true,
+      ).toLocal().month;
+      monthReps[m] = (monthReps[m] ?? 0) + pt.value;
+    }
+
+    final monthlyBreakdown = [
+      for (var m = 1; m <= 12; m++)
+        YearMonthBreakdownPoint(
+          month: m,
+          workouts: monthWorkouts[m] ?? 0,
+          volumeGramReps: monthVolumes[m] ?? 0,
+          completedSets: monthSets[m] ?? 0,
+          totalReps: monthReps[m] ?? 0,
+          prCount: monthPrCounts[m] ?? 0,
+        ),
+    ];
 
     int? topMonth;
     var topCount = 0;
-    for (final e in monthCounts.entries) {
+    for (final e in monthWorkouts.entries) {
       if (e.value > topCount) {
         topCount = e.value;
         topMonth = e.key;
@@ -1066,7 +1145,17 @@ class AnalyticsService {
       muscleDistribution: stats.muscleDistribution,
       topExercises: stats.topExercises,
       longestWeeklyStreak: longestStreak,
-      prCount: prRow.read<int>('pr_count'),
+      prCount: prRows.length,
+      totalCompletedSets: stats.totalCompletedSets,
+      activeDaysCount: activeDayKeys.length,
+      previousYearWorkouts: prevYearStats.totalWorkouts,
+      previousYearVolumeGramReps: prevYearStats.totalVolumeGramReps,
+      monthlyBreakdown: monthlyBreakdown,
+      recentRecords: stats.recentRecords,
+      anatomyProfile: stats.anatomyProfile,
+      subMuscleStats: stats.subMuscleStats,
+      parentMuscleStats: stats.parentMuscleStats,
+      totalDurationVolumeSeconds: stats.totalDurationVolumeSeconds,
     );
   }
 

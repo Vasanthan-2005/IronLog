@@ -316,22 +316,28 @@ class _ProgressPhotosScreenState extends ConsumerState<ProgressPhotosScreen> {
                                           .deletePhoto(photo.id);
                                     }
                                   },
-                                  itemBuilder: (_) => const [
-                                    PopupMenuItem(
+                                  itemBuilder: (ctx) => [
+                                    const PopupMenuItem(
                                       value: 'before',
                                       child: Text('Set as Before'),
                                     ),
-                                    PopupMenuItem(
+                                    const PopupMenuItem(
                                       value: 'after',
                                       child: Text('Set as After'),
                                     ),
-                                    PopupMenuItem(
+                                    const PopupMenuItem(
                                       value: 'replace',
                                       child: Text('Replace Image'),
                                     ),
                                     PopupMenuItem(
                                       value: 'delete',
-                                      child: Text('Delete Photo'),
+                                      child: Text(
+                                        'Delete Photo',
+                                        style: TextStyle(
+                                          color: Theme.of(ctx).colorScheme.error,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),

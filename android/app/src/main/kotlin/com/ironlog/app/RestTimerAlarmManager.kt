@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
@@ -303,6 +305,74 @@ object RestTimerAlarmManager {
     } catch (_: Exception) {
       // Fail safely on audio hardware restrictions.
     }
+  }
+
+  /**
+   * Plays an uplifting multi-note crystal chime fanfare when a user achieves a genuine PR.
+   * Synthesized locally via PCM AudioTrack so it plays reliably even offline.
+   */
+  fun playPrChime(context: Context, volumePercent: Int) {
+    val safeVol = (volumePercent.coerceIn(0, 100) / 100f)
+    if (safeVol <= 0.01f) return
+    Thread {
+      try {
+        val sampleRate = 44100
+        val notes = doubleArrayOf(523.25, 659.25, 783.99, 1046.50) // C5 -> E5 -> G5 -> C6
+        val noteDurSec = doubleArrayOf(0.11, 0.11, 0.13, 0.36)
+        val totalSamples = noteDurSec.sum().let { (it * sampleRate).toInt() }
+        val pcm = ShortArray(totalSamples)
+        var cursor = 0
+        for (idx in notes.indices) {
+          val freq = notes[idx]
+          val len = (noteDurSec[idx] * sampleRate).toInt().coerceAtMost(totalSamples - cursor)
+          for (i in 0 until len) {
+            val t = i.toDouble() / sampleRate
+            val progress = i.toDouble() / len.coerceAtLeast(1)
+            val env = kotlin.math.sin(kotlin.math.min(1.0, progress * 8.0) * (Math.PI / 2.0)) *
+              kotlin.math.exp(-progress * (if (idx == notes.lastIndex) 3.4 else 2.2))
+            val harmonic = kotlin.math.sin(2.0 * Math.PI * freq * t) * 0.72 +
+              kotlin.math.sin(2.0 * Math.PI * (freq * 2.0) * t) * 0.28
+            val sample = (harmonic * env * safeVol * Short.MAX_VALUE * 0.55)
+              .toInt()
+              .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+              .toShort()
+            pcm[cursor + i] = sample
+          }
+          cursor += len
+        }
+        val minBuf = AudioTrack.getMinBufferSize(
+          sampleRate,
+          AudioFormat.CHANNEL_OUT_MONO,
+          AudioFormat.ENCODING_PCM_16BIT,
+        )
+        val track = AudioTrack.Builder()
+          .setAudioAttributes(
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+              .build(),
+          )
+          .setAudioFormat(
+            AudioFormat.Builder()
+              .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+              .setSampleRate(sampleRate)
+              .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+              .build(),
+          )
+          .setTransferMode(AudioTrack.MODE_STATIC)
+          .setBufferSizeInBytes(kotlin.math.max(minBuf, pcm.size * 2))
+          .build()
+        track.write(pcm, 0, pcm.size)
+        track.play()
+        Thread.sleep(950L)
+        try {
+          track.stop()
+        } catch (_: Exception) {}
+        track.release()
+      } catch (_: Exception) {
+        playSound(context, "chime", volumePercent)
+      }
+    }.start()
   }
 
   private fun stopSoundPlayback() {

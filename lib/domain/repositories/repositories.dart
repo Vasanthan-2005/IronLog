@@ -131,6 +131,8 @@ abstract interface class WorkoutRepository {
     String? notes,
     int? startedAtMs,
     int? durationSeconds,
+    int? warmupMinutes,
+    int? cooldownMinutes,
   });
   Future<void> togglePauseWorkout(String workoutId);
   Future<void> setRestTimer({

@@ -1,5 +1,6 @@
 export interface AdminSession {
   accessToken: string;
+  refreshToken?: string;
   expiresAtMs: number;
   admin: {
     email: string;
@@ -44,6 +45,30 @@ export interface BodyMeasurementDto {
   notes?: string;
 }
 
+export interface MonthlyReportBucket {
+  monthKey: string;
+  label: string;
+  workouts: number;
+  volumeKg: number;
+  totalSets: number;
+  totalReps: number;
+  timedSeconds: number;
+  activeDays: number;
+  activeUsers?: number;
+}
+
+export interface YearlyReportBucket {
+  yearKey: string;
+  label: string;
+  workouts: number;
+  volumeKg: number;
+  totalSets: number;
+  totalReps: number;
+  timedSeconds: number;
+  activeDays: number;
+  activeUsers?: number;
+}
+
 export interface AdminOverviewResponse {
   kpis: {
     totalUsers: number;
@@ -72,6 +97,19 @@ export interface AdminOverviewResponse {
     volumeKg: number;
     timedSeconds: number;
     caloriesConsumed: number;
+  }>;
+  monthlyReports?: MonthlyReportBucket[];
+  yearlyReports?: YearlyReportBucket[];
+  muscleGroupVolume?: Array<{
+    muscleSlug: string;
+    volumeKg: number;
+  }>;
+  topExercises?: Array<{
+    exerciseName: string;
+    primaryMuscleSlug: string;
+    completedSets: number;
+    totalVolumeKg: number;
+    maxWeightKg: number;
   }>;
   recentActivity: Array<{
     type: 'workout' | 'food' | 'sync';
@@ -134,12 +172,14 @@ export interface ConsistencyHeatmapDay {
 export interface PeriodComparisonBucket {
   weekStartKey?: string;
   monthKey?: string;
+  yearKey?: string;
   label: string;
   workouts: number;
   volumeKg: number;
   repsWorkload: number;
   timedSeconds: number;
   completedSets: number;
+  activeDays?: number;
 }
 
 export interface StrengthProgressionExercise {
@@ -206,12 +246,15 @@ export interface AdminUserDetailResponse {
     currentWeekWorkouts: number;
     currentWeekVolumeKg: number;
     totalVolumeKg: number;
+    totalCompletedSets?: number;
+    totalRepsCount?: number;
     totalRepsWorkload: number;
     totalTimedDurationSeconds: number;
     volumeTrend: WorkoutVolumeTrendPoint[];
     consistencyHeatmap?: ConsistencyHeatmapDay[];
     weeklyComparisons?: PeriodComparisonBucket[];
     monthlyComparisons?: PeriodComparisonBucket[];
+    yearlyComparisons?: PeriodComparisonBucket[];
     strengthProgression?: StrengthProgressionExercise[];
     prTimeline?: PrTimelineItem[];
     exerciseBreakdown: Array<{
@@ -235,6 +278,8 @@ export interface AdminUserDetailResponse {
       name: string;
       startedAtMs: number;
       durationSeconds: number;
+      warmupMinutes?: number;
+      cooldownMinutes?: number;
       volumeKg: number;
       repsWorkload: number;
       timedSeconds: number;
@@ -318,16 +363,25 @@ export const ADMIN_API_BASE_URL = normalizeApiBaseUrl(
 );
 
 const SESSION_KEY = 'ironlog_admin_session_v2';
+let activeRefreshPromise: Promise<AdminSession | null> | null = null;
+const sessionListeners = new Set<(session: AdminSession | null) => void>();
+
+export function subscribeAdminSession(listener: (session: AdminSession | null) => void): () => void {
+  sessionListeners.add(listener);
+  return () => sessionListeners.delete(listener);
+}
 
 export function loadSavedAdminSession(): AdminSession | null {
   try {
     const raw = window.localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AdminSession;
-    if (!parsed?.accessToken || !parsed.expiresAtMs || parsed.expiresAtMs <= Date.now()) {
+    if (!parsed?.accessToken && !parsed?.refreshToken) {
       window.localStorage.removeItem(SESSION_KEY);
       return null;
     }
+    // Keep saved session across expiry/refresh/offline so user never gets randomly logged out;
+    // valid refresh happens seamlessly on next API call via refreshToken.
     return parsed;
   } catch {
     return null;
@@ -338,11 +392,25 @@ export function saveAdminSession(session: AdminSession | null): void {
   try {
     if (!session) {
       window.localStorage.removeItem(SESSION_KEY);
-      return;
+    } else {
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
     }
-    window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   } catch {
     // Ignore storage quota exceptions cleanly.
+  }
+  for (const fn of sessionListeners) {
+    try {
+      fn(session);
+    } catch {
+      // Ignore listener errors.
+    }
+  }
+}
+
+export class AdminAuthRevokedError extends Error {
+  constructor(message = 'Session expired. Please sign in again.') {
+    super(message);
+    this.name = 'AdminAuthRevokedError';
   }
 }
 
@@ -350,7 +418,7 @@ function sleep(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-async function apiRequest<T>(
+async function rawFetchJson<T>(
   path: string,
   options: {
     method?: 'GET' | 'POST';
@@ -359,7 +427,7 @@ async function apiRequest<T>(
     onRetryStatus?: (msg: string) => void;
     timeoutMs?: number;
   } = {},
-): Promise<T> {
+): Promise<{ status: number; data: T & { error?: string; code?: string } }> {
   const { method = 'GET', token, body, onRetryStatus, timeoutMs = 26000 } = options;
   const isLocal =
     ADMIN_API_BASE_URL.includes('127.0.0.1') || ADMIN_API_BASE_URL.includes('localhost');
@@ -379,10 +447,7 @@ async function apiRequest<T>(
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        return data as T;
-      }
+      const data = (await res.json().catch(() => ({}))) as T & { error?: string; code?: string };
       const isWakeStatus = res.status === 502 || res.status === 503 || res.status === 504;
       if (isWakeStatus && attempt < maxWakeRetries) {
         onRetryStatus?.(
@@ -391,7 +456,7 @@ async function apiRequest<T>(
         await sleep(1800 * (attempt + 1));
         continue;
       }
-      throw new Error(data?.error || `HTTP ${res.status}`);
+      return { status: res.status, data };
     } catch (err) {
       const isAbort = err instanceof Error && err.name === 'AbortError';
       const isNetworkErr = err instanceof TypeError || isAbort;
@@ -411,6 +476,99 @@ async function apiRequest<T>(
     }
   }
   throw new Error('Request failed after retries.');
+}
+
+export async function refreshAdminSession(): Promise<AdminSession | null> {
+  if (activeRefreshPromise) return activeRefreshPromise;
+  activeRefreshPromise = (async () => {
+    const current = loadSavedAdminSession();
+    if (!current?.refreshToken) return null;
+    try {
+      const { status, data } = await rawFetchJson<AdminSession>('/api/v1/admin/refresh', {
+        method: 'POST',
+        body: { refreshToken: current.refreshToken },
+      });
+      if (status >= 200 && status < 300 && data?.accessToken) {
+        const merged: AdminSession = {
+          accessToken: data.accessToken,
+          refreshToken: data.refreshToken || current.refreshToken,
+          expiresAtMs: data.expiresAtMs || Date.now() + 7 * 86400 * 1000,
+          admin: data.admin || current.admin,
+        };
+        saveAdminSession(merged);
+        return merged;
+      }
+      return null;
+    } catch {
+      // Network/offline error during refresh must never clear local session.
+      return current;
+    } finally {
+      activeRefreshPromise = null;
+    }
+  })();
+  return activeRefreshPromise;
+}
+
+async function apiRequest<T>(
+  path: string,
+  options: {
+    method?: 'GET' | 'POST';
+    token?: string;
+    body?: unknown;
+    onRetryStatus?: (msg: string) => void;
+    timeoutMs?: number;
+  } = {},
+): Promise<T> {
+  const isAuthEndpoint = path.includes('/admin/login') || path.includes('/admin/refresh');
+  let activeToken = options.token;
+
+  if (!isAuthEndpoint && activeToken) {
+    const saved = loadSavedAdminSession();
+    if (saved?.refreshToken && saved.expiresAtMs - 120_000 <= Date.now()) {
+      const refreshed = await refreshAdminSession();
+      if (refreshed?.accessToken) {
+        activeToken = refreshed.accessToken;
+      }
+    }
+  }
+
+  let { status, data } = await rawFetchJson<T>(path, { ...options, token: activeToken });
+
+  // Transparently refresh once on 401/403 before failing.
+  if (!isAuthEndpoint && (status === 401 || status === 403)) {
+    const saved = loadSavedAdminSession();
+    if (saved?.refreshToken) {
+      const refreshed = await refreshAdminSession();
+      if (refreshed?.accessToken && refreshed.accessToken !== activeToken) {
+        const retried = await rawFetchJson<T>(path, { ...options, token: refreshed.accessToken });
+        status = retried.status;
+        data = retried.data;
+      } else if (refreshed === null) {
+        throw new AdminAuthRevokedError(data?.error || 'Admin session expired.');
+      }
+    }
+  }
+
+  if (status >= 200 && status < 300) {
+    return data as T;
+  }
+  throw new Error(data?.error || `HTTP ${status}`);
+}
+
+export async function adminLogout(refreshToken?: string): Promise<void> {
+  try {
+    if (refreshToken) {
+      await rawFetchJson('/api/v1/admin/logout', {
+        method: 'POST',
+        body: { refreshToken },
+        timeoutMs: 8000,
+      });
+    }
+  } catch {
+    // Offline logout still completes locally.
+  } finally {
+    saveAdminSession(null);
+  }
 }
 
 export async function adminLogin(

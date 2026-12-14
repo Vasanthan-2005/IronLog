@@ -433,6 +433,12 @@ class _MuscleDistributionBodyScreenState
                       AnatomicalBodyMap(
                         bodyModel:
                             ref
+                                .watch(userProfileProvider)
+                                .asData
+                                ?.value
+                                ?.gender
+                                .dbValue ??
+                            ref
                                 .watch(userSettingsProvider)
                                 .asData
                                 ?.value

@@ -247,6 +247,8 @@ class WorkoutEntity {
     this.pausedAtMs,
     this.accumulatedPausedMs = 0,
     this.durationSeconds = 0,
+    this.warmupMinutes = 0,
+    this.cooldownMinutes = 0,
     this.status = WorkoutStatus.inProgress,
     this.notes = '',
     this.activeTimerStartedAtMs,
@@ -268,6 +270,8 @@ class WorkoutEntity {
   final int? pausedAtMs;
   final int accumulatedPausedMs;
   final int durationSeconds;
+  final int warmupMinutes;
+  final int cooldownMinutes;
   final WorkoutStatus status;
   final String notes;
   final int? activeTimerStartedAtMs;
@@ -326,6 +330,8 @@ class WorkoutEntity {
     int? Function()? pausedAtMs,
     int? accumulatedPausedMs,
     int? durationSeconds,
+    int? warmupMinutes,
+    int? cooldownMinutes,
     WorkoutStatus? status,
     String? notes,
     int? Function()? bodyweightGramsSnapshot,
@@ -340,6 +346,8 @@ class WorkoutEntity {
       pausedAtMs: pausedAtMs != null ? pausedAtMs() : this.pausedAtMs,
       accumulatedPausedMs: accumulatedPausedMs ?? this.accumulatedPausedMs,
       durationSeconds: durationSeconds ?? this.durationSeconds,
+      warmupMinutes: warmupMinutes ?? this.warmupMinutes,
+      cooldownMinutes: cooldownMinutes ?? this.cooldownMinutes,
       status: status ?? this.status,
       notes: notes ?? this.notes,
       activeTimerStartedAtMs: activeTimerStartedAtMs,

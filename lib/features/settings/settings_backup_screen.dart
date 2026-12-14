@@ -34,7 +34,7 @@ enum SettingsCategory {
   appearance(
     id: 'appearance',
     title: 'Appearance & Themes',
-    subtitle: 'Brightness mode, 2-color theme & 3D body model',
+    subtitle: 'Brightness mode & 2-color theme',
     icon: Icons.palette_outlined,
   ),
   workout(
@@ -161,9 +161,53 @@ class SettingsScreen extends ConsumerWidget {
       body: SafeArea(
         child: ListView.separated(
           padding: const EdgeInsets.all(AppSpacing.md),
-          itemCount: SettingsCategory.values.length,
+          itemCount: SettingsCategory.values.length + 1,
           separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
           itemBuilder: (context, index) {
+            if (index == SettingsCategory.values.length) {
+              return Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: AppCard(
+                  child: ListTile(
+                    leading: Icon(
+                      authSession != null
+                          ? Icons.logout_rounded
+                          : Icons.login_rounded,
+                      color: authSession != null
+                          ? scheme.error
+                          : scheme.primary,
+                    ),
+                    title: Text(
+                      authSession != null
+                          ? 'Log Out Safely'
+                          : 'Sign In / Create Account',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: authSession != null ? scheme.error : scheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      authSession != null
+                          ? 'Uploads pending workout & nutrition changes before signing out'
+                          : 'Sign in with your IronLog account for cloud backup',
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: authSession != null
+                          ? scheme.error
+                          : scheme.onSurfaceVariant,
+                    ),
+                    onTap: () async {
+                      if (authSession != null) {
+                        await performSafeSignOutFlow(context, ref);
+                      } else if (context.mounted) {
+                        context.go('/login');
+                      }
+                    },
+                  ),
+                ),
+              );
+            }
             final cat = SettingsCategory.values[index];
             return AppCard(
               onTap: () => _openCategory(context, cat),
@@ -399,68 +443,201 @@ class _SettingsCategoryScreenState
 
     switch (_category) {
       case SettingsCategory.account:
-        final statsSummary = <String>[
-          profile?.gender.label ?? settings.bodyModel.label,
-          if (profile?.heightMm != null)
-            UnitConverter.formatBodyLength(
-              profile!.heightMm!,
-              settings.measurementUnit,
-            ),
-          if (profile?.currentWeightGrams != null)
-            UnitConverter.formatWeight(
-              profile!.currentWeightGrams!,
-              settings.weightUnit,
-            ),
-          'Goal ${profile?.weeklyWorkoutGoal ?? 4}/wk',
-        ];
+        final signedInDate = authSession != null
+            ? DateFormat.yMMMd().format(
+                DateTime.fromMillisecondsSinceEpoch(
+                  authSession.signedInAtMs,
+                  isUtc: true,
+                ).toLocal(),
+              )
+            : null;
         return [
           AppCard(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: theme.colorScheme.primaryContainer,
-                    child: Icon(
-                      Icons.person_outline_rounded,
-                      color: theme.colorScheme.primary,
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 26,
+                      backgroundColor: theme.colorScheme.primaryContainer,
+                      child: Icon(
+                        Icons.verified_user_rounded,
+                        color: theme.colorScheme.primary,
+                        size: 26,
+                      ),
                     ),
-                  ),
-                  title: Text(
-                    authSession?.displayName ?? profile?.displayName ?? 'Athlete',
-                  ),
-                  subtitle: Text(
-                    '${authSession?.email ?? 'No signed-in session'}\n${statsSummary.join(' · ')}',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push('/profile-setup'),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            authSession?.displayName ??
+                                profile?.displayName ??
+                                'Athlete',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            authSession?.email ?? 'Local Offline Workspace',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (authSession != null
+                                ? AppColors.success
+                                : AppColors.warning)
+                            .withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                      child: Text(
+                        authSession != null ? 'Active' : 'Offline',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: authSession != null
+                              ? AppColors.success
+                              : AppColors.warning,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: AppSpacing.md),
                 const Divider(height: 1),
-                ListTile(
-                  leading: Icon(
-                    authSession != null
-                        ? Icons.logout_rounded
-                        : Icons.login_rounded,
-                    color: authSession != null
-                        ? theme.colorScheme.error
-                        : theme.colorScheme.primary,
+                const SizedBox(height: AppSpacing.xs),
+                _InlineDetailRow(
+                  label: 'Email',
+                  value: authSession?.email ?? 'Not connected',
+                ),
+                _InlineDetailRow(
+                  label: 'Account ID',
+                  value: authSession?.userId ?? 'Local only',
+                ),
+                _InlineDetailRow(
+                  label: 'Role',
+                  value: (authSession?.role ?? 'athlete').toUpperCase(),
+                ),
+                if (signedInDate != null)
+                  _InlineDetailRow(
+                    label: 'Signed In',
+                    value: signedInDate,
                   ),
-                  title: Text(
-                    authSession != null ? 'Sign Out Safely' : 'Sign In / Create Account',
-                  ),
-                  subtitle: Text(
-                    authSession != null
-                        ? 'Synchronizes pending records before signing out'
-                        : 'Authentication is required to access cloud sync',
-                  ),
-                  onTap: () async {
-                    if (authSession != null) {
-                      await performSafeSignOutFlow(context, ref);
-                    } else if (context.mounted) {
-                      context.go('/login');
-                    }
-                  },
+                _InlineDetailRow(
+                  label: 'Last Cloud Sync',
+                  value: syncStatus.lastSuccessfulSyncMs != null
+                      ? DateFormat('MMM d, jm').format(
+                          DateTime.fromMillisecondsSinceEpoch(
+                            syncStatus.lastSuccessfulSyncMs!,
+                            isUtc: true,
+                          ).toLocal(),
+                        )
+                      : 'Pending initial sync',
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Profile Snapshot (Used for 3D Anatomy & Load)',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                _InlineDetailRow(
+                  label: 'Gender / Anatomy Model',
+                  value: profile?.gender.label ?? 'Male',
+                ),
+                _InlineDetailRow(
+                  label: 'Height',
+                  value: profile?.heightMm != null
+                      ? UnitConverter.formatBodyLength(
+                          profile!.heightMm!,
+                          settings.measurementUnit,
+                        )
+                      : 'Not set',
+                ),
+                _InlineDetailRow(
+                  label: 'Current Weight',
+                  value: profile?.currentWeightGrams != null
+                      ? UnitConverter.formatWeight(
+                          profile!.currentWeightGrams!,
+                          settings.weightUnit,
+                        )
+                      : 'Not set',
+                ),
+                _InlineDetailRow(
+                  label: 'Target Weight',
+                  value: profile?.targetWeightGrams != null
+                      ? UnitConverter.formatWeight(
+                          profile!.targetWeightGrams!,
+                          settings.weightUnit,
+                        )
+                      : 'Not set',
+                ),
+                _InlineDetailRow(
+                  label: 'Weekly Workout Goal',
+                  value: '${profile?.weeklyWorkoutGoal ?? 4} sessions / week',
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                AppButton(
+                  label: 'Edit Athlete Profile',
+                  icon: Icons.edit_outlined,
+                  variant: AppButtonVariant.secondary,
+                  onPressed: () => context.push('/profile-setup'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppCard(
+            child: ListTile(
+              leading: Icon(
+                authSession != null
+                    ? Icons.logout_rounded
+                    : Icons.login_rounded,
+                color: authSession != null
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.primary,
+              ),
+              title: Text(
+                authSession != null
+                    ? 'Log Out Safely'
+                    : 'Sign In / Create Account',
+                style: TextStyle(
+                  color: authSession != null
+                      ? theme.colorScheme.error
+                      : theme.colorScheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              subtitle: Text(
+                authSession != null
+                    ? 'Synchronizes pending records before signing out'
+                    : 'Authentication is required to access cloud sync',
+              ),
+              onTap: () async {
+                if (authSession != null) {
+                  await performSafeSignOutFlow(context, ref);
+                } else if (context.mounted) {
+                  context.go('/login');
+                }
+              },
             ),
           ),
         ];
@@ -583,26 +760,10 @@ class _SettingsCategoryScreenState
                 ),
                 const Divider(),
                 ListTile(
-                  title: const Text('3D Anatomy Model'),
-                  subtitle: const Text(
-                    'Selects anatomical rig for workout & weekly muscle heat maps',
-                  ),
-                  trailing: SegmentedButton<BodyModelPreference>(
-                    segments: const [
-                      ButtonSegment(
-                        value: BodyModelPreference.male,
-                        label: Text('Male'),
-                      ),
-                      ButtonSegment(
-                        value: BodyModelPreference.female,
-                        label: Text('Female'),
-                      ),
-                    ],
-                    selected: {settings.bodyModel},
-                    onSelectionChanged: (sel) => _update(
-                      settings,
-                      (x) => x.copyWith(bodyModel: sel.first),
-                    ),
+                  leading: const Icon(Icons.accessibility_new_rounded),
+                  title: const Text('3D Anatomy Rig'),
+                  subtitle: Text(
+                    'Automatically matches your profile gender (${profile?.gender.label ?? 'Male'})',
                   ),
                 ),
               ],
@@ -1162,7 +1323,13 @@ class _SettingsCategoryScreenState
                     Icons.logout_rounded,
                     color: theme.colorScheme.error,
                   ),
-                  title: const Text('Sign Out & Protect Pending Data'),
+                  title: Text(
+                    'Sign Out & Protect Pending Data',
+                    style: TextStyle(
+                      color: theme.colorScheme.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   subtitle: const Text(
                     'Attempts cloud upload first and never deletes local offline records',
                   ),
@@ -1479,7 +1646,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   AppButton(
                     label: 'Clear All Data',
                     icon: Icons.delete_forever_outlined,
-                    variant: AppButtonVariant.danger,
+                    variant: AppButtonVariant.destructiveText,
                     onPressed: _busy ? null : _clearAllData,
                   ),
                 ],
@@ -1487,6 +1654,45 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _InlineDetailRow extends StatelessWidget {
+  const _InlineDetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -505,6 +505,17 @@ tr.clickable-row:hover {
   border: 1px solid rgba(245, 158, 11, 0.3);
 }
 
+.btn-danger-text {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.38);
+  font-weight: 800;
+}
+
+.btn-danger-text:hover {
+  background: rgba(239, 68, 68, 0.22);
+}
+
 .avatar-badge {
   width: 34px;
   height: 34px;

@@ -507,7 +507,7 @@ void main() {
       );
       await tester.pump();
       expect(find.text('Completed Sets'), findsOneWidget);
-      expect(find.text('Active Days'), findsOneWidget);
+      expect(find.textContaining('active days'), findsOneWidget);
 
       await tester.tap(find.text('Yearly'));
       await tester.pump();
@@ -517,7 +517,7 @@ void main() {
       );
       await tester.pump();
       expect(find.text('Annual Workouts'), findsOneWidget);
-      expect(find.text('Total Reps'), findsOneWidget);
+      expect(find.text('Sets & Reps'), findsOneWidget);
       expect(find.text('Longest Streak'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -643,9 +643,9 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
       );
-      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 150));
       await tester.runAsync(db.close);
     },
   );

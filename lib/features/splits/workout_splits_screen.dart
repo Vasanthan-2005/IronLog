@@ -8,6 +8,7 @@ import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/training_calculators.dart';
 import 'package:ironlog/features/exercises/exercise_library_screen.dart';
 
@@ -643,7 +644,10 @@ class _SplitDetailScreenState extends ConsumerState<_SplitDetailScreen> {
         actions: [
           if (!liveSplit.isBuiltIn && !_editing)
             IconButton(
-              icon: const Icon(Icons.delete_outline),
+              icon: Icon(
+                Icons.delete_outline,
+                color: theme.colorScheme.error,
+              ),
               tooltip: 'Delete custom split',
               onPressed: () async {
                 await ref.read(routineRepositoryProvider).deleteSplit(liveSplit.id);
@@ -906,7 +910,11 @@ class _SplitDetailScreenState extends ConsumerState<_SplitDetailScreen> {
                   ),
                   if (totalDays > 1)
                     IconButton(
-                      icon: const Icon(Icons.delete_outline, size: 18),
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: theme.colorScheme.error,
+                      ),
                       visualDensity: VisualDensity.compact,
                       onPressed: () =>
                           setState(() => _draftDays.removeAt(dayIndex)),
@@ -1282,14 +1290,21 @@ class _SplitDetailScreenState extends ConsumerState<_SplitDetailScreen> {
               exerciseType: ex.exerciseType,
               primaryMuscleSlug: ex.primaryMuscleSlug,
             );
+      final specs = TrainingCalculators.buildDefaultSetSpecs(
+        ex?.exerciseType ?? ExerciseType.weightedReps,
+      );
       updatedList.add(
         SplitExercisePreset(
           exerciseId: id,
           restSeconds: recRest,
-          sets: const [
-            SplitSetPreset(reps: 10, minReps: 8, maxReps: 12),
-            SplitSetPreset(reps: 10, minReps: 8, maxReps: 12),
-            SplitSetPreset(reps: 10, minReps: 8, maxReps: 12),
+          sets: [
+            for (final spec in specs)
+              SplitSetPreset(
+                reps: spec.reps,
+                durationSeconds: spec.durationSeconds,
+                minReps: spec.reps != null ? (spec.reps! - 2).clamp(1, 30) : null,
+                maxReps: spec.reps,
+              ),
           ],
         ),
       );

@@ -271,6 +271,25 @@ class TrainingDashboardStats {
 }
 
 @immutable
+class YearMonthBreakdownPoint {
+  const YearMonthBreakdownPoint({
+    required this.month,
+    required this.workouts,
+    required this.volumeGramReps,
+    required this.completedSets,
+    required this.totalReps,
+    required this.prCount,
+  });
+
+  final int month;
+  final int workouts;
+  final int volumeGramReps;
+  final int completedSets;
+  final int totalReps;
+  final int prCount;
+}
+
+@immutable
 class MonthlyReportSummary {
   const MonthlyReportSummary({
     required this.year,
@@ -285,6 +304,18 @@ class MonthlyReportSummary {
     required this.topExercises,
     required this.previousMonthWorkouts,
     required this.previousMonthVolumeGramReps,
+    this.totalReps = 0,
+    this.previousMonthSets = 0,
+    this.previousMonthReps = 0,
+    this.previousMonthPrCount = 0,
+    this.volumeSeries = const [],
+    this.setsSeries = const [],
+    this.repsSeries = const [],
+    this.recentRecords = const [],
+    this.anatomyProfile = WorkoutAnatomyProfile.empty,
+    this.subMuscleStats = const {},
+    this.parentMuscleStats = const {},
+    this.totalDurationVolumeSeconds = 0,
   });
 
   final int year;
@@ -299,6 +330,18 @@ class MonthlyReportSummary {
   final List<TopExerciseStat> topExercises;
   final int previousMonthWorkouts;
   final int previousMonthVolumeGramReps;
+  final int totalReps;
+  final int previousMonthSets;
+  final int previousMonthReps;
+  final int previousMonthPrCount;
+  final List<AnalyticsTimePoint> volumeSeries;
+  final List<AnalyticsTimePoint> setsSeries;
+  final List<AnalyticsTimePoint> repsSeries;
+  final List<RecentPersonalRecord> recentRecords;
+  final WorkoutAnatomyProfile anatomyProfile;
+  final Map<String, AnatomyMuscleStats> subMuscleStats;
+  final Map<String, AnatomyMuscleStats> parentMuscleStats;
+  final int totalDurationVolumeSeconds;
 }
 
 @immutable
@@ -314,6 +357,16 @@ class YearlyReportSummary {
     required this.topExercises,
     required this.longestWeeklyStreak,
     required this.prCount,
+    this.totalCompletedSets = 0,
+    this.activeDaysCount = 0,
+    this.previousYearWorkouts = 0,
+    this.previousYearVolumeGramReps = 0,
+    this.monthlyBreakdown = const [],
+    this.recentRecords = const [],
+    this.anatomyProfile = WorkoutAnatomyProfile.empty,
+    this.subMuscleStats = const {},
+    this.parentMuscleStats = const {},
+    this.totalDurationVolumeSeconds = 0,
   });
 
   final int year;
@@ -326,6 +379,16 @@ class YearlyReportSummary {
   final List<TopExerciseStat> topExercises;
   final int longestWeeklyStreak;
   final int prCount;
+  final int totalCompletedSets;
+  final int activeDaysCount;
+  final int previousYearWorkouts;
+  final int previousYearVolumeGramReps;
+  final List<YearMonthBreakdownPoint> monthlyBreakdown;
+  final List<RecentPersonalRecord> recentRecords;
+  final WorkoutAnatomyProfile anatomyProfile;
+  final Map<String, AnatomyMuscleStats> subMuscleStats;
+  final Map<String, AnatomyMuscleStats> parentMuscleStats;
+  final int totalDurationVolumeSeconds;
 }
 
 @immutable

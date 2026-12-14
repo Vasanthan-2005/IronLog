@@ -54,13 +54,12 @@ export function UserDetailPage({
   const [workoutsPage, setWorkoutsPage] = useState(1);
   const [nutritionPage, setNutritionPage] = useState(1);
   const [anatomyScope, setAnatomyScope] = useState<'weekly' | 'range'>('range');
-  const [bodyModelOverride, setBodyModelOverride] = useState<'male' | 'female' | null>(null);
   const [selectedMuscle, setSelectedMuscle] = useState<{
     subKey: string;
     label: string;
     slug?: string;
   } | null>(null);
-  const [comparisonPeriod, setComparisonPeriod] = useState<'weekly' | 'monthly'>('weekly');
+  const [comparisonPeriod, setComparisonPeriod] = useState<'weekly' | 'monthly' | 'yearly'>('weekly');
   const [perfMetric, setPerfMetric] = useState<PerformanceMetricKey>('volumeKg');
 
   const [detail, setDetail] = useState<AdminUserDetailResponse | null>(null);
@@ -84,7 +83,6 @@ export function UserDetailPage({
   }, [rangePreset, fromDate, toDate]);
 
   useEffect(() => {
-    setBodyModelOverride(null);
     setSelectedMuscle(null);
     setWorkoutsPage(1);
     setNutritionPage(1);
@@ -119,11 +117,10 @@ export function UserDetailPage({
   }, [token, userId, dateBounds.fromMs, dateBounds.toMs, workoutsPage, nutritionPage]);
 
   const effectiveBodyModel: 'male' | 'female' =
-    bodyModelOverride ||
-    (detail?.overview.settings?.bodyModel === 'female' ||
-    detail?.overview.fitnessProfile?.gender === 'female'
+    detail?.overview.fitnessProfile?.gender === 'female' ||
+    detail?.overview.settings?.bodyModel === 'female'
       ? 'female'
-      : 'male');
+      : 'male';
 
   const activeProfile = detail
     ? anatomyScope === 'weekly'
@@ -176,10 +173,16 @@ export function UserDetailPage({
           value: w.volumeKg,
           meta: `${w.workouts} workouts · ${w.completedSets} sets`,
         }))
-      : (wa.monthlyComparisons || []).map((m) => ({
+      : comparisonPeriod === 'monthly'
+      ? (wa.monthlyComparisons || []).map((m) => ({
           label: m.label,
           value: m.volumeKg,
           meta: `${m.workouts} workouts · ${m.completedSets} sets`,
+        }))
+      : (wa.yearlyComparisons || []).map((y) => ({
+          label: y.label,
+          value: y.volumeKg,
+          meta: `${y.workouts} workouts · ${y.completedSets} sets`,
         }));
 
   const perfSeries = wa.volumeTrend.map((v) => ({
@@ -322,22 +325,9 @@ export function UserDetailPage({
                 >
                   This Week
                 </button>
-                <button
-                  type="button"
-                  className={`nav-pill ${effectiveBodyModel === 'male' ? 'active' : ''}`}
-                  style={{ fontSize: 11, padding: '4px 10px' }}
-                  onClick={() => setBodyModelOverride('male')}
-                >
-                  Male
-                </button>
-                <button
-                  type="button"
-                  className={`nav-pill ${effectiveBodyModel === 'female' ? 'active' : ''}`}
-                  style={{ fontSize: 11, padding: '4px 10px' }}
-                  onClick={() => setBodyModelOverride('female')}
-                >
-                  Female
-                </button>
+                <span className="badge badge-cyan" style={{ textTransform: 'capitalize' }}>
+                  Profile Rig: {effectiveBodyModel}
+                </span>
               </div>
             </div>
 
@@ -400,16 +390,16 @@ export function UserDetailPage({
                 Untrained
               </span>
               <span className="heat-legend-item">
-                <span className="legend-dot" style={{ background: '#fbbf24' }} />
-                Light
+                <span className="legend-dot" style={{ background: '#fcd34d' }} />
+                Low (Yellow/Orange)
               </span>
               <span className="heat-legend-item">
-                <span className="legend-dot" style={{ background: '#ff6b2c' }} />
-                Moderate
+                <span className="legend-dot" style={{ background: '#fb923c' }} />
+                Moderate (Orange)
               </span>
               <span className="heat-legend-item">
-                <span className="legend-dot" style={{ background: '#e11d48' }} />
-                High Intensity
+                <span className="legend-dot" style={{ background: '#ef4444' }} />
+                High (Red)
               </span>
             </div>
 
@@ -589,6 +579,14 @@ export function UserDetailPage({
                     onClick={() => setComparisonPeriod('monthly')}
                   >
                     Monthly
+                  </button>
+                  <button
+                    type="button"
+                    className={`nav-pill ${comparisonPeriod === 'yearly' ? 'active' : ''}`}
+                    style={{ fontSize: 11, padding: '4px 9px' }}
+                    onClick={() => setComparisonPeriod('yearly')}
+                  >
+                    Yearly
                   </button>
                 </div>
               </div>
@@ -780,7 +778,15 @@ export function UserDetailPage({
                       <tbody>
                         {wa.workouts.map((w) => (
                           <tr key={w.id}>
-                            <td style={{ fontWeight: 700 }}>{w.name}</td>
+                            <td style={{ fontWeight: 700 }}>
+                              {w.name}
+                              {(w.warmupMinutes || w.cooldownMinutes) ? (
+                                <div className="text-xs text-muted">
+                                  {w.warmupMinutes ? `Warm-up ${w.warmupMinutes}m ` : ''}
+                                  {w.cooldownMinutes ? `Cool-down ${w.cooldownMinutes}m` : ''}
+                                </div>
+                              ) : null}
+                            </td>
                             <td className="text-muted">{formatDateTime(w.startedAtMs)}</td>
                             <td>{w.completedSetCount}</td>
                             <td>

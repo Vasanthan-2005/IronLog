@@ -112,9 +112,17 @@ class _EditCompletedWorkoutScreenState
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
               style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(ctx).colorScheme.error,
+                backgroundColor:
+                    Theme.of(ctx).colorScheme.error.withValues(alpha: 0.14),
+                foregroundColor: Theme.of(ctx).colorScheme.error,
               ),
-              child: const Text('Delete'),
+              child: Text(
+                'Delete',
+                style: TextStyle(
+                  color: Theme.of(ctx).colorScheme.error,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),

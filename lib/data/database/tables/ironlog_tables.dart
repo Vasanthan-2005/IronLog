@@ -256,6 +256,8 @@ class Workouts extends Table {
   IntColumn get accumulatedPausedMs =>
       integer().withDefault(const Constant(0))();
   IntColumn get durationSeconds => integer().withDefault(const Constant(0))();
+  IntColumn get warmupMinutes => integer().withDefault(const Constant(0))();
+  IntColumn get cooldownMinutes => integer().withDefault(const Constant(0))();
   TextColumn get status => text().withDefault(const Constant('in_progress'))();
   TextColumn get notes => text().withDefault(const Constant(''))();
   IntColumn get activeTimerStartedAtMs => integer().nullable()();
