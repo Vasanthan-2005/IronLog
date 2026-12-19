@@ -691,6 +691,12 @@ export function createNutritionBackendServer({
       // -----------------------------------------------------------------------
       if (req.method === 'POST' && url.pathname === '/api/v1/sync/push') {
         const { payload } = await requireActiveUserSession(req);
+        // Never acknowledge data that would only live in memory: the phone would
+        // delete its outbox and the records would vanish on the next restart.
+        if (process.env.NODE_ENV === 'production' && cloudStore.isMongo === false) {
+          sendJson(res, 503, { error: 'Cloud database unavailable. Your data stays queued on the device.', code: 'STORE_UNAVAILABLE' }, origin);
+          return;
+        }
         const body = await readJsonBody(req, 8 * 1024 * 1024);
         const syncBatchId = typeof body.syncBatchId === 'string' && body.syncBatchId.trim()
           ? body.syncBatchId.trim().slice(0, 100)
