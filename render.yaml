@@ -38,3 +38,6 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         value: "*"
+      # Optional MYVERSE ID single sign-on (public key only).
+      - key: MYVERSE_ID_PUBLIC_KEY
+        sync: false
