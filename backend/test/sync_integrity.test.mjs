@@ -144,3 +144,40 @@ test('sync never rewrites auth fields on the user document', async () => {
     t.server.close();
   }
 });
+
+test('MYVERSE ID tokens sign in to the linked IronLog account only (additive SSO)', async () => {
+  const crypto = await import('node:crypto');
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const pem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const store = createInMemoryCloudStore();
+  const server = createNutritionBackendServer({
+    cloudStore: store, jwtSecret: 'test-user-secret-0123456789abcdef', adminJwtSecret: 'test-admin-secret-0123456789abcdef',
+    clientAppToken: '', myverseIdPublicKey: pem,
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (p, body, token) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+  try {
+    const a = await (await post('/api/v1/auth/register', { email: 'a@x.io', password: 'secret123' })).json();
+    const b = await (await post('/api/v1/auth/register', { email: 'b@x.io', password: 'secret123' })).json();
+    await post('/api/v1/sync/push', { syncBatchId: 'x', records: [{ queueId: 'f', entityType: 'food_entry', entityId: 'f1', operation: 'upsert', updatedAtMs: 1, payload: { loggedDateKey: '2026-12-19', loggedAtMs: 1, foodName: 'A only', caloriesKcal: 1 } }] }, a.accessToken);
+    const sign = (claims) => {
+      const enc = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+      const u = `${enc({ alg: 'EdDSA', typ: 'JWT' })}.${enc({ iss: 'myverse-id', aud: ['myverse', 'ironlog'], exp: Math.floor(Date.now() / 1000) + 600, sub: 'mv-1', ...claims })}`;
+      return `${u}.${crypto.sign(null, Buffer.from(u), privateKey).toString('base64url')}`;
+    };
+    const pull = (t) => fetch(`${base}/api/v1/sync/pull`, { headers: { Authorization: `Bearer ${t}` } });
+    const asA = await pull(sign({ links: { ironlog: a.user.userId } }));
+    assert.equal(asA.status, 200);
+    assert.equal((await asA.json()).foodEntries[0].foodName, 'A only');
+    const asB = await (await pull(sign({ links: { ironlog: b.user.userId } }))).json();
+    assert.equal(asB.foodEntries.length, 0, 'a link only ever reaches its own account');
+    assert.equal((await pull(sign({ links: {} }))).status, 401, 'unlinked MYVERSE ID is not an IronLog user');
+    assert.equal((await pull(sign({ aud: ['myverse'], links: { ironlog: a.user.userId } }))).status, 401, 'audience must include ironlog');
+    const forged = sign({ links: { ironlog: a.user.userId } }).slice(0, -3) + 'AAA';
+    assert.equal((await pull(forged)).status, 401);
+    assert.equal((await pull(a.accessToken)).status, 200, 'IronLog\'s own tokens still work');
+  } finally {
+    server.close();
+  }
+});

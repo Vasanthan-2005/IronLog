@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 import { analyzeFoodPhotoWithGemini } from './vision_analyzer.mjs';
 import { searchOnlineNutritionFoods } from './nutrition_reference.mjs';
 import { createInMemoryCloudStore, createResilientCloudStore } from './cloud_store.mjs';
+import { createMyverseIdVerifier } from './myverse_id.mjs';
 import {
   createRateLimiter,
   extractBearerToken,
@@ -150,6 +151,7 @@ export function createNutritionBackendServer({
   maxImageBytes = DEFAULT_MAX_IMAGE_BYTES,
   jwtSecret = process.env.JWT_SECRET || '',
   adminJwtSecret = process.env.ADMIN_JWT_SECRET || '',
+  myverseIdPublicKey = process.env.MYVERSE_ID_PUBLIC_KEY || '',
   adminEmail = process.env.ADMIN_EMAIL || '',
   adminPasswordHash = process.env.ADMIN_PASSWORD_HASH || '',
   adminPassword = process.env.ADMIN_PASSWORD || '',
@@ -168,9 +170,16 @@ export function createNutritionBackendServer({
     }
   }
 
+  const verifyMyverseId = createMyverseIdVerifier(myverseIdPublicKey, 'ironlog');
+
   function requireUserAuth(req) {
     const token = extractBearerToken(req);
-    const payload = verifyJwt(token, jwtSecret);
+    let payload = verifyJwt(token, jwtSecret);
+    if (!payload && verifyMyverseId) {
+      // MYVERSE ID single sign-on: maps to the IronLog account it was linked to.
+      const id = verifyMyverseId(token);
+      if (id) payload = { sub: id.linkedUserId, email: id.email, role: 'user', viaMyverseId: true };
+    }
     if (!payload || payload.role !== 'user' || !payload.sub) {
       const err = new Error('Authentication required or session expired.');
       err.statusCode = 401;
@@ -196,6 +205,7 @@ export function createNutritionBackendServer({
       throw err;
     }
     if (
+      !payload.viaMyverseId &&
       (Number(payload.sv) || 1) < (Number(user.sessionVersion) || 1)
     ) {
       const err = new Error('Session invalidated after password reset. Please sign in again.');
