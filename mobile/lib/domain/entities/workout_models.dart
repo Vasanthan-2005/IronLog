@@ -36,6 +36,7 @@ class WorkoutSetEntity {
     this.previous,
     this.assistanceGrams,
     this.manualEffectiveLoadGrams,
+    this.rpeTenths,
   });
 
   final String id;
@@ -52,6 +53,9 @@ class WorkoutSetEntity {
   final PreviousSetData? previous;
   final int? assistanceGrams;
   final int? manualEffectiveLoadGrams;
+
+  /// Rate of perceived exertion × 10 (e.g. 85 = RPE 8.5), when recorded.
+  final int? rpeTenths;
 
   WorkoutSetEntity copyWith({
     int? sortOrder,
@@ -90,6 +94,7 @@ class WorkoutSetEntity {
       manualEffectiveLoadGrams: manualEffectiveLoadGrams != null
           ? manualEffectiveLoadGrams()
           : this.manualEffectiveLoadGrams,
+      rpeTenths: rpeTenths,
     );
   }
 }

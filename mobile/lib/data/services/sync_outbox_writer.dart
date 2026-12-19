@@ -70,14 +70,26 @@ class SyncOutboxWriter {
       final session = await (_db.select(
         _db.authSessions,
       )..where((t) => t.id.equals(AppDatabase.currentSessionId))).getSingleOrNull();
-      // Strict pre-account gate: do not queue or push data before user creates/logs into an account.
-      if (session == null || session.userId.isEmpty) {
-        return;
+      if (session != null && session.userId.isNotEmpty) {
+        ownerUserId = session.userId;
+      } else {
+        // Signed out: the data on this device still belongs to the last account
+        // that used it. Queue (and tombstone) the change for that account so it
+        // is pushed when they sign back in, instead of being lost or later
+        // undone by the next login's pull. Never-signed-in devices are covered
+        // by the full baseline upload on first login.
+        final lastOwner = await _db.getLastActiveUserId();
+        if (lastOwner == null || lastOwner.isEmpty) return;
+        ownerUserId = lastOwner;
       }
-      ownerUserId = session.userId;
     }
-    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    var now = DateTime.now().toUtc().millisecondsSinceEpoch;
     final key = '$entityType::$entityId';
+    // createdAtMs doubles as the row's version: it must strictly increase on
+    // every re-queue so an acknowledgement for an older send (an edit made while
+    // that push was in flight) can never delete the newer change.
+    final existing = await (_db.select(_db.syncQueue)..where((t) => t.id.equals(key))).getSingleOrNull();
+    if (existing != null && existing.createdAtMs >= now) now = existing.createdAtMs + 1;
     if (operation == 'delete') {
       await _db.recordDeletedTombstone(
         entityType: entityType,
@@ -160,6 +172,8 @@ class SyncOutboxWriter {
       'cooldownMinutes': d.workout.cooldownMinutes,
       'bodyweightGramsSnapshot': d.workout.bodyweightGramsSnapshot,
       'localDateKey': localDateKey,
+      'routineId': d.workout.routineId,
+      'createdAtMs': d.workout.createdAtMs,
       'exercises': [
         for (final ex in d.exercises)
           {
@@ -177,6 +191,11 @@ class SyncOutboxWriter {
                 if (_muscleSlugById.containsKey(sid)) _muscleSlugById[sid]!,
             ],
             'sortOrder': ex.sortOrder,
+            'restSeconds': ex.restSeconds,
+            'notes': ex.notes,
+            'supersetGroupId': ex.supersetGroupId,
+            'supersetOrder': ex.supersetOrder,
+            'loadInputMode': ex.loadInputMode.dbValue,
             'sets': [
               for (final s in ex.sets)
                 {
@@ -201,6 +220,10 @@ class SyncOutboxWriter {
                   'distanceMm': s.distanceMm,
                   'isCompleted': s.isCompleted,
                   'completedAtMs': s.completedAtMs,
+                  'rpeTenths': s.rpeTenths,
+                  'notes': s.notes,
+                  'assistanceGrams': s.assistanceGrams,
+                  'manualEffectiveLoadGrams': s.manualEffectiveLoadGrams,
                 },
             ],
           },
