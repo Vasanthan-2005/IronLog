@@ -1862,6 +1862,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
           previous: prev,
           assistanceGrams: s.assistanceGrams,
           manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
+          rpeTenths: s.rpeTenths,
         );
       }).toList();
 

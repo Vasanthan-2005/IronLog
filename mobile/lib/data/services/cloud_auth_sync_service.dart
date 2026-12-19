@@ -1269,7 +1269,9 @@ class CloudAuthSyncService {
         final existingW = await (_db.select(_db.workouts)
               ..where((t) => t.id.equals(wId)))
             .getSingleOrNull();
-        if (existingW != null && existingW.updatedAtMs > updatedAt) continue;
+        // Equal timestamps mean the local copy is the one the server has: re-applying
+        // it would only overwrite local-only detail with less complete server data.
+        if (existingW != null && existingW.updatedAtMs >= updatedAt) continue;
 
         await _db.into(_db.workouts).insertOnConflictUpdate(
           WorkoutsCompanion(
@@ -1331,8 +1333,21 @@ class CloudAuthSyncService {
               primaryMuscleIdSnapshot:
                   '${rawEx['primaryMuscleId'] ?? refEx?.primaryMuscleId ?? 'chest'}',
               sortOrder: (rawEx['sortOrder'] as num?)?.toInt() ?? exIdx,
-              restSeconds: Value((rawEx['restSeconds'] as num?)?.toInt() ?? 90),
-              notes: Value('${rawEx['notes'] ?? ''}'),
+              // Only overwrite fields the server actually has; never replace local
+              // values with hard-coded defaults.
+              restSeconds: rawEx.containsKey('restSeconds')
+                  ? Value((rawEx['restSeconds'] as num?)?.toInt() ?? 90)
+                  : const Value.absent(),
+              notes: rawEx.containsKey('notes') ? Value('${rawEx['notes'] ?? ''}') : const Value.absent(),
+              supersetGroupId: rawEx.containsKey('supersetGroupId')
+                  ? Value(rawEx['supersetGroupId'] as String?)
+                  : const Value.absent(),
+              supersetOrder: rawEx.containsKey('supersetOrder')
+                  ? Value((rawEx['supersetOrder'] as num?)?.toInt())
+                  : const Value.absent(),
+              loadInputMode: rawEx['loadInputMode'] is String
+                  ? Value(rawEx['loadInputMode'] as String)
+                  : const Value.absent(),
             ),
           );
 
@@ -1356,6 +1371,16 @@ class CloudAuthSyncService {
                 distanceMm: Value((rawS['distanceMm'] as num?)?.toInt()),
                 isCompleted: Value(rawS['isCompleted'] == true),
                 completedAtMs: Value((rawS['completedAtMs'] as num?)?.toInt()),
+                rpeTenths: rawS.containsKey('rpeTenths')
+                    ? Value((rawS['rpeTenths'] as num?)?.toInt())
+                    : const Value.absent(),
+                notes: rawS.containsKey('notes') ? Value('${rawS['notes'] ?? ''}') : const Value.absent(),
+                assistanceGrams: rawS.containsKey('assistanceGrams')
+                    ? Value((rawS['assistanceGrams'] as num?)?.toInt())
+                    : const Value.absent(),
+                manualEffectiveLoadGrams: rawS.containsKey('manualEffectiveLoadGrams')
+                    ? Value((rawS['manualEffectiveLoadGrams'] as num?)?.toInt())
+                    : const Value.absent(),
               ),
             );
           }
@@ -1756,6 +1781,7 @@ class CloudAuthSyncService {
       }
 
       var syncedTotal = 0;
+      var anyUnacked = false;
       const chunkSize = 80;
       for (var i = 0; i < eligible.length; i += chunkSize) {
         final chunk = eligible.sublist(
@@ -1830,21 +1856,25 @@ class CloudAuthSyncService {
           final acked = (res['ackedIds'] as List<dynamic>? ?? const [])
               .map((e) => '$e')
               .toSet();
-          final removeIds = acked.isEmpty
-              ? chunk.map((c) => c.id).toList()
-              : chunk
-                  .where((c) => acked.contains(c.id))
-                  .map((c) => c.id)
-                  .toList();
-          if (removeIds.isNotEmpty) {
-            await (_db.delete(_db.syncQueue)
-                  ..where((t) => t.id.isIn(removeIds)))
+          // Only rows the server explicitly acknowledged are removed (an empty
+          // list means nothing was stored), and only if they were not re-queued
+          // after being sent: a newer edit made mid-push stays in the queue.
+          final removeIds = <String>[];
+          for (final c in chunk.where((c) => acked.contains(c.id))) {
+            final deleted = await (_db.delete(_db.syncQueue)
+                  ..where((t) => t.id.equals(c.id) & t.createdAtMs.equals(c.createdAtMs)))
                 .go();
-            syncedTotal += removeIds.length;
+            if (deleted > 0) removeIds.add(c.id);
           }
-          final unacked = chunk.where((c) => !removeIds.contains(c.id)).toList();
+          syncedTotal += removeIds.length;
+          final failedById = <String, String>{
+            for (final f in (res['failed'] as List<dynamic>? ?? const []))
+              if (f is Map && f['queueId'] != null) '${f['queueId']}': '${f['error'] ?? 'rejected'}',
+          };
+          final unacked = chunk.where((c) => !acked.contains(c.id)).toList();
           for (final item in unacked) {
-            await _markRetryBackoff(item, 'Server skipped item in partial batch');
+            anyUnacked = true;
+            await _markRetryBackoff(item, failedById[item.id] ?? 'Not acknowledged by server; will retry');
           }
         } catch (e) {
           for (final item in chunk) {
@@ -1863,7 +1893,12 @@ class CloudAuthSyncService {
         }
       }
 
-      await _recordSyncSuccess(DateTime.now().toUtc().millisecondsSinceEpoch);
+      if (anyUnacked) {
+        // Don't report "Synced successfully" while some records are still waiting.
+        await _recordSyncError('Some records are still waiting to sync; they will be retried.');
+      } else {
+        await _recordSyncSuccess(DateTime.now().toUtc().millisecondsSinceEpoch);
+      }
       final after = await getSyncStatus();
       await configureEventDrivenPlatformSync();
       _scheduleRetryTimerIfPending(after);
