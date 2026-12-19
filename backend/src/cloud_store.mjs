@@ -12,6 +12,30 @@ function toDateKeyUtc(ms) {
   return `${y}-${m}-${day}`;
 }
 
+/** Value from payload when the client sent the key (even null, so fields can be cleared), else existing. */
+function pick(payload, key, existing) {
+  return Object.prototype.hasOwnProperty.call(payload, key) ? payload[key] : existing;
+}
+
+/** Finite number from payload, else existing, else fallback (0 is a valid value). */
+function pickNum(payload, key, existing, fallback) {
+  if (Object.prototype.hasOwnProperty.call(payload, key)) {
+    const n = Number(payload[key]);
+    if (payload[key] !== null && payload[key] !== '' && Number.isFinite(n)) return n;
+  }
+  return existing ?? fallback;
+}
+
+/** Every user-settings field the IronLog app stores locally (all are synced). */
+const USER_SETTINGS_KEYS = [
+  'themeMode', 'themeVariant', 'weightUnit', 'distanceUnit', 'measurementUnit', 'weekStartDay',
+  'defaultRestSeconds', 'betweenExercisesRestSeconds', 'timerSoundEnabled', 'timerSoundKey', 'timerVolume',
+  'showRpe', 'previousValueMode', 'keepScreenAwake', 'smartSupersetScrolling', 'hapticFeedback',
+  'prNotifications', 'prSoundKey', 'prSoundEnabled', 'prSoundVolume', 'includeWarmupsInPr',
+  'restTimerEnabled', 'restTimerMode', 'bodyModel', 'restCompletionNotification', 'vibrationPattern',
+  'activeSplitId', 'activeSplitFolderId',
+];
+
 function round1(v) {
   return Math.round((Number(v) || 0) * 10) / 10;
 }
@@ -623,7 +647,15 @@ class BaseCloudStore {
     const customExList = await this.c.exercises.findMany({ userId });
     const customExById = new Map(customExList.map((e) => [e.id, e]));
 
+    const failed = [];
+    const tombstoneRows = await this.c.deleted_tombstones.findMany({ userId });
+    const tombstoneAt = new Map(tombstoneRows.map((t) => [t.id, Number(t.deletedAtMs) || 0]));
+    /** A record deleted at/after this change must not come back. */
+    const isTombstoned = (type, id, updatedAtMs) => (tombstoneAt.get(`${type}::${id}`) ?? -1) >= updatedAtMs;
+    user.syncClock = { ...(user.syncClock || {}) };
+
     for (const rec of records) {
+     try {
       if (!rec || typeof rec !== 'object') continue;
       const entityType = String(rec.entityType || '').trim();
       const entityId = String(rec.entityId || '').trim();
@@ -634,19 +666,28 @@ class BaseCloudStore {
       if (!entityType || !entityId) continue;
 
       if (entityType === 'profile') {
+        // Last write wins: a stale queued profile (e.g. defaults from a new device) never overwrites newer data.
+        if ((user.syncClock.profile || 0) > updatedAtMs) {
+          ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
+          continue;
+        }
+        user.syncClock.profile = updatedAtMs;
         const nextName = typeof payload.displayName === 'string' && payload.displayName.trim()
           ? payload.displayName.trim()
           : user.displayName;
         user.displayName = nextName;
         user.displayNameEdited = true;
+        const fp = user.fitnessProfile || {};
         user.fitnessProfile = {
-          ...(user.fitnessProfile || {}),
-          gender: payload.gender ?? user.fitnessProfile?.gender,
-          dobMs: payload.dobMs ?? user.fitnessProfile?.dobMs,
-          heightMm: payload.heightMm ?? user.fitnessProfile?.heightMm,
-          currentWeightGrams: payload.currentWeightGrams ?? user.fitnessProfile?.currentWeightGrams,
-          targetWeightGrams: payload.targetWeightGrams ?? user.fitnessProfile?.targetWeightGrams,
-          weeklyWorkoutGoal: payload.weeklyWorkoutGoal ?? user.fitnessProfile?.weeklyWorkoutGoal,
+          ...fp,
+          gender: pick(payload, 'gender', fp.gender),
+          dobMs: pick(payload, 'dobMs', fp.dobMs),
+          heightMm: pick(payload, 'heightMm', fp.heightMm),
+          currentWeightGrams: pick(payload, 'currentWeightGrams', fp.currentWeightGrams),
+          targetWeightGrams: pick(payload, 'targetWeightGrams', fp.targetWeightGrams),
+          weeklyWorkoutGoal: pick(payload, 'weeklyWorkoutGoal', fp.weeklyWorkoutGoal),
+          onboardingCompleted: pick(payload, 'onboardingCompleted', fp.onboardingCompleted),
+          createdAtMs: fp.createdAtMs ?? pick(payload, 'createdAtMs', null),
         };
         user.updatedAtMs = now;
         ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
@@ -654,12 +695,18 @@ class BaseCloudStore {
       }
 
       if (entityType === 'nutrition_targets') {
+        if ((user.syncClock.nutrition_targets || 0) > updatedAtMs) {
+          ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
+          continue;
+        }
+        user.syncClock.nutrition_targets = updatedAtMs;
+        const nt = user.nutritionTargets || {};
         user.nutritionTargets = {
-          caloriesKcal: Number(payload.caloriesKcal) || 2200,
-          proteinGrams: Number(payload.proteinGrams) || 140,
-          carbsGrams: Number(payload.carbsGrams) || 240,
-          fatGrams: Number(payload.fatGrams) || 70,
-          fiberGrams: Number(payload.fiberGrams) || 30,
+          caloriesKcal: pickNum(payload, 'caloriesKcal', nt.caloriesKcal, 2200),
+          proteinGrams: pickNum(payload, 'proteinGrams', nt.proteinGrams, 140),
+          carbsGrams: pickNum(payload, 'carbsGrams', nt.carbsGrams, 240),
+          fatGrams: pickNum(payload, 'fatGrams', nt.fatGrams, 70),
+          fiberGrams: pickNum(payload, 'fiberGrams', nt.fiberGrams, 30),
           updatedAtMs,
         };
         user.updatedAtMs = now;
@@ -668,17 +715,22 @@ class BaseCloudStore {
       }
 
       if (entityType === 'user_settings') {
-        user.settings = {
-          weightUnit: String(payload.weightUnit || user.settings?.weightUnit || 'kg'),
-          measurementUnit: String(payload.measurementUnit || user.settings?.measurementUnit || 'cm'),
-          weekStartDay: Number(payload.weekStartDay) || user.settings?.weekStartDay || 1,
-          themeMode: String(payload.themeMode || user.settings?.themeMode || 'dark'),
-          themeVariant: String(payload.themeVariant || user.settings?.themeVariant || 'obsidian_orange'),
-          bodyModel: String(payload.bodyModel || user.fitnessProfile?.gender || 'male'),
-          restTimerEnabled: payload.restTimerEnabled ?? user.settings?.restTimerEnabled ?? true,
-          restTimerMode: String(payload.restTimerMode || user.settings?.restTimerMode || 'auto'),
-          updatedAtMs,
-        };
+        if ((user.syncClock.user_settings || 0) > updatedAtMs) {
+          ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
+          continue;
+        }
+        user.syncClock.user_settings = updatedAtMs;
+        // Store every setting the app sends (previously only 8 of 27 were kept,
+        // so signing in again reset the rest to hard-coded values).
+        const prev = user.settings || {};
+        const next = { ...prev };
+        for (const key of USER_SETTINGS_KEYS) {
+          if (Object.prototype.hasOwnProperty.call(payload, key)) next[key] = payload[key];
+        }
+        if (!next.weightUnit) next.weightUnit = 'kg';
+        if (!next.measurementUnit) next.measurementUnit = 'cm';
+        next.updatedAtMs = updatedAtMs;
+        user.settings = next;
         user.updatedAtMs = now;
         ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
         continue;
@@ -686,7 +738,8 @@ class BaseCloudStore {
 
       if (entityType === 'body_measurement') {
         const existingMeas = await this.c.body_measurements.findOne({ userId, id: entityId });
-        if (existingMeas && (existingMeas.updatedAtMs || 0) > updatedAtMs) {
+        if ((existingMeas && (existingMeas.updatedAtMs || 0) > updatedAtMs) ||
+            (operation !== 'delete' && isTombstoned('body_measurement', entityId, updatedAtMs))) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
         }
@@ -700,23 +753,24 @@ class BaseCloudStore {
             userId,
             id: entityId,
             measuredAtMs: Number(payload.measuredAtMs) || existingMeas?.measuredAtMs || updatedAtMs,
-            bodyWeightGrams: payload.bodyWeightGrams ?? existingMeas?.bodyWeightGrams ?? null,
-            bodyFatBasisPoints: payload.bodyFatBasisPoints ?? existingMeas?.bodyFatBasisPoints ?? null,
-            neckMm: payload.neckMm ?? existingMeas?.neckMm ?? null,
-            shouldersMm: payload.shouldersMm ?? existingMeas?.shouldersMm ?? null,
-            chestMm: payload.chestMm ?? existingMeas?.chestMm ?? null,
-            leftBicepsMm: payload.leftBicepsMm ?? existingMeas?.leftBicepsMm ?? null,
-            rightBicepsMm: payload.rightBicepsMm ?? existingMeas?.rightBicepsMm ?? null,
-            leftForearmMm: payload.leftForearmMm ?? existingMeas?.leftForearmMm ?? null,
-            rightForearmMm: payload.rightForearmMm ?? existingMeas?.rightForearmMm ?? null,
-            waistMm: payload.waistMm ?? existingMeas?.waistMm ?? null,
-            abdomenMm: payload.abdomenMm ?? existingMeas?.abdomenMm ?? null,
-            hipsMm: payload.hipsMm ?? existingMeas?.hipsMm ?? null,
-            leftThighMm: payload.leftThighMm ?? existingMeas?.leftThighMm ?? null,
-            rightThighMm: payload.rightThighMm ?? existingMeas?.rightThighMm ?? null,
-            leftCalfMm: payload.leftCalfMm ?? existingMeas?.leftCalfMm ?? null,
-            rightCalfMm: payload.rightCalfMm ?? existingMeas?.rightCalfMm ?? null,
+            bodyWeightGrams: pick(payload, 'bodyWeightGrams', existingMeas?.bodyWeightGrams ?? null),
+            bodyFatBasisPoints: pick(payload, 'bodyFatBasisPoints', existingMeas?.bodyFatBasisPoints ?? null),
+            neckMm: pick(payload, 'neckMm', existingMeas?.neckMm ?? null),
+            shouldersMm: pick(payload, 'shouldersMm', existingMeas?.shouldersMm ?? null),
+            chestMm: pick(payload, 'chestMm', existingMeas?.chestMm ?? null),
+            leftBicepsMm: pick(payload, 'leftBicepsMm', existingMeas?.leftBicepsMm ?? null),
+            rightBicepsMm: pick(payload, 'rightBicepsMm', existingMeas?.rightBicepsMm ?? null),
+            leftForearmMm: pick(payload, 'leftForearmMm', existingMeas?.leftForearmMm ?? null),
+            rightForearmMm: pick(payload, 'rightForearmMm', existingMeas?.rightForearmMm ?? null),
+            waistMm: pick(payload, 'waistMm', existingMeas?.waistMm ?? null),
+            abdomenMm: pick(payload, 'abdomenMm', existingMeas?.abdomenMm ?? null),
+            hipsMm: pick(payload, 'hipsMm', existingMeas?.hipsMm ?? null),
+            leftThighMm: pick(payload, 'leftThighMm', existingMeas?.leftThighMm ?? null),
+            rightThighMm: pick(payload, 'rightThighMm', existingMeas?.rightThighMm ?? null),
+            leftCalfMm: pick(payload, 'leftCalfMm', existingMeas?.leftCalfMm ?? null),
+            rightCalfMm: pick(payload, 'rightCalfMm', existingMeas?.rightCalfMm ?? null),
             notes: String(payload.notes ?? existingMeas?.notes ?? ''),
+            createdAtMs: existingMeas?.createdAtMs ?? (Number(payload.createdAtMs) || updatedAtMs),
             deleted: isDel,
             updatedAtMs,
           },
@@ -726,6 +780,11 @@ class BaseCloudStore {
       }
 
       if (entityType === 'exercise') {
+        const existingEx = await this.c.exercises.findOne({ userId, id: entityId });
+        if (existingEx && (existingEx.updatedAtMs || 0) > updatedAtMs) {
+          ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
+          continue;
+        }
         const isDel = operation === 'delete';
         if (isDel) await this._recordTombstone(userId, 'exercise', entityId, updatedAtMs);
         await this.c.exercises.upsertOne(
@@ -737,7 +796,9 @@ class BaseCloudStore {
             exerciseType: String(payload.exerciseType || 'weighted_reps'),
             equipment: String(payload.equipment || 'other'),
             primaryMuscleId: String(payload.primaryMuscleId || ''),
-            primaryMuscleSlug: String(payload.primaryMuscleSlug || ''),
+            primaryMuscleSlug: String(payload.primaryMuscleSlug || existingEx?.primaryMuscleSlug || ''),
+            secondaryMuscleIds: Array.isArray(payload.secondaryMuscleIds) ? payload.secondaryMuscleIds : (existingEx?.secondaryMuscleIds || []),
+            config: payload.config && typeof payload.config === 'object' ? payload.config : (existingEx?.config ?? null),
             isCustom: Boolean(payload.isCustom ?? true),
             deleted: isDel,
             updatedAtMs,
@@ -749,7 +810,8 @@ class BaseCloudStore {
 
       if (entityType === 'workout') {
         const existingWorkout = await this.c.workouts.findOne({ userId, id: entityId });
-        if (existingWorkout && (existingWorkout.updatedAtMs || 0) > updatedAtMs) {
+        if ((existingWorkout && (existingWorkout.updatedAtMs || 0) > updatedAtMs) ||
+            (operation !== 'delete' && isTombstoned('workout', entityId, updatedAtMs))) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
         }
@@ -801,11 +863,12 @@ class BaseCloudStore {
           notes: String(payload.notes ?? existingWorkout?.notes ?? ''),
           status: String(payload.status || existingWorkout?.status || 'completed'),
           startedAtMs,
-          endedAtMs: payload.endedAtMs ?? existingWorkout?.endedAtMs ?? null,
+          endedAtMs: pick(payload, 'endedAtMs', existingWorkout?.endedAtMs ?? null),
+          createdAtMs: existingWorkout?.createdAtMs ?? (Number(payload.createdAtMs) || startedAtMs),
           durationSeconds: Number(payload.durationSeconds) || 0,
           warmupMinutes: payload.warmupMinutes ?? existingWorkout?.warmupMinutes ?? 0,
           cooldownMinutes: payload.cooldownMinutes ?? existingWorkout?.cooldownMinutes ?? 0,
-          bodyweightGramsSnapshot: payload.bodyweightGramsSnapshot ?? existingWorkout?.bodyweightGramsSnapshot ?? null,
+          bodyweightGramsSnapshot: pick(payload, 'bodyweightGramsSnapshot', existingWorkout?.bodyweightGramsSnapshot ?? null),
           localDateKey: dateKey,
           exercises: cleanedExercises,
           deleted: isWorkoutDel,
@@ -895,7 +958,9 @@ class BaseCloudStore {
             exerciseType: payload.exerciseType || existingSet?.exerciseType || 'weighted_reps',
             primaryMuscleSlug: resolvedSetMuscles.primaryMuscleSlug || '',
             secondaryMuscleSlugs: resolvedSetMuscles.secondaryMuscleSlugs || [],
-            sortOrder: Number(payload.sortOrder) ?? existingSet?.sortOrder ?? 0,
+            sortOrder: Number.isFinite(Number(payload.sortOrder)) && payload.sortOrder !== null && payload.sortOrder !== undefined
+              ? Number(payload.sortOrder)
+              : (existingSet?.sortOrder ?? 0),
             setType: String(payload.setType || existingSet?.setType || 'normal'),
             weightGrams: payload.weightGrams ?? existingSet?.weightGrams ?? null,
             effectiveLoadGrams: payload.effectiveLoadGrams ?? existingSet?.effectiveLoadGrams ?? null,
@@ -932,7 +997,8 @@ class BaseCloudStore {
 
       if (entityType === 'food_entry') {
         const existingFood = await this.c.food_entries.findOne({ userId, id: entityId });
-        if (existingFood && (existingFood.updatedAtMs || 0) > updatedAtMs) {
+        if ((existingFood && (existingFood.updatedAtMs || 0) > updatedAtMs) ||
+            (operation !== 'delete' && isTombstoned('food_entry', entityId, updatedAtMs))) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
         }
@@ -952,9 +1018,9 @@ class BaseCloudStore {
             loggedDateKey,
             loggedAtMs: Number(payload.loggedAtMs) || existingFood?.loggedAtMs || now,
             mealCategory: String(payload.mealCategory || existingFood?.mealCategory || 'lunch'),
-            foodId: payload.foodId ?? existingFood?.foodId ?? null,
+            foodId: pick(payload, 'foodId', existingFood?.foodId ?? null),
             foodName: String(payload.foodName || existingFood?.foodName || 'Food'),
-            quantity: Number(payload.quantity) || 1,
+            quantity: pickNum(payload, 'quantity', existingFood?.quantity, 1),
             unit: String(payload.unit || 'serving'),
             estimatedGrams: payload.estimatedGrams ?? null,
             caloriesKcal: Number(payload.caloriesKcal) || 0,
@@ -965,6 +1031,10 @@ class BaseCloudStore {
             source: String(payload.source || 'manual_custom'),
             isEstimated: Boolean(payload.isEstimated),
             notes: String(payload.notes || ''),
+            confidenceLevel: pick(payload, 'confidenceLevel', existingFood?.confidenceLevel ?? null),
+            uncertaintyNote: pick(payload, 'uncertaintyNote', existingFood?.uncertaintyNote ?? null),
+            aiRequestKey: pick(payload, 'aiRequestKey', existingFood?.aiRequestKey ?? null),
+            createdAtMs: existingFood?.createdAtMs ?? (Number(payload.createdAtMs) || updatedAtMs),
             deleted: isDel,
             updatedAtMs,
             syncedAtMs: now,
@@ -976,6 +1046,11 @@ class BaseCloudStore {
 
       if (entityType === 'daily_activity') {
         const dk = String(payload.dateKey || entityId);
+        const prevDay = await this.c.daily_activities.findOne({ userId, dateKey: dk });
+        if (prevDay && (prevDay.updatedAtMs || 0) > updatedAtMs) {
+          ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
+          continue;
+        }
         affectedDates.add(dk);
         await this.c.daily_activities.upsertOne(
           { userId, dateKey: dk },
@@ -992,6 +1067,11 @@ class BaseCloudStore {
         );
         ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
       }
+     } catch (err) {
+       // One bad record never blocks the rest: it is reported, not acknowledged,
+       // so the device keeps it and retries.
+       failed.push({ queueId: rec?.queueId ?? null, entityType: rec?.entityType ?? null, entityId: rec?.entityId ?? null, error: String(err?.message || err).slice(0, 300) });
+     }
     }
 
     // Recompute affected daily nutrition_summaries & daily_activities
@@ -1105,7 +1185,21 @@ class BaseCloudStore {
       lastActivityAtMs: Math.max(user.lastLoginAtMs || 0, latestWorkoutMs, latestFoodMs, now),
     };
     user.updatedAtMs = now;
-    await this.c.users.upsertOne({ userId }, user);
+    // Write only the fields sync owns. Rewriting the whole document could restore
+    // an old passwordHash/sessionVersion if a password reset happened concurrently.
+    await this.c.users.patchOne(
+      { userId },
+      {
+        displayName: user.displayName,
+        displayNameEdited: user.displayNameEdited,
+        fitnessProfile: user.fitnessProfile || {},
+        nutritionTargets: user.nutritionTargets || {},
+        settings: user.settings || {},
+        syncClock: user.syncClock || {},
+        stats: user.stats,
+        updatedAtMs: now,
+      },
+    );
 
     await this.c.sync_logs.upsertOne(
       { userId, syncBatchId },
@@ -1126,6 +1220,7 @@ class BaseCloudStore {
       syncBatchId,
       processedCount: ackedIds.length,
       ackedIds,
+      failed,
       syncedAtMs: now,
       userStats: user.stats,
     };
