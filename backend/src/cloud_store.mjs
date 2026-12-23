@@ -290,6 +290,70 @@ function buildChronologicalUserPrsAndMilestones({ workouts = [], setsByWorkout =
   };
 }
 
+/** Collections a sync batch reads and writes, with their per-user key. */
+const SYNC_BATCH_COLLECTIONS = [
+  ['workouts', ['id']],
+  ['exercises', ['id']],
+  ['workout_sets', ['id']],
+  ['daily_activities', ['dateKey']],
+  ['body_measurements', ['id']],
+  ['food_entries', ['id']],
+  ['nutrition_summaries', ['dateKey']],
+  ['deleted_tombstones', ['id']],
+];
+
+/**
+ * One user's documents held in memory while a sync batch is applied. Reads see
+ * earlier writes of the same batch; `flush` stores all changes in one bulk write.
+ */
+class BufferedCollection {
+  constructor(base, keyFields, docs) {
+    this.base = base;
+    this.keyFields = keyFields;
+    this.rows = new Map(docs.map((d) => [this._key(d), d]));
+    this.dirty = new Map();
+    /** Id of the record being applied, so a failed write is reported against it. */
+    this.owner = null;
+  }
+
+  _key(d) {
+    return this.keyFields.map((k) => d[k]).join('|');
+  }
+
+  async findOne(filter) {
+    return this.rows.get(this._key(filter)) ?? null;
+  }
+
+  async findMany(filter) {
+    const conds = Object.entries(filter);
+    // Key order, as the database's (userId, key) index returns them: PR counting depends on it.
+    return [...this.rows.entries()]
+      .filter(([, d]) => conds.every(([k, v]) => d[k] === v))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([, d]) => d);
+  }
+
+  async upsertOne(filter, doc) {
+    const key = this._key(filter);
+    this.rows.set(key, { ...this.rows.get(key), ...doc });
+    const op = this.dirty.get(key) || { filter, doc: {}, owners: new Set() };
+    op.doc = { ...op.doc, ...doc };
+    if (this.owner) op.owners.add(this.owner);
+    this.dirty.set(key, op);
+  }
+
+  /** Returns [ownerId, error] for every record whose document could not be stored. */
+  async flush() {
+    const ops = [...this.dirty.values()];
+    if (ops.length === 0) return [];
+    const errors = await this.base.bulkUpsert(ops);
+    // A derived document (daily summary) has no owner: fail the push so it is retried.
+    const unowned = errors.find(({ index }) => ops[index].owners.size === 0);
+    if (unowned) throw new Error(`Could not store a daily summary: ${unowned.error}`);
+    return errors.flatMap(({ index, error }) => [...ops[index].owners].map((id) => [id, error]));
+  }
+}
+
 /**
  * Shared analytics & sync aggregation logic parameterized over either
  * MongoDB collections or in-memory collection wrappers.
@@ -301,6 +365,7 @@ class BaseCloudStore {
     this._closeFn = closeFn;
     this._adminCache = new Map();
     this._adminInflight = new Map();
+    this._syncLocks = new Map();
     this._adminCacheTtlMs = 30000;
   }
 
@@ -598,9 +663,22 @@ class BaseCloudStore {
     }
   }
 
-  async _recordTombstone(userId, entityType, entityId, deletedAtMs) {
+  /** Pushes for one user run one at a time: each reads, applies, then writes. */
+  async _withUserSyncLock(userId, fn) {
+    const prev = this._syncLocks.get(userId) || Promise.resolve();
+    const run = prev.then(fn);
+    const settled = run.catch(() => {});
+    this._syncLocks.set(userId, settled);
+    try {
+      return await run;
+    } finally {
+      if (this._syncLocks.get(userId) === settled) this._syncLocks.delete(userId);
+    }
+  }
+
+  async _recordTombstone(tombstones, userId, entityType, entityId, deletedAtMs) {
     const key = `${entityType}::${entityId}`;
-    await this.c.deleted_tombstones.upsertOne(
+    await tombstones.upsertOne(
       { userId, id: key },
       {
         userId,
@@ -615,14 +693,25 @@ class BaseCloudStore {
   /**
    * Idempotently applies a batch of offline-first SQLite outbox records for a user.
    */
-  async pushSyncBatch({
+  async pushSyncBatch(batch) {
+    return this._withUserSyncLock(batch.userId, () => this._applySyncBatch(batch));
+  }
+
+  async _applySyncBatch({
     userId,
     syncBatchId,
     records = [],
     timezone = 'UTC',
     triggerSource = 'manual',
   }) {
-    const existingLog = await this.c.sync_logs.findOne({ userId, syncBatchId });
+    // One parallel round trip loads everything the batch needs. Records are then
+    // applied in memory and written back with one bulk write per collection, so
+    // the time a push takes no longer grows with the number of records and sets.
+    const [existingLog, user, ...loaded] = await Promise.all([
+      this.c.sync_logs.findOne({ userId, syncBatchId }),
+      this.getUserById(userId),
+      ...SYNC_BATCH_COLLECTIONS.map(([name]) => this.c[name].findMany({ userId })),
+    ]);
     if (existingLog) {
       return {
         deduplicated: true,
@@ -633,7 +722,6 @@ class BaseCloudStore {
       };
     }
 
-    const user = await this.getUserById(userId);
     if (!user) {
       const err = new Error('Authenticated user record not found.');
       err.statusCode = 404;
@@ -641,20 +729,26 @@ class BaseCloudStore {
       throw err;
     }
 
+    const buf = {};
+    SYNC_BATCH_COLLECTIONS.forEach(([name, keyFields], i) => {
+      buf[name] = new BufferedCollection(this.c[name], keyFields, loaded[i]);
+    });
+
     const now = Date.now();
-    const ackedIds = [];
+    let ackedIds = [];
     const affectedDates = new Set();
-    const customExList = await this.c.exercises.findMany({ userId });
+    const customExList = await buf.exercises.findMany({ userId });
     const customExById = new Map(customExList.map((e) => [e.id, e]));
 
     const failed = [];
-    const tombstoneRows = await this.c.deleted_tombstones.findMany({ userId });
+    const tombstoneRows = await buf.deleted_tombstones.findMany({ userId });
     const tombstoneAt = new Map(tombstoneRows.map((t) => [t.id, Number(t.deletedAtMs) || 0]));
     /** A record deleted at/after this change must not come back. */
     const isTombstoned = (type, id, updatedAtMs) => (tombstoneAt.get(`${type}::${id}`) ?? -1) >= updatedAtMs;
     user.syncClock = { ...(user.syncClock || {}) };
 
     for (const rec of records) {
+     for (const col of Object.values(buf)) col.owner = rec?.queueId || `${rec?.entityType}:${rec?.entityId}`;
      try {
       if (!rec || typeof rec !== 'object') continue;
       const entityType = String(rec.entityType || '').trim();
@@ -737,7 +831,7 @@ class BaseCloudStore {
       }
 
       if (entityType === 'body_measurement') {
-        const existingMeas = await this.c.body_measurements.findOne({ userId, id: entityId });
+        const existingMeas = await buf.body_measurements.findOne({ userId, id: entityId });
         if ((existingMeas && (existingMeas.updatedAtMs || 0) > updatedAtMs) ||
             (operation !== 'delete' && isTombstoned('body_measurement', entityId, updatedAtMs))) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
@@ -745,9 +839,9 @@ class BaseCloudStore {
         }
         const isDel = operation === 'delete';
         if (isDel) {
-          await this._recordTombstone(userId, 'body_measurement', entityId, updatedAtMs);
+          await this._recordTombstone(buf.deleted_tombstones, userId, 'body_measurement', entityId, updatedAtMs);
         }
-        await this.c.body_measurements.upsertOne(
+        await buf.body_measurements.upsertOne(
           { userId, id: entityId },
           {
             userId,
@@ -780,14 +874,14 @@ class BaseCloudStore {
       }
 
       if (entityType === 'exercise') {
-        const existingEx = await this.c.exercises.findOne({ userId, id: entityId });
+        const existingEx = await buf.exercises.findOne({ userId, id: entityId });
         if (existingEx && (existingEx.updatedAtMs || 0) > updatedAtMs) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
         }
         const isDel = operation === 'delete';
-        if (isDel) await this._recordTombstone(userId, 'exercise', entityId, updatedAtMs);
-        await this.c.exercises.upsertOne(
+        if (isDel) await this._recordTombstone(buf.deleted_tombstones, userId, 'exercise', entityId, updatedAtMs);
+        await buf.exercises.upsertOne(
           { userId, id: entityId },
           {
             userId,
@@ -809,7 +903,7 @@ class BaseCloudStore {
       }
 
       if (entityType === 'workout') {
-        const existingWorkout = await this.c.workouts.findOne({ userId, id: entityId });
+        const existingWorkout = await buf.workouts.findOne({ userId, id: entityId });
         if ((existingWorkout && (existingWorkout.updatedAtMs || 0) > updatedAtMs) ||
             (operation !== 'delete' && isTombstoned('workout', entityId, updatedAtMs))) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
@@ -817,14 +911,14 @@ class BaseCloudStore {
         }
         const isWorkoutDel = operation === 'delete';
         if (isWorkoutDel) {
-          await this._recordTombstone(userId, 'workout', entityId, updatedAtMs);
+          await this._recordTombstone(buf.deleted_tombstones, userId, 'workout', entityId, updatedAtMs);
         }
         const startedAtMs = Number(payload.startedAtMs) || existingWorkout?.startedAtMs || now;
         const dateKey = String(payload.localDateKey || existingWorkout?.localDateKey || toDateKeyUtc(startedAtMs));
         affectedDates.add(dateKey);
 
         // Enforce server-side tombstones on nested sets so deleted sets never resurrect.
-        const existingUserTombstones = await this.c.deleted_tombstones.findMany({ userId });
+        const existingUserTombstones = await buf.deleted_tombstones.findMany({ userId });
         const deletedSetIds = new Set(
           existingUserTombstones
             .filter((t) => t.entityType === 'workout_set' && (t.deletedAtMs || 0) >= updatedAtMs)
@@ -875,20 +969,20 @@ class BaseCloudStore {
           updatedAtMs,
           syncedAtMs: now,
         };
-        await this.c.workouts.upsertOne({ userId, id: entityId }, workoutDoc);
+        await buf.workouts.upsertOne({ userId, id: entityId }, workoutDoc);
 
-        const priorSets = await this.c.workout_sets.findMany({ userId, workoutId: entityId });
+        const priorSets = await buf.workout_sets.findMany({ userId, workoutId: entityId });
         if (isWorkoutDel) {
           for (const s of priorSets) {
-            await this.c.workout_sets.upsertOne({ userId, id: s.id }, { ...s, deleted: true, updatedAtMs });
-            await this._recordTombstone(userId, 'workout_set', s.id, updatedAtMs);
+            await buf.workout_sets.upsertOne({ userId, id: s.id }, { ...s, deleted: true, updatedAtMs });
+            await this._recordTombstone(buf.deleted_tombstones, userId, 'workout_set', s.id, updatedAtMs);
           }
         } else {
           const incomingSetIds = new Set();
           for (const ex of cleanedExercises) {
             for (const s of ex.sets) {
               incomingSetIds.add(s.id);
-              await this.c.workout_sets.upsertOne(
+              await buf.workout_sets.upsertOne(
                 { userId, id: s.id },
                 {
                   userId,
@@ -918,8 +1012,8 @@ class BaseCloudStore {
           // Any previously synced set absent from this authoritative workout snapshot is marked deleted.
           for (const prior of priorSets) {
             if (!prior.deleted && !incomingSetIds.has(prior.id) && (prior.updatedAtMs || 0) <= updatedAtMs) {
-              await this.c.workout_sets.upsertOne({ userId, id: prior.id }, { ...prior, deleted: true, updatedAtMs });
-              await this._recordTombstone(userId, 'workout_set', prior.id, updatedAtMs);
+              await buf.workout_sets.upsertOne({ userId, id: prior.id }, { ...prior, deleted: true, updatedAtMs });
+              await this._recordTombstone(buf.deleted_tombstones, userId, 'workout_set', prior.id, updatedAtMs);
             }
           }
         }
@@ -928,14 +1022,14 @@ class BaseCloudStore {
       }
 
       if (entityType === 'workout_set') {
-        const existingSet = await this.c.workout_sets.findOne({ userId, id: entityId });
+        const existingSet = await buf.workout_sets.findOne({ userId, id: entityId });
         if (existingSet && (existingSet.updatedAtMs || 0) > updatedAtMs) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
         }
         const isDel = operation === 'delete';
         if (isDel) {
-          await this._recordTombstone(userId, 'workout_set', entityId, updatedAtMs);
+          await this._recordTombstone(buf.deleted_tombstones, userId, 'workout_set', entityId, updatedAtMs);
         }
         const wId = payload.workoutId || existingSet?.workoutId || '';
         const resolvedSetMuscles = resolveExerciseMuscleMetadata({
@@ -946,7 +1040,7 @@ class BaseCloudStore {
           secondaryMuscleIds: payload.secondaryMuscleIds || [],
           customEx: customExById.get(payload.exerciseId || existingSet?.exerciseId || '') || null,
         });
-        await this.c.workout_sets.upsertOne(
+        await buf.workout_sets.upsertOne(
           { userId, id: entityId },
           {
             userId,
@@ -974,7 +1068,7 @@ class BaseCloudStore {
           },
         );
         if (wId) {
-          const parentWorkout = await this.c.workouts.findOne({ userId, id: wId });
+          const parentWorkout = await buf.workouts.findOne({ userId, id: wId });
           if (parentWorkout) {
             if (parentWorkout.localDateKey) affectedDates.add(parentWorkout.localDateKey);
             if (isDel && Array.isArray(parentWorkout.exercises)) {
@@ -984,7 +1078,7 @@ class BaseCloudStore {
                   ? ex.sets.filter((s) => s.id !== entityId).map((s, idx) => ({ ...s, sortOrder: idx }))
                   : [],
               }));
-              await this.c.workouts.upsertOne(
+              await buf.workouts.upsertOne(
                 { userId, id: wId },
                 { ...parentWorkout, exercises: filteredExercises, updatedAtMs: Math.max(parentWorkout.updatedAtMs || 0, updatedAtMs) },
               );
@@ -996,7 +1090,7 @@ class BaseCloudStore {
       }
 
       if (entityType === 'food_entry') {
-        const existingFood = await this.c.food_entries.findOne({ userId, id: entityId });
+        const existingFood = await buf.food_entries.findOne({ userId, id: entityId });
         if ((existingFood && (existingFood.updatedAtMs || 0) > updatedAtMs) ||
             (operation !== 'delete' && isTombstoned('food_entry', entityId, updatedAtMs))) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
@@ -1004,13 +1098,13 @@ class BaseCloudStore {
         }
         const isDel = operation === 'delete';
         if (isDel) {
-          await this._recordTombstone(userId, 'food_entry', entityId, updatedAtMs);
+          await this._recordTombstone(buf.deleted_tombstones, userId, 'food_entry', entityId, updatedAtMs);
         }
         const loggedDateKey = String(
           payload.loggedDateKey || existingFood?.loggedDateKey || toDateKeyUtc(payload.loggedAtMs || now),
         );
         affectedDates.add(loggedDateKey);
-        await this.c.food_entries.upsertOne(
+        await buf.food_entries.upsertOne(
           { userId, id: entityId },
           {
             userId,
@@ -1046,13 +1140,13 @@ class BaseCloudStore {
 
       if (entityType === 'daily_activity') {
         const dk = String(payload.dateKey || entityId);
-        const prevDay = await this.c.daily_activities.findOne({ userId, dateKey: dk });
+        const prevDay = await buf.daily_activities.findOne({ userId, dateKey: dk });
         if (prevDay && (prevDay.updatedAtMs || 0) > updatedAtMs) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
         }
         affectedDates.add(dk);
-        await this.c.daily_activities.upsertOne(
+        await buf.daily_activities.upsertOne(
           { userId, dateKey: dk },
           {
             userId,
@@ -1075,9 +1169,10 @@ class BaseCloudStore {
     }
 
     // Recompute affected daily nutrition_summaries & daily_activities
-    const allWorkouts = (await this.c.workouts.findMany({ userId })).filter((w) => !w.deleted);
-    const allSets = (await this.c.workout_sets.findMany({ userId })).filter((s) => !s.deleted);
-    const allFoods = (await this.c.food_entries.findMany({ userId })).filter((f) => !f.deleted);
+    for (const col of Object.values(buf)) col.owner = null;
+    const allWorkouts = (await buf.workouts.findMany({ userId })).filter((w) => !w.deleted);
+    const allSets = (await buf.workout_sets.findMany({ userId })).filter((s) => !s.deleted);
+    const allFoods = (await buf.food_entries.findMany({ userId })).filter((f) => !f.deleted);
 
     for (const dk of affectedDates) {
       const dayFoods = allFoods.filter((f) => f.loggedDateKey === dk);
@@ -1093,7 +1188,7 @@ class BaseCloudStore {
         targetCaloriesKcal: user.nutritionTargets?.caloriesKcal || 2200,
         updatedAtMs: now,
       };
-      await this.c.nutrition_summaries.upsertOne({ userId, dateKey: dk }, nutSummary);
+      await buf.nutrition_summaries.upsertOne({ userId, dateKey: dk }, nutSummary);
 
       const dayWorkouts = allWorkouts.filter(
         (w) => w.localDateKey === dk && w.status === 'completed',
@@ -1114,8 +1209,8 @@ class BaseCloudStore {
         timedSec += wl.timedSec;
       }
 
-      const prevAct = await this.c.daily_activities.findOne({ userId, dateKey: dk });
-      await this.c.daily_activities.upsertOne(
+      const prevAct = await buf.daily_activities.findOne({ userId, dateKey: dk });
+      await buf.daily_activities.upsertOne(
         { userId, dateKey: dk },
         {
           ...(prevAct || {}),
@@ -1187,7 +1282,7 @@ class BaseCloudStore {
     user.updatedAtMs = now;
     // Write only the fields sync owns. Rewriting the whole document could restore
     // an old passwordHash/sessionVersion if a password reset happened concurrently.
-    await this.c.users.patchOne(
+    const saveUser = this.c.users.patchOne(
       { userId },
       {
         displayName: user.displayName,
@@ -1200,6 +1295,19 @@ class BaseCloudStore {
         updatedAtMs: now,
       },
     );
+
+    // Everything must be stored before the batch is logged or acknowledged. A lost
+    // connection throws here, so the device keeps its queue and safely retries.
+    const [, ...writeErrors] = await Promise.all([saveUser, ...Object.values(buf).map((col) => col.flush())]);
+    const notStored = new Map(writeErrors.flat());
+    if (notStored.size > 0) {
+      ackedIds = ackedIds.filter((id) => !notStored.has(id));
+      for (const rec of records) {
+        const id = rec?.queueId || `${rec?.entityType}:${rec?.entityId}`;
+        if (!notStored.has(id)) continue;
+        failed.push({ queueId: rec.queueId ?? null, entityType: rec.entityType ?? null, entityId: rec.entityId ?? null, error: notStored.get(id) });
+      }
+    }
 
     await this.c.sync_logs.upsertOne(
       { userId, syncBatchId },
@@ -2718,6 +2826,10 @@ class MemoryCollection {
     this.rows.set(k, structuredClone(doc));
   }
 
+  async bulkUpsert(ops) {
+    return upsertEach(this, ops);
+  }
+
   async findOneAndDelete(filter) {
     for (const [k, doc] of this.rows.entries()) {
       if (this._matches(doc, filter)) {
@@ -2727,6 +2839,18 @@ class MemoryCollection {
     }
     return null;
   }
+}
+
+async function upsertEach(collection, ops) {
+  const errors = [];
+  for (const [index, op] of ops.entries()) {
+    try {
+      await collection.upsertOne(op.filter, op.doc);
+    } catch (err) {
+      errors.push({ index, error: String(err?.message || err).slice(0, 300) });
+    }
+  }
+  return errors;
 }
 
 class MongoCollectionAdapter {
@@ -2767,6 +2891,35 @@ class MongoCollectionAdapter {
     const clean = { ...doc };
     delete clean._id;
     await this.col.updateOne(filter, { $set: clean }, { upsert: true });
+  }
+
+  /** Upserts many documents in one round trip; returns [{ index, error }] for any the database refused. */
+  async bulkUpsert(ops, retryDuplicates = true) {
+    try {
+      await this.col.bulkWrite(
+        ops.map(({ filter, doc }) => {
+          const { _id, ...clean } = doc;
+          return { updateOne: { filter, update: { $set: clean }, upsert: true } };
+        }),
+        { ordered: false },
+      );
+      return [];
+    } catch (err) {
+      // A document that cannot even be encoded fails the whole call: isolate it.
+      if (/^BSON|^MongoInvalidArgument/.test(err?.name || '')) return upsertEach(this, ops);
+      const writeErrors = [].concat(err?.writeErrors ?? []);
+      if (writeErrors.length === 0 || err?.result?.getWriteConcernError?.()) throw err;
+      const duplicates = retryDuplicates ? writeErrors.filter((e) => e.code === 11000) : [];
+      const errors = writeErrors
+        .filter((e) => !duplicates.includes(e))
+        .map((e) => ({ index: e.index, error: String(e.errmsg || 'write failed').slice(0, 300) }));
+      if (duplicates.length > 0) {
+        // Another request inserted the same key first: it exists now, so this is an update.
+        const again = await this.bulkUpsert(duplicates.map((e) => ops[e.index]), false);
+        errors.push(...again.map((e) => ({ ...e, index: duplicates[e.index].index })));
+      }
+      return errors;
+    }
   }
 
   async findOneAndDelete(filter) {

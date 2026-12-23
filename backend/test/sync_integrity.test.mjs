@@ -181,3 +181,81 @@ test('MYVERSE ID tokens sign in to the linked IronLog account only (additive SSO
     server.close();
   }
 });
+
+const workout = (id, at, sets = 20) =>
+  rec('workout', id, at, {
+    name: id,
+    status: 'completed',
+    startedAtMs: at,
+    exercises: [{ id: `${id}-e`, exerciseId: 'x', exerciseName: 'Bench Press', sets: Array.from({ length: sets }, (_, i) => ({ id: `${id}-s${i}`, weightGrams: 50000, reps: 5, isCompleted: true })) }],
+  });
+
+test('the number of database calls does not grow with the size of a push', async () => {
+  const t = await start();
+  try {
+    let calls = 0;
+    for (const col of Object.values(t.store.c)) {
+      for (const m of ['findOne', 'findMany', 'patchOne', 'bulkUpsert']) {
+        const original = col[m].bind(col);
+        col[m] = (...a) => (calls++, original(...a));
+      }
+    }
+    await t.push([workout('w0', 1000)]);
+    const forOne = calls;
+    calls = 0;
+    const r = await t.push(Array.from({ length: 80 }, (_, i) => workout(`w${i + 1}`, 2000 + i)));
+    assert.equal(r.json.ackedIds.length, 80);
+    assert.equal(calls, forOne, 'one workout or eighty: the same number of calls');
+    assert.equal((await t.pull()).json.workouts.length, 81);
+  } finally {
+    t.server.close();
+  }
+});
+
+test('a record whose data could not be stored is reported, never acknowledged', async () => {
+  const t = await start();
+  try {
+    const sets = t.store.c.workout_sets;
+    const upsert = sets.upsertOne.bind(sets);
+    sets.upsertOne = async (f, d) => {
+      if (f.id === 'bad-s3') throw new Error('disk full');
+      return upsert(f, d);
+    };
+    const r = await t.push([workout('good', 1000), workout('bad', 1001), rec('food_entry', 'f', 1002, { loggedDateKey: '2026-12-01' })]);
+    assert.deepEqual(r.json.ackedIds, ['workout::good', 'food_entry::f']);
+    assert.equal(r.json.failed[0].queueId, 'workout::bad');
+    sets.upsertOne = upsert;
+    assert.deepEqual((await t.push([workout('bad', 1001)])).json.ackedIds, ['workout::bad']);
+  } finally {
+    t.server.close();
+  }
+});
+
+test('a lost database connection acknowledges nothing', async () => {
+  const t = await start();
+  try {
+    const foods = t.store.c.food_entries;
+    const bulk = foods.bulkUpsert.bind(foods);
+    foods.bulkUpsert = async () => {
+      throw new Error('connection closed');
+    };
+    const r = await t.push([rec('food_entry', 'f', 1000, { loggedDateKey: '2026-12-01', caloriesKcal: 100 })]);
+    assert.equal(r.status, 500);
+    foods.bulkUpsert = bulk;
+    assert.equal((await t.push([rec('food_entry', 'f', 1000, { loggedDateKey: '2026-12-01', caloriesKcal: 100 })])).json.ackedIds.length, 1);
+    assert.equal((await t.pull()).json.foodEntries.length, 1);
+  } finally {
+    t.server.close();
+  }
+});
+
+test('two pushes at the same moment both count in the daily summary', async () => {
+  const t = await start();
+  try {
+    await Promise.all(['a', 'b', 'c'].map((id) => t.push([rec('food_entry', id, 1000, { loggedDateKey: '2026-12-01', caloriesKcal: 100 })])));
+    const [day] = await t.store.c.nutrition_summaries.findMany({ dateKey: '2026-12-01' });
+    assert.equal(day.totalCaloriesKcal, 300);
+  } finally {
+    t.server.close();
+  }
+});

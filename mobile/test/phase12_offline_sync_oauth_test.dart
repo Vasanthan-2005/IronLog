@@ -141,7 +141,7 @@ void main() {
       final dbFile = File(p.join(tempDir.path, 'ironlog_sync.sqlite'));
 
       var isOnline = false;
-      var failSyncOnce = false;
+      var failedPushesLeft = 0;
       var partialAckMode = false;
       final receivedBatches = <Map<String, dynamic>>[];
       var authCalls = 0;
@@ -198,8 +198,8 @@ void main() {
             req.response
               ..statusCode = 401
               ..write(jsonEncode({'error': 'Token expired'}));
-          } else if (failSyncOnce) {
-            failSyncOnce = false;
+          } else if (failedPushesLeft > 0) {
+            failedPushesLeft--;
             req.response
               ..statusCode = 503
               ..write(jsonEncode({'error': 'Temporary outage'}));
@@ -365,13 +365,14 @@ void main() {
 
       // 3. Reconnect at 2:30 PM -> noon sync catches up, refreshes expired JWT & pushes partial failure backoff cleanly
       isOnline = true;
-      failSyncOnce = true;
+      failedPushesLeft = 2; // outlasts the automatic push's one quick retry
       final outageRes = await syncSvc.runDueSyncIfNeeded(
         nowOverrideLocal: DateTime(2026, 12, 9, 14, 30),
         customBackendUrl: backendUrl,
       );
       expect(outageRes.success, isFalse);
       final afterOutage = await syncSvc.getSyncStatus();
+      expect(failedPushesLeft, 0);
       expect(afterOutage.failedCount, greaterThan(0));
 
       // Next retry with partial ACK: leaves un-acked items queued with backoff while acked deleted
