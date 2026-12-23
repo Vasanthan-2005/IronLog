@@ -13,7 +13,7 @@ Inside `mobile/lib/`, the Flutter app uses a **feature-first, layered architectu
 ```text
 lib/
 ├── core/
-│   ├── animations/      # ExerciseSpriteAtlas (21 articulated 3D limb/torso PNG sprites + front/back atlas), ExerciseAnimationRegistry (230 specs), 3D matte-studio AnatomicalRigPainter
+│   ├── animations/      # ExerciseSpriteAtlas (21 articulated 3D limb/torso PNG sprites + front/back atlas), ExerciseAnimationRegistry (169 specs), 3D matte-studio AnatomicalRigPainter
 │   ├── errors/          # Typed AppFailure hierarchy (Database, Validation, NotFound, Backup, Media)
 │   ├── providers/       # Riverpod DI graph & core streams (app_providers.dart, completedWorkoutsProvider)
 │   ├── router/          # GoRouter StatefulShellRoute + nested/modal routes (app_router.dart)
@@ -24,7 +24,7 @@ lib/
 ├── data/
 │   ├── database/        # AppDatabase (21 Drift tables, v1->v2->v3->v4->v5 migration, PRAGMA foreign_keys = ON)
 │   ├── repositories/    # Drift repository implementations & AnalyticsService
-│   └── seed/            # ExerciseSeedCatalog (12 muscle groups, 230 original exercises, tags) & RoutineSplitTemplates (1–7 day splits)
+│   └── seed/            # ExerciseSeedCatalog (12 muscle groups, 169 exercises, tags) & RoutineSplitTemplates (1–7 day splits)
 ├── domain/
 │   ├── entities/        # Immutable domain entities across user, exercise, routine, workout, measurement, analytics
 │   ├── enums/           # ExerciseType, EquipmentType, SetType, WorkoutStatus, PersonalRecordType, units
@@ -50,3 +50,15 @@ lib/
 - **Fixed-Precision Units**: Weights are persisted in grams (`int`), distances/body lengths in millimeters (`int`), body fat in basis points (`int`), and RPE in tenths (`int`) to eliminate binary floating-point equality issues.
 - **Timestamp-Driven Timers**: Active workout elapsed duration and rest timer countdowns are derived from persisted UTC epoch timestamps (`startedAtMs`, `pausedAtMs`, `accumulatedPausedMs`, `activeTimerStartedAtMs`) rather than in-memory counters.
 - **Historical Isolation**: `WorkoutExercises` stores snapshots (`exerciseNameSnapshot`, `exerciseTypeSnapshot`, `equipmentSnapshot`, `primaryMuscleIdSnapshot`) and `Workouts.routineId` uses `KeyAction.setNull`, ensuring historical workouts remain immutable when routines or custom exercises change.
+
+## Cloud Sync
+
+SQLite is what the app reads and writes; the cloud holds a copy per user.
+
+- **Finding changes**: `CloudRecordSync` compares every record with `sync_shadow`, the last version the cloud confirmed, and queues differences in `sync_queue`. Screens do not have to queue anything.
+- **Uploading**: `POST /api/v1/sync/push` stores records by user and id, so repeats create nothing. Only acknowledged records leave the queue; failures are retried with backoff.
+- **Downloading**: `GET /api/v1/sync/pull?sinceMs=` returns what changed since the cursor, including deletions. The newest change to a record wins.
+- **Checking**: `GET /api/v1/sync/inventory` lists what is stored. "Synced" is shown only when nothing is waiting and every confirmed record is listed; anything missing is sent again.
+- **Photos**: `PUT` and `GET /api/v1/sync/photos/:id`.
+- **Sign-in** restores everything before anything is uploaded, so defaults cannot replace real values.
+- **Sign-out** uploads first, then removes the user's data from the phone. If that is impossible the user can stay signed in, or lock the data on the phone until the same account returns.

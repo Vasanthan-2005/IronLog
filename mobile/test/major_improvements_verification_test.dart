@@ -18,7 +18,6 @@ import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
 import 'package:ironlog/data/repositories/workout_repository_impl.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
-import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -283,7 +282,7 @@ void main() {
 
         final syncSvc = CloudAuthSyncService(
           db,
-          connectivityProbe: () async => online,
+          connectivityProbe: () async => online, documentsPath: () async => Directory.systemTemp.path,
         );
         addTearDown(syncSvc.dispose);
 
@@ -591,7 +590,7 @@ void main() {
         final baseUrl = 'http://127.0.0.1:${server.port}';
         final syncSvc = CloudAuthSyncService(
           db,
-          connectivityProbe: () async => true,
+          connectivityProbe: () async => true, documentsPath: () async => Directory.systemTemp.path,
           enableBackgroundTimers: false,
         );
         addTearDown(syncSvc.dispose);
@@ -731,7 +730,7 @@ void main() {
 
         final syncSvc = CloudAuthSyncService(
           db,
-          connectivityProbe: () async => false,
+          connectivityProbe: () async => false, documentsPath: () async => Directory.systemTemp.path,
           enableBackgroundTimers: false,
         );
 

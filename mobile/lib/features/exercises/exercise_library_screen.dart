@@ -42,6 +42,7 @@ final filteredExercisesProvider = StreamProvider<List<ExerciseEntity>>((ref) {
 });
 
 final recentExercisesProvider = FutureProvider<List<ExerciseEntity>>((ref) {
+  ref.watch(currentUserIdProvider);
   return ref.watch(exerciseRepositoryProvider).getRecentExercises(limit: 8);
 });
 
@@ -307,7 +308,8 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                       icon: Icons.search_off,
                       title: 'No matching exercises',
                       message:
-                          'Try clearing filters or create a custom exercise.',
+                          'Try clearing filters or create a custom exercise. '
+                          'Running, cycling, sports and similar are logged with "Log Cardio or Sport".',
                       actionLabel: filter.hasActiveFilters
                           ? 'Clear Filters'
                           : 'Create Custom Exercise',

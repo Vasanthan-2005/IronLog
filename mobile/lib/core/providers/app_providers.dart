@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/repositories/activity_repository_impl.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/data/repositories/backup_repository_impl.dart';
 import 'package:ironlog/data/repositories/exercise_repository_impl.dart';
@@ -88,6 +90,19 @@ final cloudAuthSyncServiceProvider = Provider<CloudAuthSyncService>((ref) {
   ref.onDispose(service.dispose);
   return service;
 });
+
+final activityRepositoryProvider = Provider<ActivityRepository>(
+  (ref) => ActivityRepositoryImpl(ref.watch(appDatabaseProvider)),
+);
+
+final activityLogsProvider = StreamProvider<List<ActivityLogEntity>>(
+  (ref) => ref.watch(activityRepositoryProvider).watchActivities(),
+);
+
+/// Watched by providers that keep a result, so it never outlives the account.
+final currentUserIdProvider = Provider<String?>(
+  (ref) => ref.watch(authSessionProvider).asData?.value?.userId,
+);
 
 final authSessionProvider = StreamProvider<AuthSessionEntity?>((ref) {
   return ref.watch(cloudAuthSyncServiceProvider).watchCurrentSession();

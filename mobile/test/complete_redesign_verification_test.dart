@@ -19,6 +19,8 @@ import 'package:ironlog/data/repositories/workout_repository_impl.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
 import 'package:ironlog/data/services/sync_outbox_writer.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
+import 'package:ironlog/features/activities/activity_visuals.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/features/history/history_screen.dart';
@@ -52,11 +54,15 @@ void main() {
 
       // Session 1: Initial creation & complete with custom reps/duration + warm-up/cool-down
       final w1 = await workoutRepo.startEmptyWorkout(name: 'Day 1 Session');
-      await workoutRepo.updateWorkoutMeta(
-        workoutId: w1.workout.id,
-        warmupMinutes: 8,
-        cooldownMinutes: 5,
-      );
+      for (final (phase, minutes) in [(WorkoutPhase.warmup, 8), (WorkoutPhase.cooldown, 5)]) {
+        await workoutRepo.savePhaseActivity(WorkoutPhaseActivityEntity(
+          id: '',
+          workoutId: w1.workout.id,
+          phase: phase,
+          name: phase.label,
+          durationSeconds: minutes * 60,
+        ));
+      }
 
       final bench1 = await workoutRepo.addExerciseToWorkout(
         workoutId: w1.workout.id,
@@ -469,7 +475,7 @@ void main() {
           home: Scaffold(
             body: GymMonthlyCalendarView(
               month: DateTime(2026, 6, 1), // June 1 2026 is Monday -> Sunday offset 1
-              activeDateKeys: const {'2026-6-1'},
+              dayKinds: const {'2026-6-1': {TrainingKind.gym}},
               onPrevMonth: () {},
               onNextMonth: () {},
               onSelectDay: (_) {},
@@ -517,28 +523,46 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      await tester.scrollUntilVisible(
-        find.text('Warm-Up & Cool-Down'),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Warm-Up & Cool-Down'), findsOneWidget);
-      expect(find.byKey(const ValueKey('warmup-minutes-input')), findsOneWidget);
-      expect(find.byKey(const ValueKey('cooldown-minutes-input')), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('warmup-minutes-input')),
-        '12',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('cooldown-minutes-input')),
-        '7',
-      );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+      }
+
+      final scroll = find.byType(Scrollable).first;
+      final warmup = find.byKey(const ValueKey('phase-warmup'));
+      final cooldown = find.byKey(const ValueKey('phase-cooldown'));
+      Future<void> addActivity(WorkoutPhase phase, String name, String minutes) async {
+        final add = find.byKey(ValueKey('add-${phase.dbValue}'));
+        await tester.scrollUntilVisible(add, phase == WorkoutPhase.warmup ? -180 : 180, scrollable: scroll);
+        await tester.ensureVisible(add);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(add);
+        await settle();
+        await tester.enterText(find.byKey(const ValueKey('phase-activity-name')), name);
+        await tester.enterText(find.byKey(const ValueKey('phase-activity-minutes')), minutes);
+        await tester.tap(find.text('Save'));
+        await settle();
+      }
+
+      // The warm-up is above the first exercise, the cool-down below the last one.
+      expect(warmup, findsOneWidget);
+      final exerciseName = find.text(ExerciseSeedCatalog.exercises.first.name).first;
+      expect(tester.getTopLeft(warmup).dy, lessThan(tester.getTopLeft(exerciseName).dy));
+      await addActivity(WorkoutPhase.warmup, 'Rowing', '12');
+      expect(find.text('Rowing'), findsOneWidget);
+      await tester.scrollUntilVisible(cooldown, 180, scrollable: scroll);
+      final exerciseAfterScroll = find.text(ExerciseSeedCatalog.exercises.first.name);
+      if (exerciseAfterScroll.evaluate().isNotEmpty) {
+        expect(tester.getTopLeft(cooldown).dy, greaterThan(tester.getTopLeft(exerciseAfterScroll.first).dy));
+      }
+      await addActivity(WorkoutPhase.cooldown, 'Stretching', '7');
       final updatedDetail = await tester.runAsync(() => workoutRepo.getWorkoutDetail(wId));
       expect(updatedDetail!.workout.warmupMinutes, 12);
       expect(updatedDetail.workout.cooldownMinutes, 7);
+      expect(updatedDetail.warmupActivities.single.name, 'Rowing');
+      expect(updatedDetail.cooldownActivities.single.name, 'Stretching');
 
       // Finish workout and verify HistoryScreen shows Make Routine button cleanly
       await tester.runAsync(() => workoutRepo.finishWorkout(wId));

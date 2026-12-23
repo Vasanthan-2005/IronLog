@@ -10,6 +10,12 @@ abstract final class AppColors {
   static const Color cyan = Color(0xFF2CD4D9);
   static const Color cyanSoft = Color(0x202CD4D9);
 
+  /// Kinds of training days, everywhere they are shown.
+  static const Color gym = Color(0xFF2F80ED);
+  static const Color cardio = Color(0xFF28C780);
+  static const Color sport = Color(0xFFF97316);
+  static const Color rest = Color(0xFF8A94A6);
+
   static const Color gold = Color(0xFFFFB547);
   static const Color goldSoft = Color(0x24FFB547);
 

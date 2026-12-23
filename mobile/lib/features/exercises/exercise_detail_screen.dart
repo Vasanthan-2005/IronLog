@@ -14,6 +14,7 @@ import 'package:ironlog/domain/services/training_calculators.dart';
 
 final exerciseDetailProvider =
     FutureProvider.family<ExerciseDetailEntity, String>((ref, id) {
+  ref.watch(currentUserIdProvider);
       return ref.watch(exerciseRepositoryProvider).getExerciseDetail(id);
     });
 

@@ -97,7 +97,7 @@ void main() {
     addTearDown(db.close);
     final svc = CloudAuthSyncService(
       db,
-      connectivityProbe: () async => true,
+      connectivityProbe: () async => true, documentsPath: () async => Directory.systemTemp.path,
       httpClientFactory: () => HttpOverrides.runWithHttpOverrides(() => HttpClient(), _Direct()),
     );
     await svc.registerAccount(email: 'a@b.io', password: 'Password#123', displayName: 'A', customBackendUrl: backendUrl);
@@ -163,6 +163,8 @@ void main() {
     pushStatus = 200;
     final notDue = await svc.runDueSyncIfNeeded(customBackendUrl: backendUrl);
     expect(notDue.remainingPendingCount, 1);
+    expect(notDue.success, isFalse, reason: 'nothing was sent, so nothing was synced');
+    expect((await svc.getSyncStatus()).visualState, CloudSyncVisualState.syncFailed);
     expect((await svc.getSyncStatus()).lastSyncError, isNotNull, reason: 'waiting to retry is not reported as synced');
     await svc.runDueSyncIfNeeded(triggerSource: 'app_resumed', customBackendUrl: backendUrl);
     expect(await queued(db, 'food_entry::f3'), 0);

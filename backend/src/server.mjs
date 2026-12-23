@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import { analyzeFoodPhotoWithGemini } from './vision_analyzer.mjs';
 import { searchOnlineNutritionFoods } from './nutrition_reference.mjs';
-import { createInMemoryCloudStore, createResilientCloudStore } from './cloud_store.mjs';
+import { MAX_PHOTO_BYTES, createInMemoryCloudStore, createResilientCloudStore } from './cloud_store.mjs';
 import { createMyverseIdVerifier } from './myverse_id.mjs';
 import {
   createRateLimiter,
@@ -313,6 +313,8 @@ export function createNutritionBackendServer({
               '/api/v1/sync/push',
               '/api/v1/sync/pull',
               '/api/v1/sync/status',
+              '/api/v1/sync/inventory',
+              '/api/v1/sync/photos/:id',
               '/api/v1/admin/login',
               '/api/v1/admin/refresh',
               '/api/v1/admin/logout',
@@ -740,6 +742,62 @@ export function createNutritionBackendServer({
           return;
         }
         sendJson(res, 200, { ok: true, ...snapshot }, origin);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/v1/sync/inventory') {
+        const { payload } = await requireActiveUserSession(req);
+        const inventory = await cloudStore.getUserInventory(payload.sub);
+        if (!inventory) {
+          sendJson(res, 404, { error: 'User not found.' }, origin);
+          return;
+        }
+        sendJson(res, 200, { ok: true, ...inventory }, origin);
+        return;
+      }
+
+      // Progress photos: the image itself, stored per user next to its record.
+      if (url.pathname.startsWith('/api/v1/sync/photos/') && (req.method === 'PUT' || req.method === 'GET')) {
+        const { payload } = await requireActiveUserSession(req);
+        const photoId = decodeURIComponent(url.pathname.slice('/api/v1/sync/photos/'.length));
+        if (!/^[A-Za-z0-9_-]{1,100}$/.test(photoId)) {
+          sendJson(res, 400, { error: 'Invalid photo id.' }, origin);
+          return;
+        }
+        if (req.method === 'GET') {
+          const photo = await cloudStore.getPhotoFile(payload.sub, photoId);
+          if (!photo) {
+            sendJson(res, 404, { error: 'Photo not found.' }, origin);
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': photo.contentType, 'Content-Length': photo.data.length, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+          res.end(photo.data);
+          return;
+        }
+        if (process.env.NODE_ENV === 'production' && cloudStore.isMongo === false) {
+          sendJson(res, 503, { error: 'Cloud database unavailable.', code: 'STORE_UNAVAILABLE' }, origin);
+          return;
+        }
+        const contentType = String(req.headers['content-type'] || '').split(';')[0].trim();
+        if (!['image/jpeg', 'image/png', 'image/webp', 'image/heic'].includes(contentType)) {
+          sendJson(res, 415, { error: 'Unsupported image type.' }, origin);
+          return;
+        }
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > MAX_PHOTO_BYTES) {
+            sendJson(res, 413, { error: 'Photo is too large (12 MB maximum).' }, origin);
+            return;
+          }
+          chunks.push(chunk);
+        }
+        if (size === 0) {
+          sendJson(res, 400, { error: 'Empty photo.' }, origin);
+          return;
+        }
+        sendJson(res, 200, { ok: true, ...(await cloudStore.savePhotoFile(payload.sub, photoId, Buffer.concat(chunks), contentType)) }, origin);
         return;
       }
 

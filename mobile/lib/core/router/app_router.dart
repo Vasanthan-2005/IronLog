@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ironlog/features/activities/activity_detail_screen.dart';
+import 'package:ironlog/features/activities/activity_form_screen.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/widgets/workout_calendar_widget.dart';
 import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
@@ -198,6 +200,16 @@ GoRouter createIronLogRouter({
         path: '/measurements/photos',
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, _) => const ProgressPhotosScreen(),
+      ),
+      GoRoute(
+        path: '/activities/log',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const ActivityFormScreen(),
+      ),
+      GoRoute(
+        path: '/activities/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) => ActivityDetailScreen(activityId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/calendar',

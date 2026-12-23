@@ -58,11 +58,11 @@ class AuthSessionEntity {
 
 /// Explicit user-visible synchronization states required for resilient offline-first UI.
 enum CloudSyncVisualState {
-  savedLocally('Saved locally'),
+  savedLocally('Pending'),
   syncing('Syncing'),
-  synced('Synced successfully'),
-  waitingForConnection('Waiting for connection'),
-  syncFailed('Sync failed');
+  synced('Synced'),
+  waitingForConnection('Pending'),
+  syncFailed('Failed');
 
   const CloudSyncVisualState(this.label);
   final String label;
@@ -82,6 +82,7 @@ class SyncStatusSnapshot {
     this.isSyncing = false,
     this.isOnline = true,
     this.isAuthenticated = true,
+    this.restorePending = false,
   });
 
   final int pendingCount;
@@ -95,6 +96,9 @@ class SyncStatusSnapshot {
   final bool isOnline;
   final bool isAuthenticated;
 
+  /// Signed in, but the account's cloud data has not been loaded completely yet.
+  final bool restorePending;
+
   bool get autoSyncEnabled => autoSyncNoonEnabled;
 
   int get totalPendingOrFailed => pendingCount + failedCount;
@@ -105,15 +109,18 @@ class SyncStatusSnapshot {
     if (!isOnline && totalPendingOrFailed > 0) {
       return CloudSyncVisualState.waitingForConnection;
     }
-    if (failedCount > 0 && lastSyncError != null && lastSyncError!.trim().isNotEmpty) {
+    if (restorePending) {
+      if (!isOnline) return CloudSyncVisualState.waitingForConnection;
+      return lastSyncError != null ? CloudSyncVisualState.syncFailed : CloudSyncVisualState.savedLocally;
+    }
+    if (failedCount > 0) {
       return CloudSyncVisualState.syncFailed;
     }
     if (pendingCount > 0) {
       return CloudSyncVisualState.savedLocally;
     }
     if (lastSyncError != null &&
-        lastSyncError!.trim().isNotEmpty &&
-        lastSuccessfulSyncMs == null) {
+        lastSyncError!.trim().isNotEmpty) {
       return CloudSyncVisualState.syncFailed;
     }
     if (lastSuccessfulSyncMs != null) {

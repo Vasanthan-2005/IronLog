@@ -45,7 +45,12 @@ class _ProgressPhotosScreenState extends ConsumerState<ProgressPhotosScreen> {
 
   Future<void> _pickPhoto(ImageSource source, {String? replacePhotoId}) async {
     try {
-      final picked = await _picker.pickImage(source: source, imageQuality: 88);
+      final picked = await _picker.pickImage(
+        source: source,
+        imageQuality: 88,
+        maxWidth: 2048,
+        maxHeight: 2048,
+      );
       if (picked == null) return;
       final storedPath = await _saveIntoPrivateStorage(picked);
       final repo = ref.read(measurementRepositoryProvider);

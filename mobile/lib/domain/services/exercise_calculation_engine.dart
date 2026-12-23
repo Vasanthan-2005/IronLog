@@ -488,6 +488,18 @@ class ExerciseCalculationEngine {
     }
     reg(227, mode: ResistanceCalculationMode.bodyweightPercent, isCompound: true, bodyweightFactor: 0.85);
 
+    // Newer exercises follow the same rules as custom ones: equipment, type, name.
+    for (final seed in ExerciseSeedCatalog.exercises) {
+      map.putIfAbsent(seed.id, () => _inferProfile(
+        exerciseId: seed.id,
+        exerciseName: seed.name,
+        equipment: seed.equipment,
+        exerciseType: seed.exerciseType,
+        primaryMuscleId: seed.primaryMuscleId,
+        secondaryMuscleIds: seed.secondaryMuscleIds,
+      ));
+    }
+
     return Map.unmodifiable(map);
   }
 
@@ -551,7 +563,39 @@ class ExerciseCalculationEngine {
       );
     }
 
-    // Rule-based deterministic inference for custom & future exercises.
+    return _inferProfile(
+      exerciseId: exerciseId,
+      exerciseName: exerciseName,
+      equipment: equipment,
+      exerciseType: exerciseType,
+      primaryMuscleId: primaryMuscleId,
+      secondaryMuscleIds: secondaryMuscleIds,
+      stabilizerMuscleIds: stabilizerMuscleIds,
+      resistanceModeOverride: resistanceModeOverride,
+      bodyweightFactorOverride: bodyweightFactorOverride,
+      resistanceRatioOverride: resistanceRatioOverride,
+      machineBaseWeightGramsOverride: machineBaseWeightGramsOverride,
+      isUnilateralOverride: isUnilateralOverride,
+      supportsPerHandPairInputOverride: supportsPerHandPairInputOverride,
+    );
+  }
+
+  /// Rule-based deterministic inference for custom & future exercises.
+  static ExerciseCalculationProfile _inferProfile({
+    required String exerciseId,
+    required String exerciseName,
+    required EquipmentType equipment,
+    required ExerciseType exerciseType,
+    required String primaryMuscleId,
+    List<String> secondaryMuscleIds = const [],
+    List<String> stabilizerMuscleIds = const [],
+    ResistanceCalculationMode? resistanceModeOverride,
+    double? bodyweightFactorOverride,
+    double? resistanceRatioOverride,
+    int? machineBaseWeightGramsOverride,
+    bool? isUnilateralOverride,
+    bool? supportsPerHandPairInputOverride,
+  }) {
     final lower = exerciseName.toLowerCase();
     final inferredUnilateral =
         isUnilateralOverride ??

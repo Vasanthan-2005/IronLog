@@ -1,3 +1,4 @@
+import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
@@ -131,9 +132,14 @@ abstract interface class WorkoutRepository {
     String? notes,
     int? startedAtMs,
     int? durationSeconds,
-    int? warmupMinutes,
-    int? cooldownMinutes,
   });
+
+  /// Adds the activity, or updates it when it already has an id.
+  Future<void> savePhaseActivity(WorkoutPhaseActivityEntity activity);
+  Future<void> deletePhaseActivity(String activityId);
+
+  /// Removes the whole warm-up or cool-down section.
+  Future<void> clearPhase(String workoutId, WorkoutPhase phase);
   Future<void> togglePauseWorkout(String workoutId);
   Future<void> setRestTimer({
     required String workoutId,
@@ -218,6 +224,13 @@ abstract interface class WorkoutRepository {
   Future<void> deleteCompletedWorkout(String workoutId);
   Future<WorkoutEntity> duplicateCompletedWorkout(String workoutId);
   Future<int> recalculateHistoricalWorkouts();
+}
+
+/// Cardio and sports, logged separately from gym sessions.
+abstract interface class ActivityRepository {
+  Stream<List<ActivityLogEntity>> watchActivities();
+  Future<ActivityLogEntity> saveActivity(ActivityLogEntity activity);
+  Future<void> deleteActivity(String id);
 }
 
 abstract interface class PersonalRecordRepository {

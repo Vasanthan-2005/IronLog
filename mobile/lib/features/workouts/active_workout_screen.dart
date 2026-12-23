@@ -4,6 +4,8 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
+import 'package:ironlog/features/workouts/workout_phase_section.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
@@ -342,6 +344,26 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
     }
   }
 
+  Widget _phaseSection(WorkoutDetailEntity detail, WorkoutPhase phase) {
+    final repo = ref.read(workoutRepositoryProvider);
+    Future<void> run(Future<void> change) async {
+      try {
+        await change;
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Not saved: $e')));
+      }
+    }
+
+    return WorkoutPhaseSection(
+      phase: phase,
+      activities: detail.phase(phase),
+      onSave: (a) => unawaited(run(repo.savePhaseActivity(a.copyWith(workoutId: detail.workout.id)))),
+      onDelete: (a) => unawaited(run(repo.deletePhaseActivity(a.id))),
+      onDeleteSection: () => unawaited(run(repo.clearPhase(detail.workout.id, phase))),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final activeAsync = ref.watch(activeWorkoutProvider);
@@ -650,24 +672,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                       ? ListView(
                           padding: const EdgeInsets.all(AppSpacing.md),
                           children: [
-                            _WarmupCooldownCard(
-                              warmupMinutes: w.warmupMinutes,
-                              cooldownMinutes: w.cooldownMinutes,
-                              onChanged: ({
-                                int? warmupMinutes,
-                                int? cooldownMinutes,
-                              }) {
-                                unawaited(
-                                  ref
-                                      .read(workoutRepositoryProvider)
-                                      .updateWorkoutMeta(
-                                        workoutId: w.id,
-                                        warmupMinutes: warmupMinutes,
-                                        cooldownMinutes: cooldownMinutes,
-                                      ),
-                                );
-                              },
-                            ),
+                            _phaseSection(detail, WorkoutPhase.warmup),
                             const SizedBox(height: AppSpacing.md),
                             AppEmptyState(
                               icon: Icons.add_circle_outline,
@@ -676,6 +681,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                               actionLabel: 'Add Exercise',
                               onAction: () => _addExercise(w.id),
                             ),
+                            const SizedBox(height: AppSpacing.md),
+                            _phaseSection(detail, WorkoutPhase.cooldown),
                             const SizedBox(height: AppSpacing.sm),
                             AppButton(
                               label: 'Discard Workout',
@@ -790,38 +797,24 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                                     ),
                                   ),
                                 )
-                              : const SizedBox.shrink(),
+                              : Padding(
+                                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                                  child: _phaseSection(detail, WorkoutPhase.warmup),
+                                ),
                           footer: Column(
                             children: [
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  top: AppSpacing.xs,
-                                  bottom: AppSpacing.sm,
-                                ),
-                                child: _WarmupCooldownCard(
-                                  warmupMinutes: w.warmupMinutes,
-                                  cooldownMinutes: w.cooldownMinutes,
-                                  onChanged: ({
-                                    int? warmupMinutes,
-                                    int? cooldownMinutes,
-                                  }) {
-                                    unawaited(
-                                      ref
-                                          .read(workoutRepositoryProvider)
-                                          .updateWorkoutMeta(
-                                            workoutId: w.id,
-                                            warmupMinutes: warmupMinutes,
-                                            cooldownMinutes: cooldownMinutes,
-                                          ),
-                                    );
-                                  },
-                                ),
-                              ),
                               AppButton(
                                 label: 'Add Exercise',
                                 icon: Icons.add,
                                 variant: AppButtonVariant.tonal,
                                 onPressed: () => _addExercise(w.id),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: AppSpacing.xs,
+                                  bottom: AppSpacing.sm,
+                                ),
+                                child: _phaseSection(detail, WorkoutPhase.cooldown),
                               ),
                               const SizedBox(height: AppSpacing.sm),
                               AppButton(
@@ -1048,196 +1041,6 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
           ],
         );
       },
-    );
-  }
-}
-
-class _WarmupCooldownCard extends StatefulWidget {
-  const _WarmupCooldownCard({
-    required this.warmupMinutes,
-    required this.cooldownMinutes,
-    required this.onChanged,
-  });
-
-  final int warmupMinutes;
-  final int cooldownMinutes;
-  final void Function({int? warmupMinutes, int? cooldownMinutes}) onChanged;
-
-  @override
-  State<_WarmupCooldownCard> createState() => _WarmupCooldownCardState();
-}
-
-class _WarmupCooldownCardState extends State<_WarmupCooldownCard> {
-  late final TextEditingController _warmupCtrl;
-  late final TextEditingController _cooldownCtrl;
-  final FocusNode _warmupFocus = FocusNode();
-  final FocusNode _cooldownFocus = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    _warmupCtrl = TextEditingController(
-      text: widget.warmupMinutes > 0 ? '${widget.warmupMinutes}' : '',
-    );
-    _cooldownCtrl = TextEditingController(
-      text: widget.cooldownMinutes > 0 ? '${widget.cooldownMinutes}' : '',
-    );
-  }
-
-  @override
-  void didUpdateWidget(covariant _WarmupCooldownCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.warmupMinutes != widget.warmupMinutes &&
-        !_warmupFocus.hasFocus) {
-      _warmupCtrl.text =
-          widget.warmupMinutes > 0 ? '${widget.warmupMinutes}' : '';
-    }
-    if (oldWidget.cooldownMinutes != widget.cooldownMinutes &&
-        !_cooldownFocus.hasFocus) {
-      _cooldownCtrl.text =
-          widget.cooldownMinutes > 0 ? '${widget.cooldownMinutes}' : '';
-    }
-  }
-
-  @override
-  void dispose() {
-    _warmupFocus.dispose();
-    _cooldownFocus.dispose();
-    _warmupCtrl.dispose();
-    _cooldownCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                ),
-                child: Icon(
-                  Icons.timer_outlined,
-                  color: scheme.primary,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Warm-Up & Cool-Down',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    Text(
-                      'Optional duration log in minutes',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Warm-Up (min)',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: AppColors.warning,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    TextField(
-                      key: const ValueKey('warmup-minutes-input'),
-                      controller: _warmupCtrl,
-                      focusNode: _warmupFocus,
-                      textAlign: TextAlign.center,
-                      keyboardType: TextInputType.number,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontFeatures: AppTypography.tabular,
-                      ),
-                      decoration: const InputDecoration(
-                        hintText: '0',
-                        suffixText: 'min',
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                      ),
-                      onChanged: (v) {
-                        final parsed = int.tryParse(v.trim()) ?? 0;
-                        widget.onChanged(
-                          warmupMinutes: parsed.clamp(0, 240),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Cool-Down (min)',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.secondary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    TextField(
-                      key: const ValueKey('cooldown-minutes-input'),
-                      controller: _cooldownCtrl,
-                      focusNode: _cooldownFocus,
-                      textAlign: TextAlign.center,
-                      keyboardType: TextInputType.number,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontFeatures: AppTypography.tabular,
-                      ),
-                      decoration: const InputDecoration(
-                        hintText: '0',
-                        suffixText: 'min',
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                      ),
-                      onChanged: (v) {
-                        final parsed = int.tryParse(v.trim()) ?? 0;
-                        widget.onChanged(
-                          cooldownMinutes: parsed.clamp(0, 240),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

@@ -1,11 +1,12 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/data/database/app_database.dart';
-import 'package:ironlog/data/services/sync_outbox_writer.dart';
+import 'package:ironlog/data/services/cloud_record_sync.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
@@ -84,12 +85,18 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     if (filter.customOnly) {
       query.where(_db.exercises.isCustom.equals(true));
     }
-    final q = filter.query.trim().toLowerCase();
-    if (q.isNotEmpty) {
+    if (!filter.includeArchived) {
+      query.where(_db.exercises.id.isNotIn(ExerciseSeedCatalog.retiredExerciseIds));
+    }
+    // Every word has to match somewhere, in any order: "press machine" finds
+    // "Machine Shoulder Press", "raises" finds "Lateral Raise".
+    for (var word in filter.query.toLowerCase().split(RegExp('[^a-z0-9]+')).where((w) => w.isNotEmpty)) {
+      if (word.length > 3 && word.endsWith('s') && !word.endsWith('ss')) word = word.substring(0, word.length - 1);
       query.where(
-        _db.exercises.name.lower().contains(q) |
-            _db.exercises.description.lower().contains(q) |
-            _db.muscleGroups.name.lower().contains(q),
+        _db.exercises.name.lower().contains(word) |
+            _db.exercises.description.lower().contains(word) |
+            _db.exercises.equipment.contains(word) |
+            _db.muscleGroups.name.lower().contains(word),
       );
     }
 
@@ -744,21 +751,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       supportsPerHandPair: supportsPerHandPair,
       stabilizerMuscleIds: stabilizerMuscleIds,
     );
-    await SyncOutboxWriter(_db).enqueueUpsert(
-      entityType: 'exercise',
-      entityId: created.id,
-      payload: {
-        'id': created.id,
-        'name': created.name,
-        'exerciseType': created.exerciseType.dbValue,
-        'equipment': created.equipment.dbValue,
-        'primaryMuscleId': created.primaryMuscleId,
-        'primaryMuscleSlug': created.primaryMuscleSlug,
-        'secondaryMuscleIds': created.secondaryMuscleIds,
-        'isCustom': true,
-      },
-      recordUpdatedAtMs: now,
-    );
+    await _queueForCloud();
     return created;
   }
 
@@ -934,21 +927,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       supportsPerHandPair: supportsPerHandPair,
       stabilizerMuscleIds: stabilizerMuscleIds,
     );
-    await SyncOutboxWriter(_db).enqueueUpsert(
-      entityType: 'exercise',
-      entityId: updated.id,
-      payload: {
-        'id': updated.id,
-        'name': updated.name,
-        'exerciseType': updated.exerciseType.dbValue,
-        'equipment': updated.equipment.dbValue,
-        'primaryMuscleId': updated.primaryMuscleId,
-        'primaryMuscleSlug': updated.primaryMuscleSlug,
-        'secondaryMuscleIds': updated.secondaryMuscleIds,
-        'isCustom': true,
-      },
-      recordUpdatedAtMs: now,
-    );
+    await _queueForCloud();
     return updated;
   }
 
@@ -988,6 +967,15 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         updatedAtMs: Value(now),
       ),
     );
+  }
+
+  /// The full record is read from the tables, so nothing about it can be left out.
+  Future<void> _queueForCloud() async {
+    final session = await (_db.select(_db.authSessions)
+          ..where((t) => t.id.equals(AppDatabase.currentSessionId)))
+        .getSingleOrNull();
+    final owner = session?.userId ?? await _db.getLastActiveUserId();
+    if (owner != null && owner.isNotEmpty) await CloudRecordSync(_db).queueChanges(owner);
   }
 
   @override

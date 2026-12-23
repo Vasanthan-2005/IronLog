@@ -378,7 +378,7 @@ class _SettingsCategoryScreenState
       context: context,
       title: 'Clear All Local Data?',
       message:
-          'This permanently erases workout logs, routines, splits, personal records, body measurements, nutrition history, progress photos, and custom exercises. Built-in exercises remain intact.',
+          'This erases your history, routines, measurements, nutrition, photos and custom exercises from this phone, including changes that are not synced yet. Your cloud copy is kept and comes back the next time you sign in.',
       confirmLabel: 'Clear Everything',
       destructive: true,
     );
@@ -1693,7 +1693,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final confirmed = await AppDialog.confirm(
       context: context,
       title: 'Clear All Data?',
-      message: 'This will permanently erase all workouts, routines, personal records, measurements, progress photos, and custom exercises. This cannot be undone.',
+      message: 'This erases your history, routines, measurements, nutrition, photos and custom exercises from this phone, including changes that are not synced yet. Your cloud copy is kept and comes back the next time you sign in.',
       confirmLabel: 'Clear Everything',
       destructive: true,
     );

@@ -199,13 +199,13 @@ class _SyncQueueInspectorSheetState
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              Icons.cloud_done_rounded,
+                              status.lastSuccessfulSyncMs != null ? Icons.cloud_done_rounded : Icons.cloud_queue_rounded,
                               size: 46,
-                              color: Colors.green.shade500,
+                              color: status.lastSuccessfulSyncMs != null ? Colors.green.shade500 : scheme.onSurfaceVariant,
                             ),
                             const SizedBox(height: AppSpacing.sm),
                             Text(
-                              'Synced successfully',
+                              status.lastSuccessfulSyncMs != null ? 'Nothing waiting to upload' : 'Not synced yet',
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w800,
                               ),
@@ -213,8 +213,8 @@ class _SyncQueueInspectorSheetState
                             const SizedBox(height: 4),
                             Text(
                               status.lastSuccessfulSyncMs != null
-                                  ? 'All local records uploaded · Last sync ${df.format(DateTime.fromMillisecondsSinceEpoch(status.lastSuccessfulSyncMs!, isUtc: true).toLocal())}'
-                                  : 'No pending local mutations waiting to upload.',
+                                  ? 'Last confirmed by the cloud ${df.format(DateTime.fromMillisecondsSinceEpoch(status.lastSuccessfulSyncMs!, isUtc: true).toLocal())}'
+                                  : 'Sign in to save your data to the cloud.',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: scheme.onSurfaceVariant,

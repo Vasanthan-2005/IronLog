@@ -41,6 +41,8 @@ part 'app_database.g.dart';
     AuthSessions,
     SyncQueue,
     SyncMetadata,
+    WorkoutPhaseActivities,
+    ActivityLogs,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -54,7 +56,7 @@ class AppDatabase extends _$AppDatabase {
   static const String globalSyncMetadataId = 'global';
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -71,6 +73,7 @@ class AppDatabase extends _$AppDatabase {
         await _ensureV12Schema();
         await _ensureV13Schema();
         await _ensureV14Schema();
+        await _ensureV15Schema(m);
         await seedInitialData();
       },
       onUpgrade: (Migrator m, int from, int to) async {
@@ -113,6 +116,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 14) {
           await _ensureV14Schema();
         }
+        if (from < 15) {
+          await _ensureV15Schema(m);
+        }
       },
       beforeOpen: (OpeningDetails details) async {
         await customStatement('PRAGMA foreign_keys = ON;');
@@ -122,6 +128,7 @@ class AppDatabase extends _$AppDatabase {
         await _ensureV12Schema();
         await _ensureV13Schema();
         await _ensureV14Schema();
+        await _ensureV15Schema(createMigrator());
         if (!details.wasCreated) {
           if (details.hadUpgrade) {
             await _ensureSeedIntegrity();
@@ -511,6 +518,98 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  /// Warm-up/cool-down activities, cardio & sports logs, and the bookkeeping that
+  /// lets sync prove what the cloud has. Only adds: no existing row is changed.
+  Future<void> _ensureV15Schema(Migrator m) async {
+    Future<bool> hasTable(String name) async => (await customSelect(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?;",
+      variables: [Variable.withString(name)],
+    ).get()).isNotEmpty;
+
+    // What the cloud confirmed it holds, per record.
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS sync_shadow (
+        id TEXT PRIMARY KEY NOT NULL,
+        content TEXT NOT NULL,
+        updated_at_ms INTEGER NOT NULL
+      );
+    ''');
+    if (await hasTable('sync_metadata')) {
+      final cols = (await customSelect('PRAGMA table_info(sync_metadata);').get())
+          .map((r) => r.read<String>('name'))
+          .toSet();
+      for (final col in const ['pull_cursor_ms', 'last_pull_at_ms', 'restore_pending']) {
+        if (!cols.contains(col)) {
+          await customStatement(
+            'ALTER TABLE sync_metadata ADD COLUMN $col INTEGER NOT NULL DEFAULT 0;',
+          );
+        }
+      }
+    }
+    if (!await hasTable('activity_logs')) {
+      await m.createTable(activityLogs);
+      await m.createIndex(idxActivityLogsStarted);
+    }
+    if (!await hasTable('workouts')) return;
+    if (!await hasTable('workout_phase_activities')) {
+      await m.createTable(workoutPhaseActivities);
+      await m.createIndex(idxWorkoutPhaseActivitiesWorkout);
+      await convertLegacyPhaseMinutes();
+    }
+  }
+
+  /// Older versions stored one number of minutes per phase. Each becomes a single
+  /// activity with a fixed id, so every device creates the same one.
+  Future<void> convertLegacyPhaseMinutes() async {
+    for (final (phase, name) in const [('warmup', 'Warm-up'), ('cooldown', 'Cool-down')]) {
+      await customUpdate(
+        '''
+        INSERT OR IGNORE INTO workout_phase_activities
+          (id, workout_id, phase, name, duration_seconds, notes, sort_order, created_at_ms, updated_at_ms)
+        SELECT w.id || '-$phase', w.id, '$phase', '$name', w.${phase}_minutes * 60, '', 0, w.created_at_ms, w.updated_at_ms
+        FROM workouts w
+        WHERE w.${phase}_minutes > 0
+          AND NOT EXISTS (SELECT 1 FROM workout_phase_activities a WHERE a.workout_id = w.id AND a.phase = '$phase');
+        ''',
+        updates: {workoutPhaseActivities},
+      );
+    }
+  }
+
+  Future<({int cursorMs, int lastPullAtMs, bool restorePending})> getPullState() async {
+    final row = await customSelect(
+      'SELECT pull_cursor_ms, last_pull_at_ms, restore_pending FROM sync_metadata WHERE id = ?;',
+      variables: [Variable.withString(globalSyncMetadataId)],
+    ).getSingleOrNull();
+    return (
+      cursorMs: row?.read<int>('pull_cursor_ms') ?? 0,
+      lastPullAtMs: row?.read<int>('last_pull_at_ms') ?? 0,
+      restorePending: (row?.read<int>('restore_pending') ?? 0) == 1,
+    );
+  }
+
+  Future<void> setPullState({int? cursorMs, int? lastPullAtMs, bool? restorePending}) async {
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await into(syncMetadata).insert(
+      SyncMetadataCompanion.insert(id: globalSyncMetadataId, updatedAtMs: now),
+      mode: InsertMode.insertOrIgnore,
+    );
+    await customUpdate(
+      '''
+      UPDATE sync_metadata SET pull_cursor_ms = COALESCE(?, pull_cursor_ms),
+        last_pull_at_ms = COALESCE(?, last_pull_at_ms),
+        restore_pending = COALESCE(?, restore_pending) WHERE id = ?;
+      ''',
+      variables: [
+        Variable<int>(cursorMs),
+        Variable<int>(lastPullAtMs),
+        Variable<int>(restorePending == null ? null : (restorePending ? 1 : 0)),
+        Variable.withString(globalSyncMetadataId),
+      ],
+      updates: {syncMetadata},
+    );
+  }
+
   Future<String?> getLastActiveUserId() async {
     await _ensureV12Schema();
     final rows = await customSelect(
@@ -566,6 +665,11 @@ class AppDatabase extends _$AppDatabase {
     return rows.map((r) => r.read<String>('id')).toSet();
   }
 
+  Future<Map<String, int>> deletedTombstoneTimes() async => {
+    for (final r in await customSelect('SELECT id, deleted_at_ms FROM deleted_tombstones;').get())
+      r.read<String>('id'): r.read<int>('deleted_at_ms'),
+  };
+
   Future<bool> hasDeletedTombstone(String entityType, String entityId) async {
     await _ensureV12Schema();
     final rows = await customSelect(
@@ -582,6 +686,8 @@ class AppDatabase extends _$AppDatabase {
         (SELECT COUNT(*) FROM workouts) +
         (SELECT COUNT(*) FROM food_entries) +
         (SELECT COUNT(*) FROM body_measurements) +
+        (SELECT COUNT(*) FROM activity_logs) +
+        (SELECT COUNT(*) FROM routines) +
         (SELECT COUNT(*) FROM exercises WHERE is_custom = 1)
       ) AS cnt;
       ''',
@@ -605,16 +711,21 @@ class AppDatabase extends _$AppDatabase {
     'workouts',
     'workout_exercises',
     'workout_sets',
+    'workout_phase_activities',
     'personal_records',
     'workout_tag_links',
     'workout_events',
+    'activity_logs',
     'body_measurements',
     'progress_photos',
     'food_entries',
     'custom_foods',
+    'sync_shadow',
   ];
 
   static const List<String> _vaultDeleteOrder = [
+    'activity_logs',
+    'workout_phase_activities',
     'workout_sets',
     'personal_records',
     'workout_tag_links',
@@ -636,7 +747,30 @@ class AppDatabase extends _$AppDatabase {
     'exercises',
     'sync_queue',
     'deleted_tombstones',
+    'sync_shadow',
+    'backup_metadata',
   ];
+
+  /// What a user can change on a built-in exercise.
+  static const List<String> _builtInMarks = [
+    'is_favorite',
+    'archived_at_ms',
+    'resistance_ratio_bps',
+    'machine_base_weight_grams',
+  ];
+  static const String builtInMarkedWhere =
+      'is_custom = 0 AND (is_favorite = 1 OR archived_at_ms IS NOT NULL '
+      'OR resistance_ratio_bps IS NOT NULL OR machine_base_weight_grams IS NOT NULL)';
+
+  Future<void> resetBuiltInMarks() => customStatement(
+    'UPDATE exercises SET is_favorite = 0, archived_at_ms = NULL, '
+    'resistance_ratio_bps = NULL, machine_base_weight_grams = NULL WHERE $builtInMarkedWhere;',
+  );
+
+  Future<void> deleteUserVault(String userId) => customStatement(
+    'DELETE FROM local_user_vaults WHERE user_id = ?;',
+    [userId],
+  );
 
   Future<void> saveUserVaultSnapshot({
     required String userId,
@@ -658,6 +792,10 @@ class AppDatabase extends _$AppDatabase {
       final rows = await customSelect(sql).get();
       tablesData[table] = rows.map((r) => Map<String, dynamic>.from(r.data)).toList();
     }
+
+    tablesData['built_in_marks'] = (await customSelect(
+      'SELECT id, ${_builtInMarks.join(', ')} FROM exercises WHERE $builtInMarkedWhere;',
+    ).get()).map((r) => Map<String, dynamic>.from(r.data)).toList();
 
     final queueRows = await customSelect('SELECT * FROM sync_queue;').get();
     final tombstoneRows =
@@ -683,10 +821,20 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// Removes everything that belongs to the current user from this phone. The
+  /// record of what the cloud holds goes in the same transaction, so an emptied
+  /// phone can never be mistaken for a user who deleted their data.
   Future<void> clearActiveUserDataTables() async {
     await _ensureV12Schema();
-    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await transaction(() async {
+      final serverUrl = (await customSelect(
+        'SELECT nutrition_api_base_url AS u FROM nutrition_targets LIMIT 1;',
+      ).getSingleOrNull())?.readNullable<String>('u');
+      await resetBuiltInMarks();
+      await setPullState(cursorMs: 0, lastPullAtMs: 0, restorePending: false);
+      await customStatement(
+        'UPDATE sync_metadata SET last_sync_attempt_ms = NULL, last_successful_sync_ms = NULL, last_sync_error = NULL;',
+      );
       for (final table in _vaultDeleteOrder) {
         if (table == 'exercises') {
           await customStatement('DELETE FROM exercises WHERE is_custom = 1;');
@@ -702,27 +850,36 @@ class AppDatabase extends _$AppDatabase {
       await customStatement('DELETE FROM user_settings;');
       await customStatement('DELETE FROM nutrition_targets;');
 
-      await into(userSettings).insert(
-        UserSettingsCompanion.insert(id: defaultSettingsId, updatedAtMs: now),
-        mode: InsertMode.insertOrIgnore,
-      );
-      await into(userProfiles).insert(
-        UserProfilesCompanion.insert(
-          id: defaultProfileId,
-          displayName: 'Athlete',
-          createdAtMs: now,
-          updatedAtMs: now,
-        ),
-        mode: InsertMode.insertOrIgnore,
-      );
-      await into(nutritionTargets).insert(
-        NutritionTargetsCompanion.insert(
-          id: defaultNutritionTargetsId,
-          updatedAtMs: now,
-        ),
-        mode: InsertMode.insertOrIgnore,
-      );
+      await _insertDefaultUserRows(serverUrl: serverUrl);
     });
+    markTablesUpdated(allTables);
+  }
+
+  /// Placeholders until the user (or their cloud copy) says otherwise. Version 0
+  /// means "never chosen": such a row is not uploaded and any cloud value wins.
+  Future<void> _insertDefaultUserRows({String? serverUrl}) async {
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await into(userSettings).insert(
+      UserSettingsCompanion.insert(id: defaultSettingsId, updatedAtMs: 0),
+      mode: InsertMode.insertOrIgnore,
+    );
+    await into(userProfiles).insert(
+      UserProfilesCompanion.insert(
+        id: defaultProfileId,
+        displayName: 'Athlete',
+        createdAtMs: now,
+        updatedAtMs: 0,
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+    await into(nutritionTargets).insert(
+      NutritionTargetsCompanion.insert(
+        id: defaultNutritionTargetsId,
+        nutritionApiBaseUrl: Value(serverUrl),
+        updatedAtMs: 0,
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
   }
 
   Future<bool> restoreUserVaultIfPresent(String userId) async {
@@ -742,6 +899,7 @@ class AppDatabase extends _$AppDatabase {
     final decodedTables = jsonDecode(snapshotRaw);
     if (decodedTables is! Map) return false;
 
+    var skipped = false;
     await clearActiveUserDataTables();
     await transaction(() async {
       Future<void> insertRows(String table, List<dynamic> list) async {
@@ -764,7 +922,9 @@ class AppDatabase extends _$AppDatabase {
           try {
             await customStatement(sql, entries.map((e) => e.value).toList());
           } catch (_) {
-            // Skip orphaned child/optional FK rows cleanly rather than failing vault restore.
+            // Skip orphaned child/optional FK rows cleanly rather than failing vault restore,
+            // but then keep the locked copy: it still holds something this phone does not.
+            skipped = true;
           }
         }
       }
@@ -776,6 +936,14 @@ class AppDatabase extends _$AppDatabase {
         }
       }
 
+      for (final row in decodedTables['built_in_marks'] as List? ?? const []) {
+        if (row is! Map) continue;
+        await customStatement(
+          'UPDATE exercises SET ${_builtInMarks.map((c) => '$c = ?').join(', ')} WHERE id = ? AND is_custom = 0;',
+          [for (final c in _builtInMarks) row[c], row['id']],
+        );
+      }
+
       final qDecoded = jsonDecode(queueRaw);
       if (qDecoded is List) {
         await insertRows('sync_queue', qDecoded);
@@ -784,7 +952,10 @@ class AppDatabase extends _$AppDatabase {
       if (tDecoded is List) {
         await insertRows('deleted_tombstones', tDecoded);
       }
+      // Restored: the locked copy has served its purpose and must not outlive it.
+      if (!skipped) await deleteUserVault(userId);
     });
+    markTablesUpdated(allTables);
     return true;
   }
 
@@ -1069,6 +1240,15 @@ class AppDatabase extends _$AppDatabase {
           mode: InsertMode.insertOrIgnore,
         );
 
+        // Corrected texts reach existing installs too; user data is not in here.
+        for (final ex in ExerciseSeedCatalog.exercises) {
+          b.update(
+            exercises,
+            ExercisesCompanion(description: Value(ex.description), instructions: Value(ex.instructions)),
+            where: (t) => t.id.equals(ex.id) & t.isCustom.equals(false),
+          );
+        }
+
         final muscleLinks = <ExerciseMusclesCompanion>[];
         final mediaRows = <ExerciseMediaCompanion>[];
         for (final ex in ExerciseSeedCatalog.exercises) {
@@ -1140,28 +1320,7 @@ class AppDatabase extends _$AppDatabase {
         );
       });
 
-      await into(userSettings).insert(
-        UserSettingsCompanion.insert(id: defaultSettingsId, updatedAtMs: now),
-        mode: InsertMode.insertOrIgnore,
-      );
-
-      await into(userProfiles).insert(
-        UserProfilesCompanion.insert(
-          id: defaultProfileId,
-          displayName: 'Athlete',
-          createdAtMs: now,
-          updatedAtMs: now,
-        ),
-        mode: InsertMode.insertOrIgnore,
-      );
-
-      await into(nutritionTargets).insert(
-        NutritionTargetsCompanion.insert(
-          id: defaultNutritionTargetsId,
-          updatedAtMs: now,
-        ),
-        mode: InsertMode.insertOrIgnore,
-      );
+      await _insertDefaultUserRows();
 
       await into(syncMetadata).insert(
         SyncMetadataCompanion.insert(

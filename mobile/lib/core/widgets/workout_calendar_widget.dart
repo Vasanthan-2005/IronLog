@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:ironlog/core/utils/unit_converter.dart';
+import 'package:ironlog/core/widgets/app_feedback.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
+import 'package:ironlog/features/activities/activity_visuals.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/app_surfaces.dart';
@@ -42,6 +46,21 @@ int computeCurrentGymStreakDays(Set<String> activeDateKeys, [DateTime? now]) {
   return streak;
 }
 
+/// What was done on each day. A day that is not listed was a rest day.
+Map<String, Set<TrainingKind>> trainingKindsByDateKey(
+  List<WorkoutEntity> workouts,
+  List<ActivityLogEntity> activities,
+) {
+  final days = <String, Set<TrainingKind>>{};
+  for (final w in workouts) {
+    (days[gymCalendarDateKey(DateTime.fromMillisecondsSinceEpoch(w.startedAtMs))] ??= {}).add(TrainingKind.gym);
+  }
+  for (final a in activities) {
+    (days[gymCalendarDateKey(a.startedLocal)] ??= {}).add(TrainingKind.of(a.kind));
+  }
+  return days;
+}
+
 /// Opens the full-page futuristic Gym Attendance Calendar screen.
 Future<void> openGymCalendarPage(BuildContext context) {
   final router = GoRouter.maybeOf(context);
@@ -53,28 +72,26 @@ Future<void> openGymCalendarPage(BuildContext context) {
   );
 }
 
-/// Interactive monthly calendar grid with circular rounded dates highlighting
-/// completed gym days in vibrant emerald green.
+/// Monthly calendar: gym days blue, cardio green, sports orange, past rest days
+/// grey. A day with several kinds shows all of their colours.
 class GymMonthlyCalendarView extends StatelessWidget {
   const GymMonthlyCalendarView({
     super.key,
     required this.month,
-    required this.activeDateKeys,
+    required this.dayKinds,
     required this.onPrevMonth,
     required this.onNextMonth,
     required this.onSelectDay,
     this.selectedDay,
-    this.monthGymDaysCount,
     this.futuristic = false,
   });
 
   final DateTime month;
   final DateTime? selectedDay;
-  final Set<String> activeDateKeys;
+  final Map<String, Set<TrainingKind>> dayKinds;
   final VoidCallback onPrevMonth;
   final VoidCallback onNextMonth;
   final ValueChanged<DateTime> onSelectDay;
-  final int? monthGymDaysCount;
   final bool futuristic;
 
   @override
@@ -85,12 +102,14 @@ class GymMonthlyCalendarView extends StatelessWidget {
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     final firstWeekdayOffset = DateTime(month.year, month.month, 1).weekday % 7;
 
-    var countedMonthDays = 0;
-    for (var day = 1; day <= daysInMonth; day++) {
-      final k = '${month.year}-${month.month}-$day';
-      if (activeDateKeys.contains(k)) countedMonthDays++;
-    }
-    final displayMonthCount = monthGymDaysCount ?? countedMonthDays;
+    final counts = {
+      for (final kind in TrainingKind.values)
+        kind: [
+          for (var day = 1; day <= daysInMonth; day++)
+            if (dayKinds['${month.year}-${month.month}-$day']?.contains(kind) ?? false) day,
+        ].length,
+    };
+    final today = DateTime(now.year, now.month, now.day);
 
     return Center(
       heightFactor: 1.0,
@@ -122,7 +141,7 @@ class GymMonthlyCalendarView extends StatelessWidget {
             boxShadow: futuristic
                 ? [
                     BoxShadow(
-                      color: AppColors.success.withValues(alpha: 0.08),
+                      color: AppColors.gym.withValues(alpha: 0.08),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -154,43 +173,29 @@ class GymMonthlyCalendarView extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.success.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(AppRadius.pill),
-                            border: Border.all(
-                              color: AppColors.success.withValues(alpha: 0.42),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.success,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  '$displayMonthCount gym ${displayMonthCount == 1 ? 'day' : 'days'}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: AppColors.success,
-                                    fontWeight: FontWeight.w700,
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final MapEntry(key: kind, value: count) in counts.entries)
+                              if (kind == TrainingKind.gym || count > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: kind.color.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                                    border: Border.all(color: kind.color.withValues(alpha: 0.42)),
+                                  ),
+                                  child: Text(
+                                    '$count ${kind == TrainingKind.sport ? 'sport' : kind.label.toLowerCase()} ${count == 1 ? 'day' : 'days'}',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: kind.color,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
+                          ],
                         ),
                       ],
                     ),
@@ -230,7 +235,11 @@ class GymMonthlyCalendarView extends StatelessWidget {
                   final day = i - firstWeekdayOffset + 1;
                   final date = DateTime(month.year, month.month, day);
                   final key = gymCalendarDateKey(date);
-                  final hasWorkout = activeDateKeys.contains(key);
+                  final kinds = TrainingKind.values
+                      .where((k) => dayKinds[key]?.contains(k) ?? false)
+                      .toList();
+                  final hasActivity = kinds.isNotEmpty;
+                  final isRestDay = !hasActivity && date.isBefore(today);
                   final isToday = key == todayKey;
                   final isSelected =
                       selectedDay != null &&
@@ -243,27 +252,31 @@ class GymMonthlyCalendarView extends StatelessWidget {
                   BoxBorder? border;
                   List<BoxShadow>? shadows;
 
-                  if (hasWorkout) {
-                    bgColor = AppColors.success;
+                  Gradient? gradient;
+
+                  if (hasActivity) {
+                    bgColor = kinds.first.color;
                     textColor = Colors.white;
-                    border = isSelected
-                        ? Border.all(
-                            color: theme.colorScheme.onSurface,
-                            width: 2.2,
-                          )
-                        : Border.all(
-                            color: const Color(0xFF4BE29D),
-                            width: 1.2,
-                          );
+                    border = Border.all(
+                      color: isSelected ? theme.colorScheme.onSurface : Colors.white.withValues(alpha: 0.35),
+                      width: isSelected ? 2.2 : 1.2,
+                    );
                     shadows = [
                       BoxShadow(
-                        color: AppColors.success.withValues(
-                          alpha: isSelected ? 0.55 : 0.34,
-                        ),
+                        color: kinds.first.color.withValues(alpha: isSelected ? 0.55 : 0.34),
                         blurRadius: isSelected ? 12 : 8,
                         spreadRadius: 0.5,
                       ),
                     ];
+                    if (kinds.length > 1) {
+                      // Equal bands with hard edges, one per kind.
+                      gradient = LinearGradient(
+                        colors: [for (final k in kinds) ...[k.color, k.color]],
+                        stops: [
+                          for (var b = 0; b < kinds.length; b++) ...[b / kinds.length, (b + 1) / kinds.length],
+                        ],
+                      );
+                    }
                   } else if (isSelected) {
                     bgColor = AppColors.cyan.withValues(alpha: 0.16);
                     textColor = AppColors.cyan;
@@ -276,7 +289,7 @@ class GymMonthlyCalendarView extends StatelessWidget {
                       width: 1.4,
                     );
                   } else {
-                    bgColor = Colors.transparent;
+                    bgColor = isRestDay ? AppColors.rest.withValues(alpha: 0.18) : Colors.transparent;
                     textColor = theme.colorScheme.onSurface;
                     border = Border.all(
                       color: theme.colorScheme.outline.withValues(alpha: 0.25),
@@ -294,15 +307,17 @@ class GymMonthlyCalendarView extends StatelessWidget {
                       customBorder: const CircleBorder(),
                       onTap: () => onSelectDay(date),
                       child: Semantics(
-                        label: hasWorkout
-                            ? '${DateFormat.yMMMd().format(date)} gym day completed'
-                            : DateFormat.yMMMd().format(date),
+                        label: [
+                          DateFormat.yMMMd().format(date),
+                          if (hasActivity) kinds.map((k) => k.label).join(', ') else if (isRestDay) 'Rest day',
+                        ].join(', '),
                         button: true,
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 180),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: bgColor,
+                            color: gradient == null ? bgColor : null,
+                            gradient: gradient,
                             border: border,
                             boxShadow: shadows,
                           ),
@@ -313,19 +328,28 @@ class GymMonthlyCalendarView extends StatelessWidget {
                                 '$day',
                                 style: theme.textTheme.labelMedium?.copyWith(
                                   color: textColor,
-                                  fontWeight: hasWorkout || isSelected || isToday
+                                  fontWeight: hasActivity || isSelected || isToday
                                       ? FontWeight.w800
                                       : FontWeight.w500,
                                 ),
                               ),
-                              if (hasWorkout)
-                                Container(
-                                  width: 4,
-                                  height: 4,
-                                  margin: const EdgeInsets.only(top: 1),
-                                  decoration: const BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
+                              if (hasActivity)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 1),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      for (final _ in kinds)
+                                        Container(
+                                          width: 4,
+                                          height: 4,
+                                          margin: const EdgeInsets.symmetric(horizontal: 1),
+                                          decoration: const BoxDecoration(
+                                            color: Colors.white,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                             ],
@@ -342,7 +366,9 @@ class GymMonthlyCalendarView extends StatelessWidget {
                 spacing: AppSpacing.md,
                 runSpacing: 4,
                 children: [
-                  const _LegendItem(color: AppColors.success, label: 'Gym Hit'),
+                  for (final kind in TrainingKind.values)
+                    _LegendItem(color: kind.color, label: kind.label),
+                  const _LegendItem(color: AppColors.rest, label: 'Rest'),
                   const _LegendItem(
                     color: AppColors.cyan,
                     outlined: true,
@@ -447,8 +473,8 @@ class _LegendItem extends StatelessWidget {
   }
 }
 
-/// Self-contained Riverpod calendar widget showing rounded green completed gym days
-/// and tappable session details for the selected day.
+/// Calendar of everything the user logged, with the entries of the selected day;
+/// tapping one opens its details.
 class GymAttendanceCalendarSection extends ConsumerStatefulWidget {
   const GymAttendanceCalendarSection({
     super.key,
@@ -483,18 +509,12 @@ class _GymAttendanceCalendarSectionState
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final workouts =
-        ref.watch(completedWorkoutsProvider).asData?.value ??
-        const <WorkoutEntity>[];
-    final grouped = groupWorkoutsByDateKey(workouts);
-    final activeKeys = grouped.keys.toSet();
-    final selectedKey = _selectedDay == null
-        ? null
-        : gymCalendarDateKey(_selectedDay!);
-    final dayWorkouts = selectedKey != null
-        ? (grouped[selectedKey] ?? const <WorkoutEntity>[])
-        : const <WorkoutEntity>[];
+    final workoutsAsync = ref.watch(completedWorkoutsProvider);
+    final activitiesAsync = ref.watch(activityLogsProvider);
+    final workouts = workoutsAsync.asData?.value ?? const <WorkoutEntity>[];
+    final activities = activitiesAsync.asData?.value ?? const <ActivityLogEntity>[];
+    final error = workoutsAsync.error ?? activitiesAsync.error;
+    final selectedKey = _selectedDay == null ? null : gymCalendarDateKey(_selectedDay!);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -503,7 +523,7 @@ class _GymAttendanceCalendarSectionState
         GymMonthlyCalendarView(
           month: _visibleMonth,
           selectedDay: _selectedDay,
-          activeDateKeys: activeKeys,
+          dayKinds: trainingKindsByDateKey(workouts, activities),
           futuristic: widget.futuristic,
           onPrevMonth: () => setState(() {
             _visibleMonth = DateTime(
@@ -528,123 +548,115 @@ class _GymAttendanceCalendarSectionState
             }
           }),
         ),
-        if (widget.showDayWorkouts && _selectedDay != null) ...[
+        if (error != null) ...[
           const SizedBox(height: AppSpacing.sm),
-          AppCard(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            borderColor: dayWorkouts.isNotEmpty
-                ? AppColors.success.withValues(alpha: 0.55)
-                : null,
-            child: dayWorkouts.isEmpty
-                ? Row(
-                    children: [
-                      Icon(
-                        Icons.self_improvement_rounded,
-                        size: 18,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: Text(
-                          'Rest day · No workouts logged on ${DateFormat.MMMd().format(_selectedDay!)}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.successSoft,
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.pill,
-                                ),
-                              ),
-                              child: Text(
-                                'Gym Hit · ${DateFormat.MMMd().format(_selectedDay!)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: AppColors.success,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.xs),
-                          Text(
-                            '${dayWorkouts.length} ${dayWorkouts.length == 1 ? 'session' : 'sessions'}',
-                            style: theme.textTheme.labelSmall,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      ...dayWorkouts.map((w) {
-                        final started = DateTime.fromMillisecondsSinceEpoch(
-                          w.startedAtMs,
-                        );
-                        final mins = (w.durationSeconds / 60).round();
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                          onTap: () {
-                            if (widget.onOpenWorkout != null) {
-                              widget.onOpenWorkout!(w);
-                            } else {
-                              context.push('/history/${w.id}');
-                            }
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 18,
-                                  color: AppColors.success,
-                                ),
-                                const SizedBox(width: AppSpacing.xs),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        w.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.titleSmall,
-                                      ),
-                                      Text(
-                                        '${DateFormat.jm().format(started)} · ${mins > 0 ? '${mins}m' : 'Completed'}',
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
+          AppErrorView(message: 'Your history could not be loaded: $error'),
+        ] else if (widget.showDayWorkouts && _selectedDay != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          TrainingDayCard(
+            day: _selectedDay!,
+            workouts: groupWorkoutsByDateKey(workouts)[selectedKey] ?? const [],
+            activities: activities.where((a) => gymCalendarDateKey(a.startedLocal) == selectedKey).toList(),
+            onOpenWorkout: widget.onOpenWorkout,
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Everything logged on one day, in the order it happened.
+class TrainingDayCard extends StatelessWidget {
+  const TrainingDayCard({
+    super.key,
+    required this.day,
+    required this.workouts,
+    required this.activities,
+    this.onOpenWorkout,
+  });
+
+  final DateTime day;
+  final List<WorkoutEntity> workouts;
+  final List<ActivityLogEntity> activities;
+  final ValueChanged<WorkoutEntity>? onOpenWorkout;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final entries = [
+      for (final w in workouts)
+        (
+          kind: TrainingKind.gym,
+          icon: TrainingKind.gym.icon,
+          name: w.name,
+          startedAtMs: w.startedAtMs,
+          seconds: w.durationSeconds,
+          open: () => onOpenWorkout != null ? onOpenWorkout!(w) : context.push('/history/${w.id}'),
+        ),
+      for (final a in activities)
+        (
+          kind: TrainingKind.of(a.kind),
+          icon: activityIcon(a.type),
+          name: a.name,
+          startedAtMs: a.startedAtMs,
+          seconds: a.durationSeconds,
+          open: () => context.push('/activities/${a.id}'),
+        ),
+    ]..sort((a, b) => a.startedAtMs.compareTo(b.startedAtMs));
+    final isFuture = day.isAfter(DateTime.now());
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      borderColor: entries.isEmpty ? null : entries.first.kind.color.withValues(alpha: 0.55),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(DateFormat.MMMEd().format(day), style: theme.textTheme.titleSmall)),
+              Text(
+                entries.isEmpty
+                    ? (isFuture ? 'Nothing logged' : 'Rest day')
+                    : '${entries.length} ${entries.length == 1 ? 'entry' : 'entries'}',
+                style: theme.textTheme.labelSmall,
+              ),
+            ],
+          ),
+          for (final e in entries)
+            InkWell(
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              onTap: e.open,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(e.icon, size: 20, color: e.kind.color),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            e.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          Text(
+                            '${e.kind.label} · ${DateFormat.jm().format(DateTime.fromMillisecondsSinceEpoch(e.startedAtMs))}'
+                            ' · ${UnitConverter.formatDuration(e.seconds)}',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: theme.colorScheme.onSurfaceVariant),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -659,6 +671,7 @@ class GymCalendarScreen extends ConsumerWidget {
     final workouts =
         ref.watch(completedWorkoutsProvider).asData?.value ??
         const <WorkoutEntity>[];
+    final activities = ref.watch(activityLogsProvider).asData?.value ?? const <ActivityLogEntity>[];
     final profile = ref.watch(userProfileProvider).asData?.value;
     final grouped = groupWorkoutsByDateKey(workouts);
     final activeKeys = grouped.keys.toSet();
@@ -693,17 +706,17 @@ class GymCalendarScreen extends ConsumerWidget {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    AppColors.success.withValues(alpha: 0.22),
+                    AppColors.gym.withValues(alpha: 0.22),
                     AppColors.cyan.withValues(alpha: 0.14),
                     theme.colorScheme.surface,
                   ],
                 ),
                 border: Border.all(
-                  color: AppColors.success.withValues(alpha: 0.45),
+                  color: AppColors.gym.withValues(alpha: 0.45),
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.success.withValues(alpha: 0.14),
+                    color: AppColors.gym.withValues(alpha: 0.14),
                     blurRadius: 24,
                     offset: const Offset(0, 8),
                   ),
@@ -718,14 +731,14 @@ class GymCalendarScreen extends ConsumerWidget {
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: AppColors.success.withValues(alpha: 0.20),
+                          color: AppColors.gym.withValues(alpha: 0.20),
                           border: Border.all(
-                            color: AppColors.success.withValues(alpha: 0.60),
+                            color: AppColors.gym.withValues(alpha: 0.60),
                           ),
                         ),
                         child: const Icon(
                           Icons.bolt_rounded,
-                          color: AppColors.success,
+                          color: AppColors.gym,
                           size: 22,
                         ),
                       ),
@@ -760,7 +773,7 @@ class GymCalendarScreen extends ConsumerWidget {
                         child: _TelemetryStatPill(
                           label: 'STREAK',
                           value: '${streak}d',
-                          accent: AppColors.success,
+                          accent: AppColors.gym,
                         ),
                       ),
                       const SizedBox(width: AppSpacing.xs),
@@ -781,6 +794,21 @@ class GymCalendarScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Row(
+                    children: [
+                      for (final (i, kind) in ActivityKind.values.indexed) ...[
+                        if (i > 0) const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: _TelemetryStatPill(
+                            label: '${kind.label.toUpperCase()} THIS MONTH',
+                            value: '${activities.where((a) => a.kind == kind && a.startedLocal.year == now.year && a.startedLocal.month == now.month).length}',
+                            accent: TrainingKind.of(kind).color,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                   const SizedBox(height: AppSpacing.sm),
                   Row(
                     children: [
@@ -796,7 +824,7 @@ class GymCalendarScreen extends ConsumerWidget {
                       Text(
                         '$monthDays / $monthlyTarget sessions',
                         style: theme.textTheme.labelSmall?.copyWith(
-                          color: AppColors.success,
+                          color: AppColors.gym,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -810,7 +838,7 @@ class GymCalendarScreen extends ConsumerWidget {
                       minHeight: 7,
                       backgroundColor: theme.colorScheme.surfaceContainerHighest,
                       valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.success,
+                        AppColors.gym,
                       ),
                     ),
                   ),

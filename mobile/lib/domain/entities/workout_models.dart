@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -404,12 +405,20 @@ class WorkoutDetailEntity {
     required this.exercises,
     this.personalRecords = const [],
     this.tagIds = const [],
+    this.phaseActivities = const [],
   });
 
   final WorkoutEntity workout;
   final List<WorkoutExerciseEntity> exercises;
   final List<PersonalRecordEntity> personalRecords;
   final List<String> tagIds;
+
+  /// Warm-up and cool-down activities, each in its own order.
+  final List<WorkoutPhaseActivityEntity> phaseActivities;
+
+  List<WorkoutPhaseActivityEntity> phase(WorkoutPhase p) => phaseActivities.where((a) => a.phase == p).toList();
+  List<WorkoutPhaseActivityEntity> get warmupActivities => phase(WorkoutPhase.warmup);
+  List<WorkoutPhaseActivityEntity> get cooldownActivities => phase(WorkoutPhase.cooldown);
 
   int get completedSetCount => exercises.fold(
     0,

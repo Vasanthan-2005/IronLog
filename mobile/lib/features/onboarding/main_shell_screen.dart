@@ -119,7 +119,9 @@ class _SyncStatusStrip extends ConsumerWidget {
         Colors.green.shade600,
       ),
     };
-    final detail = status.totalPendingOrFailed > 0
+    final detail = status.restorePending
+        ? '${visual.label} • Restoring your data'
+        : status.totalPendingOrFailed > 0
         ? '${visual.label} • ${status.totalPendingOrFailed} pending · Tap to inspect'
         : visual.label;
 
