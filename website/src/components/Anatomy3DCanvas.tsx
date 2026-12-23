@@ -9,6 +9,13 @@ import {
   fetchGlbBufferCached,
   fetchManifestCached,
 } from '../utils/anatomyAssets';
+import {
+  applyBodyMaterialValues,
+  bodyMaterialValues,
+  createBodyMaterial,
+  createStudioLight,
+  isFabricMaterial,
+} from '../utils/anatomyTint';
 
 export type { AnatomyManifestRegion };
 
@@ -46,45 +53,9 @@ function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
-function scoreToHeatColor(score: number, themeMode: 'dark' | 'light'): {
-  color: THREE.Color;
-  emissive: THREE.Color;
-  emissiveIntensity: number;
-} {
-  // Neutral stone-slate sculpted finish matching normal anatomical model appearance
-  const baseSlate =
-    themeMode === 'dark'
-      ? new THREE.Color('#988682')
-      : new THREE.Color('#887a77');
-
-  if (score <= 0.01) {
-    return {
-      color: baseSlate,
-      emissive: new THREE.Color('#000000'),
-      emissiveIntensity: 0,
-    };
-  }
-
-  // Light activation: soft yellow/amber -> moderate: orange -> high: coral red
-  const t = clamp01(score);
-  const lowColor = new THREE.Color('#fcd34d');
-  const midColor = new THREE.Color('#fb923c');
-  const highColor = new THREE.Color('#ef4444');
-  const heatColor =
-    t < 0.38
-      ? lowColor.clone().lerp(midColor, t / 0.38)
-      : midColor.clone().lerp(highColor, (t - 0.38) / 0.62);
-
-  return {
-    color: baseSlate.clone().lerp(heatColor, 0.32 + t * 0.58),
-    emissive: heatColor.clone(),
-    emissiveIntensity: 0.08 + t * 0.22,
-  };
-}
-
 function presetToVector(preset: CameraAnglePreset): THREE.Vector3 {
-  const dist = 2.75;
-  const y = 1.02;
+  const dist = 3.45; // the whole body fits
+  const y = 0.98;
   switch (preset) {
     case 'back':
       return new THREE.Vector3(0, y, -dist);
@@ -206,19 +177,22 @@ function Anatomy3DCanvasInner({
     let resizeObs: ResizeObserver | null = null;
     let rootRig: THREE.Object3D | null = null;
 
-    const regionMeshMap = new Map<
+    // Every part of the body; `region` is missing for skin and fabric without a muscle.
+    const bodyParts = new Map<
       THREE.Mesh,
       {
-        region: AnatomyManifestRegion;
-        mat: THREE.MeshStandardMaterial;
+        region?: AnatomyManifestRegion;
+        isFabric: boolean;
+        mat: THREE.MeshLambertMaterial;
       }
     >();
+    const studioLight = createStudioLight();
     const regionByNode = new Map<string, AnatomyManifestRegion>();
     const regionByMat = new Map<string, AnatomyManifestRegion>();
     const regionBySubKey = new Map<string, AnatomyManifestRegion>();
     const regionBySlug = new Map<string, AnatomyManifestRegion>();
     const allRegionsBySubKey = new Map<string, AnatomyManifestRegion[]>();
-    let hoveredMesh: THREE.Mesh | null = null;
+    let hoveredNode: string | null = null;
 
     let rigScale = 1;
     const rigOffset = new THREE.Vector3();
@@ -226,6 +200,12 @@ function Anatomy3DCanvasInner({
     const defaultTarget = new THREE.Vector3(0, 0.96, 0);
     const desiredCamPos = presetToVector(activePreset);
     const desiredTarget = defaultTarget.clone();
+
+    const renderWith = (cam: THREE.PerspectiveCamera) => {
+      if (!renderer || !scene) return;
+      studioLight.quaternion.copy(cam.quaternion);
+      renderer.render(scene, cam);
+    };
 
     const requestRender = () => {
       if (disposed || rafId !== 0 || !renderer || !scene || !camera || !controls) return;
@@ -250,7 +230,7 @@ function Anatomy3DCanvasInner({
         }
 
         const dampingUpdated = controls.update();
-        renderer.render(scene, camera);
+        renderWith(camera);
 
         if (needsMoreFrames || dampingUpdated) {
           requestRender();
@@ -275,8 +255,7 @@ function Anatomy3DCanvasInner({
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(width, heightPx);
       renderer.shadowMap.enabled = false;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.1;
+      renderer.toneMapping = THREE.NoToneMapping; // colours exactly as in the app
       renderer.domElement.style.display = 'block';
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
@@ -297,25 +276,7 @@ function Anatomy3DCanvasInner({
       controls.maxPolarAngle = Math.PI - 0.2;
       controls.addEventListener('change', requestRender);
 
-      // Sculptural anatomical lighting with violet & electric blue rim separation
-      const hemi = new THREE.HemisphereLight('#dbeafe', '#090d1f', 1.2);
-      scene.add(hemi);
-
-      const frontKey = new THREE.DirectionalLight('#fff7ed', 1.8);
-      frontKey.position.set(2.2, 3.2, 3.4);
-      scene.add(frontKey);
-
-      const backKey = new THREE.DirectionalLight('#e2e8f0', 1.35);
-      backKey.position.set(-1.5, 2.5, -3.4);
-      scene.add(backKey);
-
-      const violetRim = new THREE.DirectionalLight('#8b5cf6', 1.45);
-      violetRim.position.set(-3.0, 1.6, -1.0);
-      scene.add(violetRim);
-
-      const blueRim = new THREE.DirectionalLight('#3b82f6', 1.25);
-      blueRim.position.set(3.0, 1.4, -1.2);
-      scene.add(blueRim);
+      scene.add(studioLight);
 
       // Floor neon holographic projection rings (static meshes -> zero idle CPU cost)
       const ringGeoOuter = new THREE.RingGeometry(0.49, 0.52, 64);
@@ -361,29 +322,15 @@ function Anatomy3DCanvasInner({
           selectedMuscleSlug: selSlug,
         } = dataRef.current;
 
-        for (const [mesh, meta] of regionMeshMap.entries()) {
-          const slug = meta.region.muscleSlug;
-          const score = sbMap.get(meta.region.subKey) ?? sMap.get(slug) ?? 0;
-          const heat = scoreToHeatColor(score, tm);
-          const isSelected = resolveRegionForHit(meta.region, selSet, selSlug);
-          const isHovered = mesh === hoveredMesh;
-
-          if (isSelected) {
-            meta.mat.color.set('#fb923c');
-            meta.mat.emissive.set('#ff7a00');
-            meta.mat.emissiveIntensity = 0.62;
-            meta.mat.roughness = 0.38;
-          } else if (isHovered) {
-            meta.mat.color.copy(heat.color).lerp(new THREE.Color('#c4b5fd'), 0.28);
-            meta.mat.emissive.set('#8b5cf6');
-            meta.mat.emissiveIntensity = 0.24;
-            meta.mat.roughness = 0.42;
-          } else {
-            meta.mat.color.copy(heat.color);
-            meta.mat.emissive.copy(heat.emissive);
-            meta.mat.emissiveIntensity = heat.emissiveIntensity;
-            meta.mat.roughness = 0.62;
-          }
+        const anySelected = selSet.size > 0 || Boolean(selSlug);
+        for (const { region, isFabric, mat } of bodyParts.values()) {
+          const muscle = region && {
+            muscleSlug: region.muscleSlug,
+            score: sbMap.get(region.subKey) ?? sMap.get(region.muscleSlug) ?? 0,
+            selected: resolveRegionForHit(region, selSet, selSlug),
+            hovered: region.nodeName === hoveredNode,
+          };
+          applyBodyMaterialValues(mat, bodyMaterialValues({ isFabric, muscle }, tm, anySelected));
         }
         requestRender();
       };
@@ -457,7 +404,7 @@ function Anatomy3DCanvasInner({
           renderer.setViewport(0, cssH - snapCss, snapCss, snapCss);
           renderer.setScissor(0, cssH - snapCss, snapCss, snapCss);
           renderer.clear();
-          renderer.render(scene, closeupCam);
+          renderWith(closeupCam);
 
           const outCanvas = document.createElement('canvas');
           outCanvas.width = 180;
@@ -472,13 +419,13 @@ function Anatomy3DCanvasInner({
 
           renderer.setScissorTest(false);
           renderer.setViewport(0, 0, cssW, cssH);
-          renderer.render(scene, camera);
+          renderWith(camera);
         } catch {
           try {
             renderer.setScissorTest(false);
             if (renderer.domElement.clientWidth > 0 && renderer.domElement.clientHeight > 0) {
               renderer.setViewport(0, 0, renderer.domElement.clientWidth, renderer.domElement.clientHeight);
-              renderer.render(scene, camera);
+              renderWith(camera);
             }
           } catch {
             // ignore cleanup failures
@@ -526,17 +473,13 @@ function Anatomy3DCanvasInner({
       let pointerDownXY = { x: 0, y: 0 };
 
       const findHitRegion = (clientX: number, clientY: number) => {
-        if (!renderer || !camera || regionMeshMap.size === 0) return null;
+        if (!renderer || !camera || bodyParts.size === 0) return null;
         const rect = renderer.domElement.getBoundingClientRect();
         pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
         pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(pointer, camera);
-        const meshes = Array.from(regionMeshMap.keys());
-        const hits = raycaster.intersectObjects(meshes, false);
-        if (hits.length === 0) return null;
-        const mesh = hits[0].object as THREE.Mesh;
-        const meta = regionMeshMap.get(mesh);
-        return meta ? { mesh, meta } : null;
+        const hits = raycaster.intersectObjects(Array.from(bodyParts.keys()), false);
+        return (hits.length > 0 && bodyParts.get(hits[0].object as THREE.Mesh)?.region) || null;
       };
 
       const toSelectionInfo = (region: AnatomyManifestRegion): MuscleSelectionInfo => {
@@ -557,12 +500,12 @@ function Anatomy3DCanvasInner({
       };
 
       const handlePointerMove = (ev: PointerEvent) => {
-        const hit = findHitRegion(ev.clientX, ev.clientY);
-        const nextHover = hit ? hit.mesh : null;
-        if (nextHover !== hoveredMesh) {
-          hoveredMesh = nextHover;
+        const region = findHitRegion(ev.clientX, ev.clientY);
+        const nextHover = region?.nodeName ?? null;
+        if (nextHover !== hoveredNode) {
+          hoveredNode = nextHover;
           if (renderer) renderer.domElement.style.cursor = nextHover ? 'pointer' : 'grab';
-          setHoveredInfo(hit ? toSelectionInfo(hit.meta.region) : null);
+          setHoveredInfo(region ? toSelectionInfo(region) : null);
           applyMaterialColors();
         }
       };
@@ -573,12 +516,12 @@ function Anatomy3DCanvasInner({
       };
 
       const handlePointerUp = (ev: PointerEvent) => {
-        if (renderer) renderer.domElement.style.cursor = hoveredMesh ? 'pointer' : 'grab';
+        if (renderer) renderer.domElement.style.cursor = hoveredNode ? 'pointer' : 'grab';
         const dist = Math.hypot(ev.clientX - pointerDownXY.x, ev.clientY - pointerDownXY.y);
         if (dist > 6) return;
-        const hit = findHitRegion(ev.clientX, ev.clientY);
-        if (hit) {
-          onSelectRef.current?.(toSelectionInfo(hit.meta.region), {
+        const region = findHitRegion(ev.clientX, ev.clientY);
+        if (region) {
+          onSelectRef.current?.(toSelectionInfo(region), {
             multiKey: ev.ctrlKey || ev.metaKey || ev.shiftKey,
           });
         } else {
@@ -656,57 +599,11 @@ function Anatomy3DCanvasInner({
                   regionByNode.get(obj.name) ||
                   regionByNode.get(obj.parent?.name || '') ||
                   regionByMat.get(origMatName);
-                if (region) {
-                  const mat = new THREE.MeshStandardMaterial({
-                    color: '#988682',
-                    roughness: 0.62,
-                    metalness: 0.06,
-                  });
-                  if (Array.isArray(obj.material)) {
-                    obj.material.forEach((m) => m.dispose());
-                  } else if (obj.material) {
-                    obj.material.dispose();
-                  }
-                  obj.material = mat;
-                  regionMeshMap.set(obj, { region, mat });
-                } else {
-                  const lowerMat = origMatName.toLowerCase();
-                  const lowerNode = obj.name.toLowerCase();
-                  let ctxColor = '#887875';
-                  let ctxRoughness = 0.68;
-                  if (
-                    lowerMat === 'shorts_mat_base' ||
-                    lowerMat === 'bra_mat_base' ||
-                    lowerNode.includes('shorts') ||
-                    lowerNode.includes('bra')
-                  ) {
-                    ctxColor = '#1e2430';
-                    ctxRoughness = 0.82;
-                  } else if (lowerMat === 'hair_mat_charcoal' || lowerNode.includes('hair')) {
-                    ctxColor = '#30343e';
-                    ctxRoughness = 0.78;
-                  } else if (lowerMat.includes('bone') || lowerNode.includes('bone')) {
-                    ctxColor = '#bab2a8';
-                    ctxRoughness = 0.58;
-                  } else if (lowerMat.includes('tendon') || lowerNode.includes('tendon')) {
-                    ctxColor = '#c6bcb0';
-                    ctxRoughness = 0.55;
-                  } else if (lowerMat.includes('cartilage') || lowerNode.includes('cartilage')) {
-                    ctxColor = '#a6a098';
-                    ctxRoughness = 0.6;
-                  }
-                  const neutralMat = new THREE.MeshStandardMaterial({
-                    color: ctxColor,
-                    roughness: ctxRoughness,
-                    metalness: 0.04,
-                  });
-                  if (Array.isArray(obj.material)) {
-                    obj.material.forEach((m) => m.dispose());
-                  } else if (obj.material) {
-                    obj.material.dispose();
-                  }
-                  obj.material = neutralMat;
-                }
+                const original = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+                const mat = createBodyMaterial(original);
+                original?.dispose();
+                obj.material = mat;
+                bodyParts.set(obj, { region, isFabric: isFabricMaterial(origMatName), mat });
               });
 
               scene.add(rootRig);
@@ -756,6 +653,7 @@ function Anatomy3DCanvasInner({
         cleanupListeners();
         controls?.dispose();
         controlsApiRef.current = null;
+        for (const { mat } of bodyParts.values()) mat.map?.dispose();
         if (scene) {
           scene.traverse((obj) => {
             if (obj instanceof THREE.Mesh) {

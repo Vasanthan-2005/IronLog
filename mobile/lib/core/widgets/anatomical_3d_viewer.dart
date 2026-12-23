@@ -8,7 +8,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
+import 'package:ironlog/core/anatomy/anatomy_highlight.dart';
 import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
+import 'package:ironlog/core/anatomy/anatomy_tint.dart';
+import 'package:ironlog/core/anatomy/anatomy_touch_model.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -100,7 +103,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     super.initState();
     _selectedSubKey = widget.selectedSubKey;
     _activePreset = widget.initialViewPreset;
-    AnatomyCatalog.loadManifest();
+    unawaited(AnatomyTouchModel.load(widget.bodyModel));
   }
 
   static double _initialYawForPreset(String preset) {
@@ -111,10 +114,8 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
         return 90.0;
       case 'right':
         return -90.0;
-      case 'front':
-        return 0.0;
       default:
-        return 16.0;
+        return 0.0;
     }
   }
 
@@ -127,8 +128,15 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     if (oldWidget.bodyModel != widget.bodyModel) {
       _isModelLoaded = false;
       _loadError = null;
+      unawaited(AnatomyTouchModel.load(widget.bodyModel));
     }
     _pushNativeState();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pushNativeState(); // the colours depend on the theme
   }
 
   @override
@@ -137,36 +145,30 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     super.dispose();
   }
 
-  Map<String, double> _resolvedSubIntensities() {
-    final merged = <String, double>{};
-    if (widget.muscleIntensity.isNotEmpty) {
-      merged.addAll(
-        AnatomyCatalog.expandParentScoresToSubKeys(widget.muscleIntensity),
-      );
-    }
-    if (widget.primaryMuscleSlug != null &&
-        widget.primaryMuscleSlug!.trim().isNotEmpty) {
-      final pNorm = AnatomyCatalog.normalizeParentSlug(
-        widget.primaryMuscleSlug!,
-      );
-      for (final spec in AnatomyCatalog.subMusclesForParent(pNorm)) {
-        merged[spec.subKey] = 1.0;
-      }
-      for (final sec in widget.secondaryMuscleSlugs) {
-        final sNorm = AnatomyCatalog.normalizeParentSlug(sec);
-        if (sNorm == pNorm) continue;
-        for (final spec in AnatomyCatalog.subMusclesForParent(sNorm)) {
-          merged.putIfAbsent(spec.subKey, () => 0.48);
-        }
-      }
-    }
-    if (widget.profile != null) {
-      merged.addAll(widget.profile!.subMuscleScores);
-    }
-    if (widget.subMuscleIntensities.isNotEmpty) {
-      merged.addAll(widget.subMuscleIntensities);
-    }
-    return merged;
+  /// The same decision as in the 2D map, so both always show the same colours.
+  AnatomyHighlight _highlight() {
+    return AnatomyHighlight.resolve(
+      primaryMuscleSlug: widget.primaryMuscleSlug,
+      secondaryMuscleSlugs: widget.secondaryMuscleSlugs,
+      muscleIntensity: widget.muscleIntensity,
+      profile: widget.profile,
+      subMuscleIntensities: widget.subMuscleIntensities,
+    );
+  }
+
+  /// Everything the native 3D view needs to draw the current state.
+  Map<String, dynamic> _nativeState(
+    AnatomyHighlight highlight,
+    AnatomyThemePalette palette,
+  ) {
+    return {
+      'bodyModel': widget.bodyModel,
+      'backgroundColor': palette.studioBackgroundArgb,
+      'materials': AnatomyTint.bodyMaterials(
+        colorOf: (subKey) => highlight.subColor(subKey, palette),
+        selectedSubKey: _selectedSubKey,
+      ),
+    };
   }
 
   Set<String> _resolvedSecondarySubKeys() {
@@ -183,10 +185,6 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
       }
     }
     return out;
-  }
-
-  Color _studioBgColor(BuildContext context) {
-    return AnatomyThemePalette.of(context).studioBackground;
   }
 
   void _onPlatformViewCreated(int viewId) {
@@ -213,10 +211,13 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
           _loadError = args?['message'] as String? ?? '3D model error';
         });
         break;
-      case 'onMuscleTapped':
-        final args = call.arguments as Map<dynamic, dynamic>?;
-        final tappedSubKey = args?['subKey'] as String?;
-        _selectSubKey(tappedSubKey, focusCamera: false);
+      case 'onTap':
+        final tap = AnatomyTap.fromMap(
+          call.arguments as Map<dynamic, dynamic>,
+        );
+        final model = await AnatomyTouchModel.load(widget.bodyModel);
+        if (!mounted || model == null) return null;
+        _selectSubKey(model.muscleAt(tap), focusCamera: false);
         break;
     }
     return null;
@@ -255,26 +256,12 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
 
   Future<void> _sendNativeState() async {
     final channel = _channel;
-    if (channel == null || _platformViewId == null) return;
-    final subScores = _resolvedSubIntensities();
-    final secKeys = _resolvedSecondarySubKeys().toList(growable: false);
-    final palette = mounted
-        ? AnatomyThemePalette.of(context)
-        : AnatomyThemePalette.fromColorScheme(const ColorScheme.dark());
-    final bg = palette.studioBackgroundArgb;
+    if (!mounted || channel == null || _platformViewId == null) return;
     try {
-      final response = await channel.invokeMethod<dynamic>('setState', {
-        'bodyModel': widget.bodyModel,
-        'activations': subScores,
-        'secondarySubKeys': secKeys,
-        'selectedSubKey': _selectedSubKey,
-        'backgroundColor': bg,
-        'heatLowColor': palette.heatLowArgb,
-        'heatMidColor': palette.heatMidArgb,
-        'heatHighColor': palette.heatHighArgb,
-        'inactiveColor': palette.inactiveArgb,
-        'contextColor': palette.contextColor.toARGB32(),
-      });
+      final response = await channel.invokeMethod<dynamic>(
+        'setState',
+        _nativeState(_highlight(), AnatomyThemePalette.of(context)),
+      );
       if (!mounted || response is! Map) return;
       final loaded = response['loaded'] == true;
       final errorMsg = response['error'] as String?;
@@ -311,20 +298,12 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     _channel?.invokeMethod('adjustZoom', {'delta': delta});
   }
 
-  Color _colorForScore(
-    double score, {
-    bool isSecondary = false,
-    AnatomyThemePalette? palette,
-  }) {
-    final resolvedPalette =
-        palette ?? AnatomyThemePalette.of(context);
-    return resolvedPalette.colorForScore(score, isSecondary: isSecondary);
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final subScores = _resolvedSubIntensities();
+    final palette = AnatomyThemePalette.of(context);
+    final highlight = _highlight();
+    final subScores = highlight.subScores;
     final secKeys = _resolvedSecondarySubKeys();
     final activatedSpecs = AnatomyCatalog.subMuscles
         .where((s) => (subScores[s.subKey] ?? 0) > 0.01)
@@ -361,7 +340,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
               child: Container(
                 height: effectiveHeight,
                 decoration: BoxDecoration(
-                  color: _studioBgColor(context),
+                  color: palette.studioBackground,
                   borderRadius: BorderRadius.circular(AppRadius.lg),
                   border: Border.all(
                     color: theme.colorScheme.outline.withValues(alpha: 0.45),
@@ -392,16 +371,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                             viewType: 'com.ironlog.app/anatomy_3d_view',
                             layoutDirection: Directionality.of(context),
                             creationParams: {
-                              'bodyModel': widget.bodyModel,
-                              'activations': subScores,
-                              'secondarySubKeys': secKeys.toList(
-                                growable: false,
-                              ),
-                              'selectedSubKey': _selectedSubKey,
-                              'backgroundColor': _studioBgColor(
-                                context,
-                              ).toARGB32(),
-                              'initialCameraPreset': widget.initialViewPreset,
+                              ..._nativeState(highlight, palette),
                               'initialYaw': _initialYawForPreset(
                                 widget.initialViewPreset,
                               ),
@@ -599,7 +569,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                                   ? Icons.accessibility_new_rounded
                                   : Icons.boy_rounded,
                               size: 14,
-                              color: AnatomyThemePalette.of(context).heatMidColor,
+                              color: palette.heatMidColor,
                             ),
                             const SizedBox(width: 5),
                             Text(
@@ -729,19 +699,19 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
               runSpacing: 4,
               children: [
                 _LegendDot(
-                  color: AnatomyThemePalette.of(context).inactiveColor,
+                  color: palette.inactiveColor,
                   label: 'Inactive',
                 ),
                 _LegendDot(
-                  color: AnatomyThemePalette.of(context).heatLowColor,
+                  color: palette.colorForScore(0.2),
                   label: 'Low',
                 ),
                 _LegendDot(
-                  color: AnatomyThemePalette.of(context).heatMidColor,
+                  color: palette.colorForScore(0.5),
                   label: 'Moderate',
                 ),
                 _LegendDot(
-                  color: AnatomyThemePalette.of(context).heatHighColor,
+                  color: palette.colorForScore(1.0),
                   label: 'High',
                 ),
               ],
@@ -776,8 +746,10 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
               final spec = pillSpecs[idx];
               final score = subScores[spec.subKey] ?? 0;
               final isSelected = _selectedSubKey == spec.subKey;
-              final isSec = secKeys.contains(spec.subKey);
-              final dotColor = _colorForScore(score, isSecondary: isSec);
+              final color = highlight.subColor(spec.subKey, palette);
+              final dotColor = color == null
+                  ? palette.inactiveColor
+                  : AnatomyTint.swatch(color);
               return FilterChip(
                 selected: isSelected,
                 visualDensity: VisualDensity.compact,

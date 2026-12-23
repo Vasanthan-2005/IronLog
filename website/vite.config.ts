@@ -3,7 +3,7 @@ import path from 'node:path';
 import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const sharedAnatomyDir = path.resolve(__dirname, '../assets/anatomy');
+const sharedAnatomyDir = path.resolve(__dirname, '../mobile/assets/anatomy');
 
 function serveSharedAnatomyAssets(): Plugin {
   return {

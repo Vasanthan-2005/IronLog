@@ -12,24 +12,31 @@ Z-Anatomy design, 3D, anatomy: Gauthier Kervyn.
 Z-Anatomy Blender add-on: Marcin Zielinski.
 The source authors do not endorse this application or its adaptations.
 
-The adapted male.glb and its derived anatomical metadata are distributed under
-Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+The adapted male.glb and female.glb, their touch models (male_touch.bin and
+female_touch.bin) and the derived anatomical metadata (anatomy_manifest.json) are
+distributed under Creative Commons Attribution-ShareAlike 4.0 International
+(CC BY-SA 4.0).
 https://creativecommons.org/licenses/by-sa/4.0/
 
 Modifications for Anatomy Atlas:
 - Selected muscle, tendon, and supporting bone geometry; removed internal systems.
-- Normalized scale and orientation for a single interactive Three.js view.
-- Added PBR muscle/tendon materials and authored 2K multiscale fibre normal and roughness maps.
-- Applied bounded nonshrinking smoothing to muscle interiors, preserving material assignments and attachment tips.
-- Softened regular muscle/tendon boundary curves by at most 0.75 mm, retaining curve endpoints and branch junctions.
-- Subdivided broad low-density pectoral, deltoid, gluteal and trapezius surfaces once.
-- Joined/smoothed original head, hand, and foot surface regions for context.
-- Preserved individual muscle subdivisions and mapped 18 atlas muscle families.
-- Corrected the source's swapped upper/lower trapezius labels using mesh placement.
-- Compressed geometry with Meshopt using 16-bit positions, 14-bit normals and high-precision UVs; no geometry decimation.
+- Normalized scale and orientation for a single interactive view.
+- Closed all gaps between the muscles: the body is one continuous surface.
+- Reshaped that surface after the front and back reference pictures of this app
+  (body_front.png, body_back.png), including fuller lats, chest, glutes and thighs;
+  added shorts.
+- Derived the female body from the male one after her own reference picture, with
+  her own proportions, face, hair, top and shorts.
+- Redrew 26 muscle regions per body side on the new surface.
+- Replaced all materials with one grayscale texture per body, drawn from the
+  reference pictures; areas that the pictures do not show (for example the sides of
+  the head and the backs of the hands) are painted to match.
+- Reduced the number of triangles and compressed the geometry with Meshopt
+  (EXT_meshopt_compression).
+- Added small touch models that tell the app which muscle was tapped.
 
-The fibre normal map is illustrative material detail, not measured fascicle data.
-The model is a teaching illustration, not patient-specific anatomy.
+The texture is illustrative, not measured fascicle data. The model is a teaching
+illustration, not patient-specific anatomy.
 No organs, internal-ear assets, cranial nerves, or source Wikipedia definitions
-are included in the exported model. Full upstream notices are preserved in
-UPSTREAM-LICENSE.txt; exact provenance and statistics are in manifest.json.
+are included in the exported models. Full upstream notices are preserved in
+UPSTREAM-LICENSE.txt.
