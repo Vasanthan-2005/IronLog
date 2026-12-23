@@ -108,6 +108,8 @@ class BackupRepositoryImpl implements BackupRepository {
               },
             )
             .toList(),
+        'workoutPhaseActivities': (await _db.select(_db.workoutPhaseActivities).get()).map((r) => r.toJson()).toList(),
+        'activityLogs': (await _db.select(_db.activityLogs).get()).map((r) => r.toJson()).toList(),
         'workoutTags': workoutTags.map((r) => r.toJson()).toList(),
         'workoutTagLinks': workoutTagLinks.map((r) => r.toJson()).toList(),
         'nutritionTargets': nutritionTargets.map((r) => r.toJson()).toList(),
@@ -204,6 +206,8 @@ class BackupRepositoryImpl implements BackupRepository {
     final workoutSets = readList('workoutSets', required: false);
     final measurements = readList('bodyMeasurements', required: false);
     final progressPhotos = readList('progressPhotos', required: false);
+    final phaseActivities = readList('workoutPhaseActivities', required: false);
+    final activityLogs = readList('activityLogs', required: false);
     final workoutTags = readList('workoutTags', required: false);
     final workoutTagLinks = readList('workoutTagLinks', required: false);
     final nutritionTargets = readList('nutritionTargets', required: false);
@@ -302,6 +306,7 @@ class BackupRepositoryImpl implements BackupRepository {
         await _db.delete(_db.workoutSets).go();
         await _db.delete(_db.workoutExercises).go();
         await _db.delete(_db.workouts).go();
+        await _db.delete(_db.activityLogs).go();
         await _db.delete(_db.routineSets).go();
         await _db.delete(_db.routineExercises).go();
         await _db.delete(_db.routines).go();
@@ -495,6 +500,24 @@ class BackupRepositoryImpl implements BackupRepository {
         for (final row in foodEntries) {
           await _db.into(_db.foodEntries).insert(FoodEntry.fromJson(row));
         }
+
+        for (final row in phaseActivities) {
+          await _db.into(_db.workoutPhaseActivities).insert(WorkoutPhaseActivityRow.fromJson(row));
+        }
+        for (final row in activityLogs) {
+          await _db.into(_db.activityLogs).insert(ActivityLogRow.fromJson(row));
+        }
+        await _db.convertLegacyPhaseMinutes();
+        await _db.seedInitialData();
+        await _forgetSyncState();
+        // Restoring is a decision made now, so it wins over older cloud versions.
+        for (final table in const ['workouts', 'food_entries', 'body_measurements', 'user_profiles', 'user_settings', 'nutrition_targets', 'routines', 'routine_folders', 'workout_splits', 'exercise_notes', 'progress_photos', 'activity_logs']) {
+          await _db.customStatement('UPDATE $table SET updated_at_ms = ?;', [DateTime.now().toUtc().millisecondsSinceEpoch]);
+        }
+        await _db.customStatement(
+          'UPDATE exercises SET updated_at_ms = ? WHERE is_custom = 1 OR (${AppDatabase.builtInMarkedWhere});',
+          [DateTime.now().toUtc().millisecondsSinceEpoch],
+        );
 
         // Backfill any pre-v9 historical snapshots from restored data, then
         // recompute derived personal records transactionally to guarantee consistency.
@@ -741,10 +764,21 @@ class BackupRepositoryImpl implements BackupRepository {
     return buf.toString();
   }
 
+  /// The tables no longer match what was synced: compare them with the cloud afresh
+  /// instead of reading replaced or emptied tables as deletions.
+  Future<void> _forgetSyncState() async {
+    await _db.delete(_db.syncQueue).go();
+    await _db.customStatement('DELETE FROM sync_shadow;');
+    await _db.customStatement('DELETE FROM deleted_tombstones;');
+  }
+
+  /// Empties this phone only. The cloud copy stays and returns with the next sign-in.
   @override
   Future<void> clearAllData() async {
-    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
+      await _forgetSyncState();
+      await _db.resetBuiltInMarks();
+      await _db.delete(_db.activityLogs).go();
       await _db.delete(_db.personalRecords).go();
       await _db.delete(_db.workoutEvents).go();
       await _db.delete(_db.workoutTagLinks).go();
@@ -762,7 +796,6 @@ class BackupRepositoryImpl implements BackupRepository {
       await _db.delete(_db.backupMetadata).go();
       await _db.delete(_db.foodEntries).go();
       await _db.delete(_db.customFoods).go();
-      await _db.delete(_db.syncQueue).go();
       await _db.update(_db.nutritionTargets).write(
         NutritionTargetsCompanion(
           caloriesKcal: const Value(2200),
@@ -771,7 +804,7 @@ class BackupRepositoryImpl implements BackupRepository {
           fatGrams: const Value(70.0),
           fiberGrams: const Value(30.0),
           nutritionApiBaseUrl: const Value(null),
-          updatedAtMs: Value(now),
+          updatedAtMs: const Value(0),
         ),
       );
 
@@ -803,7 +836,7 @@ class BackupRepositoryImpl implements BackupRepository {
           targetWeightGrams: const Value(null),
           weeklyWorkoutGoal: const Value(4),
           onboardingCompleted: const Value(true),
-          updatedAtMs: Value(now),
+          updatedAtMs: const Value(0),
         ),
       );
       await (_db.update(
@@ -838,7 +871,7 @@ class BackupRepositoryImpl implements BackupRepository {
           vibrationPattern: const Value('pulse'),
           activeSplitId: const Value(null),
           activeSplitFolderId: const Value(null),
-          updatedAtMs: Value(now),
+          updatedAtMs: const Value(0),
         ),
       );
     });

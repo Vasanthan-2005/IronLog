@@ -610,3 +610,47 @@ class SyncMetadata extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+/// 29. WorkoutPhaseActivities: individual warm-up and cool-down activities of a
+/// workout. They are not exercises: no sets, no reps, never part of records.
+@TableIndex(name: 'idx_workout_phase_activities_workout', columns: {#workoutId, #phase})
+@DataClassName('WorkoutPhaseActivityRow')
+class WorkoutPhaseActivities extends Table {
+  TextColumn get id => text()();
+  TextColumn get workoutId =>
+      text().references(Workouts, #id, onDelete: KeyAction.cascade)();
+  TextColumn get phase => text()();
+  TextColumn get name => text()();
+  IntColumn get durationSeconds => integer().nullable()();
+  IntColumn get distanceMm => integer().nullable()();
+  TextColumn get notes => text().withDefault(const Constant(''))();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+  IntColumn get createdAtMs => integer()();
+  IntColumn get updatedAtMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 30. ActivityLogs: cardio and sports, separate from gym sessions.
+@TableIndex(name: 'idx_activity_logs_started', columns: {#startedAtMs})
+@DataClassName('ActivityLogRow')
+class ActivityLogs extends Table {
+  TextColumn get id => text()();
+  TextColumn get kind => text()();
+  TextColumn get activityType => text()();
+  TextColumn get name => text()();
+  IntColumn get startedAtMs => integer()();
+  TextColumn get dateKey => text()();
+  IntColumn get durationSeconds => integer()();
+  IntColumn get distanceMeters => integer().nullable()();
+  IntColumn get caloriesKcal => integer().nullable()();
+  IntColumn get avgHeartRateBpm => integer().nullable()();
+  IntColumn get steps => integer().nullable()();
+  TextColumn get notes => text().withDefault(const Constant(''))();
+  IntColumn get createdAtMs => integer()();
+  IntColumn get updatedAtMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}

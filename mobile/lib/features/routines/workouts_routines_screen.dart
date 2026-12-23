@@ -241,6 +241,13 @@ class WorkoutsRoutinesScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   AppButton(
+                    label: 'Log Cardio or Sport',
+                    icon: Icons.directions_run_rounded,
+                    variant: AppButtonVariant.secondary,
+                    onPressed: () => context.push('/activities/log'),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  AppButton(
                     label: 'Enter Multi-Day Split (3–7 Days)',
                     icon: Icons.date_range_outlined,
                     variant: AppButtonVariant.tonal,

@@ -221,6 +221,12 @@ void main() {
                 }),
               );
           }
+        } else if (req.uri.path == '/api/v1/sync/pull') {
+          // A new account: nothing in the cloud yet.
+          req.response
+            ..statusCode = 200
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({'ok': true, 'workouts': [], 'exercises': [], 'foodEntries': [], 'tombstones': []}));
         } else if (req.uri.path == '/api/v1/auth/logout') {
           req.response
             ..statusCode = 200
@@ -283,7 +289,7 @@ void main() {
 
       var syncSvc = CloudAuthSyncService(
         db,
-        connectivityProbe: () async => isOnline,
+        connectivityProbe: () async => isOnline, documentsPath: () async => Directory.systemTemp.path,
         httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
           () => HttpClient(),
           _TestDirectHttpOverrides(),
@@ -317,7 +323,7 @@ void main() {
       db = AppDatabase(NativeDatabase(dbFile));
       syncSvc = CloudAuthSyncService(
         db,
-        connectivityProbe: () async => isOnline,
+        connectivityProbe: () async => isOnline, documentsPath: () async => Directory.systemTemp.path,
         httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
           () => HttpClient(),
           _TestDirectHttpOverrides(),
@@ -394,14 +400,15 @@ void main() {
       await syncSvc.syncNow(customBackendUrl: backendUrl);
       expect(receivedBatches.length, beforeRepeatCount);
 
-      // Sign out leaves local workouts & food intact in SQLite!
-      await syncSvc.signOut(customBackendUrl: backendUrl);
+      // Everything is in the cloud, so signing out removes it from this phone.
+      final signedOut = await syncSvc.attemptSignOutSafely(customBackendUrl: backendUrl);
+      expect(signedOut.signedOut, isTrue, reason: signedOut.message);
       expect(await syncSvc.getCurrentSession(), isNull);
       final workoutsAfterLogout = await WorkoutRepositoryImpl(
         db,
         PersonalRecordRepositoryImpl(db),
       ).watchCompletedWorkouts(const WorkoutHistoryFilter()).first;
-      expect(workoutsAfterLogout.length, 1);
+      expect(workoutsAfterLogout, isEmpty);
 
       await db.close();
     });
@@ -482,7 +489,7 @@ LOCAL_LAN=http://192.168.6.163:8787/health # inline comment
 
         final syncSvc = CloudAuthSyncService(
           db,
-          connectivityProbe: () async => true,
+          connectivityProbe: () async => true, documentsPath: () async => Directory.systemTemp.path,
           httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
             () => HttpClient(),
             _TestDirectHttpOverrides(),

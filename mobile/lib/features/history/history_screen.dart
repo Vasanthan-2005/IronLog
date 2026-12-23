@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
+import 'package:ironlog/features/activities/activity_visuals.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
@@ -66,6 +68,7 @@ class HistoryScreen extends ConsumerStatefulWidget {
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   bool _showCalendar = false;
+  TrainingKind? _kind;
   DateTime _visibleMonth = DateTime(DateTime.now().year, DateTime.now().month);
   DateTime? _selectedDay;
   final _searchCtrl = TextEditingController();
@@ -104,14 +107,20 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         WeightUnit.kg;
     final theme = Theme.of(context);
 
-    final activeDateKeys = <String>{};
-    for (final w in allWorkouts) {
-      final local = DateTime.fromMillisecondsSinceEpoch(
-        w.startedAtMs,
-        isUtc: true,
-      ).toLocal();
-      activeDateKeys.add('${local.year}-${local.month}-${local.day}');
-    }
+    final activitiesAsync = ref.watch(activityLogsProvider);
+    final allActivities = activitiesAsync.asData?.value ?? const <ActivityLogEntity>[];
+    final distanceUnit = ref.watch(userSettingsProvider).asData?.value.distanceUnit;
+    final query = filter.query.trim().toLowerCase();
+    // A muscle filter can only match gym sessions.
+    final activities = filter.muscleGroupId != null || _kind == TrainingKind.gym
+        ? const <ActivityLogEntity>[]
+        : allActivities
+              .where((a) =>
+                  (_kind == null || TrainingKind.of(a.kind) == _kind) &&
+                  (query.isEmpty || '${a.name} ${a.type.label}'.toLowerCase().contains(query)) &&
+                  (filter.startDateMs == null || a.startedAtMs >= filter.startDateMs!) &&
+                  (filter.endDateMs == null || a.startedAtMs <= filter.endDateMs!))
+              .toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -182,13 +191,33 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final kind in TrainingKind.values)
+                      AppChip(
+                        label: kind.label,
+                        icon: kind.icon,
+                        accentColor: kind.color,
+                        selected: _kind == kind,
+                        onTap: () => setState(() => _kind = _kind == kind ? null : kind),
+                      ),
+                  ],
+                ),
+              ),
+            ),
             if (_showCalendar) ...[
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 child: GymMonthlyCalendarView(
                   month: _visibleMonth,
                   selectedDay: _selectedDay,
-                  activeDateKeys: activeDateKeys,
+                  dayKinds: trainingKindsByDateKey(allWorkouts, allActivities),
                   onPrevMonth: () => setState(() {
                     _visibleMonth = DateTime(
                       _visibleMonth.year,
@@ -218,12 +247,19 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               child: workoutsAsync.when(
                 loading: () => const AppLoadingIndicator(),
                 error: (e, _) => AppErrorView(message: e.toString()),
-                data: (workouts) {
-                  if (workouts.isEmpty) {
+                data: (allMatching) {
+                  if (activitiesAsync.hasError) return AppErrorView(message: '${activitiesAsync.error}');
+                  final workouts = _kind == null || _kind == TrainingKind.gym
+                      ? allMatching
+                      : const <WorkoutEntity>[];
+                  final entries = <Object>[...workouts, ...activities];
+                  int at(Object e) => e is WorkoutEntity ? e.startedAtMs : (e as ActivityLogEntity).startedAtMs;
+                  entries.sort((a, b) => at(b).compareTo(at(a)));
+                  if (entries.isEmpty) {
                     return const AppEmptyState(
                       icon: Icons.history,
-                      title: 'No Completed Workouts',
-                      message: 'Completed workouts will appear here with full set telemetry and PR history.',
+                      title: 'Nothing Here Yet',
+                      message: 'Completed workouts, cardio and sports will appear here.',
                     );
                   }
                   return FutureBuilder<Map<String, WorkoutHistoryMetrics>>(
@@ -236,11 +272,19 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       final metricsById = metricsSnap.data ?? const {};
                       return ListView.separated(
                         padding: const EdgeInsets.all(AppSpacing.md),
-                        itemCount: workouts.length,
+                        itemCount: entries.length,
                         separatorBuilder: (_, _) =>
                             const SizedBox(height: AppSpacing.xs),
                         itemBuilder: (context, index) {
-                          final w = workouts[index];
+                          final entry = entries[index];
+                          if (entry is ActivityLogEntity) {
+                            return ActivityTile(
+                              activity: entry,
+                              distanceUnit: distanceUnit,
+                              onTap: () => context.push('/activities/${entry.id}'),
+                            );
+                          }
+                          final w = entry as WorkoutEntity;
                           final metrics = metricsById[w.id];
                           final local = DateTime.fromMillisecondsSinceEpoch(
                             w.startedAtMs,
@@ -271,7 +315,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                       width: 44,
                                       height: 44,
                                       decoration: BoxDecoration(
-                                        color: theme.colorScheme.primaryContainer,
+                                        color: AppColors.gym.withValues(alpha: 0.16),
                                         borderRadius: BorderRadius.circular(
                                           AppRadius.sm,
                                         ),
@@ -286,8 +330,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                                 .toUpperCase(),
                                             style: theme.textTheme.labelSmall
                                                 ?.copyWith(
-                                                  color: theme
-                                                      .colorScheme.primary,
+                                                  color: AppColors.gym,
                                                   fontSize: 10,
                                                 ),
                                           ),

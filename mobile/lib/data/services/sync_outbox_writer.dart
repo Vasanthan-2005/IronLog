@@ -47,6 +47,7 @@ class SyncOutboxWriter {
     required String entityId,
     Map<String, dynamic> payload = const {},
     int? recordUpdatedAtMs,
+    String? ownerUserId,
   }) async {
     await _enqueue(
       entityType: entityType,
@@ -54,6 +55,7 @@ class SyncOutboxWriter {
       operation: 'delete',
       payload: payload,
       recordUpdatedAtMs: recordUpdatedAtMs,
+      mappedUserIdOverride: ownerUserId,
     );
   }
 
@@ -96,6 +98,12 @@ class SyncOutboxWriter {
         entityId: entityId,
         userId: ownerUserId,
         deletedAtMs: recordUpdatedAtMs ?? now,
+      );
+    } else {
+      // The record exists again: an earlier deletion no longer applies.
+      await _db.customStatement(
+        'DELETE FROM deleted_tombstones WHERE id = ? AND deleted_at_ms < ?;',
+        [key, recordUpdatedAtMs ?? now],
       );
     }
     final mappedPayload = <String, dynamic>{
@@ -170,6 +178,22 @@ class SyncOutboxWriter {
       'durationSeconds': d.workout.durationSeconds,
       'warmupMinutes': d.workout.warmupMinutes,
       'cooldownMinutes': d.workout.cooldownMinutes,
+      for (final (name, activities) in [
+        ('warmupActivities', d.warmupActivities),
+        ('cooldownActivities', d.cooldownActivities),
+      ])
+        name: [
+          for (final a in activities)
+            {
+              'id': a.id,
+              'name': a.name,
+              'durationSeconds': a.durationSeconds,
+              'distanceMm': a.distanceMeters == null ? null : a.distanceMeters! * 1000,
+              'notes': a.notes,
+              'sortOrder': a.sortOrder,
+            },
+        ],
+      'tagIds': d.tagIds,
       'bodyweightGramsSnapshot': d.workout.bodyweightGramsSnapshot,
       'localDateKey': localDateKey,
       'routineId': d.workout.routineId,
@@ -196,6 +220,14 @@ class SyncOutboxWriter {
             'supersetGroupId': ex.supersetGroupId,
             'supersetOrder': ex.supersetOrder,
             'loadInputMode': ex.loadInputMode.dbValue,
+            // How this workout was calculated, so history reads the same elsewhere.
+            'calculation': {
+              'resistanceMode': ex.resistanceModeSnapshot?.dbValue,
+              'bodyweightFactorBps': ex.bodyweightFactorBpsSnapshot,
+              'resistanceRatioBps': ex.resistanceRatioBpsSnapshot,
+              'machineBaseWeightGrams': ex.machineBaseWeightGramsSnapshot,
+              'isUnilateral': ex.isUnilateralSnapshot,
+            },
             'sets': [
               for (final s in ex.sets)
                 {

@@ -5,6 +5,7 @@ import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/services/sync_outbox_writer.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
@@ -30,6 +31,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
             _db.workouts,
             _db.workoutExercises,
             _db.workoutSets,
+            _db.workoutPhaseActivities,
             _db.userSettings,
           },
         )
@@ -419,6 +421,8 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         }
       }
 
+      await _copyPhases(source, newId, now);
+
       await _logEvent(newId, 'started_from_previous', {
         'sourceWorkoutId': workoutId,
       }, now);
@@ -434,8 +438,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     String? notes,
     int? startedAtMs,
     int? durationSeconds,
-    int? warmupMinutes,
-    int? cooldownMinutes,
   }) async {
     final existing = await (_db.select(
       _db.workouts,
@@ -457,14 +459,101 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         durationSeconds: durationSeconds != null
             ? Value(durationSeconds.clamp(0, 864000))
             : const Value.absent(),
-        warmupMinutes: warmupMinutes != null
-            ? Value(warmupMinutes.clamp(0, 240))
-            : const Value.absent(),
-        cooldownMinutes: cooldownMinutes != null
-            ? Value(cooldownMinutes.clamp(0, 240))
-            : const Value.absent(),
         updatedAtMs: Value(now),
       ),
+    );
+  }
+
+  @override
+  Future<void> savePhaseActivity(WorkoutPhaseActivityEntity activity) async {
+    if (activity.name.trim().isEmpty) {
+      throw const ValidationFailure('Give the activity a name.');
+    }
+    await _db.transaction(() async {
+      final existing = await (_db.select(_db.workoutPhaseActivities)
+            ..where((t) => t.id.equals(activity.id)))
+          .getSingleOrNull();
+      var order = existing?.sortOrder;
+      if (order == null) {
+        final last = await (_db.select(_db.workoutPhaseActivities)
+              ..where((t) => t.workoutId.equals(activity.workoutId) & t.phase.equals(activity.phase.dbValue))
+              ..orderBy([(t) => OrderingTerm.desc(t.sortOrder)])
+              ..limit(1))
+            .getSingleOrNull();
+        order = (last?.sortOrder ?? -1) + 1;
+      }
+      final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+      await _writePhaseActivity(activity, sortOrder: order, now: now, createdAtMs: existing?.createdAtMs);
+      await _afterPhaseChange(activity.workoutId, now);
+    });
+  }
+
+  @override
+  Future<void> deletePhaseActivity(String activityId) => _db.transaction(() async {
+    final row = await (_db.select(_db.workoutPhaseActivities)..where((t) => t.id.equals(activityId))).getSingleOrNull();
+    if (row == null) return;
+    await (_db.delete(_db.workoutPhaseActivities)..where((t) => t.id.equals(activityId))).go();
+    await _afterPhaseChange(row.workoutId, DateTime.now().toUtc().millisecondsSinceEpoch);
+  });
+
+  @override
+  Future<void> clearPhase(String workoutId, WorkoutPhase phase) => _db.transaction(() async {
+    await (_db.delete(_db.workoutPhaseActivities)
+          ..where((t) => t.workoutId.equals(workoutId) & t.phase.equals(phase.dbValue)))
+        .go();
+    await _afterPhaseChange(workoutId, DateTime.now().toUtc().millisecondsSinceEpoch);
+  });
+
+  Future<void> _writePhaseActivity(
+    WorkoutPhaseActivityEntity a, {
+    required int sortOrder,
+    required int now,
+    int? createdAtMs,
+  }) => _db.into(_db.workoutPhaseActivities).insertOnConflictUpdate(
+    WorkoutPhaseActivitiesCompanion.insert(
+      id: a.id.isEmpty ? _uuid.v4() : a.id,
+      workoutId: a.workoutId,
+      phase: a.phase.dbValue,
+      name: a.name.trim(),
+      durationSeconds: Value(a.durationSeconds?.clamp(0, 86400)),
+      distanceMm: Value(a.distanceMeters == null ? null : a.distanceMeters! * 1000),
+      notes: Value(a.notes.trim()),
+      sortOrder: Value(sortOrder),
+      createdAtMs: createdAtMs ?? now,
+      updatedAtMs: now,
+    ),
+  );
+
+  Future<void> _copyPhases(WorkoutDetailEntity source, String newWorkoutId, int now) async {
+    for (final a in source.phaseActivities) {
+      await _writePhaseActivity(a.copyWith(id: '', workoutId: newWorkoutId), sortOrder: a.sortOrder, now: now);
+    }
+    if (source.phaseActivities.isNotEmpty) await _writePhaseMinutes(newWorkoutId);
+  }
+
+  /// Summaries and statistics read whole minutes per phase from the workout itself.
+  Future<void> _writePhaseMinutes(String workoutId) => _db.customUpdate(
+    '''
+    UPDATE workouts SET
+      warmup_minutes = (SELECT (COALESCE(SUM(duration_seconds), 0) + 59) / 60 FROM workout_phase_activities WHERE workout_id = ?1 AND phase = 'warmup'),
+      cooldown_minutes = (SELECT (COALESCE(SUM(duration_seconds), 0) + 59) / 60 FROM workout_phase_activities WHERE workout_id = ?1 AND phase = 'cooldown')
+    WHERE id = ?1;
+    ''',
+    variables: [Variable.withString(workoutId)],
+    updates: {_db.workouts},
+  );
+
+  Future<void> _afterPhaseChange(String workoutId, int now) async {
+    await _writePhaseMinutes(workoutId);
+    await (_db.update(_db.workouts)..where((t) => t.id.equals(workoutId)))
+        .write(WorkoutsCompanion(updatedAtMs: Value(now)));
+    final detail = await getWorkoutDetail(workoutId);
+    if (detail.workout.status != WorkoutStatus.completed) return;
+    await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'workout',
+      entityId: workoutId,
+      payload: SyncOutboxWriter.serializeWorkoutDetail(detail),
+      recordUpdatedAtMs: now,
     );
   }
 
@@ -1922,6 +2011,11 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       _db.workoutTagLinks,
     )..where((t) => t.workoutId.equals(workoutId))).get();
 
+    final phaseRows = await (_db.select(_db.workoutPhaseActivities)
+          ..where((t) => t.workoutId.equals(workoutId))
+          ..orderBy([(t) => OrderingTerm.asc(t.sortOrder), (t) => OrderingTerm.asc(t.id)]))
+        .get();
+
     final mappedWorkout = _mapWorkoutRow(row);
     final resolvedBw = await _db.resolveEffectiveWorkoutBodyweight(
       snapshotGrams: mappedWorkout.bodyweightGramsSnapshot,
@@ -1935,6 +2029,19 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       exercises: exercises,
       personalRecords: prs,
       tagIds: tagRows.map((t) => t.tagId).toList(),
+      phaseActivities: [
+        for (final a in phaseRows)
+          WorkoutPhaseActivityEntity(
+            id: a.id,
+            workoutId: a.workoutId,
+            phase: WorkoutPhase.fromDb(a.phase),
+            name: a.name,
+            durationSeconds: a.durationSeconds,
+            distanceMeters: a.distanceMm == null ? null : (a.distanceMm! / 1000).round(),
+            notes: a.notes,
+            sortOrder: a.sortOrder,
+          ),
+      ],
     );
   }
 
@@ -2176,6 +2283,14 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         ),
       );
 
+      await (_db.delete(_db.workoutPhaseActivities)..where((t) => t.workoutId.equals(detail.workout.id))).go();
+      for (final phase in WorkoutPhase.values) {
+        for (final (i, a) in detail.phase(phase).indexed) {
+          await _writePhaseActivity(a.copyWith(workoutId: detail.workout.id), sortOrder: i, now: now);
+        }
+      }
+      await _writePhaseMinutes(detail.workout.id);
+
       final deletedSetRecords = <({String setId, String workoutExerciseId})>[];
       for (final ex in detail.exercises) {
         await (_db.update(
@@ -2354,6 +2469,8 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               );
         }
       }
+
+      await _copyPhases(source, newId, now);
 
       // Re-evaluates without duplicating existing equal PRs.
       await _prRepository.evaluateAndPersistForWorkout(newId);

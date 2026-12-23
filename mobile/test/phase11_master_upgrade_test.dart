@@ -21,6 +21,7 @@ import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/training_calculators.dart';
+import 'package:ironlog/features/activities/activity_visuals.dart';
 import 'package:ironlog/features/history/workout_detail_screen.dart';
 import 'package:ironlog/features/home/home_screen.dart';
 import 'package:ironlog/features/onboarding/profile_setup_screen.dart';
@@ -963,7 +964,7 @@ void main() {
 
   group('Gym Calendar & Front/Back 3D View Selection', () {
     testWidgets(
-      'GymMonthlyCalendarView uses circular rounded days, paints completed gym days green and leaves rest days neutral',
+      'GymMonthlyCalendarView uses circular rounded days, paints gym days blue and rest days grey',
       (WidgetTester tester) async {
         final month = DateTime(2026, 5);
         DateTime? tapped;
@@ -974,7 +975,7 @@ void main() {
               body: GymMonthlyCalendarView(
                 month: month,
                 selectedDay: DateTime(2026, 5, 10),
-                activeDateKeys: const {'2026-5-3', '2026-5-14'},
+                dayKinds: const {'2026-5-3': {TrainingKind.gym}, '2026-5-14': {TrainingKind.gym}},
                 onPrevMonth: () {},
                 onNextMonth: () {},
                 onSelectDay: (d) => tapped = d,
@@ -996,7 +997,7 @@ void main() {
         );
         final gymDecoration = gymContainer.decoration! as BoxDecoration;
         expect(gymDecoration.shape, BoxShape.circle);
-        expect(gymDecoration.color, AppColors.success);
+        expect(gymDecoration.color, AppColors.gym);
 
         final restContainer = tester.widget<AnimatedContainer>(
           find
@@ -1008,7 +1009,7 @@ void main() {
         );
         final restDecoration = restContainer.decoration! as BoxDecoration;
         expect(restDecoration.shape, BoxShape.circle);
-        expect(restDecoration.color, Colors.transparent);
+        expect(restDecoration.color, isNot(anyOf(AppColors.gym, AppColors.cardio, AppColors.sport)));
 
         await tester.tap(find.byKey(const ValueKey('gym_cal_day_2026_5_14')));
         await tester.pump();

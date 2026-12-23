@@ -237,6 +237,13 @@ class HomeScreen extends ConsumerWidget {
                       icon: Icons.bolt_rounded,
                       onPressed: () => _startQuickWorkout(context, ref),
                     ),
+                    const SizedBox(height: AppSpacing.xs),
+                    AppButton(
+                      label: 'Log Cardio or Sport',
+                      icon: Icons.directions_run_rounded,
+                      variant: AppButtonVariant.secondary,
+                      onPressed: () => context.push('/activities/log'),
+                    ),
                   ],
                 ),
               ),

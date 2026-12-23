@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
+import 'package:ironlog/features/workouts/workout_phase_section.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
@@ -17,11 +19,13 @@ import 'package:ironlog/features/history/make_routine_dialog.dart';
 
 final workoutDetailProvider =
     FutureProvider.family<WorkoutDetailEntity, String>((ref, id) {
+  ref.watch(currentUserIdProvider);
       return ref.watch(workoutRepositoryProvider).getWorkoutDetail(id);
     });
 
 final workoutDetailSummaryProvider =
     FutureProvider.family<WorkoutSummaryResult, String>((ref, id) {
+  ref.watch(currentUserIdProvider);
       return ref.watch(workoutRepositoryProvider).getWorkoutSummary(id);
     });
 
@@ -361,24 +365,6 @@ class WorkoutDetailScreen extends ConsumerWidget {
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      if (w.warmupMinutes > 0 || w.cooldownMinutes > 0) ...[
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            if (w.warmupMinutes > 0)
-                              AppChip(
-                                label: 'Warm-Up ${w.warmupMinutes} min',
-                                selected: true,
-                              ),
-                            if (w.cooldownMinutes > 0)
-                              AppChip(
-                                label: 'Cool-Down ${w.cooldownMinutes} min',
-                              ),
-                          ],
-                        ),
-                      ],
                       const SizedBox(height: 2),
                       Text(
                         DateFormat.yMMMMEEEEd().format(startLocal),
@@ -607,7 +593,11 @@ class WorkoutDetailScreen extends ConsumerWidget {
                   ),
                 ),
 
-                // 5. Exercise Breakdown Cards
+                // 5. Warm-up, exercises, cool-down: in the order they were done
+                if (detail.warmupActivities.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  WorkoutPhaseSection(phase: WorkoutPhase.warmup, activities: detail.warmupActivities),
+                ],
                 const SizedBox(height: AppSpacing.lg),
                 AppSectionHeader(
                   title: 'Exercise Breakdown (${detail.exercises.length})',
@@ -961,6 +951,8 @@ class WorkoutDetailScreen extends ConsumerWidget {
                     ),
                   );
                 }),
+                if (detail.cooldownActivities.isNotEmpty)
+                  WorkoutPhaseSection(phase: WorkoutPhase.cooldown, activities: detail.cooldownActivities),
               ],
             ),
           ),

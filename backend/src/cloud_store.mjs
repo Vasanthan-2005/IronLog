@@ -300,7 +300,49 @@ const SYNC_BATCH_COLLECTIONS = [
   ['food_entries', ['id']],
   ['nutrition_summaries', ['dateKey']],
   ['deleted_tombstones', ['id']],
+  ['user_records', ['id']],
 ];
+
+/**
+ * Records stored as the app sends them, one document per record in `user_records`.
+ * The server needs nothing from them except owner, id, version and deletion.
+ */
+const GENERIC_ENTITY_TYPES = new Set([
+  'activity',
+  'custom_food',
+  'exercise_note',
+  'exercise_pref',
+  'progress_photo',
+  'routine',
+  'routine_folder',
+  'workout_split',
+]);
+const MAX_GENERIC_PAYLOAD_BYTES = 512 * 1024;
+export const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
+
+/** Pulls reach back this far so a write that was in flight during the last pull is never missed. */
+const PULL_OVERLAP_MS = 2 * 60 * 1000;
+
+/** Server time of a document's last change; older documents only have the device's. */
+const changedAt = (d) => d.syncedAtMs || d.updatedAtMs || d.deletedAtMs || 0;
+
+/** Keeps the warm-up or cool-down activities of a workout, in order and without duplicates. */
+function cleanPhaseActivities(raw, previous) {
+  if (!Array.isArray(raw)) return previous || [];
+  const byId = new Map();
+  for (const a of raw) {
+    if (!a || typeof a !== 'object' || !a.id) continue;
+    byId.set(String(a.id), {
+      id: String(a.id),
+      name: String(a.name || 'Activity').slice(0, 120),
+      durationSeconds: Math.max(0, Number(a.durationSeconds) || 0),
+      distanceMm: a.distanceMm ?? null,
+      notes: String(a.notes || '').slice(0, 2000),
+      sortOrder: Number(a.sortOrder) || 0,
+    });
+  }
+  return [...byId.values()].sort((a, b) => a.sortOrder - b.sortOrder);
+}
 
 /**
  * One user's documents held in memory while a sync batch is applied. Reads see
@@ -335,6 +377,8 @@ class BufferedCollection {
 
   async upsertOne(filter, doc) {
     const key = this._key(filter);
+    // Stamped with server time: incremental pulls must not depend on phone clocks.
+    doc = { ...doc, syncedAtMs: Date.now() };
     this.rows.set(key, { ...this.rows.get(key), ...doc });
     const op = this.dirty.get(key) || { filter, doc: {}, owners: new Set() };
     op.doc = { ...op.doc, ...doc };
@@ -759,6 +803,32 @@ class BaseCloudStore {
 
       if (!entityType || !entityId) continue;
 
+      if (GENERIC_ENTITY_TYPES.has(entityType)) {
+        const ackId = rec.queueId || `${entityType}:${entityId}`;
+        const id = `${entityType}::${entityId}`;
+        const existing = await buf.user_records.findOne({ userId, id });
+        const isDel = operation === 'delete';
+        if ((existing && (existing.updatedAtMs || 0) > updatedAtMs) || (!isDel && isTombstoned(entityType, entityId, updatedAtMs))) {
+          ackedIds.push(ackId);
+          continue;
+        }
+        const { mappedUserId: _owner, ...data } = payload;
+        if (JSON.stringify(data).length > MAX_GENERIC_PAYLOAD_BYTES) throw new Error('Record is too large to store.');
+        if (isDel) await this._recordTombstone(buf.deleted_tombstones, userId, entityType, entityId, updatedAtMs);
+        await buf.user_records.upsertOne(
+          { userId, id },
+          {
+            userId, id, entityType, entityId,
+            payload: isDel ? (existing?.payload ?? data) : data,
+            deleted: isDel,
+            createdAtMs: existing?.createdAtMs ?? updatedAtMs,
+            updatedAtMs,
+          },
+        );
+        ackedIds.push(ackId);
+        continue;
+      }
+
       if (entityType === 'profile') {
         // Last write wins: a stale queued profile (e.g. defaults from a new device) never overwrites newer data.
         if ((user.syncClock.profile || 0) > updatedAtMs) {
@@ -875,7 +945,8 @@ class BaseCloudStore {
 
       if (entityType === 'exercise') {
         const existingEx = await buf.exercises.findOne({ userId, id: entityId });
-        if (existingEx && (existingEx.updatedAtMs || 0) > updatedAtMs) {
+        if ((existingEx && (existingEx.updatedAtMs || 0) > updatedAtMs) ||
+            (operation !== 'delete' && isTombstoned('exercise', entityId, updatedAtMs))) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
         }
@@ -894,6 +965,8 @@ class BaseCloudStore {
             secondaryMuscleIds: Array.isArray(payload.secondaryMuscleIds) ? payload.secondaryMuscleIds : (existingEx?.secondaryMuscleIds || []),
             config: payload.config && typeof payload.config === 'object' ? payload.config : (existingEx?.config ?? null),
             isCustom: Boolean(payload.isCustom ?? true),
+            // The full definition, so signing in on a new phone restores all of it.
+            details: payload.details && typeof payload.details === 'object' ? payload.details : (existingEx?.details ?? null),
             deleted: isDel,
             updatedAtMs,
           },
@@ -962,6 +1035,10 @@ class BaseCloudStore {
           durationSeconds: Number(payload.durationSeconds) || 0,
           warmupMinutes: payload.warmupMinutes ?? existingWorkout?.warmupMinutes ?? 0,
           cooldownMinutes: payload.cooldownMinutes ?? existingWorkout?.cooldownMinutes ?? 0,
+          // Missing (an older app version) keeps what is stored; an empty list clears it.
+          warmupActivities: cleanPhaseActivities(payload.warmupActivities, existingWorkout?.warmupActivities),
+          cooldownActivities: cleanPhaseActivities(payload.cooldownActivities, existingWorkout?.cooldownActivities),
+          tagIds: Array.isArray(payload.tagIds) ? payload.tagIds.map(String) : (existingWorkout?.tagIds || []),
           bodyweightGramsSnapshot: pick(payload, 'bodyweightGramsSnapshot', existingWorkout?.bodyweightGramsSnapshot ?? null),
           localDateKey: dateKey,
           exercises: cleanedExercises,
@@ -1160,7 +1237,10 @@ class BaseCloudStore {
           },
         );
         ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
+        continue;
       }
+      // Say so instead of dropping it silently: the phone keeps the record and shows it as failed.
+      throw new Error(`Record type "${entityType}" is not supported by this server.`);
      } catch (err) {
        // One bad record never blocks the rest: it is reported, not acknowledged,
        // so the device keeps it and retries.
@@ -1306,6 +1386,16 @@ class BaseCloudStore {
         const id = rec?.queueId || `${rec?.entityType}:${rec?.entityId}`;
         if (!notStored.has(id)) continue;
         failed.push({ queueId: rec.queueId ?? null, entityType: rec.entityType ?? null, entityId: rec.entityId ?? null, error: notStored.get(id) });
+      }
+    }
+
+    // Deleting a progress photo removes the image too, once its deletion is stored.
+    const acked = new Set(ackedIds);
+    for (const rec of records) {
+      if (rec?.entityType !== 'progress_photo' || rec.operation !== 'delete') continue;
+      if (!acked.has(rec.queueId || `${rec.entityType}:${rec.entityId}`)) continue;
+      if (buf.user_records.rows.get(`progress_photo::${rec.entityId}`)?.deleted) {
+        await this.c.progress_photo_files.findOneAndDelete({ userId, id: String(rec.entityId) });
       }
     }
 
@@ -1952,38 +2042,88 @@ class BaseCloudStore {
     });
   }
 
+  /**
+   * Everything that belongs to one user, or with [sinceMs] (the `cursorMs` of an
+   * earlier pull) only what changed after it. Deletions come as tombstones.
+   */
   async pullUserSnapshot(userId, { sinceMs = 0 } = {}) {
-    const user = await this.getUserById(userId);
-    if (!user) return null;
+    const cursorMs = Date.now() - PULL_OVERLAP_MS;
     const cutoff = Number(sinceMs) || 0;
-    const workouts = (await this.c.workouts.findMany({ userId }))
-      .filter((w) => !w.deleted && (w.updatedAtMs || 0) >= cutoff)
-      .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0));
-    const exercises = (await this.c.exercises.findMany({ userId }))
-      .filter((e) => !e.deleted && (e.updatedAtMs || 0) >= cutoff);
-    const bodyMeasurements = (await this.c.body_measurements.findMany({ userId }))
-      .filter((m) => !m.deleted && (m.updatedAtMs || 0) >= cutoff)
-      .sort((a, b) => (b.measuredAtMs || 0) - (a.measuredAtMs || 0));
-    const foodEntries = (await this.c.food_entries.findMany({ userId }))
-      .filter((f) => !f.deleted && (f.updatedAtMs || 0) >= cutoff)
-      .sort((a, b) => (b.loggedAtMs || 0) - (a.loggedAtMs || 0));
-    const tombstones = (await this.c.deleted_tombstones.findMany({ userId }))
-      .filter((t) => (t.deletedAtMs || 0) >= cutoff);
+    const live = async (name) => (await this.c[name].findMany({ userId })).filter((d) => !d.deleted && changedAt(d) >= cutoff);
+    const [user, workouts, exercises, bodyMeasurements, foodEntries, records, tombstones] = await Promise.all([
+      this.getUserById(userId),
+      live('workouts'),
+      live('exercises'),
+      live('body_measurements'),
+      live('food_entries'),
+      live('user_records'),
+      live('deleted_tombstones'),
+    ]);
+    if (!user) return null;
+    const newestFirst = (key) => (a, b) => (b[key] || 0) - (a[key] || 0);
 
     return {
       syncedAtMs: Date.now(),
+      cursorMs,
+      syncClock: user.syncClock || {},
       profile: {
         displayName: user.displayName,
         ...(user.fitnessProfile || {}),
       },
       nutritionTargets: user.nutritionTargets || {},
       settings: user.settings || {},
-      workouts,
+      workouts: workouts.sort(newestFirst('startedAtMs')),
       exercises,
-      bodyMeasurements,
-      foodEntries,
+      bodyMeasurements: bodyMeasurements.sort(newestFirst('measuredAtMs')),
+      foodEntries: foodEntries.sort(newestFirst('loggedAtMs')),
+      records: records.map(({ entityType, entityId, payload, updatedAtMs }) => ({ entityType, entityId, payload, updatedAtMs })),
       tombstones,
     };
+  }
+
+  /**
+   * What is really stored for a user, read back from the database: the phone compares
+   * it with its own records before it reports "Synced".
+   */
+  async getUserInventory(userId) {
+    const sources = [
+      ['workouts', 'workout'],
+      ['exercises', 'exercise'],
+      ['body_measurements', 'body_measurement'],
+      ['food_entries', 'food_entry'],
+    ];
+    const [user, records, photos, ...lists] = await Promise.all([
+      this.getUserById(userId),
+      this.c.user_records.findMany({ userId }),
+      this.c.progress_photo_files.findMany({ userId }, { projection: { id: 1 } }),
+      ...sources.map(([name]) => this.c[name].findMany({ userId }, { projection: { id: 1, updatedAtMs: 1, deleted: 1 } })),
+    ]);
+    if (!user) return null;
+    const items = {};
+    lists.forEach((docs, i) => {
+      for (const d of docs) if (!d.deleted) items[`${sources[i][1]}::${d.id}`] = d.updatedAtMs || 0;
+    });
+    for (const d of records) if (!d.deleted) items[d.id] = d.updatedAtMs || 0;
+    return { items, photoFiles: photos.map((p) => p.id), syncClock: user.syncClock || {} };
+  }
+
+  async savePhotoFile(userId, id, data, contentType) {
+    const sha256 = crypto.createHash('sha256').update(data).digest('hex');
+    await this.c.progress_photo_files.upsertOne(
+      { userId, id },
+      { userId, id, contentType, data, sizeBytes: data.length, sha256, updatedAtMs: Date.now() },
+    );
+    const stored = await this.c.progress_photo_files.findOne({ userId, id });
+    if (stored?.sha256 !== sha256) throw new Error('The photo was not stored.');
+    return { sha256, sizeBytes: data.length };
+  }
+
+  async getPhotoFile(userId, id) {
+    const doc = await this.c.progress_photo_files.findOne({ userId, id });
+    if (!doc) return null;
+    // The MongoDB driver returns binary data in its own wrapper.
+    const bytes = doc.data?._bsontype === 'Binary' ? doc.data.buffer : doc.data;
+    return { contentType: doc.contentType || 'image/jpeg', data: Buffer.from(bytes) };
   }
 
   async _loadUserRawSnapshot(userId) {
@@ -2942,6 +3082,8 @@ export function createInMemoryCloudStore() {
     refresh_tokens: new MemoryCollection(['tokenHash']),
     admin_refresh_tokens: new MemoryCollection(['tokenHash']),
     deleted_tombstones: new MemoryCollection(['userId', 'id']),
+    user_records: new MemoryCollection(['userId', 'id']),
+    progress_photo_files: new MemoryCollection(['userId', 'id']),
     password_reset_logs: new MemoryCollection(['id']),
     password_reset_tokens: new MemoryCollection(['tokenHash']),
     admin_preferences: new MemoryCollection(['adminEmail']),
@@ -3039,6 +3181,8 @@ export async function connectCloudStore({
     ['refresh_tokens', { tokenHash: 1 }, { unique: true }],
     ['admin_refresh_tokens', { tokenHash: 1 }, { unique: true }],
     ['deleted_tombstones', { userId: 1, id: 1 }, { unique: true }],
+    ['user_records', { userId: 1, id: 1 }, { unique: true }],
+    ['progress_photo_files', { userId: 1, id: 1 }, { unique: true }],
     ['password_reset_logs', { createdAtMs: -1 }, {}],
     ['password_reset_tokens', { tokenHash: 1 }, { unique: true }],
     ['password_reset_tokens', { expiresAtMs: 1 }, {}],
@@ -3138,6 +3282,8 @@ export async function connectCloudStore({
       refresh_tokens: new MongoCollectionAdapter(db.collection('refresh_tokens')),
       admin_refresh_tokens: new MongoCollectionAdapter(db.collection('admin_refresh_tokens')),
       deleted_tombstones: new MongoCollectionAdapter(db.collection('deleted_tombstones')),
+      user_records: new MongoCollectionAdapter(db.collection('user_records')),
+      progress_photo_files: new MongoCollectionAdapter(db.collection('progress_photo_files')),
       password_reset_logs: new MongoCollectionAdapter(db.collection('password_reset_logs')),
       password_reset_tokens: new MongoCollectionAdapter(db.collection('password_reset_tokens')),
       admin_preferences: new MongoCollectionAdapter(db.collection('admin_preferences')),

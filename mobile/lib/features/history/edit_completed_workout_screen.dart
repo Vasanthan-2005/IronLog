@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
+import 'package:ironlog/features/workouts/workout_phase_section.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
@@ -7,6 +9,7 @@ import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
+import 'package:uuid/uuid.dart';
 
 class EditCompletedWorkoutScreen extends ConsumerStatefulWidget {
   const EditCompletedWorkoutScreen({super.key, required this.workoutId});
@@ -25,6 +28,7 @@ class _EditCompletedWorkoutScreenState
   final _durMinCtrl = TextEditingController();
   WorkoutDetailEntity? _detail;
   List<WorkoutExerciseEntity> _exercises = [];
+  List<WorkoutPhaseActivityEntity> _phases = [];
   bool _saving = false;
 
   @override
@@ -46,6 +50,7 @@ class _EditCompletedWorkoutScreenState
           .round()
           .toString();
       _exercises = List.from(detail.exercises);
+      _phases = List.of(detail.phaseActivities);
     });
   }
 
@@ -80,7 +85,11 @@ class _EditCompletedWorkoutScreenState
       await ref
           .read(workoutRepositoryProvider)
           .saveEditedCompletedWorkout(
-            WorkoutDetailEntity(workout: updatedWorkout, exercises: _exercises),
+            WorkoutDetailEntity(
+              workout: updatedWorkout,
+              exercises: _exercises,
+              phaseActivities: _phases,
+            ),
           );
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -139,6 +148,19 @@ class _EditCompletedWorkoutScreenState
       _exercises[exIdx] = ex.copyWith(sets: renumbered);
     });
   }
+
+  /// Changes here are part of the edit: they are stored with Save.
+  Widget _phaseSection(WorkoutPhase phase) => WorkoutPhaseSection(
+    phase: phase,
+    activities: _phases.where((a) => a.phase == phase).toList(),
+    onSave: (a) => setState(() {
+      final i = a.id.isEmpty ? -1 : _phases.indexWhere((p) => p.id == a.id);
+      // A new one gets its id now, so it can be edited again before saving.
+      i < 0 ? _phases.add(a.copyWith(id: const Uuid().v4())) : _phases[i] = a;
+    }),
+    onDelete: (a) => setState(() => _phases.removeWhere((p) => p.id == a.id)),
+    onDeleteSection: () => setState(() => _phases.removeWhere((p) => p.phase == phase)),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -222,6 +244,8 @@ class _EditCompletedWorkoutScreenState
               label: 'Workout Notes',
               maxLines: 2,
             ),
+            const SizedBox(height: AppSpacing.md),
+            _phaseSection(WorkoutPhase.warmup),
             const SizedBox(height: AppSpacing.md),
             ..._exercises.asMap().entries.map((exEntry) {
               final exIdx = exEntry.key;
@@ -372,6 +396,7 @@ class _EditCompletedWorkoutScreenState
                 ),
               );
             }),
+            _phaseSection(WorkoutPhase.cooldown),
           ],
         ),
       ),

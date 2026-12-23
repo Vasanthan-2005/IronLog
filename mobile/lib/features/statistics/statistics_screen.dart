@@ -104,7 +104,8 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
   Future<void> _pickExerciseFilter() async {
     final allExercises = await ref
         .read(exerciseRepositoryProvider)
-        .watchExercises(const ExerciseFilter())
+        // Archived and no longer offered exercises still have history to look at.
+        .watchExercises(const ExerciseFilter(includeArchived: true))
         .first;
     if (!mounted) return;
     final chosen = await showModalBottomSheet<String?>(

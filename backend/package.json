@@ -7,7 +7,7 @@
   "description": "Secure backend proxy for IRONLOG AI food image analysis & external nutrition API lookups. Holds API keys strictly server-side.",
   "scripts": {
     "start": "node src/server.mjs",
-    "test": "node --test test/server.test.mjs test/sync_integrity.test.mjs"
+    "test": "node --test test/server.test.mjs test/sync_integrity.test.mjs test/cloud_admin.test.mjs test/full_restore.test.mjs"
   },
   "engines": {
     "node": "22.x"

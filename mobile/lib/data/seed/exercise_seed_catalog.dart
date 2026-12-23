@@ -1,5 +1,7 @@
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
+part 'additional_exercises.dart';
+
 class SeedMuscleGroup {
   const SeedMuscleGroup({
     required this.id,
@@ -393,7 +395,7 @@ abstract final class ExerciseSeedCatalog {
       mgBack,
       [mgGlutes, mgHamstrings],
       ExerciseType.weightedReps,
-      '45-degree lumbar and spinal erector hinge.',
+      'Also known as hyperextension. 45-degree lumbar and spinal erector hinge.',
       'Hinge cleanly at hips with neutral spine and extend until torso aligns with legs.',
     ),
     _ex(
@@ -604,7 +606,7 @@ abstract final class ExerciseSeedCatalog {
       mgTriceps,
       [mgForearms],
       ExerciseType.weightedReps,
-      'Lying elbow extension hitting all three triceps heads.',
+      'Also known as skull crusher or lying triceps extension. Lying elbow extension hitting all three triceps heads.',
       'Keep upper arms angled slightly back, lower bar just past forehead, and extend cleanly.',
     ),
     _ex(
@@ -993,7 +995,7 @@ abstract final class ExerciseSeedCatalog {
       mgCore,
       [mgShoulders, mgBack],
       ExerciseType.bodyweightReps,
-      'Anti-extension core challenge.',
+      'Also known as ab wheel. Anti-extension core challenge.',
       'Tuck pelvis, roll wheel forward without sagging lower back, and pull back with abs.',
     ),
     _ex(
@@ -1315,7 +1317,16 @@ abstract final class ExerciseSeedCatalog {
       'Active mobility prep before strength or cardio sessions.',
       'Flow through controlled full-range shoulder, hip, and thoracic stretches.',
     ),
+    ..._additionalExercises,
   ];
+
+  /// Kept because old workouts contain them, but not offered any more: warm-up,
+  /// stretching, cardio and sports have their own place now.
+  static final Set<String> retiredExerciseIds = {
+    for (final num in const [145, 146, 147, 148, 149, 151, 152, 153, 166, 224, 231, 232, 234])
+      '10000000-0000-4000-8000-00000000${num.toString().padLeft(4, '0')}',
+  };
+
   static const List<(String, String, String)> defaultWorkoutTags = [
     ('tag-push', 'Push', '#FF5A2C'),
     ('tag-pull', 'Pull', '#2CD4D9'),

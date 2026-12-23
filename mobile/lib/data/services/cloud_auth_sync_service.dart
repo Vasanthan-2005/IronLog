@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
@@ -10,14 +11,12 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:ironlog/core/config/app_env_config.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
-import 'package:ironlog/data/repositories/nutrition_repository_impl.dart';
-import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
-import 'package:ironlog/data/repositories/settings_repository_impl.dart';
-import 'package:ironlog/data/repositories/workout_repository_impl.dart';
+import 'package:ironlog/data/services/cloud_record_sync.dart';
 import 'package:ironlog/data/services/sync_outbox_writer.dart';
-import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 /// Offline-first Cloud Authentication, Multi-User Vault Manager, and
@@ -28,6 +27,7 @@ class CloudAuthSyncService {
     this._db, {
     this._connectivityProbe,
     this._httpClientFactory,
+    this._documentsPath,
     bool? enableBackgroundTimers,
   }) : _backgroundTimersAllowed = enableBackgroundTimers ??
             (kIsWeb || !Platform.environment.containsKey('FLUTTER_TEST'));
@@ -35,7 +35,19 @@ class CloudAuthSyncService {
   final AppDatabase _db;
   final Future<bool> Function()? _connectivityProbe;
   final HttpClient Function()? _httpClientFactory;
+  final Future<String> Function()? _documentsPath;
   final bool _backgroundTimersAllowed;
+
+  /// While the app is open, changes made on another phone show up within this time.
+  static const _pullInterval = Duration(minutes: 5);
+  static const _maxFileBytes = 12 * 1024 * 1024;
+
+  late final CloudRecordSync _records = CloudRecordSync(_db);
+  StreamSubscription<Set<TableUpdate>>? _tableSub;
+  Timer? _scanTimer;
+  Timer? _pullTimer;
+  Completer<void>? _runInFlight;
+  int _quietRetries = 0;
 
   static const _uuid = Uuid();
   static const MethodChannel _dailySyncChannel = MethodChannel(
@@ -165,7 +177,45 @@ class CloudAuthSyncService {
     _mutationSub = SyncOutboxWriter.mutationStream.listen((_) {
       scheduleEventDrivenSync();
     });
+    if (_backgroundTimersAllowed) {
+      // Whatever screen made a change, it is found and queued shortly after.
+      _tableSub = _db.tableUpdates(TableUpdateQuery.onAllTables([
+        _db.workouts,
+        _db.exercises,
+        _db.exerciseMuscles,
+        _db.exerciseMedia,
+        _db.exerciseNotes,
+        _db.routineFolders,
+        _db.routines,
+        _db.routineExercises,
+        _db.routineSets,
+        _db.workoutSplits,
+        _db.customFoods,
+        _db.progressPhotos,
+        _db.activityLogs,
+        _db.userProfiles,
+        _db.userSettings,
+        _db.nutritionTargets,
+      ])).listen((_) {
+        _scanTimer?.cancel();
+        _scanTimer = Timer(const Duration(milliseconds: 800), () => unawaited(_scanLocalChanges()));
+      });
+      _pullTimer = Timer.periodic(_pullInterval, (_) {
+        unawaited(runDueSyncIfNeeded(triggerSource: 'periodic'));
+      });
+    }
     unawaited(configureEventDrivenPlatformSync());
+  }
+
+  Future<void> _scanLocalChanges() async {
+    try {
+      final session = await getCurrentSession();
+      if (session == null || (await _db.getPullState()).restorePending) return;
+      final queued = await _records.queueChanges(session.userId);
+      if (queued == 0 && (await _records.unsettledFiles()).isNotEmpty) scheduleEventDrivenSync();
+    } catch (_) {
+      // The database was closed, or the next scan (before every sync) finds it.
+    }
   }
 
   void scheduleEventDrivenSync({
@@ -186,7 +236,8 @@ class CloudAuthSyncService {
         !_backgroundTimersAllowed ||
         !status.isAuthenticated ||
         !status.autoSyncEnabled ||
-        status.totalPendingOrFailed <= 0) {
+        (status.totalPendingOrFailed <= 0 && !status.restorePending)) {
+      _quietRetries = 0;
       return;
     }
     unawaited(_startRetryTimer());
@@ -200,8 +251,11 @@ class CloudAuthSyncService {
     final due = (await _db.select(_db.syncQueue).get())
         .where((q) => _belongsTo(q, session.userId))
         .map((q) => q.nextRetryAtMs);
-    if (due.isEmpty || _disposed) return;
-    final waitMs = due.reduce(min) - DateTime.now().toUtc().millisecondsSinceEpoch;
+    if (_disposed) return;
+    // Nothing queued but still work left: images, or data not restored yet.
+    final waitMs = due.isEmpty
+        ? 15000 * (1 << min(_quietRetries++, 5))
+        : due.reduce(min) - DateTime.now().toUtc().millisecondsSinceEpoch;
     _retryBackoffTimer?.cancel();
     _retryBackoffTimer = Timer(Duration(milliseconds: waitMs.clamp(1000, 5 * 60 * 1000)), () {
       if (_disposed) return;
@@ -228,8 +282,11 @@ class CloudAuthSyncService {
     _disposed = true;
     _debounceSyncTimer?.cancel();
     _retryBackoffTimer?.cancel();
+    _scanTimer?.cancel();
+    _pullTimer?.cancel();
     _dropClient();
     unawaited(_mutationSub?.cancel());
+    unawaited(_tableSub?.cancel());
     authStatusListenable.dispose();
     if (!_syncActivityController.isClosed) {
       unawaited(_syncActivityController.close());
@@ -308,6 +365,8 @@ class CloudAuthSyncService {
             (SELECT COUNT(*) FROM workouts WHERE status = ?) +
             (SELECT COUNT(*) FROM food_entries) +
             (SELECT COUNT(*) FROM body_measurements) +
+            (SELECT COUNT(*) FROM activity_logs) +
+            (SELECT COUNT(*) FROM routines) +
             (SELECT COUNT(*) FROM exercises WHERE is_custom = 1)
           ) AS cnt;
           ''',
@@ -350,7 +409,9 @@ class CloudAuthSyncService {
         pending++;
       }
     }
+    pending += (await _records.unsettledFiles()).length;
     return SyncStatusSnapshot(
+      restorePending: (await _db.getPullState()).restorePending,
       pendingCount: pending,
       failedCount: failed,
       localDataCount: 0,
@@ -478,6 +539,24 @@ class CloudAuthSyncService {
             ? '${payload['name']}'
             : 'Exercise Definition';
         subtitle = isDel ? 'Pending deletion' : 'Exercise catalog entry';
+      case 'routine' || 'routine_folder' || 'workout_split' || 'custom_food' || 'activity':
+        typeLabel = switch (row.entityType) {
+          'routine' => 'Routine',
+          'routine_folder' => 'Routine Folder',
+          'workout_split' => 'Workout Split',
+          'custom_food' => 'Custom Food',
+          _ => payload['kind'] == 'sport' ? 'Sport' : 'Cardio',
+        };
+        title = '${payload['name'] ?? typeLabel}';
+        subtitle = isDel ? 'Pending deletion' : 'Queued update';
+      case 'exercise_note' || 'exercise_pref' || 'progress_photo':
+        typeLabel = switch (row.entityType) {
+          'exercise_note' => 'Exercise Note',
+          'exercise_pref' => 'Exercise Preference',
+          _ => 'Progress Photo',
+        };
+        title = row.entityType == 'exercise_note' && !isDel ? '${payload['note']}' : typeLabel;
+        subtitle = isDel ? 'Pending deletion' : 'Queued update';
       default:
         typeLabel = row.entityType;
         title = row.entityId;
@@ -809,20 +888,21 @@ class CloudAuthSyncService {
       );
     }
 
-    // Strict multi-user SQLite isolation: if switching from another user, vault their
-    // active workspace + outbox first and restore or start clean for the incoming user.
+    // Another account's data never stays readable: whatever it had not synced is
+    // locked away for its owner before this account's data comes in.
     final lastActiveUser = await _db.getLastActiveUserId();
-    if (lastActiveUser != null && lastActiveUser != userId) {
-      await _db.saveUserVaultSnapshot(userId: lastActiveUser);
-      await _db.clearActiveUserDataTables();
-      await _db.restoreUserVaultIfPresent(userId);
-    } else if (lastActiveUser == null) {
-      final restored = await _db.restoreUserVaultIfPresent(userId);
-      if (restored) {
-        // Keep previously vaulted user data intact while claiming any offline items queued for this user.
+    if (lastActiveUser != userId) {
+      if (lastActiveUser != null) {
+        await _records.queueChanges(lastActiveUser);
+        await _db.transaction(() async {
+          await _db.saveUserVaultSnapshot(userId: lastActiveUser);
+          await _db.clearActiveUserDataTables();
+        });
       }
+      await _db.restoreUserVaultIfPresent(userId);
+      await _db.setPullState(cursorMs: 0, restorePending: pullRemoteAfterPersist);
+      await _db.setLastActiveUserId(userId);
     }
-    await _db.setLastActiveUserId(userId);
 
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     final existing = await getCurrentSession();
@@ -850,8 +930,10 @@ class CloudAuthSyncService {
     if (pullRemoteAfterPersist && baseUrl != null && baseUrl.isNotEmpty) {
       try {
         await pullUserSnapshot(baseUrl: baseUrl, bearerToken: accessToken);
-      } catch (_) {
-        // Cloud pull failures must never block local sign-in or discard offline data.
+      } catch (e) {
+        // Sign-in stands; the restore is shown as unfinished and retried, and no
+        // default value is uploaded before it succeeds.
+        await _recordSyncError('Your saved data could not be loaded yet: ${e is AppFailure ? e.message : e}');
       }
     }
 
@@ -862,8 +944,10 @@ class CloudAuthSyncService {
     return saved!;
   }
 
-  /// Attempts to synchronize any pending local changes BEFORE signing out.
-  /// Never discards unsynced records or clears SQLite if backend is unavailable.
+  /// Uploads what is pending, then removes this account's data from the phone. The
+  /// cloud copy is never touched. If something could not be uploaded, nothing is
+  /// removed unless [forceOfflinePreserve]: then it is locked for this account and
+  /// comes back at its next sign-in.
   Future<LogoutOutcome> attemptSignOutSafely({
     bool forceOfflinePreserve = false,
     String? customBackendUrl,
@@ -871,34 +955,37 @@ class CloudAuthSyncService {
     final session = await getCurrentSession();
     if (session == null) {
       authStatusListenable.value = false;
-      return const LogoutOutcome(
-        signedOut: true,
-        message: 'Signed out.',
-      );
+      return const LogoutOutcome(signedOut: true, message: 'Signed out.');
     }
 
-    final statusBefore = await getSyncStatus(includeLocalCount: false);
-    if (statusBefore.totalPendingOrFailed > 0 && !forceOfflinePreserve) {
-      final syncRes = await runDueSyncIfNeeded(
+    final unfinished = await _records.hasUnfinishedWorkout();
+    if (!forceOfflinePreserve) {
+      if (unfinished) {
+        return const LogoutOutcome(
+          signedOut: false,
+          pendingBlocked: true,
+          pendingPreservedCount: 1,
+          message: 'You have a workout in progress. Finish or discard it to save it to the cloud.',
+        );
+      }
+      await _runInFlight?.future;
+      final synced = await runDueSyncIfNeeded(
         forceImmediate: true,
         triggerSource: 'logout_preflight',
         customBackendUrl: customBackendUrl,
       );
-      if (!syncRes.success && syncRes.remainingPendingCount > 0) {
+      final status = await getSyncStatus(includeLocalCount: false);
+      if (status.totalPendingOrFailed > 0) {
         return LogoutOutcome(
           signedOut: false,
           pendingBlocked: true,
-          pendingPreservedCount: syncRes.remainingPendingCount,
-          message: syncRes.message,
+          pendingPreservedCount: status.totalPendingOrFailed,
+          message: synced.success ? 'Some changes are not in the cloud yet.' : synced.message,
         );
       }
-    }
-
-    if (!forceOfflinePreserve) {
       try {
-        final baseUrl =
-            await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
-        if (baseUrl.isNotEmpty && await hasInternetConnection()) {
+        final baseUrl = await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
+        if (baseUrl.isNotEmpty && _lastKnownOnline) {
           await _postJson(
             uri: Uri.parse('$baseUrl/api/v1/auth/logout'),
             body: {'refreshToken': session.refreshToken},
@@ -907,63 +994,59 @@ class CloudAuthSyncService {
       } catch (_) {}
     }
 
-    // Preserve complete user workspace + pending queue + tombstones keyed to userId
-    // so offline pending data is never lost AND is restored strictly for this account.
-    await _db.saveUserVaultSnapshot(
-      userId: session.userId,
-      email: session.email,
-      displayName: session.displayName,
-    );
-    await _db.setLastActiveUserId(session.userId);
-
-    final afterStatus = await getSyncStatus(includeLocalCount: false);
-    final preserved = afterStatus.totalPendingOrFailed;
-
-    await (_db.delete(
-      _db.authSessions,
-    )..where((t) => t.id.equals(AppDatabase.currentSessionId))).go();
-    authStatusListenable.value = false;
     _retryBackoffTimer?.cancel();
     _debounceSyncTimer?.cancel();
+    _scanTimer?.cancel();
+    final files = await _records.files();
+    final preserved = await _db.transaction(() async {
+      // Counted again here, so an edit made a moment ago is not lost.
+      await _records.queueChanges(session.userId);
+      final waiting = (await getSyncStatus(includeLocalCount: false)).totalPendingOrFailed + (unfinished ? 1 : 0);
+      if (waiting > 0) {
+        await _db.saveUserVaultSnapshot(
+          userId: session.userId,
+          email: session.email,
+          displayName: session.displayName,
+        );
+      } else {
+        await _db.deleteUserVault(session.userId);
+      }
+      await _db.clearActiveUserDataTables();
+      await _db.setLastActiveUserId(null);
+      await (_db.delete(_db.authSessions)..where((t) => t.id.equals(AppDatabase.currentSessionId))).go();
+      return waiting;
+    });
+    if (preserved == 0) await _deleteUserFiles(files);
+    authStatusListenable.value = false;
     await configurePlatformNoonSync();
 
     return LogoutOutcome(
       signedOut: true,
       pendingPreservedCount: preserved,
       message: preserved > 0
-          ? 'Signed out. $preserved pending record(s) remain safely stored offline for ${session.email}.'
-          : 'Signed out safely after cloud sync.',
+          ? 'Signed out. $preserved unsynced change(s) are locked on this phone until ${session.email} signs in again.'
+          : 'Signed out. Your data is in the cloud and was removed from this phone.',
     );
   }
 
-  Future<void> signOut({String? customBackendUrl}) async {
-    final session = await getCurrentSession();
-    if (session != null) {
+  Future<void> _deleteUserFiles(List<CloudFile> files) async {
+    for (final f in files) {
       try {
-        final baseUrl =
-            await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
-        if (baseUrl.isNotEmpty && await hasInternetConnection()) {
-          await _postJson(
-            uri: Uri.parse('$baseUrl/api/v1/auth/logout'),
-            body: {'refreshToken': session.refreshToken},
-          );
-        }
-      } catch (_) {}
-      await _db.saveUserVaultSnapshot(
-        userId: session.userId,
-        email: session.email,
-        displayName: session.displayName,
-      );
+        await File(f.path).delete();
+      } on FileSystemException {
+        // Already gone.
+      }
     }
-    await (_db.delete(
-      _db.authSessions,
-    )..where((t) => t.id.equals(AppDatabase.currentSessionId))).go();
-    await _db.delete(_db.syncQueue).go();
-    authStatusListenable.value = false;
-    _retryBackoffTimer?.cancel();
-    _debounceSyncTimer?.cancel();
-    await configurePlatformNoonSync();
+    try {
+      // Backups and reports exported for sharing.
+      await for (final f in (await getTemporaryDirectory()).list()) {
+        if (f is File && p.basename(f.path).toLowerCase().startsWith('ironlog')) await f.delete();
+      }
+    } catch (_) {}
   }
+
+  Future<String> _documentsDirectory() async =>
+      _documentsPath != null ? await _documentsPath() : (await getApplicationDocumentsDirectory()).path;
 
   Future<AuthSessionEntity?> _ensureValidAccessToken(
     String baseUrl, {
@@ -1095,587 +1178,126 @@ class CloudAuthSyncService {
 
   Future<void> setAutoNoonSyncEnabled(bool enabled) => setAutoSyncEnabled(enabled);
 
-  /// Pulls and merges the authenticated user's remote MongoDB snapshot into SQLite,
-  /// respecting local deletion tombstones and newer local pending changes.
-  Future<void> pullUserSnapshot({
-    String? baseUrl,
-    String? bearerToken,
-  }) async {
+  /// Brings in what changed in the cloud since the last pull (everything after a
+  /// sign-in), keeping deletions and newer changes made on this phone.
+  Future<void> pullUserSnapshot({String? baseUrl, String? bearerToken}) async {
     final resolvedBaseUrl = baseUrl ?? await resolveBackendBaseUrl();
     if (resolvedBaseUrl.isEmpty) return;
-    final resolvedSession = await _ensureValidAccessToken(resolvedBaseUrl);
-    final token = bearerToken ?? resolvedSession?.accessToken;
-    if (token == null || token.isEmpty) return;
-
-    Map<String, dynamic> snapshot;
-    try {
-      snapshot = await _getJson(
-        uri: Uri.parse('$resolvedBaseUrl/api/v1/sync/pull'),
-        bearerToken: token,
-        maxWakeRetries: 2,
-      );
-    } on ValidationFailure {
-      final refreshed = await _ensureValidAccessToken(
-        resolvedBaseUrl,
-        forceRefresh: true,
-      );
-      if (refreshed == null) rethrow;
-      snapshot = await _getJson(
-        uri: Uri.parse('$resolvedBaseUrl/api/v1/sync/pull'),
-        bearerToken: refreshed.accessToken,
-        maxWakeRetries: 1,
-      );
-    }
-
-    final tombstones = await _db.listDeletedEntityKeys();
-    final existingQueueRows = await _db.select(_db.syncQueue).get();
-    final queuedEntityKeys = existingQueueRows.map((q) => q.id).toSet();
-
-    // Ensure locally tombstoned items never linger even if tombstoned directly.
-    for (final tk in tombstones) {
-      final sep = tk.indexOf('::');
-      if (sep <= 0) continue;
-      final tType = tk.substring(0, sep);
-      final tId = tk.substring(sep + 2);
-      if (tType == 'workout') {
-        await (_db.delete(_db.workouts)..where((t) => t.id.equals(tId))).go();
-      } else if (tType == 'workout_set') {
-        await (_db.delete(_db.workoutSets)..where((t) => t.id.equals(tId))).go();
-      } else if (tType == 'food_entry') {
-        await (_db.delete(_db.foodEntries)..where((t) => t.id.equals(tId))).go();
-      } else if (tType == 'body_measurement') {
-        await (_db.delete(_db.bodyMeasurements)..where((t) => t.id.equals(tId))).go();
-      }
-    }
-
-    // Apply remote tombstones locally if newer than local records.
-    final remoteTombstones = snapshot['tombstones'] as List<dynamic>? ?? const [];
-    for (final rawT in remoteTombstones) {
-      if (rawT is! Map) continue;
-      final tType = '${rawT['entityType'] ?? ''}';
-      final tId = '${rawT['entityId'] ?? ''}';
-      final deletedAt = (rawT['deletedAtMs'] as num?)?.toInt() ?? 0;
-      if (tType.isEmpty || tId.isEmpty) continue;
-      await _db.recordDeletedTombstone(
-        entityType: tType,
-        entityId: tId,
-        userId: resolvedSession?.userId ?? '',
-        deletedAtMs: deletedAt,
-      );
-      tombstones.add('$tType::$tId');
-      if (tType == 'workout') {
-        await (_db.delete(_db.workouts)..where((t) => t.id.equals(tId))).go();
-      } else if (tType == 'workout_set') {
-        await (_db.delete(_db.workoutSets)..where((t) => t.id.equals(tId))).go();
-      } else if (tType == 'food_entry') {
-        await (_db.delete(_db.foodEntries)..where((t) => t.id.equals(tId))).go();
-      } else if (tType == 'body_measurement') {
-        await (_db.delete(_db.bodyMeasurements)..where((t) => t.id.equals(tId))).go();
-      }
-    }
-
-    await _db.transaction(() async {
-      // 1. Custom exercises
-      final remoteExercises = snapshot['exercises'] as List<dynamic>? ?? const [];
-      for (final rawEx in remoteExercises) {
-        if (rawEx is! Map) continue;
-        final exId = '${rawEx['id'] ?? ''}';
-        if (exId.isEmpty || tombstones.contains('exercise::$exId')) continue;
-        if (queuedEntityKeys.contains('exercise::$exId')) continue;
-        final updatedAt = (rawEx['updatedAtMs'] as num?)?.toInt() ??
-            DateTime.now().toUtc().millisecondsSinceEpoch;
-        await _db.into(_db.exercises).insertOnConflictUpdate(
-          ExercisesCompanion(
-            id: Value(exId),
-            name: Value('${rawEx['name'] ?? 'Custom Exercise'}'),
-            equipment: Value('${rawEx['equipment'] ?? 'other'}'),
-            primaryMuscleId: Value('${rawEx['primaryMuscleId'] ?? 'chest'}'),
-            exerciseType: Value('${rawEx['exerciseType'] ?? 'weight_reps'}'),
-            isCustom: const Value(true),
-            createdAtMs: Value(updatedAt),
-            updatedAtMs: Value(updatedAt),
-          ),
-        );
-      }
-
-      // 2. Profile
-      final p = snapshot['profile'];
-      if (p is Map<String, dynamic> && !queuedEntityKeys.contains('profile::${AppDatabase.defaultProfileId}')) {
-        final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-        final localHasData = await _db.hasUnclaimedLocalData();
-        await _db.into(_db.userProfiles).insertOnConflictUpdate(
-          UserProfilesCompanion(
-            id: const Value(AppDatabase.defaultProfileId),
-            displayName: Value('${p['displayName'] ?? 'Athlete'}'),
-            gender: Value('${p['gender'] ?? 'male'}'),
-            dobMs: Value((p['dobMs'] as num?)?.toInt()),
-            heightMm: Value((p['heightMm'] as num?)?.toInt()),
-            currentWeightGrams: Value((p['currentWeightGrams'] as num?)?.toInt()),
-            targetWeightGrams: Value((p['targetWeightGrams'] as num?)?.toInt()),
-            weeklyWorkoutGoal: Value((p['weeklyWorkoutGoal'] as num?)?.toInt() ?? 4),
-            onboardingCompleted: Value(
-              localHasData ||
-                  (snapshot['workouts'] as List<dynamic>? ?? const []).isNotEmpty ||
-                  (p['heightMm'] != null || p['currentWeightGrams'] != null),
-            ),
-            createdAtMs: Value(now),
-            updatedAtMs: Value(now),
-          ),
-        );
-      }
-
-      // 3. Settings
-      final s = snapshot['settings'];
-      if (s is Map<String, dynamic> &&
-          s.isNotEmpty &&
-          !queuedEntityKeys.contains('user_settings::${AppDatabase.defaultSettingsId}')) {
-        final now = (s['updatedAtMs'] as num?)?.toInt() ??
-            DateTime.now().toUtc().millisecondsSinceEpoch;
-        await _db.into(_db.userSettings).insertOnConflictUpdate(
-          UserSettingsCompanion(
-            id: const Value(AppDatabase.defaultSettingsId),
-            themeMode: Value('${s['themeMode'] ?? 'dark'}'),
-            themeVariant: Value('${s['themeVariant'] ?? 'obsidian_orange'}'),
-            weightUnit: Value('${s['weightUnit'] ?? 'kg'}'),
-            distanceUnit: Value('${s['distanceUnit'] ?? 'km'}'),
-            measurementUnit: Value('${s['measurementUnit'] ?? 'cm'}'),
-            weekStartDay: Value((s['weekStartDay'] as num?)?.toInt() ?? 7),
-            defaultRestSeconds: Value((s['defaultRestSeconds'] as num?)?.toInt() ?? 90),
-            betweenExercisesRestSeconds: Value(
-              (s['betweenExercisesRestSeconds'] as num?)?.toInt() ?? 120,
-            ),
-            timerSoundEnabled: Value(s['timerSoundEnabled'] != false),
-            timerSoundKey: Value('${s['timerSoundKey'] ?? 'ping'}'),
-            timerVolume: Value((s['timerVolume'] as num?)?.toInt() ?? 80),
-            showRpe: const Value(false),
-            previousValueMode: Value('${s['previousValueMode'] ?? 'last_session'}'),
-            keepScreenAwake: Value(s['keepScreenAwake'] == true),
-            smartSupersetScrolling: Value(s['smartSupersetScrolling'] != false),
-            hapticFeedback: Value(s['hapticFeedback'] != false),
-            prNotifications: Value(s['prNotifications'] != false),
-            prSoundKey: Value('${s['prSoundKey'] ?? 'champion'}'),
-            prSoundEnabled: Value(s['prSoundEnabled'] != false),
-            prSoundVolume: Value((s['prSoundVolume'] as num?)?.toInt() ?? 85),
-            includeWarmupsInPr: Value(s['includeWarmupsInPr'] == true),
-            restTimerEnabled: Value(s['restTimerEnabled'] != false),
-            restTimerMode: Value('${s['restTimerMode'] ?? 'in_app_and_notification'}'),
-            bodyModel: Value('${s['bodyModel'] ?? 'male'}'),
-            restCompletionNotification: Value(s['restCompletionNotification'] != false),
-            vibrationPattern: Value('${s['vibrationPattern'] ?? 'medium'}'),
-            activeSplitId: Value(s['activeSplitId'] as String?),
-            activeSplitFolderId: Value(s['activeSplitFolderId'] as String?),
-            updatedAtMs: Value(now),
-          ),
-        );
-      }
-
-      // 4. Nutrition targets
-      final nt = snapshot['nutritionTargets'];
-      if (nt is Map<String, dynamic> &&
-          nt.isNotEmpty &&
-          !queuedEntityKeys.contains(
-            'nutrition_targets::${AppDatabase.defaultNutritionTargetsId}',
-          )) {
-        final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-        await _db.into(_db.nutritionTargets).insertOnConflictUpdate(
-          NutritionTargetsCompanion(
-            id: const Value(AppDatabase.defaultNutritionTargetsId),
-            caloriesKcal: Value((nt['caloriesKcal'] as num?)?.round() ?? 2200),
-            proteinGrams: Value((nt['proteinGrams'] as num?)?.toDouble() ?? 140),
-            carbsGrams: Value((nt['carbsGrams'] as num?)?.toDouble() ?? 240),
-            fatGrams: Value((nt['fatGrams'] as num?)?.toDouble() ?? 70),
-            fiberGrams: Value((nt['fiberGrams'] as num?)?.toDouble() ?? 30),
-            updatedAtMs: Value(now),
-          ),
-        );
-      }
-
-      // 5. Workouts, workout exercises & sets
-      final remoteWorkouts = snapshot['workouts'] as List<dynamic>? ?? const [];
-      for (final rawW in remoteWorkouts) {
-        if (rawW is! Map<String, dynamic>) continue;
-        final wId = '${rawW['id'] ?? ''}';
-        if (wId.isEmpty || tombstones.contains('workout::$wId')) continue;
-        if (queuedEntityKeys.contains('workout::$wId')) continue;
-
-        final startedAt = (rawW['startedAtMs'] as num?)?.toInt() ?? 0;
-        final updatedAt = (rawW['updatedAtMs'] as num?)?.toInt() ?? startedAt;
-        final existingW = await (_db.select(_db.workouts)
-              ..where((t) => t.id.equals(wId)))
-            .getSingleOrNull();
-        // Equal timestamps mean the local copy is the one the server has: re-applying
-        // it would only overwrite local-only detail with less complete server data.
-        if (existingW != null && existingW.updatedAtMs >= updatedAt) continue;
-
-        await _db.into(_db.workouts).insertOnConflictUpdate(
-          WorkoutsCompanion(
-            id: Value(wId),
-            name: Value('${rawW['name'] ?? 'Workout'}'),
-            notes: Value('${rawW['notes'] ?? ''}'),
-            status: Value('${rawW['status'] ?? 'completed'}'),
-            startedAtMs: Value(startedAt),
-            endedAtMs: Value((rawW['endedAtMs'] as num?)?.toInt()),
-            durationSeconds: Value((rawW['durationSeconds'] as num?)?.toInt() ?? 0),
-            warmupMinutes: Value((rawW['warmupMinutes'] as num?)?.toInt() ?? 0),
-            cooldownMinutes: Value((rawW['cooldownMinutes'] as num?)?.toInt() ?? 0),
-            bodyweightGramsSnapshot: Value(
-              (rawW['bodyweightGramsSnapshot'] as num?)?.toInt(),
-            ),
-            createdAtMs: Value(existingW?.createdAtMs ?? startedAt),
-            updatedAtMs: Value(updatedAt),
-          ),
-        );
-
-        final wExercises = rawW['exercises'] as List<dynamic>? ?? const [];
-        for (var exIdx = 0; exIdx < wExercises.length; exIdx++) {
-          final rawEx = wExercises[exIdx];
-          if (rawEx is! Map<String, dynamic>) continue;
-          final weId = '${rawEx['id'] ?? ''}';
-          final exId = '${rawEx['exerciseId'] ?? ''}';
-          if (weId.isEmpty || exId.isEmpty) continue;
-
-          // Ensure referenced exercise exists so FK constraint succeeds cleanly.
-          final refEx = await (_db.select(_db.exercises)
-                ..where((t) => t.id.equals(exId)))
-              .getSingleOrNull();
-          if (refEx == null) {
-            await _db.into(_db.exercises).insertOnConflictUpdate(
-              ExercisesCompanion(
-                id: Value(exId),
-                name: Value('${rawEx['exerciseName'] ?? exId}'),
-                equipment: Value('${rawEx['equipment'] ?? 'other'}'),
-                primaryMuscleId: Value('${rawEx['primaryMuscleId'] ?? 'chest'}'),
-                exerciseType: Value('${rawEx['exerciseType'] ?? 'weight_reps'}'),
-                isCustom: const Value(true),
-                createdAtMs: Value(updatedAt),
-                updatedAtMs: Value(updatedAt),
-              ),
-            );
-          }
-
-          await _db.into(_db.workoutExercises).insertOnConflictUpdate(
-            WorkoutExercisesCompanion.insert(
-              id: weId,
-              workoutId: wId,
-              exerciseId: exId,
-              exerciseNameSnapshot:
-                  '${rawEx['exerciseName'] ?? refEx?.name ?? exId}',
-              exerciseTypeSnapshot:
-                  '${rawEx['exerciseType'] ?? refEx?.exerciseType ?? 'weighted_reps'}',
-              equipmentSnapshot:
-                  '${rawEx['equipment'] ?? refEx?.equipment ?? 'other'}',
-              primaryMuscleIdSnapshot:
-                  '${rawEx['primaryMuscleId'] ?? refEx?.primaryMuscleId ?? 'chest'}',
-              sortOrder: (rawEx['sortOrder'] as num?)?.toInt() ?? exIdx,
-              // Only overwrite fields the server actually has; never replace local
-              // values with hard-coded defaults.
-              restSeconds: rawEx.containsKey('restSeconds')
-                  ? Value((rawEx['restSeconds'] as num?)?.toInt() ?? 90)
-                  : const Value.absent(),
-              notes: rawEx.containsKey('notes') ? Value('${rawEx['notes'] ?? ''}') : const Value.absent(),
-              supersetGroupId: rawEx.containsKey('supersetGroupId')
-                  ? Value(rawEx['supersetGroupId'] as String?)
-                  : const Value.absent(),
-              supersetOrder: rawEx.containsKey('supersetOrder')
-                  ? Value((rawEx['supersetOrder'] as num?)?.toInt())
-                  : const Value.absent(),
-              loadInputMode: rawEx['loadInputMode'] is String
-                  ? Value(rawEx['loadInputMode'] as String)
-                  : const Value.absent(),
-            ),
-          );
-
-          final setsList = rawEx['sets'] as List<dynamic>? ?? const [];
-          for (var sIdx = 0; sIdx < setsList.length; sIdx++) {
-            final rawS = setsList[sIdx];
-            if (rawS is! Map<String, dynamic>) continue;
-            final setId = '${rawS['id'] ?? ''}';
-            if (setId.isEmpty || tombstones.contains('workout_set::$setId')) {
-              continue;
-            }
-            await _db.into(_db.workoutSets).insertOnConflictUpdate(
-              WorkoutSetsCompanion.insert(
-                id: setId,
-                workoutExerciseId: weId,
-                sortOrder: (rawS['sortOrder'] as num?)?.toInt() ?? sIdx,
-                setType: Value('${rawS['setType'] ?? 'normal'}'),
-                weightGrams: Value((rawS['weightGrams'] as num?)?.toInt()),
-                reps: Value((rawS['reps'] as num?)?.toInt()),
-                durationSeconds: Value((rawS['durationSeconds'] as num?)?.toInt()),
-                distanceMm: Value((rawS['distanceMm'] as num?)?.toInt()),
-                isCompleted: Value(rawS['isCompleted'] == true),
-                completedAtMs: Value((rawS['completedAtMs'] as num?)?.toInt()),
-                rpeTenths: rawS.containsKey('rpeTenths')
-                    ? Value((rawS['rpeTenths'] as num?)?.toInt())
-                    : const Value.absent(),
-                notes: rawS.containsKey('notes') ? Value('${rawS['notes'] ?? ''}') : const Value.absent(),
-                assistanceGrams: rawS.containsKey('assistanceGrams')
-                    ? Value((rawS['assistanceGrams'] as num?)?.toInt())
-                    : const Value.absent(),
-                manualEffectiveLoadGrams: rawS.containsKey('manualEffectiveLoadGrams')
-                    ? Value((rawS['manualEffectiveLoadGrams'] as num?)?.toInt())
-                    : const Value.absent(),
-              ),
-            );
-          }
-        }
-      }
-
-      // 6. Food entries
-      final remoteFoods = snapshot['foodEntries'] as List<dynamic>? ?? const [];
-      for (final rawF in remoteFoods) {
-        if (rawF is! Map<String, dynamic>) continue;
-        final fId = '${rawF['id'] ?? ''}';
-        if (fId.isEmpty || tombstones.contains('food_entry::$fId')) continue;
-        if (queuedEntityKeys.contains('food_entry::$fId')) continue;
-        final loggedAt = (rawF['loggedAtMs'] as num?)?.toInt() ?? 0;
-        final updatedAt = (rawF['updatedAtMs'] as num?)?.toInt() ?? loggedAt;
-        final existingF = await (_db.select(_db.foodEntries)
-              ..where((t) => t.id.equals(fId)))
-            .getSingleOrNull();
-        if (existingF != null && existingF.updatedAtMs > updatedAt) continue;
-        await _db.into(_db.foodEntries).insertOnConflictUpdate(
-          FoodEntriesCompanion(
-            id: Value(fId),
-            loggedDateKey: Value('${rawF['loggedDateKey'] ?? ''}'),
-            loggedAtMs: Value(loggedAt),
-            mealType: Value('${rawF['mealCategory'] ?? 'lunch'}'),
-            foodId: Value(rawF['foodId'] as String?),
-            foodName: Value('${rawF['foodName'] ?? 'Food'}'),
-            quantity: Value((rawF['quantity'] as num?)?.toDouble() ?? 1),
-            unit: Value('${rawF['unit'] ?? 'serving'}'),
-            estimatedGrams: Value((rawF['estimatedGrams'] as num?)?.toDouble()),
-            caloriesKcal: Value((rawF['caloriesKcal'] as num?)?.toDouble() ?? 0),
-            proteinGrams: Value((rawF['proteinGrams'] as num?)?.toDouble() ?? 0),
-            carbsGrams: Value((rawF['carbsGrams'] as num?)?.toDouble() ?? 0),
-            fatGrams: Value((rawF['fatGrams'] as num?)?.toDouble() ?? 0),
-            fiberGrams: Value((rawF['fiberGrams'] as num?)?.toDouble()),
-            source: Value('${rawF['source'] ?? 'manual_catalog'}'),
-            isEstimated: Value(rawF['isEstimated'] == true),
-            notes: Value('${rawF['notes'] ?? ''}'),
-            createdAtMs: Value(existingF?.createdAtMs ?? updatedAt),
-            updatedAtMs: Value(updatedAt),
-          ),
-        );
-      }
-
-      // 7. Body measurements
-      final remoteMeas = snapshot['bodyMeasurements'] as List<dynamic>? ?? const [];
-      for (final rawM in remoteMeas) {
-        if (rawM is! Map<String, dynamic>) continue;
-        final mId = '${rawM['id'] ?? ''}';
-        if (mId.isEmpty || tombstones.contains('body_measurement::$mId')) {
-          continue;
-        }
-        if (queuedEntityKeys.contains('body_measurement::$mId')) continue;
-        final measuredAt = (rawM['measuredAtMs'] as num?)?.toInt() ?? 0;
-        final updatedAt = (rawM['updatedAtMs'] as num?)?.toInt() ?? measuredAt;
-        final existingM = await (_db.select(_db.bodyMeasurements)
-              ..where((t) => t.id.equals(mId)))
-            .getSingleOrNull();
-        if (existingM != null && existingM.updatedAtMs > updatedAt) continue;
-        await _db.into(_db.bodyMeasurements).insertOnConflictUpdate(
-          BodyMeasurementsCompanion(
-            id: Value(mId),
-            measuredAtMs: Value(measuredAt),
-            bodyWeightGrams: Value((rawM['bodyWeightGrams'] as num?)?.toInt()),
-            bodyFatBasisPoints: Value(
-              (rawM['bodyFatBasisPoints'] as num?)?.toInt(),
-            ),
-            neckMm: Value((rawM['neckMm'] as num?)?.toInt()),
-            shouldersMm: Value((rawM['shouldersMm'] as num?)?.toInt()),
-            chestMm: Value((rawM['chestMm'] as num?)?.toInt()),
-            leftBicepsMm: Value((rawM['leftBicepsMm'] as num?)?.toInt()),
-            rightBicepsMm: Value((rawM['rightBicepsMm'] as num?)?.toInt()),
-            leftForearmMm: Value((rawM['leftForearmMm'] as num?)?.toInt()),
-            rightForearmMm: Value((rawM['rightForearmMm'] as num?)?.toInt()),
-            waistMm: Value((rawM['waistMm'] as num?)?.toInt()),
-            abdomenMm: Value((rawM['abdomenMm'] as num?)?.toInt()),
-            hipsMm: Value((rawM['hipsMm'] as num?)?.toInt()),
-            leftThighMm: Value((rawM['leftThighMm'] as num?)?.toInt()),
-            rightThighMm: Value((rawM['rightThighMm'] as num?)?.toInt()),
-            leftCalfMm: Value((rawM['leftCalfMm'] as num?)?.toInt()),
-            rightCalfMm: Value((rawM['rightCalfMm'] as num?)?.toInt()),
-            notes: Value('${rawM['notes'] ?? ''}'),
-            createdAtMs: Value(
-              existingM?.createdAtMs ?? (rawM['createdAtMs'] as num?)?.toInt() ?? updatedAt,
-            ),
-            updatedAtMs: Value(updatedAt),
-          ),
-        );
-      }
-    });
+    final session = await _ensureValidAccessToken(resolvedBaseUrl);
+    if (session == null) return;
+    final state = await _db.getPullState();
+    final since = state.restorePending ? 0 : state.cursorMs;
+    final snapshot = await _authorized(resolvedBaseUrl, (token) => _getJson(
+      uri: Uri.parse('$resolvedBaseUrl/api/v1/sync/pull?sinceMs=$since'),
+      bearerToken: token,
+      maxWakeRetries: 2,
+    ), token: bearerToken);
+    // Signed out, or switched account, while waiting for the answer.
+    if ((await getCurrentSession())?.userId != session.userId) return;
+    await _records.applySnapshot(
+      snapshot,
+      userId: session.userId,
+      restoring: state.restorePending,
+      documentsPath: await _documentsDirectory(),
+    );
   }
 
-  /// Enqueues and maps existing local offline records once an account exists
-  /// while preserving pending deletion tombstones & un-synced edits.
+  /// Runs [send] with a valid token, renewing it once if the server refuses it.
+  Future<T> _authorized<T>(String baseUrl, Future<T> Function(String token) send, {String? token}) async {
+    final current = token ?? (await _ensureValidAccessToken(baseUrl))?.accessToken;
+    if (current == null) throw const ValidationFailure('Not signed in.');
+    try {
+      return await send(current);
+    } on ValidationFailure {
+      final renewed = await _ensureValidAccessToken(baseUrl, forceRefresh: true);
+      if (renewed == null) rethrow;
+      return send(renewed.accessToken);
+    }
+  }
+
+  /// Queues everything on this phone that the cloud has not confirmed. Waits while a
+  /// restore is unfinished, so placeholders cannot replace real cloud values.
   Future<int> enqueueExistingBaselineIfNeeded({String? userId}) async {
-    final targetUserId = userId ?? (await getCurrentSession())?.userId;
-    if (targetUserId == null || targetUserId.isEmpty) {
-      return 0;
-    }
-
-    final outbox = SyncOutboxWriter(_db);
-    final existingQueue = await _db.select(_db.syncQueue).get();
-    final existingKeys = existingQueue.map((q) => q.id).toSet();
-    final tombstones = await _db.listDeletedEntityKeys();
-    var count = 0;
-
-    Future<void> enqueueIfAbsent({
-      required String entityType,
-      required String entityId,
-      required Map<String, dynamic> payload,
-      required int recordUpdatedAtMs,
-    }) async {
-      final key = '$entityType::$entityId';
-      if (existingKeys.contains(key) || tombstones.contains(key)) return;
-      await outbox.enqueueMapped(
-        userId: targetUserId,
-        entityType: entityType,
-        entityId: entityId,
-        payload: payload,
-        recordUpdatedAtMs: recordUpdatedAtMs,
-      );
-      count++;
-    }
-
-    final settingsRepo = SettingsRepositoryImpl(_db);
-    final profile = await settingsRepo.ensureProfile();
-    await enqueueIfAbsent(
-      entityType: 'profile',
-      entityId: profile.id,
-      payload: SyncOutboxWriter.serializeProfile(profile),
-      recordUpdatedAtMs: profile.updatedAtMs,
-    );
-
-    final settings = await settingsRepo.getSettings();
-    await enqueueIfAbsent(
-      entityType: 'user_settings',
-      entityId: settings.id,
-      payload: SyncOutboxWriter.serializeUserSettings(settings),
-      recordUpdatedAtMs: settings.updatedAtMs,
-    );
-
-    final nutRepo = NutritionRepositoryImpl(_db);
-    final targets = await nutRepo.getNutritionTargets();
-    await enqueueIfAbsent(
-      entityType: 'nutrition_targets',
-      entityId: targets.id,
-      payload: SyncOutboxWriter.serializeNutritionTargets(targets),
-      recordUpdatedAtMs: targets.updatedAtMs,
-    );
-
-    final customExRows = await (_db.select(_db.exercises)
-          ..where((t) => t.isCustom.equals(true)))
-        .get();
-    for (final ex in customExRows) {
-      await enqueueIfAbsent(
-        entityType: 'exercise',
-        entityId: ex.id,
-        payload: {
-          'id': ex.id,
-          'name': ex.name,
-          'exerciseType': ex.exerciseType,
-          'equipment': ex.equipment,
-          'primaryMuscleId': ex.primaryMuscleId,
-          'isCustom': true,
-        },
-        recordUpdatedAtMs: ex.updatedAtMs,
-      );
-    }
-
-    final completedRows = await (_db.select(_db.workouts)
-          ..where((t) => t.status.equals(WorkoutStatus.completed.dbValue)))
-        .get();
-    final workoutRepo = WorkoutRepositoryImpl(
-      _db,
-      PersonalRecordRepositoryImpl(_db),
-    );
-    for (final w in completedRows) {
-      final detail = await workoutRepo.getWorkoutDetail(w.id);
-      await enqueueIfAbsent(
-        entityType: 'workout',
-        entityId: w.id,
-        payload: SyncOutboxWriter.serializeWorkoutDetail(detail),
-        recordUpdatedAtMs: w.updatedAtMs,
-      );
-    }
-
-    final foodRows = await _db.select(_db.foodEntries).get();
-    for (final f in foodRows) {
-      await enqueueIfAbsent(
-        entityType: 'food_entry',
-        entityId: f.id,
-        payload: {
-          'id': f.id,
-          'loggedDateKey': f.loggedDateKey,
-          'loggedAtMs': f.loggedAtMs,
-          'mealCategory': f.mealType,
-          'foodId': f.foodId,
-          'foodName': f.foodName,
-          'quantity': f.quantity,
-          'unit': f.unit,
-          'estimatedGrams': f.estimatedGrams,
-          'caloriesKcal': f.caloriesKcal,
-          'proteinGrams': f.proteinGrams,
-          'carbsGrams': f.carbsGrams,
-          'fatGrams': f.fatGrams,
-          'fiberGrams': f.fiberGrams,
-          'source': f.source,
-          'isEstimated': f.isEstimated,
-          'notes': f.notes,
-        },
-        recordUpdatedAtMs: f.updatedAtMs,
-      );
-    }
-
-    final measRows = await _db.select(_db.bodyMeasurements).get();
-    for (final m in measRows) {
-      final dk = nutritionDateKey(
-        DateTime.fromMillisecondsSinceEpoch(m.measuredAtMs, isUtc: true).toLocal(),
-      );
-      await enqueueIfAbsent(
-        entityType: 'body_measurement',
-        entityId: m.id,
-        payload: {
-          'id': m.id,
-          'measuredAtMs': m.measuredAtMs,
-          'bodyWeightGrams': m.bodyWeightGrams,
-          'bodyFatBasisPoints': m.bodyFatBasisPoints,
-          'neckMm': m.neckMm,
-          'shouldersMm': m.shouldersMm,
-          'chestMm': m.chestMm,
-          'leftBicepsMm': m.leftBicepsMm,
-          'rightBicepsMm': m.rightBicepsMm,
-          'leftForearmMm': m.leftForearmMm,
-          'rightForearmMm': m.rightForearmMm,
-          'waistMm': m.waistMm,
-          'abdomenMm': m.abdomenMm,
-          'hipsMm': m.hipsMm,
-          'leftThighMm': m.leftThighMm,
-          'rightThighMm': m.rightThighMm,
-          'leftCalfMm': m.leftCalfMm,
-          'rightCalfMm': m.rightCalfMm,
-          'notes': m.notes,
-          'createdAtMs': m.createdAtMs,
-          'updatedAtMs': m.updatedAtMs,
-        },
-        recordUpdatedAtMs: m.updatedAtMs,
-      );
-      await enqueueIfAbsent(
-        entityType: 'daily_activity',
-        entityId: dk,
-        payload: {
-          'dateKey': dk,
-          'bodyWeightGrams': m.bodyWeightGrams,
-          'notes': m.notes,
-        },
-        recordUpdatedAtMs: m.updatedAtMs,
-      );
-    }
-
+    final owner = userId ?? (await getCurrentSession())?.userId;
+    if (owner == null || owner.isEmpty || (await _db.getPullState()).restorePending) return 0;
+    final count = await _records.queueChanges(owner);
     _syncActivityController.add(false);
     return count;
+  }
+
+  /// Uploads new images and downloads the ones this phone lacks. Returns how many
+  /// uploads failed.
+  Future<int> _transferFiles(String baseUrl, {required bool retryAbsent}) async {
+    var failed = 0;
+    for (final f in await _records.unsettledFiles(includeAbsent: retryAbsent)) {
+      final uri = Uri.parse('$baseUrl/api/v1/sync/photos/${Uri.encodeComponent(f.cloudId)}');
+      final file = File(f.path);
+      try {
+        if (await file.exists()) {
+          final bytes = await file.readAsBytes();
+          if (bytes.length > _maxFileBytes) {
+            throw const ValidationFailure('A photo is larger than 12 MB and cannot be uploaded.');
+          }
+          final stored = await _authorized(baseUrl, (token) => _sendBytes('PUT', uri, token, bytes, _imageType(f.path)));
+          if (stored.status == 404) continue; // An older server: keep waiting.
+          if (stored.status >= 300) throw NetworkApiFailure('Photo upload failed (HTTP ${stored.status}).');
+          await _records.markFile(f, stored: true);
+        } else {
+          final res = await _authorized(baseUrl, (token) => _sendBytes('GET', uri, token));
+          if (res.status == 200) {
+            await file.parent.create(recursive: true);
+            // Written aside first: a cut-off download must not look complete.
+            final part = await File('${f.path}.part').writeAsBytes(res.body, flush: true);
+            await part.rename(f.path);
+          }
+          if (res.status == 200 || res.status == 404) await _records.markFile(f, stored: res.status == 200);
+        }
+      } catch (e) {
+        failed++;
+        await _recordSyncError(e is AppFailure ? e.message : '$e');
+      }
+    }
+    return failed;
+  }
+
+  static String _imageType(String path) => switch (p.extension(path).toLowerCase()) {
+    '.png' => 'image/png',
+    '.webp' => 'image/webp',
+    '.heic' || '.heif' => 'image/heic',
+    _ => 'image/jpeg',
+  };
+
+  Future<({int status, Uint8List body})> _sendBytes(
+    String method,
+    Uri uri,
+    String token, [
+    List<int>? bytes,
+    String? contentType,
+  ]) async {
+    final client = _sharedClient ??= (_httpClientFactory ?? () => HttpClient())();
+    try {
+      const limit = Duration(seconds: 90);
+      final req = await client.openUrl(method, uri).timeout(limit);
+      req.headers.set('Authorization', 'Bearer $token');
+      if (bytes != null) {
+        req.headers.set('Content-Type', contentType!);
+        req.contentLength = bytes.length;
+        req.add(bytes);
+      }
+      final res = await req.close().timeout(limit);
+      final body = BytesBuilder(copy: false);
+      await for (final chunk in res.timeout(limit)) {
+        body.add(chunk);
+      }
+      if (res.statusCode == 401 || res.statusCode == 403) throw const ValidationFailure('Session expired.');
+      return (status: res.statusCode, body: body.takeBytes());
+    } on IOException {
+      _dropClient();
+      throw const NetworkApiFailure('Cloud server unreachable.');
+    } on TimeoutException {
+      _dropClient();
+      throw const NetworkApiFailure('The photo transfer timed out; it will be retried.');
+    }
   }
 
   Future<SyncRunResult> syncNow({String? customBackendUrl}) {
@@ -1701,7 +1323,7 @@ class CloudAuthSyncService {
         message: 'Sync service disposed.',
       );
     }
-    if (_isSyncing) {
+    if (_runInFlight != null) {
       final status = await getSyncStatus();
       return SyncRunResult(
         success: false,
@@ -1722,7 +1344,17 @@ class CloudAuthSyncService {
         message: 'Sign in or create an account to synchronize data to cloud.',
       );
     }
+    final pullState = await _db.getPullState();
+    if (!pullState.restorePending) await _records.queueChanges(session.userId);
     final statusBefore = await getSyncStatus(includeLocalCount: false);
+    // Pushing alone cannot show what other phones changed, or prove the cloud still
+    // holds what it once confirmed: that is checked regularly and on request.
+    final fullCheck = onlyQueueIds == null &&
+        (forceImmediate ||
+            pullState.restorePending ||
+            triggerSource == 'app_startup' ||
+            triggerSource == 'app_resumed' ||
+            DateTime.now().toUtc().millisecondsSinceEpoch - pullState.lastPullAtMs >= _pullInterval.inMilliseconds);
 
     if (!forceImmediate && !statusBefore.autoSyncEnabled) {
       return SyncRunResult(
@@ -1733,13 +1365,12 @@ class CloudAuthSyncService {
       );
     }
 
-    if (statusBefore.totalPendingOrFailed <= 0) {
-      _retryBackoffTimer?.cancel();
-      return SyncRunResult(
+    if (statusBefore.totalPendingOrFailed <= 0 && !fullCheck) {
+      return const SyncRunResult(
         success: true,
         syncedCount: 0,
         remainingPendingCount: 0,
-        message: 'Synced successfully.',
+        message: 'Synced.',
       );
     }
 
@@ -1755,7 +1386,9 @@ class CloudAuthSyncService {
 
     if (!await hasInternetConnection()) {
       await _recordSyncAttemptOnly(
-        error: 'Waiting for connection; pending records saved safely offline.',
+        error: statusBefore.totalPendingOrFailed > 0 || pullState.restorePending
+            ? 'Waiting for connection; pending records saved safely offline.'
+            : null,
       );
       _scheduleRetryTimerIfPending(await getSyncStatus(includeLocalCount: false));
       return SyncRunResult(
@@ -1767,6 +1400,16 @@ class CloudAuthSyncService {
       );
     }
 
+    // A second caller may have started while the checks above were running.
+    if (_runInFlight != null) {
+      return SyncRunResult(
+        success: false,
+        syncedCount: 0,
+        remainingPendingCount: statusBefore.totalPendingOrFailed,
+        message: 'Synchronization already in progress.',
+      );
+    }
+    final run = _runInFlight = Completer<void>();
     _isSyncing = true;
     _syncActivityController.add(true);
     try {
@@ -1780,8 +1423,120 @@ class CloudAuthSyncService {
           message: 'No authenticated session.',
         );
       }
-      var activeSession = ensuredSession;
+      Future<SyncRunResult> stopped(Object e, int synced) async {
+        final message = e is AppFailure ? e.message : '$e';
+        await _recordSyncError(message);
+        final after = await getSyncStatus(includeLocalCount: false);
+        await configureEventDrivenPlatformSync();
+        _scheduleRetryTimerIfPending(after);
+        return SyncRunResult(
+          success: false,
+          syncedCount: synced,
+          remainingPendingCount: after.totalPendingOrFailed,
+          message: 'Sync interrupted: $message',
+        );
+      }
 
+      if (fullCheck) {
+        try {
+          await pullUserSnapshot(baseUrl: baseUrl, bearerToken: ensuredSession.accessToken);
+        } catch (e) {
+          return await stopped(e, 0);
+        }
+        await _records.queueChanges(session.userId);
+      }
+
+      var (pushed, problem) = await _pushQueue(
+        baseUrl,
+        ignoreBackoff: forceImmediate || triggerSource == 'app_startup' || triggerSource == 'app_resumed',
+        triggerSource: triggerSource,
+        wakeRetries: forceImmediate ? 2 : 1,
+        onlyQueueIds: onlyQueueIds,
+      );
+      if (problem is! _Refused?) return await stopped(problem, pushed);
+
+      final failedFiles = await _transferFiles(baseUrl, retryAbsent: fullCheck);
+      if (failedFiles > 0) problem ??= _Refused('$failedFiles photo(s) could not be uploaded yet; they will be retried.');
+
+      if (fullCheck) {
+        try {
+          Future<int> missing() async => _records.requeueMissing(
+            await _authorized(baseUrl, (token) => _getJson(
+              uri: Uri.parse('$baseUrl/api/v1/sync/inventory'),
+              bearerToken: token,
+            )),
+            session.userId,
+          );
+          if (await missing() > 0) {
+            // The cloud lost something it had confirmed: send it again, then look again.
+            final (again, stillWrong) = await _pushQueue(
+              baseUrl, ignoreBackoff: true, triggerSource: 'verification', wakeRetries: 1);
+            pushed += again;
+            await _transferFiles(baseUrl, retryAbsent: false);
+            final left = stillWrong == null ? await missing() : 1;
+            if (left > 0) problem ??= const _Refused('Some records are not in the cloud yet; they will be retried.');
+          }
+        } on NotFoundFailure {
+          // An older server without this check: its acknowledgements are all there is.
+        } catch (e) {
+          return await stopped(e, pushed);
+        }
+      }
+
+      final after = await getSyncStatus(includeLocalCount: false);
+      final waiting = after.totalPendingOrFailed;
+      if (problem != null) {
+        await _recordSyncError('$problem');
+      } else if (waiting == 0) {
+        await _recordSyncSuccess(DateTime.now().toUtc().millisecondsSinceEpoch);
+      } else if (after.failedCount == 0) {
+        // Only changes made while this ran are left; they are sent next.
+        await _recordSyncAttemptOnly();
+      } // else: failed changes that are not due yet keep the reason they failed.
+      await configureEventDrivenPlatformSync();
+      _scheduleRetryTimerIfPending(after);
+      return SyncRunResult(
+        success: problem == null && (waiting == 0 || onlyQueueIds != null),
+        syncedCount: pushed,
+        remainingPendingCount: waiting,
+        message: problem != null
+            ? '$problem'
+            : waiting > 0
+            ? '$waiting change(s) are saved on this phone and waiting to upload.'
+            : pushed > 0
+            ? 'Synced $pushed record(s) to cloud.'
+            : 'Synced.',
+      );
+    } catch (e) {
+      await _recordSyncError(e is AppFailure ? e.message : '$e');
+      final after = await getSyncStatus(includeLocalCount: false);
+      _scheduleRetryTimerIfPending(after);
+      return SyncRunResult(
+        success: false,
+        syncedCount: 0,
+        remainingPendingCount: after.totalPendingOrFailed,
+        message: 'Sync interrupted: ${e is AppFailure ? e.message : e}',
+      );
+    } finally {
+      _isSyncing = false;
+      _runInFlight = null;
+      run.complete();
+      if (!_syncActivityController.isClosed) _syncActivityController.add(false);
+    }
+  }
+
+  /// Sends queued records. Returns how many the server stored, and what went wrong:
+  /// [_Refused] when it answered but did not accept everything, any other error when
+  /// it could not be reached.
+  Future<(int, Object?)> _pushQueue(
+    String baseUrl, {
+    required bool ignoreBackoff,
+    required String triggerSource,
+    required int wakeRetries,
+    List<String>? onlyQueueIds,
+  }) async {
+    final session = await getCurrentSession();
+    if (session == null) return (0, const ValidationFailure('Not signed in.'));
       String tzName = 'UTC';
       try {
         final info = await FlutterTimezone.getLocalTimezone();
@@ -1789,10 +1544,6 @@ class CloudAuthSyncService {
       } catch (_) {}
 
       final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
-      // Opening the app is a fresh chance to connect, however long the last wait was.
-      final ignoreBackoff = forceImmediate ||
-          triggerSource == 'app_startup' ||
-          triggerSource == 'app_resumed';
       final eligible = (await (_db.select(_db.syncQueue)
             ..where((t) {
               if (onlyQueueIds != null && onlyQueueIds.isNotEmpty) {
@@ -1804,23 +1555,8 @@ class CloudAuthSyncService {
             })
             ..orderBy([(t) => OrderingTerm.asc(t.createdAtMs)]))
           .get())
-          .where((row) => _belongsTo(row, activeSession.userId))
+          .where((row) => _belongsTo(row, session.userId))
           .toList();
-
-      if (eligible.isEmpty) {
-        // Everything left is waiting for its retry time: not a success to report.
-        final after = await getSyncStatus();
-        await configureEventDrivenPlatformSync();
-        _scheduleRetryTimerIfPending(after);
-        return SyncRunResult(
-          success: true,
-          syncedCount: 0,
-          remainingPendingCount: after.totalPendingOrFailed,
-          message: after.totalPendingOrFailed == 0
-              ? 'Cloud already synchronized.'
-              : 'Waiting to retry ${after.totalPendingOrFailed} record(s).',
-        );
-      }
 
       var syncedTotal = 0;
       var anyUnacked = false;
@@ -1842,7 +1578,7 @@ class CloudAuthSyncService {
           final mappedUid = decoded['mappedUserId'] as String?;
           if (mappedUid != null &&
               mappedUid.isNotEmpty &&
-              mappedUid != activeSession.userId) {
+              mappedUid != session.userId) {
             continue;
           }
           recordsPayload.add({
@@ -1863,38 +1599,17 @@ class CloudAuthSyncService {
         _syncActivityController.add(true);
 
         try {
-          Map<String, dynamic> res;
-          try {
-            res = await _postJson(
-              uri: Uri.parse('$baseUrl/api/v1/sync/push'),
-              bearerToken: activeSession.accessToken,
-              maxWakeRetries: forceImmediate ? 2 : 1,
-              body: {
-                'syncBatchId': batchId,
-                'timezone': tzName,
-                'triggerSource': triggerSource,
-                'records': recordsPayload,
-              },
-            );
-          } on ValidationFailure {
-            final refreshed = await _ensureValidAccessToken(
-              baseUrl,
-              forceRefresh: true,
-            );
-            if (refreshed == null) rethrow;
-            activeSession = refreshed;
-            res = await _postJson(
-              uri: Uri.parse('$baseUrl/api/v1/sync/push'),
-              bearerToken: refreshed.accessToken,
-              maxWakeRetries: 1,
-              body: {
-                'syncBatchId': batchId,
-                'timezone': tzName,
-                'triggerSource': triggerSource,
-                'records': recordsPayload,
-              },
-            );
-          }
+          final res = await _authorized(baseUrl, (token) => _postJson(
+            uri: Uri.parse('$baseUrl/api/v1/sync/push'),
+            bearerToken: token,
+            maxWakeRetries: wakeRetries,
+            body: {
+              'syncBatchId': batchId,
+              'timezone': tzName,
+              'triggerSource': triggerSource,
+              'records': recordsPayload,
+            },
+          ));
           final acked = (res['ackedIds'] as List<dynamic>? ?? const [])
               .map((e) => '$e')
               .toSet();
@@ -1907,7 +1622,10 @@ class CloudAuthSyncService {
               final deleted = await (_db.delete(_db.syncQueue)
                     ..where((t) => t.id.equals(c.id) & t.createdAtMs.equals(c.createdAtMs)))
                   .go();
-              if (deleted > 0) removeIds.add(c.id);
+              if (deleted > 0) {
+                removeIds.add(c.id);
+                await _records.confirm(c);
+              }
             }
           });
           syncedTotal += removeIds.length;
@@ -1926,38 +1644,13 @@ class CloudAuthSyncService {
               await _markRetryBackoff(item, e.toString(), serverUnreachable: e is NetworkApiFailure);
             }
           });
-          await _recordSyncError(e.toString());
-          final after = await getSyncStatus();
-          await configureEventDrivenPlatformSync();
-          _scheduleRetryTimerIfPending(after);
-          return SyncRunResult(
-            success: false,
-            syncedCount: syncedTotal,
-            remainingPendingCount: after.totalPendingOrFailed,
-            message: 'Sync interrupted: $e',
-          );
+          return (syncedTotal, e);
         }
       }
-
-      if (anyUnacked) {
-        // Don't report "Synced successfully" while some records are still waiting.
-        await _recordSyncError('Some records are still waiting to sync; they will be retried.');
-      } else {
-        await _recordSyncSuccess(DateTime.now().toUtc().millisecondsSinceEpoch);
-      }
-      final after = await getSyncStatus();
-      await configureEventDrivenPlatformSync();
-      _scheduleRetryTimerIfPending(after);
-      return SyncRunResult(
-        success: true,
-        syncedCount: syncedTotal,
-        remainingPendingCount: after.totalPendingOrFailed,
-        message: 'Synced $syncedTotal record(s) to cloud.',
-      );
-    } finally {
-      _isSyncing = false;
-      _syncActivityController.add(false);
-    }
+    return (
+      syncedTotal,
+      anyUnacked ? const _Refused('Some records are still waiting to sync; they will be retried.') : null,
+    );
   }
 
   Future<void> _markRetryBackoff(
@@ -2134,6 +1827,7 @@ class CloudAuthSyncService {
 
         final msg = decoded['error'] as String? ??
             'Cloud service returned HTTP ${resp.status}.';
+        if (resp.status == 404) throw NotFoundFailure(msg);
         if (resp.status == 429) {
           throw NetworkApiFailure(msg);
         }
@@ -2167,4 +1861,13 @@ class CloudAuthSyncService {
     }
     throw const NetworkApiFailure('Cloud request failed after wake retries.');
   }
+}
+
+/// The server answered, but not everything is stored.
+class _Refused {
+  const _Refused(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
 }

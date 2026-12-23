@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import 'package:ironlog/core/animations/exercise_animation_models.dart';
+import 'package:ironlog/core/animations/specs/additional_animations.dart';
 import 'package:ironlog/core/animations/specs/arms_animations.dart';
 import 'package:ironlog/core/animations/specs/back_animations.dart';
 import 'package:ironlog/core/animations/specs/chest_animations.dart';
@@ -24,17 +25,19 @@ abstract final class ExerciseAnimationRegistry {
 
   static final Map<String, ExerciseAnimationSpec> _customSpecs = {};
 
+  static final List<ExerciseAnimationSpec> _drawnSpecs = [
+    ...chestAnimationSpecs,
+    ...backAnimationSpecs,
+    ...shoulderAnimationSpecs,
+    ...armAnimationSpecs,
+    ...legAnimationSpecs,
+    ...coreCardioAnimationSpecs,
+  ];
+
   /// Curated built-in exercise specifications keyed by deterministic UUID.
   static final Map<String, ExerciseAnimationSpec> builtInSpecs =
       UnmodifiableMapView<String, ExerciseAnimationSpec>({
-        for (final spec in [
-          ...chestAnimationSpecs,
-          ...backAnimationSpecs,
-          ...shoulderAnimationSpecs,
-          ...armAnimationSpecs,
-          ...legAnimationSpecs,
-          ...coreCardioAnimationSpecs,
-        ])
+        for (final spec in [..._drawnSpecs, ...additionalAnimationSpecs(_drawnSpecs)])
           spec.exerciseId: spec,
       });
 

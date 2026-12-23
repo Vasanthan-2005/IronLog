@@ -3,15 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
-import 'package:ironlog/core/widgets/app_widgets.dart';
 
 /// Shared logout workflow guaranteeing pending data is synchronized before
 /// clearing session tokens, and never losing offline data when backend is asleep/offline.
 Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
   final syncService = ref.read(cloudAuthSyncServiceProvider);
-  final status = await syncService.getSyncStatus(includeLocalCount: false);
-
-  if (status.totalPendingOrFailed > 0 && context.mounted) {
+  if (context.mounted) {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -27,7 +24,7 @@ Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
               ),
               SizedBox(width: AppSpacing.md),
               Expanded(
-                child: Text('Synchronizing pending records before sign out...'),
+                child: Text('Checking that everything is in the cloud...'),
               ),
             ],
           ),
@@ -37,7 +34,7 @@ Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
   }
 
   final outcome = await syncService.attemptSignOutSafely();
-  if (status.totalPendingOrFailed > 0 && context.mounted) {
+  if (context.mounted) {
     Navigator.of(context, rootNavigator: true).pop();
   }
 
@@ -65,15 +62,14 @@ Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
           children: [
             Icon(Icons.cloud_off_rounded, size: 22),
             SizedBox(width: AppSpacing.sm),
-            Expanded(child: Text('Pending Data Not Uploaded')),
+            Expanded(child: Text('Not Everything Is in the Cloud')),
           ],
         ),
         content: Text(
-          '${outcome.pendingPreservedCount} pending record(s) could not be '
-          'synchronized yet because the cloud server is offline or waking up.\n\n'
-          'Your local workouts, food logs, and pending sync queue will NOT be deleted. '
-          'You can retry uploading now or sign out safely while keeping everything '
-          'stored locally for your account.',
+          '${outcome.message}\n\n'
+          '${outcome.pendingPreservedCount} change(s) exist only on this phone. If you sign out '
+          'now, they are locked and return when you sign in to this account again on this '
+          'phone. Do not uninstall the app before then.',
           style: theme.textTheme.bodyMedium,
         ),
         actions: [
@@ -84,12 +80,12 @@ Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
           OutlinedButton(
             onPressed: () =>
                 Navigator.of(ctx).pop(_OfflineLogoutChoice.preserveAndSignOut),
-            child: const Text('Sign Out Offline (Keep Data)'),
+            child: const Text('Sign Out, Keep Changes Locked'),
           ),
           FilledButton.icon(
             onPressed: () => Navigator.of(ctx).pop(_OfflineLogoutChoice.retry),
             icon: const Icon(Icons.sync_rounded, size: 18),
-            label: const Text('Retry Sync & Sign Out'),
+            label: const Text('Sync Again'),
           ),
         ],
       );
