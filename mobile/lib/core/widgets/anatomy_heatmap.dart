@@ -4,7 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
+import 'package:ironlog/core/anatomy/anatomy_highlight.dart';
 import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
+import 'package:ironlog/core/anatomy/anatomy_tint.dart';
 import 'package:ironlog/core/animations/exercise_sprite_atlas.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/anatomical_3d_viewer.dart';
@@ -63,83 +65,6 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
     unawaited(ExerciseSpriteAtlas.preload());
   }
 
-  Map<String, double> _resolvedParentScores() {
-    final scores = <String, double>{};
-
-    for (final entry in widget.muscleIntensity.entries) {
-      final norm = AnatomyCatalog.normalizeParentSlug(entry.key);
-      final clamped = entry.value.clamp(0.0, 1.0);
-      if (clamped > (scores[norm] ?? 0.0)) {
-        scores[norm] = clamped;
-      }
-    }
-
-    if (widget.profile != null) {
-      for (final entry in widget.profile!.parentScores.entries) {
-        final norm = AnatomyCatalog.normalizeParentSlug(entry.key);
-        final clamped = entry.value.clamp(0.0, 1.0);
-        if (clamped > (scores[norm] ?? 0.0)) {
-          scores[norm] = clamped;
-        }
-      }
-      for (final entry in widget.profile!.subMuscleScores.entries) {
-        final spec = AnatomyCatalog.subMuscleByKey[entry.key];
-        if (spec == null) continue;
-        final clamped = entry.value.clamp(0.0, 1.0);
-        if (clamped > (scores[spec.parentSlug] ?? 0.0)) {
-          scores[spec.parentSlug] = clamped;
-        }
-      }
-    }
-
-    for (final entry in widget.subMuscleIntensities.entries) {
-      final spec = AnatomyCatalog.subMuscleByKey[entry.key];
-      if (spec == null) continue;
-      final clamped = entry.value.clamp(0.0, 1.0);
-      if (clamped > (scores[spec.parentSlug] ?? 0.0)) {
-        scores[spec.parentSlug] = clamped;
-      }
-    }
-
-    if (widget.primaryMuscleSlug != null &&
-        widget.primaryMuscleSlug!.trim().isNotEmpty) {
-      final pNorm = AnatomyCatalog.normalizeParentSlug(
-        widget.primaryMuscleSlug!,
-      );
-      scores[pNorm] = 1.0;
-      for (final sec in widget.secondaryMuscleSlugs) {
-        final sNorm = AnatomyCatalog.normalizeParentSlug(sec);
-        if (sNorm == pNorm) continue;
-        scores.putIfAbsent(sNorm, () => 0.48);
-      }
-    }
-
-    return scores;
-  }
-
-  Color? _colorFor(
-    String slug,
-    Map<String, double> parentScores,
-    AnatomyThemePalette palette,
-  ) {
-    if (widget.primaryMuscleSlug != null &&
-        widget.primaryMuscleSlug!.trim().isNotEmpty) {
-      final pNorm = AnatomyCatalog.normalizeParentSlug(
-        widget.primaryMuscleSlug!,
-      );
-      if (slug == pNorm) return palette.overlayColorForScore(1.0);
-      final secSet = widget.secondaryMuscleSlugs
-          .map(AnatomyCatalog.normalizeParentSlug)
-          .toSet();
-      if (secSet.contains(slug)) {
-        return palette.overlayColorForScore(0.45, isSecondary: true);
-      }
-    }
-
-    final intensity = (parentScores[slug] ?? 0.0).clamp(0.0, 1.0);
-    return palette.overlayColorForScore(intensity);
-  }
-
   void _openModal({String? initialSubKey, String initialViewPreset = 'front'}) {
     if (!widget.allowExpandModal) return;
     if (widget.onOpen3DViewModal != null) {
@@ -173,19 +98,28 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
     final palette = AnatomyThemePalette.of(context);
     final outline = theme.colorScheme.outline;
     final baseNeutral = palette.inactiveColor;
-    final parentScores = _resolvedParentScores();
+    final highlight = AnatomyHighlight.resolve(
+      primaryMuscleSlug: widget.primaryMuscleSlug,
+      secondaryMuscleSlugs: widget.secondaryMuscleSlugs,
+      muscleIntensity: widget.muscleIntensity,
+      profile: widget.profile,
+      subMuscleIntensities: widget.subMuscleIntensities,
+    );
     final slugColors = <String, Color?>{
-      'chest': _colorFor('chest', parentScores, palette),
-      'back': _colorFor('back', parentScores, palette),
-      'shoulders': _colorFor('shoulders', parentScores, palette),
-      'biceps': _colorFor('biceps', parentScores, palette),
-      'triceps': _colorFor('triceps', parentScores, palette),
-      'forearms': _colorFor('forearms', parentScores, palette),
-      'quadriceps': _colorFor('quadriceps', parentScores, palette),
-      'hamstrings': _colorFor('hamstrings', parentScores, palette),
-      'glutes': _colorFor('glutes', parentScores, palette),
-      'calves': _colorFor('calves', parentScores, palette),
-      'core': _colorFor('core', parentScores, palette),
+      for (final slug in const [
+        'chest',
+        'back',
+        'shoulders',
+        'biceps',
+        'triceps',
+        'forearms',
+        'quadriceps',
+        'hamstrings',
+        'glutes',
+        'calves',
+        'core',
+      ])
+        slug: highlight.groupColor(slug, palette),
     };
 
     final figureHeight =
@@ -479,28 +413,26 @@ class _AnatomyFigurePainter extends CustomPainter {
       );
       // High-density 2D colorization: rich hue saturation + multiplicative/overlay glaze
       // so both front and back views pop clearly while preserving fiber lines.
-      final denseHueAlpha = (c.a * 1.42 + 0.22).clamp(0.72, 1.0);
-      final fillAlpha = (c.a * 0.68 + 0.16).clamp(0.32, 0.72);
-      final glowAlpha = (c.a * 0.54).clamp(0.20, 0.46);
+      final alpha = AnatomyTint.layers(c);
 
       canvas.drawOval(
         local,
         Paint()
-          ..color = c.withValues(alpha: denseHueAlpha)
+          ..color = c.withValues(alpha: alpha.hue)
           ..blendMode = BlendMode.color
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.4),
       );
       canvas.drawOval(
         local,
         Paint()
-          ..color = c.withValues(alpha: fillAlpha)
+          ..color = c.withValues(alpha: alpha.fill)
           ..blendMode = BlendMode.srcATop
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2),
       );
       canvas.drawOval(
         local,
         Paint()
-          ..color = c.withValues(alpha: glowAlpha)
+          ..color = c.withValues(alpha: alpha.glaze)
           ..blendMode = BlendMode.overlay
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.8),
       );

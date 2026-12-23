@@ -8,6 +8,7 @@ import {
   fetchGlbBufferCached,
   fetchManifestCached,
 } from '../utils/anatomyAssets';
+import { isFabricMaterial } from '../utils/anatomyTint';
 
 /**
  * Builds a clean low-poly 3D hex dumbbell mesh for orbiting hero gym visuals.
@@ -89,7 +90,7 @@ function HeroHologram3DCanvasInner({
 
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(34, width / heightPx, 0.1, 30);
-      camera.position.set(mode === 'login' ? 0.55 : 0.72, 1.08, 2.75);
+      camera.position.set(mode === 'login' ? 0.66 : 0.86, 1.08, 3.3);
 
       renderer = new THREE.WebGLRenderer({
         antialias: true,
@@ -294,32 +295,26 @@ function HeroHologram3DCanvasInner({
                   regionByNode.get(obj.parent?.name || '') ||
                   regionByMat.get(origMatName);
 
-                const mat = reg
-                  ? new THREE.MeshStandardMaterial({
-                      color:
-                        reg.muscleSlug === 'chest' || reg.muscleSlug === 'shoulders'
-                          ? '#7c5cff'
-                          : '#5b6cf9',
-                      emissive: new THREE.Color('#3b38d8'),
-                      emissiveIntensity: 0.42,
-                      roughness: 0.36,
-                      metalness: 0.16,
-                    })
-                  : new THREE.MeshStandardMaterial({
-                      color: origMatName.includes('shorts') ? '#172038' : '#b7d4ff',
-                      emissive: new THREE.Color(
-                        origMatName.includes('shorts') ? '#090f24' : '#38bdf8',
-                      ),
-                      emissiveIntensity: origMatName.includes('shorts') ? 0.15 : 0.28,
-                      roughness: 0.42,
-                      metalness: 0.12,
-                    });
-
-                if (Array.isArray(obj.material)) {
-                  obj.material.forEach((m) => m.dispose());
-                } else if (obj.material) {
-                  obj.material.dispose();
-                }
+                // The model's own texture carries the muscle fibres; it stores brightness
+                // divided by 1.6 and the skin is a light grey, hence the brighter colours.
+                const original = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+                const map = (original as THREE.MeshStandardMaterial | undefined)?.map ?? null;
+                const isUpperBody = reg?.muscleSlug === 'chest' || reg?.muscleSlug === 'shoulders';
+                const look = isFabricMaterial(origMatName)
+                  ? { color: '#8fa3e8', bright: 1.9, glow: '#1b2a5c', glowStrength: 0.6 }
+                  : reg
+                    ? { color: isUpperBody ? '#7c5cff' : '#5b6cf9', bright: 3.2, glow: '#3b38d8', glowStrength: 1.5 }
+                    : { color: '#b7d4ff', bright: 1.9, glow: '#38bdf8', glowStrength: 0.6 };
+                const mat = new THREE.MeshStandardMaterial({
+                  map,
+                  color: new THREE.Color(look.color).multiplyScalar(look.bright),
+                  emissive: new THREE.Color(look.glow),
+                  emissiveMap: map,
+                  emissiveIntensity: look.glowStrength,
+                  roughness: 0.42,
+                  metalness: 0.12,
+                });
+                original?.dispose();
                 obj.material = mat;
               });
 
@@ -349,6 +344,7 @@ function HeroHologram3DCanvasInner({
           scene.traverse((obj) => {
             if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
               obj.geometry?.dispose();
+              (obj.material as THREE.MeshStandardMaterial).map?.dispose();
               if (Array.isArray(obj.material)) {
                 obj.material.forEach((m) => m.dispose());
               } else {

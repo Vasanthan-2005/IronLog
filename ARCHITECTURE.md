@@ -4,7 +4,7 @@ IRONLOG is organized into three clean top-level directories:
 
 - **Backend API (`backend/`)**: Dependency-lean Node.js HTTP service (`src/server.mjs`, `src/cloud_store.mjs`, `src/security.mjs`, `src/vision_analyzer.mjs`) deployed on Render (`render.yaml` -> `rootDir: backend`) backed by MongoDB Atlas & Gemini Vision.
 - **Mobile App (`mobile/`)**: Offline-first Flutter + Android native Filament 3D anatomy tracker (`mobile/lib/`, `mobile/android/`, `mobile/assets/`, `mobile/test/`, `mobile/pubspec.yaml`) powered by Drift (SQLite) and background cloud sync.
-- **Website (`website/`)**: React 19 + Vite + Three.js (`website/src/`, `website/vercel.json`) telemetry dashboard and interactive 3D anatomy explorer.
+- **Website (`website/`)**: React 19 + Vite + Three.js (`website/src/`, `website/vercel.json`) telemetry dashboard and interactive 3D anatomy explorer. It uses the app's 3D models from `mobile/assets/anatomy/`; `website/src/utils/anatomyTint.ts` is a port of the app's colours.
 
 Inside `mobile/lib/`, the Flutter app uses a **feature-first, layered architecture** enforcing clean separation across presentation, domain, data, and core layers.
 
@@ -13,6 +13,7 @@ Inside `mobile/lib/`, the Flutter app uses a **feature-first, layered architectu
 ```text
 lib/
 ├── core/
+│   ├── anatomy/         # AnatomyHighlight + AnatomyTint (one set of colours for the 2D map and the 3D body), AnatomyTouchModel (which muscle was tapped), AnatomyCatalog
 │   ├── animations/      # ExerciseSpriteAtlas (21 articulated 3D limb/torso PNG sprites + front/back atlas), ExerciseAnimationRegistry (169 specs), 3D matte-studio AnatomicalRigPainter
 │   ├── errors/          # Typed AppFailure hierarchy (Database, Validation, NotFound, Backup, Media)
 │   ├── providers/       # Riverpod DI graph & core streams (app_providers.dart, completedWorkoutsProvider)

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:ironlog/core/anatomy/anatomy_tint.dart';
 
-/// Theme-adaptive anatomical intensity palette so highlighted muscles contrast
-/// crisply against both dark obsidian and light anatomical models across all variants.
+/// Highlight colours of the anatomy views, for dark and light themes.
+/// Muscles that are not trained stay natural white.
 @immutable
 class AnatomyThemePalette {
   const AnatomyThemePalette({
@@ -10,7 +11,6 @@ class AnatomyThemePalette {
     required this.heatMidColor,
     required this.heatHighColor,
     required this.inactiveColor,
-    required this.contextColor,
     required this.studioBackground,
   });
 
@@ -19,13 +19,8 @@ class AnatomyThemePalette {
   final Color heatMidColor;
   final Color heatHighColor;
   final Color inactiveColor;
-  final Color contextColor;
   final Color studioBackground;
 
-  int get heatLowArgb => heatLowColor.toARGB32();
-  int get heatMidArgb => heatMidColor.toARGB32();
-  int get heatHighArgb => heatHighColor.toARGB32();
-  int get inactiveArgb => inactiveColor.toARGB32();
   int get studioBackgroundArgb => studioBackground.toARGB32();
 
   static AnatomyThemePalette of(BuildContext context) {
@@ -43,8 +38,7 @@ class AnatomyThemePalette {
         heatLowColor: const Color(0xFFFCD34D),
         heatMidColor: const Color(0xFFFB923C),
         heatHighColor: const Color(0xFFEF4444),
-        inactiveColor: const Color(0xFF5D504F),
-        contextColor: const Color(0xFF473D3C),
+        inactiveColor: const Color(0xFFE6E2DB),
         studioBackground: Color.lerp(
           scheme.surface,
           const Color(0xFF090E18),
@@ -53,36 +47,24 @@ class AnatomyThemePalette {
       );
     }
 
-    return AnatomyThemePalette(
+    return const AnatomyThemePalette(
       isDark: false,
-      heatLowColor: const Color(0xFFF59E0B),
-      heatMidColor: const Color(0xFFEA580C),
-      heatHighColor: const Color(0xFFDC2626),
-      inactiveColor: const Color(0xFFD6CBC2),
-      contextColor: const Color(0xFFC5BAB1),
-      studioBackground: const Color(0xFFF0F4FA),
+      heatLowColor: Color(0xFFF59E0B),
+      heatMidColor: Color(0xFFEA580C),
+      heatHighColor: Color(0xFFDC2626),
+      inactiveColor: Color(0xFFCDC7BE),
+      studioBackground: Color(0xFFDFD8D2), // as behind the 2D map
     );
   }
 
-  /// Light, slightly transparent-looking activation tint blended gently over the neutral
-  /// anatomical tone so individual muscles stay crisply separated.
+  /// The colour as it appears on the body, for legends and dots.
   Color colorForScore(double score, {bool isSecondary = false}) {
-    if (score <= 0.01) return inactiveColor;
-    final effective = isSecondary
-        ? (score * 0.72).clamp(0.12, 0.70)
-        : score.clamp(0.14, 1.0);
-    final pure = effective < 0.42
-        ? Color.lerp(heatLowColor, heatMidColor, effective / 0.42)!
-        : Color.lerp(
-            heatMidColor,
-            heatHighColor,
-            ((effective - 0.42) / 0.58).clamp(0.0, 1.0),
-          )!;
-    final washStrength = (0.42 + effective * 0.34).clamp(0.42, 0.76);
-    return Color.lerp(inactiveColor, pure, washStrength)!;
+    final overlay = overlayColorForScore(score, isSecondary: isSecondary);
+    return overlay == null ? inactiveColor : AnatomyTint.swatch(overlay);
   }
 
-  /// Soft semi-transparent tint overlay for 2D anatomical atlases so muscle fibers show through.
+  /// Translucent highlight, so that the muscle fibres underneath stay visible.
+  /// Used for the 2D map and the 3D body alike.
   Color? overlayColorForScore(double score, {bool isSecondary = false}) {
     if (score <= 0.01) return null;
     final effective = isSecondary

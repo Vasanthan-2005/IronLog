@@ -13,18 +13,18 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
-import com.google.android.filament.Box
 import com.google.android.filament.Camera
+import com.google.android.filament.ColorGrading
 import com.google.android.filament.Colors
 import com.google.android.filament.Engine
 import com.google.android.filament.Filament
 import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
-import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
 import com.google.android.filament.SwapChain
+import com.google.android.filament.ToneMapper
 import com.google.android.filament.View as FilamentView
 import com.google.android.filament.Viewport
 import com.google.android.filament.android.UiHelper
@@ -43,11 +43,9 @@ import io.flutter.plugin.platform.PlatformViewFactory
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -95,49 +93,26 @@ class AnatomicalFilamentPlatformView(
       }
     }
 
-    private fun srgbColorToLinearRgb(r: Int, g: Int, b: Int): FloatArray {
-      return floatArrayOf(
-        srgbToLinear(r / 255f),
-        srgbToLinear(g / 255f),
-        srgbToLinear(b / 255f),
-      )
-    }
+    /** Long lens, so the body keeps the proportions of the reference pictures. */
+    private const val FOV_Y_DEG = 18.0
 
-    private fun argbToLinearRgb(argb: Int): FloatArray {
-      return floatArrayOf(
-        srgbToLinear(Color.red(argb) / 255f),
-        srgbToLinear(Color.green(argb) / 255f),
-        srgbToLinear(Color.blue(argb) / 255f),
-      )
-    }
+    private const val MIN_ZOOM = 0.70f
+    private const val MAX_ZOOM = 3.40f
 
-    private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+    /** How far around the finger a muscle still counts. */
+    private const val TOUCH_RADIUS_DP = 12f
 
-    private fun lerpColor3(c0: FloatArray, c1: FloatArray, t: Float): FloatArray {
-      return floatArrayOf(
-        lerp(c0[0], c1[0], t),
-        lerp(c0[1], c1[1], t),
-        lerp(c0[2], c1[2], t),
-      )
-    }
+    // Studio light, relative to the viewer: x to the right, y up, z towards the viewer.
+    // Filament supports a single directional light, so the softer second light from the
+    // right is part of the ambient light (spherical harmonics, 3 bands).
+    private val KEY_LIGHT_FROM = floatArrayOf(-0.300587f, 0.500978f, 0.811584f)
+    private const val KEY_LIGHT_INTENSITY = 1.507964f
+    private val AMBIENT_LIGHT = floatArrayOf(
+      0.355f, 0.034006f, 0.150478f, 0.071413f, 0.026785f, 0.05644f, 0.035874f, 0.118524f, 0.010873f,
+    )
 
-    // Realistic warm anatomical muscle/ivory bone finish & deep athletic charcoal apparel
-    private val INACTIVE_MUSCLE = srgbColorToLinearRgb(152, 134, 130)
-    private val CONTEXT_MUSCLE = srgbColorToLinearRgb(136, 120, 117)
-    private val CONTEXT_BONE = srgbColorToLinearRgb(186, 178, 168)
-    private val CONTEXT_TENDON = srgbColorToLinearRgb(198, 188, 176)
-    private val CONTEXT_CARTILAGE = srgbColorToLinearRgb(166, 160, 152)
-    private val SHORTS_CHARCOAL = srgbColorToLinearRgb(30, 36, 48)
-    private val HAIR_CHARCOAL = srgbColorToLinearRgb(48, 52, 62)
-
-    // Progressive activation palette: Low -> Light Yellow/Orange, Moderate -> Orange, High -> Red
-    private val HEAT_LOW = srgbColorToLinearRgb(252, 211, 77)
-    private val HEAT_MID = srgbColorToLinearRgb(251, 146, 60)
-    private val HEAT_HIGH = srgbColorToLinearRgb(239, 68, 68)
-
-    // Subtle cool-neutral dim when a specific muscle is focused/selected
-    private const val DIM_INACTIVE_MULTIPLIER = 0.72f
-    private const val FOV_Y_DEG = 34.0
+    /** Natural white; only used until the first colours arrive from Dart. */
+    private val PLAIN_MATERIAL = doubleArrayOf(1.6, 1.576, 1.5392, 0.0, 0.0, 0.0)
   }
 
   private val mainHandler = Handler(Looper.getMainLooper())
@@ -157,28 +132,18 @@ class AnatomicalFilamentPlatformView(
   private val resourceLoader: ResourceLoader
   private val lightEntities = mutableListOf<Int>()
   private var keyLightEntity: Int = 0
-  private var fillLightEntity: Int = 0
-  private var rimLightEntity: Int = 0
   private var indirectLight: IndirectLight? = null
   private var skybox: Skybox? = null
+  private var colorGrading: ColorGrading? = null
   private var swapChain: SwapChain? = null
   private var asset: FilamentAsset? = null
 
   private val readyRenderables = IntArray(128)
-  private val entityNodeNames = HashMap<Int, String>()
-  private val entitySubKeys = HashMap<Int, String>()
-  private val subKeyMaterials = HashMap<String, MutableList<MaterialInstance>>()
-
   private var currentBodyModel: String = "male"
-  private var activations: Map<String, Float> = emptyMap()
-  private var secondarySubKeys: Set<String> = emptySet()
-  private var selectedSubKey: String? = null
   private var clearBgColor: Int = Color.parseColor("#0D1219")
-  private var heatLowColorRgb: FloatArray = HEAT_LOW
-  private var heatMidColorRgb: FloatArray = HEAT_MID
-  private var heatHighColorRgb: FloatArray = HEAT_HIGH
-  private var inactiveMuscleRgb: FloatArray = INACTIVE_MUSCLE
-  private var contextMuscleRgb: FloatArray = CONTEXT_MUSCLE
+
+  /** Per material: linear red, green, blue factor, then linear red, green, blue glow. */
+  private var materialColors: Map<String, DoubleArray> = emptyMap()
 
   private var loadGeneration: Int = 0
   private var asyncLoadingAsset: FilamentAsset? = null
@@ -189,19 +154,19 @@ class AnatomicalFilamentPlatformView(
 
   // Camera spherical orbit state (degrees + zoom)
   private var modelCenter = floatArrayOf(0f, 0.92f, 0f)
-  private var baseDistance = 3.25f
+  private var modelHalfWidth = 0.52f
+  private var modelHalfHeight = 0.99f
+  private var viewAspect = 1.0
+  private var baseDistance = 7.1f
 
-  private var yawDeg = 16f
-  private var targetYawDeg = 16f
-  private var pitchDeg = 6f
-  private var targetPitchDeg = 6f
+  private var yawDeg = 0f
+  private var targetYawDeg = 0f
+  private var pitchDeg = 0f
+  private var targetPitchDeg = 0f
   private var zoomFactor = 1.0f
   private var targetZoomFactor = 1.0f
   private var focusPoint = floatArrayOf(0f, 0.92f, 0f)
   private var targetFocusPoint = floatArrayOf(0f, 0.92f, 0f)
-
-  // Current rendered eye position kept in sync for exact raycast picking
-  private var currentEyePos = doubleArrayOf(0.0, 0.92, 3.25)
 
   // Touch & gesture state
   private val touchSlop: Float
@@ -256,7 +221,7 @@ class AnatomicalFilamentPlatformView(
       object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
           multiTouchActive = true
-          targetZoomFactor = (targetZoomFactor * detector.scaleFactor).coerceIn(0.70f, 3.40f)
+          targetZoomFactor = (targetZoomFactor * detector.scaleFactor).coerceIn(MIN_ZOOM, MAX_ZOOM)
           zoomFactor = targetZoomFactor
           return true
         }
@@ -269,7 +234,8 @@ class AnatomicalFilamentPlatformView(
     filamentView = engine.createView()
     cameraEntity = engine.entityManager.create()
     camera = engine.createCamera(cameraEntity)
-    camera.setExposure(11.5f, 1.0f / 125.0f, 100.0f)
+    // Light values are used as they are, so colours sent from Dart arrive unchanged on screen.
+    camera.setExposure(1.0f)
 
     materialProvider = UbershaderProvider(engine)
     assetLoader = AssetLoader(engine, materialProvider, engine.entityManager)
@@ -283,6 +249,9 @@ class AnatomicalFilamentPlatformView(
     filamentView.ambientOcclusionOptions = filamentView.ambientOcclusionOptions.apply {
       enabled = false
     }
+
+    colorGrading = ColorGrading.Builder().toneMapper(ToneMapper.Linear()).build(engine)
+    filamentView.colorGrading = colorGrading
 
     setupStudioLighting()
 
@@ -317,8 +286,9 @@ class AnatomicalFilamentPlatformView(
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
         filamentView.viewport = Viewport(0, 0, w, h)
-        val aspect = w.toDouble() / h.toDouble()
-        camera.setProjection(FOV_Y_DEG, aspect, 0.05, 50.0, Camera.Fov.VERTICAL)
+        viewAspect = w.toDouble() / h.toDouble()
+        camera.setProjection(FOV_Y_DEG, viewAspect, 0.05, 50.0, Camera.Fov.VERTICAL)
+        fitModelIntoView()
       }
     }
     uiHelper.attachTo(textureView)
@@ -382,7 +352,7 @@ class AnatomicalFilamentPlatformView(
               v.parent?.requestDisallowInterceptTouchEvent(false)
               val elapsed = System.currentTimeMillis() - downTimeMs
               if (!isDragging && !multiTouchActive && elapsed < 500L) {
-                performRayPick(event.x, event.y)
+                reportTap(event.x, event.y)
               }
               isDragging = false
               multiTouchActive = false
@@ -403,111 +373,54 @@ class AnatomicalFilamentPlatformView(
   }
 
   private fun setupStudioLighting() {
-    // Pure neutral uniform spherical ambient irradiance so Front, Back, and Side share exact surface tone.
     indirectLight = IndirectLight.Builder()
-      .irradiance(1, floatArrayOf(1.0f, 1.0f, 1.0f))
-      .intensity(26000f)
+      .irradiance(3, FloatArray(27) { AMBIENT_LIGHT[it / 3] })
+      .intensity(1.0f)
       .build(engine)
     scene.indirectLight = indirectLight
 
-    // Camera-synchronized sculpting key light (pure neutral white)
     keyLightEntity = engine.entityManager.create()
     LightManager.Builder(LightManager.Type.DIRECTIONAL)
       .color(1.0f, 1.0f, 1.0f)
-      .intensity(62000f)
-      .direction(-0.34f, -0.34f, -0.88f)
+      .intensity(KEY_LIGHT_INTENSITY)
+      .direction(-KEY_LIGHT_FROM[0], -KEY_LIGHT_FROM[1], -KEY_LIGHT_FROM[2])
       .castShadows(false)
       .build(engine, keyLightEntity)
     scene.addEntity(keyLightEntity)
     lightEntities.add(keyLightEntity)
-
-    // Balanced opposite-side fill light so lateral & posterior planes match front luminosity
-    fillLightEntity = engine.entityManager.create()
-    LightManager.Builder(LightManager.Type.DIRECTIONAL)
-      .color(1.0f, 1.0f, 1.0f)
-      .intensity(38000f)
-      .direction(0.56f, -0.14f, -0.82f)
-      .castShadows(false)
-      .build(engine, fillLightEntity)
-    scene.addEntity(fillLightEntity)
-    lightEntities.add(fillLightEntity)
-
-    // Soft rim edge light to separate anatomical silhouette cleanly against background
-    rimLightEntity = engine.entityManager.create()
-    LightManager.Builder(LightManager.Type.DIRECTIONAL)
-      .color(1.0f, 1.0f, 1.0f)
-      .intensity(14000f)
-      .direction(0.0f, -0.42f, 0.91f)
-      .castShadows(false)
-      .build(engine, rimLightEntity)
-    scene.addEntity(rimLightEntity)
-    lightEntities.add(rimLightEntity)
-
-    updateStudioLightDirections(yawDeg * PI / 180.0)
   }
 
-  private fun updateStudioLightDirections(yawRad: Double) {
+  /** Turns the studio light with the camera, so the body is lit the same from every side. */
+  private fun updateStudioLightDirections(yawRad: Double, pitchRad: Double) {
+    val sinYaw = sin(yawRad).toFloat()
+    val cosYaw = cos(yawRad).toFloat()
+    val sinPitch = sin(pitchRad).toFloat()
+    val cosPitch = cos(pitchRad).toFloat()
+    // To the right, up, and towards the viewer, in world space
+    val axes = floatArrayOf(
+      cosYaw, 0f, -sinYaw,
+      -sinYaw * sinPitch, cosPitch, -cosYaw * sinPitch,
+      sinYaw * cosPitch, sinPitch, cosYaw * cosPitch,
+    )
+    indirectLight?.setRotation(axes)
+
     val lm = engine.lightManager
-    if (keyLightEntity != 0) {
-      val li = lm.getInstance(keyLightEntity)
-      if (li != 0) {
-        val kAz = yawRad + 0.384 // +22 deg viewer-right
-        val hScale = 0.940f
-        lm.setDirection(
-          li,
-          (-hScale * sin(kAz)).toFloat(),
-          -0.34f,
-          (-hScale * cos(kAz)).toFloat(),
-        )
+    val li = if (keyLightEntity != 0) lm.getInstance(keyLightEntity) else 0
+    if (li != 0) {
+      val from = FloatArray(3) { i ->
+        KEY_LIGHT_FROM[0] * axes[i] + KEY_LIGHT_FROM[1] * axes[3 + i] + KEY_LIGHT_FROM[2] * axes[6 + i]
       }
-    }
-    if (fillLightEntity != 0) {
-      val li = lm.getInstance(fillLightEntity)
-      if (li != 0) {
-        val fAz = yawRad - 0.610 // -35 deg viewer-left
-        val hScale = 0.990f
-        lm.setDirection(
-          li,
-          (-hScale * sin(fAz)).toFloat(),
-          -0.14f,
-          (-hScale * cos(fAz)).toFloat(),
-        )
-      }
-    }
-    if (rimLightEntity != 0) {
-      val li = lm.getInstance(rimLightEntity)
-      if (li != 0) {
-        val rAz = yawRad + PI
-        val hScale = 0.907f
-        lm.setDirection(
-          li,
-          (-hScale * sin(rAz)).toFloat(),
-          -0.42f,
-          (-hScale * cos(rAz)).toFloat(),
-        )
-      }
+      lm.setDirection(li, -from[0], -from[1], -from[2])
     }
   }
 
   private fun applyInitialState(params: Map<String, Any?>) {
-    val preset = (params["initialCameraPreset"] as? String)?.lowercase()
-    val defaultYaw = when (preset) {
-      "back" -> 180f
-      "left" -> 90f
-      "right" -> -90f
-      "front" -> 0f
-      else -> 16f
-    }
-    val initialYaw = (params["initialYaw"] as? Number)?.toFloat() ?: defaultYaw
-    val initialPitch = (params["initialPitch"] as? Number)?.toFloat() ?: if (preset != null) 4f else 6f
+    val initialYaw = (params["initialYaw"] as? Number)?.toFloat() ?: 0f
     yawDeg = initialYaw
     targetYawDeg = initialYaw
-    pitchDeg = initialPitch
-    targetPitchDeg = initialPitch
     updateStateFromParams(params, forceReloadModel = true)
   }
 
-  @Suppress("UNCHECKED_CAST")
   private fun updateStateFromParams(params: Map<String, Any?>, forceReloadModel: Boolean = false) {
     val requestedModel = ((params["bodyModel"] as? String) ?: "male").lowercase().let {
       if (it == "female") "female" else "male"
@@ -520,47 +433,22 @@ class AnatomicalFilamentPlatformView(
       updateClearColor()
     }
 
-    (params["heatLowColor"] as? Number)?.toInt()?.let {
-      heatLowColorRgb = argbToLinearRgb(it)
-    }
-    (params["heatMidColor"] as? Number)?.toInt()?.let {
-      heatMidColorRgb = argbToLinearRgb(it)
-    }
-    (params["heatHighColor"] as? Number)?.toInt()?.let {
-      heatHighColorRgb = argbToLinearRgb(it)
-    }
-    (params["inactiveColor"] as? Number)?.toInt()?.let {
-      inactiveMuscleRgb = argbToLinearRgb(it)
-    }
-    (params["contextColor"] as? Number)?.toInt()?.let {
-      contextMuscleRgb = argbToLinearRgb(it)
-    }
-
-    val rawActivations = params["activations"] as? Map<*, *>
-    if (rawActivations != null) {
-      val parsed = HashMap<String, Float>()
-      for ((k, v) in rawActivations) {
-        if (k is String && v is Number) {
-          parsed[k] = v.toFloat().coerceIn(0f, 1f)
+    val rawMaterials = params["materials"] as? Map<*, *>
+    if (rawMaterials != null) {
+      val parsed = HashMap<String, DoubleArray>()
+      for ((name, values) in rawMaterials) {
+        if (name is String && values is DoubleArray && values.size == 6) {
+          parsed[name] = values
         }
       }
-      activations = parsed
-    }
-
-    val rawSecondary = params["secondarySubKeys"] as? List<*>
-    if (rawSecondary != null) {
-      secondarySubKeys = rawSecondary.filterIsInstance<String>().toSet()
-    }
-
-    if (params.containsKey("selectedSubKey")) {
-      selectedSubKey = params["selectedSubKey"] as? String
+      materialColors = parsed
     }
 
     if (forceReloadModel || requestedModel != currentBodyModel || (asset == null && asyncLoadingAsset == null)) {
       currentBodyModel = requestedModel
       loadAssetAsync(requestedModel)
-    } else if (modelLoaded) {
-      applyMaterialHighlighting()
+    } else {
+      asset?.let { applyMaterialColors(it) }
     }
   }
 
@@ -632,15 +520,12 @@ class AnatomicalFilamentPlatformView(
         assetLoader.destroyAsset(old)
         asset = null
       }
-      entityNodeNames.clear()
-      entitySubKeys.clear()
-      subKeyMaterials.clear()
-
       val loaded = assetLoader.createAsset(buffer)
       if (loaded == null) {
         reportModelError("Filament could not parse $bodyModel.glb")
         return
       }
+      applyMaterialColors(loaded)
 
       if (!resourceLoader.asyncBeginLoad(loaded)) {
         // Fallback to synchronous upload if async loader rejects the asset
@@ -700,12 +585,19 @@ class AnatomicalFilamentPlatformView(
     val cx = if (box.centerX.isFinite()) box.centerX else 0f
     val cy = if (box.centerY.isFinite()) box.centerY else 0.92f
     val cz = if (box.centerZ.isFinite()) box.centerZ else 0f
-    val halfY = (if (box.halfExtentY.isFinite()) box.halfExtentY else 0.90f).coerceIn(0.45f, 2.2f)
+    modelHalfWidth = (if (box.halfExtentX.isFinite()) box.halfExtentX else 0.52f).coerceIn(0.2f, 1.2f)
+    modelHalfHeight = (if (box.halfExtentY.isFinite()) box.halfExtentY else 0.99f).coerceIn(0.45f, 2.2f)
     modelCenter = floatArrayOf(cx, cy, cz)
-    baseDistance = (halfY / tan(Math.toRadians(FOV_Y_DEG * 0.5))).toFloat() * 1.14f
+    fitModelIntoView()
     focusPoint = modelCenter.copyOf()
     targetFocusPoint = modelCenter.copyOf()
     updateCameraPoseNow()
+  }
+
+  /** Distance at which the whole body fits, also in a narrow view. */
+  private fun fitModelIntoView() {
+    val halfHeight = max(modelHalfHeight.toDouble(), modelHalfWidth / viewAspect)
+    baseDistance = (halfHeight / tan(Math.toRadians(FOV_Y_DEG * 0.5)) * 1.14).toFloat()
   }
 
   private fun finalizeLoadedAsset(loaded: FilamentAsset, bodyModel: String) {
@@ -716,528 +608,67 @@ class AnatomicalFilamentPlatformView(
     populateReadyRenderables(loaded)
     scene.addEntities(loaded.entities)
 
-    // Index entities -> nodeName & subKey + MaterialInstances
-    val rm = engine.renderableManager
-    for (entity in loaded.entities) {
-      val name = loaded.getName(entity)
-      if (!name.isNullOrBlank()) {
-        entityNodeNames[entity] = name
-      }
-      if (rm.hasComponent(entity)) {
-        val ri = rm.getInstance(entity)
-        val primCount = rm.getPrimitiveCount(ri)
-        for (p in 0 until primCount) {
-          val mi = rm.getMaterialInstanceAt(ri, p)
-          val matName = mi.name
-          if (matName.startsWith("muscle_mat_")) {
-            val subKey = matName.removePrefix("muscle_mat_")
-            entitySubKeys.putIfAbsent(entity, subKey)
-            subKeyMaterials.getOrPut(subKey) { mutableListOf() }.add(mi)
-          } else if (matName == "shorts_mat_glutes") {
-            entitySubKeys.putIfAbsent(entity, "gluteus_maximus")
-          } else if (matName == "bra_mat_chest") {
-            entitySubKeys.putIfAbsent(entity, "chest_mid")
-          }
-        }
-      }
-    }
-
-    val instance = loaded.instance
-    if (instance != null) {
-      for (mi in instance.materialInstances) {
-        val matName = mi.name
-        if (matName.startsWith("muscle_mat_")) {
-          val subKey = matName.removePrefix("muscle_mat_")
-          val list = subKeyMaterials.getOrPut(subKey) { mutableListOf() }
-          if (!list.contains(mi)) {
-            list.add(mi)
-          }
-        }
-      }
-    }
-
     applyBoundingBoxFraming(loaded)
     updateClearColor()
-    applyMaterialHighlighting()
+    applyMaterialColors(loaded)
     modelLoaded = true
     lastErrorMessage = null
     channel.invokeMethod("onModelLoaded", mapOf("bodyModel" to bodyModel))
   }
 
-  private fun applyMaterialHighlighting() {
-    val activeSelection = selectedSubKey
-
-    for ((subKey, materials) in subKeyMaterials) {
-      val score = activations[subKey] ?: 0f
-      val isSecondary = secondarySubKeys.contains(subKey)
-      val isSelected = activeSelection != null && activeSelection == subKey
-      val hasAnySelection = activeSelection != null
-
-      val colorRgb: FloatArray
-      val emissiveRgb: FloatArray
-
-      if (subKey == "context_muscle") {
-        val mult = if (hasAnySelection) DIM_INACTIVE_MULTIPLIER else 0.92f
-        colorRgb = floatArrayOf(
-          contextMuscleRgb[0] * mult,
-          contextMuscleRgb[1] * mult,
-          contextMuscleRgb[2] * mult,
+  /** Dart decides the colour of every part; this only hands the values to the materials. */
+  private fun applyMaterialColors(target: FilamentAsset) {
+    val instance = target.instance ?: return
+    for (mi in instance.materialInstances) {
+      val c = materialColors[mi.name] ?: materialColors["body_mat_base"] ?: PLAIN_MATERIAL
+      if (mi.material.hasParameter("baseColorFactor")) {
+        mi.setParameter(
+          "baseColorFactor",
+          Colors.RgbaType.LINEAR,
+          c[0].toFloat(),
+          c[1].toFloat(),
+          c[2].toFloat(),
+          1.0f,
         )
-        emissiveRgb = floatArrayOf(0f, 0f, 0f)
-      } else if (score > 0.01f) {
-        val effectiveScore = if (isSecondary) (score * 0.72f).coerceIn(0.10f, 0.70f) else score.coerceIn(0.12f, 1.0f)
-        val heatColor = when {
-          effectiveScore < 0.42f -> lerpColor3(
-            heatLowColorRgb,
-            heatMidColorRgb,
-            (effectiveScore / 0.42f).coerceIn(0f, 1f),
-          )
-          else -> lerpColor3(
-            heatMidColorRgb,
-            heatHighColorRgb,
-            ((effectiveScore - 0.42f) / 0.58f).coerceIn(0f, 1f),
-          )
-        }
-        // Translucent visual wash blended gently over anatomical muscle base so fiber shading
-        // and muscle separation stay crisp instead of heavy opaque textures.
-        val washAlpha = if (isSelected) 0.76f else (0.38f + effectiveScore * 0.34f).coerceIn(0.38f, 0.72f)
-        val blended = lerpColor3(inactiveMuscleRgb, heatColor, washAlpha)
-        val dimFactor = when {
-          isSelected -> 1.04f
-          hasAnySelection -> 0.58f
-          else -> 1.0f
-        }
-        colorRgb = floatArrayOf(
-          (blended[0] * dimFactor).coerceIn(0f, 1f),
-          (blended[1] * dimFactor).coerceIn(0f, 1f),
-          (blended[2] * dimFactor).coerceIn(0f, 1f),
-        )
-        val emBoost = when {
-          isSelected -> 0.14f
-          hasAnySelection -> effectiveScore * 0.02f
-          else -> effectiveScore * 0.055f
-        }
-        emissiveRgb = floatArrayOf(
-          heatColor[0] * emBoost,
-          heatColor[1] * emBoost,
-          heatColor[2] * emBoost,
-        )
-      } else {
-        if (isSelected) {
-          colorRgb = lerpColor3(inactiveMuscleRgb, heatLowColorRgb, 0.45f)
-          emissiveRgb = floatArrayOf(
-            heatMidColorRgb[0] * 0.16f,
-            heatMidColorRgb[1] * 0.16f,
-            heatMidColorRgb[2] * 0.16f,
-          )
-        } else {
-          val mult = if (hasAnySelection) DIM_INACTIVE_MULTIPLIER else 1.0f
-          colorRgb = floatArrayOf(
-            inactiveMuscleRgb[0] * mult,
-            inactiveMuscleRgb[1] * mult,
-            inactiveMuscleRgb[2] * mult,
-          )
-          emissiveRgb = floatArrayOf(0f, 0f, 0f)
-        }
       }
-
-      for (mi in materials) {
-        if (mi.material.hasParameter("baseColorFactor")) {
-          mi.setParameter(
-            "baseColorFactor",
-            Colors.RgbaType.LINEAR,
-            colorRgb[0],
-            colorRgb[1],
-            colorRgb[2],
-            1.0f,
-          )
-        }
-        if (mi.material.hasParameter("emissiveFactor")) {
-          mi.setParameter(
-            "emissiveFactor",
-            Colors.RgbType.LINEAR,
-            emissiveRgb[0],
-            emissiveRgb[1],
-            emissiveRgb[2],
-          )
-        }
-      }
-    }
-
-    val instance = asset?.instance
-    if (instance != null) {
-      val mult = if (activeSelection != null) 0.85f else 1.0f
-      for (mi in instance.materialInstances) {
-        val matName = mi.name
-        if (matName.startsWith("muscle_mat_")) continue
-
-        if (matName == "shorts_mat_base" || matName == "bra_mat_base" || matName == "hair_mat_charcoal") {
-          val baseRgb = if (matName == "hair_mat_charcoal") HAIR_CHARCOAL else SHORTS_CHARCOAL
-          if (mi.material.hasParameter("baseColorFactor")) {
-            mi.setParameter(
-              "baseColorFactor",
-              Colors.RgbaType.LINEAR,
-              baseRgb[0] * mult,
-              baseRgb[1] * mult,
-              baseRgb[2] * mult,
-              1.0f,
-            )
-          }
-          if (mi.material.hasParameter("emissiveFactor")) {
-            mi.setParameter("emissiveFactor", Colors.RgbType.LINEAR, 0f, 0f, 0f)
-          }
-          continue
-        }
-
-        if (matName == "bra_mat_chest") {
-          val cMid = activations["chest_mid"] ?: 0f
-          val cUp = activations["chest_upper"] ?: 0f
-          val cLow = activations["chest_lower"] ?: 0f
-          val chestScore = max(cMid, max(cUp, cLow))
-          val chestSelected =
-            activeSelection == "chest_mid" || activeSelection == "chest_upper" || activeSelection == "chest_lower"
-          val chestSecondary =
-            secondarySubKeys.contains("chest_mid") && !activations.containsKey("chest_mid")
-          var rgb = SHORTS_CHARCOAL
-          var em = floatArrayOf(0f, 0f, 0f)
-          if (chestScore > 0.01f || chestSelected) {
-            val eff = if (chestScore > 0.01f) {
-              if (chestSecondary) (chestScore * 0.72f).coerceIn(0.10f, 0.72f) else chestScore
-            } else {
-              0.42f
-            }
-            val heatColor = when {
-              eff < 0.38f -> lerpColor3(heatLowColorRgb, heatMidColorRgb, (eff / 0.38f).coerceIn(0f, 1f))
-              else -> lerpColor3(heatMidColorRgb, heatHighColorRgb, ((eff - 0.38f) / 0.62f).coerceIn(0f, 1f))
-            }
-            rgb = lerpColor3(SHORTS_CHARCOAL, heatColor, 0.22f)
-            val emScale = if (chestSelected) 0.12f else 0.055f * eff
-            em = floatArrayOf(heatColor[0] * emScale, heatColor[1] * emScale, heatColor[2] * emScale)
-          } else {
-            rgb = floatArrayOf(
-              SHORTS_CHARCOAL[0] * mult,
-              SHORTS_CHARCOAL[1] * mult,
-              SHORTS_CHARCOAL[2] * mult,
-            )
-          }
-          if (mi.material.hasParameter("baseColorFactor")) {
-            mi.setParameter("baseColorFactor", Colors.RgbaType.LINEAR, rgb[0], rgb[1], rgb[2], 1.0f)
-          }
-          if (mi.material.hasParameter("emissiveFactor")) {
-            mi.setParameter("emissiveFactor", Colors.RgbType.LINEAR, em[0], em[1], em[2])
-          }
-          continue
-        }
-
-        if (matName == "shorts_mat_glutes") {
-          val gMaxScore = activations["gluteus_maximus"] ?: 0f
-          val gMedScore = activations["gluteus_medius"] ?: 0f
-          val gluteScore = max(gMaxScore, gMedScore)
-          val gluteSelected =
-            activeSelection == "gluteus_maximus" || activeSelection == "gluteus_medius"
-          val gluteSecondary =
-            secondarySubKeys.contains("gluteus_maximus") && !activations.containsKey("gluteus_maximus")
-          var rgb = SHORTS_CHARCOAL
-          var em = floatArrayOf(0f, 0f, 0f)
-          if (gluteScore > 0.01f || gluteSelected) {
-            val eff = if (gluteScore > 0.01f) {
-              if (gluteSecondary) (gluteScore * 0.72f).coerceIn(0.10f, 0.72f) else gluteScore
-            } else {
-              0.42f
-            }
-            val heatColor = when {
-              eff < 0.38f -> lerpColor3(heatLowColorRgb, heatMidColorRgb, (eff / 0.38f).coerceIn(0f, 1f))
-              else -> lerpColor3(heatMidColorRgb, heatHighColorRgb, ((eff - 0.38f) / 0.62f).coerceIn(0f, 1f))
-            }
-            rgb = lerpColor3(SHORTS_CHARCOAL, heatColor, 0.22f)
-            val emScale = if (gluteSelected) 0.12f else 0.055f * eff
-            em = floatArrayOf(heatColor[0] * emScale, heatColor[1] * emScale, heatColor[2] * emScale)
-          } else {
-            rgb = floatArrayOf(
-              SHORTS_CHARCOAL[0] * mult,
-              SHORTS_CHARCOAL[1] * mult,
-              SHORTS_CHARCOAL[2] * mult,
-            )
-          }
-          if (mi.material.hasParameter("baseColorFactor")) {
-            mi.setParameter("baseColorFactor", Colors.RgbaType.LINEAR, rgb[0], rgb[1], rgb[2], 1.0f)
-          }
-          if (mi.material.hasParameter("emissiveFactor")) {
-            mi.setParameter("emissiveFactor", Colors.RgbType.LINEAR, em[0], em[1], em[2])
-          }
-          continue
-        }
-
-        val rgb = when {
-          matName.contains("bone", ignoreCase = true) -> CONTEXT_BONE
-          matName.contains("tendon", ignoreCase = true) -> CONTEXT_TENDON
-          matName.contains("cartilage", ignoreCase = true) -> CONTEXT_CARTILAGE
-          else -> CONTEXT_MUSCLE
-        }
-        if (mi.material.hasParameter("baseColorFactor")) {
-          mi.setParameter(
-            "baseColorFactor",
-            Colors.RgbaType.LINEAR,
-            rgb[0] * mult,
-            rgb[1] * mult,
-            rgb[2] * mult,
-            1.0f,
-          )
-        }
+      if (mi.material.hasParameter("emissiveFactor")) {
+        mi.setParameter(
+          "emissiveFactor",
+          Colors.RgbType.LINEAR,
+          c[3].toFloat(),
+          c[4].toFloat(),
+          c[5].toFloat(),
+        )
       }
     }
   }
 
   /**
-   * Crash-proof mathematical 3D Ray-AABB muscle picking in world space.
-   * Avoids GPU glReadPixels / View.pick native JNI instability across Android drivers.
+   * Tells Dart where the body was tapped and how the camera stood. Dart finds the muscle with a
+   * light copy of the model, so this never depends on reading back from the graphics driver.
    */
-  private fun performRayPick(touchX: Float, touchY: Float) {
+  private fun reportTap(touchX: Float, touchY: Float) {
     if (disposed || !modelLoaded) return
-    val currentAsset = asset ?: return
-    val viewW = textureView.width.takeIf { it > 0 } ?: filamentView.viewport.width
-    val viewH = textureView.height.takeIf { it > 0 } ?: filamentView.viewport.height
+    val viewW = textureView.width
+    val viewH = textureView.height
     if (viewW <= 0 || viewH <= 0) return
-
-    val ndcX = (2.0 * touchX / viewW.toDouble()) - 1.0
-    val ndcY = 1.0 - (2.0 * touchY / viewH.toDouble())
-    val aspect = viewW.toDouble() / viewH.toDouble()
-
-    val ex = currentEyePos[0]
-    val ey = currentEyePos[1]
-    val ez = currentEyePos[2]
-
-    val fx = focusPoint[0].toDouble() - ex
-    val fy = focusPoint[1].toDouble() - ey
-    val fz = focusPoint[2].toDouble() - ez
-    val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-6)
-    val fwdX = fx / fLen
-    val fwdY = fy / fLen
-    val fwdZ = fz / fLen
-
-    // right = normalize(cross(forward, (0,1,0))) = (-fwdZ, 0, fwdX)
-    var rx = -fwdZ
-    var ry = 0.0
-    var rz = fwdX
-    val rLen = sqrt(rx * rx + rz * rz)
-    if (rLen < 1e-5) {
-      rx = 1.0
-      ry = 0.0
-      rz = 0.0
-    } else {
-      rx /= rLen
-      rz /= rLen
-    }
-
-    // camUp = cross(right, forward)
-    val ux = ry * fwdZ - rz * fwdY
-    val uy = rz * fwdX - rx * fwdZ
-    val uz = rx * fwdY - ry * fwdX
-
-    val tanHalfY = tan(Math.toRadians(FOV_Y_DEG * 0.5))
-    val tanHalfX = tanHalfY * aspect
-
-    var dirX = fwdX + rx * (ndcX * tanHalfX) + ux * (ndcY * tanHalfY)
-    var dirY = fwdY + ry * (ndcX * tanHalfX) + uy * (ndcY * tanHalfY)
-    var dirZ = fwdZ + rz * (ndcX * tanHalfX) + uz * (ndcY * tanHalfY)
-    val dLen = sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ).coerceAtLeast(1e-6)
-    dirX /= dLen
-    dirY /= dLen
-    dirZ /= dLen
-
-    val rm = engine.renderableManager
-    val tm = engine.transformManager
-    val localBox = Box()
-    val worldMat = FloatArray(16)
-
-    var bestMuscleEntity = 0
-    var bestMuscleT = Double.POSITIVE_INFINITY
-    var bestContextT = Double.POSITIVE_INFINITY
-
-    var bestNearEntity = 0
-    var bestNearDist = Double.POSITIVE_INFINITY
-    var bestNearT = Double.POSITIVE_INFINITY
-
-    for (entity in currentAsset.entities) {
-      if (!rm.hasComponent(entity)) continue
-      val ri = rm.getInstance(entity)
-      rm.getAxisAlignedBoundingBox(ri, localBox)
-      if (localBox.isEmpty) continue
-
-      val ti = tm.getInstance(entity)
-      if (ti != 0) {
-        tm.getWorldTransform(ti, worldMat)
-      } else {
-        setIdentityMatrix(worldMat)
-      }
-
-      val bounds = computeWorldAabb(localBox, worldMat)
-      val subKey = entitySubKeys[entity]
-      val isSelectableMuscle = subKey != null && subKey != "context_muscle"
-
-      val tHit = intersectRayAabb(
-        ex,
-        ey,
-        ez,
-        dirX,
-        dirY,
-        dirZ,
-        bounds[0],
-        bounds[1],
-        bounds[2],
-        bounds[3],
-        bounds[4],
-        bounds[5],
-      )
-
-      if (tHit != null && tHit > 0.05) {
-        if (isSelectableMuscle) {
-          if (tHit < bestMuscleT) {
-            bestMuscleT = tHit
-            bestMuscleEntity = entity
-          }
-        } else if (tHit < bestContextT) {
-          bestContextT = tHit
-        }
-      } else if (isSelectableMuscle) {
-        // Forgiving soft-proximity fallback within 3.5cm around small muscles
-        val cx = (bounds[0] + bounds[3]) * 0.5
-        val cy = (bounds[1] + bounds[4]) * 0.5
-        val cz = (bounds[2] + bounds[5]) * 0.5
-        val proj = (cx - ex) * dirX + (cy - ey) * dirY + (cz - ez) * dirZ
-        if (proj > 0.1) {
-          val px = ex + dirX * proj
-          val py = ey + dirY * proj
-          val pz = ez + dirZ * proj
-          val distToRay = sqrt(
-            (cx - px) * (cx - px) +
-              (cy - py) * (cy - py) +
-              (cz - pz) * (cz - pz),
-          )
-          if (distToRay < 0.045 && (distToRay < bestNearDist - 0.005 || (abs(distToRay - bestNearDist) <= 0.005 && proj < bestNearT))) {
-            bestNearDist = distToRay
-            bestNearT = proj
-            bestNearEntity = entity
-          }
-        }
-      }
-    }
-
-    val chosenEntity = when {
-      // Allow a ~3cm tolerance so surface muscles still pick cleanly near cartilage/tendon
-      bestMuscleEntity != 0 && bestMuscleT <= bestContextT + 0.035 -> bestMuscleEntity
-      bestContextT < Double.POSITIVE_INFINITY -> 0
-      bestNearEntity != 0 -> bestNearEntity
-      else -> 0
-    }
-
-    if (chosenEntity == 0) {
-      channel.invokeMethod("onMuscleTapped", null)
-      return
-    }
-
-    val subKey = entitySubKeys[chosenEntity]
-    val nodeName = entityNodeNames[chosenEntity] ?: currentAsset.getName(chosenEntity)
-    if (subKey == null || subKey == "context_muscle") {
-      channel.invokeMethod("onMuscleTapped", null)
-    } else {
-      channel.invokeMethod(
-        "onMuscleTapped",
-        mapOf(
-          "subKey" to subKey,
-          "nodeName" to nodeName,
-        ),
-      )
-    }
-  }
-
-  private fun setIdentityMatrix(m: FloatArray) {
-    m.fill(0f)
-    m[0] = 1f
-    m[5] = 1f
-    m[10] = 1f
-    m[15] = 1f
-  }
-
-  private fun computeWorldAabb(localBox: Box, m: FloatArray): DoubleArray {
-    val cx = localBox.centerX.toDouble()
-    val cy = localBox.centerY.toDouble()
-    val cz = localBox.centerZ.toDouble()
-    val hx = localBox.halfExtentX.toDouble()
-    val hy = localBox.halfExtentY.toDouble()
-    val hz = localBox.halfExtentZ.toDouble()
-
-    var minX = Double.POSITIVE_INFINITY
-    var minY = Double.POSITIVE_INFINITY
-    var minZ = Double.POSITIVE_INFINITY
-    var maxX = Double.NEGATIVE_INFINITY
-    var maxY = Double.NEGATIVE_INFINITY
-    var maxZ = Double.NEGATIVE_INFINITY
-
-    for (sx in -1..1 step 2) {
-      val lx = cx + sx * hx
-      for (sy in -1..1 step 2) {
-        val ly = cy + sy * hy
-        for (sz in -1..1 step 2) {
-          val lz = cz + sz * hz
-          // Column-major 4x4 transform
-          val wx = m[0] * lx + m[4] * ly + m[8] * lz + m[12]
-          val wy = m[1] * lx + m[5] * ly + m[9] * lz + m[13]
-          val wz = m[2] * lx + m[6] * ly + m[10] * lz + m[14]
-          if (wx < minX) minX = wx
-          if (wy < minY) minY = wy
-          if (wz < minZ) minZ = wz
-          if (wx > maxX) maxX = wx
-          if (wy > maxY) maxY = wy
-          if (wz > maxZ) maxZ = wz
-        }
-      }
-    }
-    return doubleArrayOf(minX, minY, minZ, maxX, maxY, maxZ)
-  }
-
-  private fun intersectRayAabb(
-    ox: Double,
-    oy: Double,
-    oz: Double,
-    dx: Double,
-    dy: Double,
-    dz: Double,
-    minX: Double,
-    minY: Double,
-    minZ: Double,
-    maxX: Double,
-    maxY: Double,
-    maxZ: Double,
-  ): Double? {
-    var tMin = 0.0
-    var tMax = Double.POSITIVE_INFINITY
-
-    val origins = doubleArrayOf(ox, oy, oz)
-    val dirs = doubleArrayOf(dx, dy, dz)
-    val mins = doubleArrayOf(minX, minY, minZ)
-    val maxs = doubleArrayOf(maxX, maxY, maxZ)
-
-    for (axis in 0..2) {
-      val dir = dirs[axis]
-      if (abs(dir) < 1e-8) {
-        if (origins[axis] < mins[axis] || origins[axis] > maxs[axis]) {
-          return null
-        }
-      } else {
-        var t1 = (mins[axis] - origins[axis]) / dir
-        var t2 = (maxs[axis] - origins[axis]) / dir
-        if (t1 > t2) {
-          val tmp = t1
-          t1 = t2
-          t2 = tmp
-        }
-        tMin = max(tMin, t1)
-        tMax = min(tMax, t2)
-        if (tMin > tMax) return null
-      }
-    }
-    return tMin
+    channel.invokeMethod(
+      "onTap",
+      mapOf(
+        "x" to touchX.toDouble(),
+        "y" to touchY.toDouble(),
+        "width" to viewW.toDouble(),
+        "height" to viewH.toDouble(),
+        "touchRadius" to (TOUCH_RADIUS_DP * context.resources.displayMetrics.density).toDouble(),
+        "yaw" to yawDeg.toDouble(),
+        "pitch" to pitchDeg.toDouble(),
+        "distance" to (baseDistance / zoomFactor).toDouble(),
+        "focusX" to focusPoint[0].toDouble(),
+        "focusY" to focusPoint[1].toDouble(),
+        "focusZ" to focusPoint[2].toDouble(),
+        "fovY" to FOV_Y_DEG,
+      ),
+    )
   }
 
   private fun updateCameraPoseNow() {
@@ -1250,11 +681,7 @@ class AnatomicalFilamentPlatformView(
     val eyeY = focusPoint[1] + dist * sin(pitchRad)
     val eyeZ = focusPoint[2] + dist * cosPitch * cos(yawRad)
 
-    currentEyePos[0] = eyeX
-    currentEyePos[1] = eyeY
-    currentEyePos[2] = eyeZ
-
-    updateStudioLightDirections(yawRad)
+    updateStudioLightDirections(yawRad, pitchRad)
 
     camera.lookAt(
       eyeX,
@@ -1320,39 +747,15 @@ class AnatomicalFilamentPlatformView(
       }
 
       "setCameraPreset" -> {
-        val preset = call.argument<String>("preset") ?: "reset"
-        when (preset) {
-          "front" -> {
-            targetYawDeg = 0f
-            targetPitchDeg = 4f
-            targetZoomFactor = 1.0f
-            targetFocusPoint = modelCenter.copyOf()
-          }
-          "back" -> {
-            targetYawDeg = 180f
-            targetPitchDeg = 4f
-            targetZoomFactor = 1.0f
-            targetFocusPoint = modelCenter.copyOf()
-          }
-          "left" -> {
-            targetYawDeg = 90f
-            targetPitchDeg = 4f
-            targetZoomFactor = 1.0f
-            targetFocusPoint = modelCenter.copyOf()
-          }
-          "right" -> {
-            targetYawDeg = -90f
-            targetPitchDeg = 4f
-            targetZoomFactor = 1.0f
-            targetFocusPoint = modelCenter.copyOf()
-          }
-          else -> {
-            targetYawDeg = 16f
-            targetPitchDeg = 6f
-            targetZoomFactor = 1.0f
-            targetFocusPoint = modelCenter.copyOf()
-          }
+        targetYawDeg = when (call.argument<String>("preset")) {
+          "back" -> 180f
+          "left" -> 90f
+          "right" -> -90f
+          else -> 0f
         }
+        targetPitchDeg = 0f
+        targetZoomFactor = 1.0f
+        targetFocusPoint = modelCenter.copyOf()
         result.success(null)
       }
 
@@ -1373,7 +776,7 @@ class AnatomicalFilamentPlatformView(
             .toFloat()
             .coerceIn(-45f, 58f)
           if (zoom != null) {
-            targetZoomFactor = zoom.coerceIn(0.70f, 3.40f)
+            targetZoomFactor = zoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
           }
         } else {
           targetFocusPoint = modelCenter.copyOf()
@@ -1386,9 +789,9 @@ class AnatomicalFilamentPlatformView(
         val delta = call.argument<Number>("delta")?.toFloat()
         val absolute = call.argument<Number>("zoom")?.toFloat()
         if (absolute != null) {
-          targetZoomFactor = absolute.coerceIn(0.70f, 3.40f)
+          targetZoomFactor = absolute.coerceIn(MIN_ZOOM, MAX_ZOOM)
         } else if (delta != null) {
-          targetZoomFactor = (targetZoomFactor + delta).coerceIn(0.70f, 3.40f)
+          targetZoomFactor = (targetZoomFactor + delta).coerceIn(MIN_ZOOM, MAX_ZOOM)
         }
         result.success(null)
       }
@@ -1444,6 +847,12 @@ class AnatomicalFilamentPlatformView(
         scene.indirectLight = null
         engine.destroyIndirectLight(il)
         indirectLight = null
+      }
+
+      colorGrading?.let { cg ->
+        filamentView.colorGrading = null
+        engine.destroyColorGrading(cg)
+        colorGrading = null
       }
 
       resourceLoader.evictResourceData()
