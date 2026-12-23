@@ -119,6 +119,52 @@ class _Phone {
     return id;
   }
 
+  /// One or more of every kind of record a user can create.
+  Future<({String workoutId, String routine, File photo, File image})> createOneOfEach() async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await body.saveMeasurement(BodyMeasurementEntity(
+      id: '', measuredAtMs: now, bodyWeightGrams: 80500, waistMm: 850, createdAtMs: now, updatedAtMs: now,
+    ));
+    final muscle = ExerciseSeedCatalog.mgForearms;
+    final photo = File(p.join(dir.path, 'one.jpg'))..writeAsBytesSync(List.generate(5000, (i) => i % 251));
+    final image = File(p.join(dir.path, 'curl.jpg'))..writeAsBytesSync(List.generate(3000, (i) => i % 241));
+    final custom = await exercises.createCustomExercise(
+      name: 'Garage Wrist Curl', description: 'Mine', equipment: EquipmentType.machine, primaryMuscleId: muscle,
+      secondaryMuscleIds: [ExerciseSeedCatalog.mgBiceps], exerciseType: ExerciseType.weightedReps,
+      instructions: 'Slowly', imagePath: image.path,
+    );
+    final workoutId = await finishWorkout(exerciseId: custom.id);
+    await finishWorkout(name: 'Pull day');
+    await logBadminton();
+    await activities.saveActivity(ActivityLogEntity(
+      id: '', type: ActivityType.running, name: 'Morning run', startedAtMs: DateTime.now().millisecondsSinceEpoch,
+      durationSeconds: 1800, distanceMeters: 5000, avgHeartRateBpm: 150, notes: 'Wet',
+    ));
+    final folder = await routines.createFolder('My folder');
+    final routine = await routines.createRoutineFrom(this, workoutId, folder.id);
+    await routines.createCustomSplit(name: 'My split', description: '', goal: 'Strength', days: const [
+      SplitDayTemplate(dayName: 'Day 1', notes: '', exercises: []),
+    ]);
+    await exercises.addExerciseNote(exerciseId: custom.id, note: 'Elbows still', isPinned: true);
+    await exercises.toggleFavorite(ExerciseSeedCatalog.exercises[5].id);
+    await body.savePhoto(ProgressPhotoEntity(
+      id: '', takenAtMs: now, filePath: photo.path, notes: 'Front', createdAtMs: now, updatedAtMs: now,
+    ));
+    await nutrition.saveCustomFood(const FoodCatalogItem(
+      id: '', name: 'Family dal', category: 'Custom', defaultUnit: FoodMeasurementUnit.grams,
+      gramsPerUnit: {FoodMeasurementUnit.grams: 1}, caloriesPer100: 120, proteinPer100: 7, carbsPer100: 18,
+      fatPer100: 3, isCustom: true,
+    ));
+    await nutrition.addFoodEntry(FoodEntryEntity(
+      id: '', loggedDateKey: nutritionDateKey(DateTime.now()), loggedAtMs: now, mealCategory: MealCategory.values.first,
+      foodName: 'Family dal', quantity: 1, unit: FoodMeasurementUnit.grams, caloriesKcal: 120, proteinGrams: 7,
+      carbsGrams: 18, fatGrams: 3, createdAtMs: now, updatedAtMs: now,
+    ));
+    await settings.saveSettings((await settings.getSettings()).copyWith(weightUnit: WeightUnit.lb));
+    await settings.saveProfile((await settings.ensureProfile()).copyWith(displayName: 'Vee'));
+    return (workoutId: workoutId, routine: routine, photo: photo, image: image);
+  }
+
   /// Everything the user can see, for comparing two phones.
   Future<Map<String, Object?>> everything() async {
     final out = <String, Object?>{};
@@ -180,47 +226,7 @@ void main() {
       final email = _email();
       final a = _Phone();
       await a.register(email);
-      final now = DateTime.now().millisecondsSinceEpoch;
-      await a.body.saveMeasurement(BodyMeasurementEntity(
-        id: '', measuredAtMs: now, bodyWeightGrams: 80500, waistMm: 850, createdAtMs: now, updatedAtMs: now,
-      ));
-      final muscle = ExerciseSeedCatalog.mgForearms;
-      final photo = File(p.join(a.dir.path, 'one.jpg'))..writeAsBytesSync(List.generate(5000, (i) => i % 251));
-      final image = File(p.join(a.dir.path, 'curl.jpg'))..writeAsBytesSync(List.generate(3000, (i) => i % 241));
-      final custom = await a.exercises.createCustomExercise(
-        name: 'Garage Wrist Curl', description: 'Mine', equipment: EquipmentType.machine, primaryMuscleId: muscle,
-        secondaryMuscleIds: [ExerciseSeedCatalog.mgBiceps], exerciseType: ExerciseType.weightedReps,
-        instructions: 'Slowly', imagePath: image.path,
-      );
-      final workoutId = await a.finishWorkout(exerciseId: custom.id);
-      await a.finishWorkout(name: 'Pull day');
-      await a.logBadminton();
-      await a.activities.saveActivity(ActivityLogEntity(
-        id: '', type: ActivityType.running, name: 'Morning run', startedAtMs: DateTime.now().millisecondsSinceEpoch,
-        durationSeconds: 1800, distanceMeters: 5000, avgHeartRateBpm: 150, notes: 'Wet',
-      ));
-      final folder = await a.routines.createFolder('My folder');
-      final routine = await a.routines.createRoutineFrom(a, workoutId, folder.id);
-      await a.routines.createCustomSplit(name: 'My split', description: '', goal: 'Strength', days: const [
-        SplitDayTemplate(dayName: 'Day 1', notes: '', exercises: []),
-      ]);
-      await a.exercises.addExerciseNote(exerciseId: custom.id, note: 'Elbows still', isPinned: true);
-      await a.exercises.toggleFavorite(ExerciseSeedCatalog.exercises[5].id);
-      await a.body.savePhoto(ProgressPhotoEntity(
-        id: '', takenAtMs: now, filePath: photo.path, notes: 'Front', createdAtMs: now, updatedAtMs: now,
-      ));
-      await a.nutrition.saveCustomFood(const FoodCatalogItem(
-        id: '', name: 'Family dal', category: 'Custom', defaultUnit: FoodMeasurementUnit.grams,
-        gramsPerUnit: {FoodMeasurementUnit.grams: 1}, caloriesPer100: 120, proteinPer100: 7, carbsPer100: 18,
-        fatPer100: 3, isCustom: true,
-      ));
-      await a.nutrition.addFoodEntry(FoodEntryEntity(
-        id: '', loggedDateKey: nutritionDateKey(DateTime.now()), loggedAtMs: now, mealCategory: MealCategory.values.first,
-        foodName: 'Family dal', quantity: 1, unit: FoodMeasurementUnit.grams, caloriesKcal: 120, proteinGrams: 7,
-        carbsGrams: 18, fatGrams: 3, createdAtMs: now, updatedAtMs: now,
-      ));
-      await a.settings.saveSettings((await a.settings.getSettings()).copyWith(weightUnit: WeightUnit.lb));
-      await a.settings.saveProfile((await a.settings.ensureProfile()).copyWith(displayName: 'Vee'));
+      final (:workoutId, :routine, :photo, :image) = await a.createOneOfEach();
       await a.syncOk();
 
       final db = await a.stored();
@@ -299,6 +305,50 @@ void main() {
       expect(bDetail.warmupActivities.map((x) => x.name), containsAll(['Cycling', 'Arm circles']));
       expect(bDetail.cooldownActivities, isEmpty);
       expect(await b.workouts.watchCompletedWorkouts(const WorkoutHistoryFilter()).first, hasLength(1));
+    });
+
+    test('deleting every kind of record empties its collection in MongoDB and the other phone', () async {
+      final email = _email();
+      final a = _Phone();
+      await a.register(email);
+      await a.createOneOfEach();
+      await a.syncOk();
+      final b = _Phone();
+      await b.signIn(email);
+      final deletions = <String, Future<void> Function(String)>{
+        'activity_logs': a.activities.deleteActivity,
+        'workouts': a.workouts.deleteCompletedWorkout,
+        'routines': a.routines.deleteRoutine,
+        'routine_folders': a.routines.deleteFolder,
+        'workout_splits WHERE is_built_in = 0': a.routines.deleteSplit,
+        'exercise_notes': a.exercises.deleteExerciseNote,
+        'exercises WHERE is_favorite = 1': a.exercises.toggleFavorite,
+        'progress_photos': a.body.deletePhoto,
+        'body_measurements': a.body.deleteMeasurement,
+        'custom_foods': a.nutrition.deleteCustomFood,
+        'food_entries': a.nutrition.deleteFoodEntry,
+      };
+      for (final MapEntry(key: rows, value: delete) in deletions.entries) {
+        final ids = await a.db.customSelect('SELECT id FROM $rows').get();
+        expect(ids, isNotEmpty, reason: rows);
+        for (final r in ids) {
+          await delete('${r.data['id']}');
+        }
+      }
+      await a.syncOk();
+
+      final db = await a.stored();
+      for (final name in ['workouts', 'workout_sets', 'food_entries', 'body_measurements', 'user_records']) {
+        expect(db[name], isEmpty, reason: name);
+      }
+      // A custom exercise can only be archived, so it stays with its picture.
+      expect(db['exercises'], hasLength(1));
+      expect((db['progress_photo_files'] as List).single['id'], startsWith('exercise_'));
+
+      await b.syncOk();
+      expect(await b.everything(), await a.everything());
+      await a.syncOk();
+      expect((await a.stored())['user_records'], isEmpty, reason: 'the other phone brought nothing back');
     });
 
     test('sign-out empties the phone, keeps the cloud, and hides it from the next account', () async {
