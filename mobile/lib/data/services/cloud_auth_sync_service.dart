@@ -55,6 +55,7 @@ class CloudAuthSyncService {
   bool _disposed = false;
   DateTime? _lastWakePingAt;
   Future<bool>? _wakeInFlight;
+  HttpClient? _sharedClient;
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -188,16 +189,46 @@ class CloudAuthSyncService {
         status.totalPendingOrFailed <= 0) {
       return;
     }
-    _retryBackoffTimer = Timer(const Duration(seconds: 45), () {
+    unawaited(_startRetryTimer());
+  }
+
+  /// Runs again when the first waiting change is due: right away for an edit made
+  /// during the last sync, after its backoff for one that failed.
+  Future<void> _startRetryTimer() async {
+    final session = await getCurrentSession();
+    if (session == null) return;
+    final due = (await _db.select(_db.syncQueue).get())
+        .where((q) => _belongsTo(q, session.userId))
+        .map((q) => q.nextRetryAtMs);
+    if (due.isEmpty || _disposed) return;
+    final waitMs = due.reduce(min) - DateTime.now().toUtc().millisecondsSinceEpoch;
+    _retryBackoffTimer?.cancel();
+    _retryBackoffTimer = Timer(Duration(milliseconds: waitMs.clamp(1000, 5 * 60 * 1000)), () {
       if (_disposed) return;
       unawaited(runDueSyncIfNeeded(triggerSource: 'event_retry'));
     });
+  }
+
+  /// Rows another account left on this phone wait for that account to sign in:
+  /// they are neither sent, counted nor retried for the current one.
+  static bool _belongsTo(SyncQueueData row, String userId) {
+    const field = '"mappedUserId":"';
+    final payload = row.payloadJson;
+    return !payload.contains(field) ||
+        payload.contains('$field$userId"') ||
+        payload.contains('$field"');
+  }
+
+  void _dropClient() {
+    _sharedClient?.close(force: true);
+    _sharedClient = null;
   }
 
   void dispose() {
     _disposed = true;
     _debounceSyncTimer?.cancel();
     _retryBackoffTimer?.cancel();
+    _dropClient();
     unawaited(_mutationSub?.cancel());
     authStatusListenable.dispose();
     if (!_syncActivityController.isClosed) {
@@ -312,6 +343,7 @@ class CloudAuthSyncService {
     var pending = 0;
     var failed = 0;
     for (final q in queueRows) {
+      if (!_belongsTo(q, session.userId)) continue;
       if (q.status == 'failed') {
         failed++;
       } else {
@@ -452,8 +484,10 @@ class CloudAuthSyncService {
         subtitle = isDel ? 'Pending deletion' : 'Queued update';
     }
 
+    // Only records in the request being sent are "syncing"; a row left in that
+    // state by an app that was closed mid-send is simply waiting again.
     final effectiveStatus =
-        isSyncingActive || row.status == 'syncing' ? 'syncing' : row.status;
+        row.status == 'syncing' && !isSyncingActive ? 'pending' : row.status;
 
     return SyncQueueItemInfo(
       queueId: row.id,
@@ -1755,20 +1789,26 @@ class CloudAuthSyncService {
       } catch (_) {}
 
       final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
-      final eligible = await (_db.select(_db.syncQueue)
+      // Opening the app is a fresh chance to connect, however long the last wait was.
+      final ignoreBackoff = forceImmediate ||
+          triggerSource == 'app_startup' ||
+          triggerSource == 'app_resumed';
+      final eligible = (await (_db.select(_db.syncQueue)
             ..where((t) {
               if (onlyQueueIds != null && onlyQueueIds.isNotEmpty) {
                 return t.id.isIn(onlyQueueIds);
               }
-              return forceImmediate
+              return ignoreBackoff
                   ? t.id.isNotNull()
                   : t.nextRetryAtMs.isSmallerOrEqualValue(nowMs);
             })
             ..orderBy([(t) => OrderingTerm.asc(t.createdAtMs)]))
-          .get();
+          .get())
+          .where((row) => _belongsTo(row, activeSession.userId))
+          .toList();
 
       if (eligible.isEmpty) {
-        await _recordSyncSuccess(nowMs);
+        // Everything left is waiting for its retry time: not a success to report.
         final after = await getSyncStatus();
         await configureEventDrivenPlatformSync();
         _scheduleRetryTimerIfPending(after);
@@ -1776,7 +1816,9 @@ class CloudAuthSyncService {
           success: true,
           syncedCount: 0,
           remainingPendingCount: after.totalPendingOrFailed,
-          message: 'Cloud already synchronized.',
+          message: after.totalPendingOrFailed == 0
+              ? 'Cloud already synchronized.'
+              : 'Waiting to retry ${after.totalPendingOrFailed} record(s).',
         );
       }
 
@@ -1826,7 +1868,7 @@ class CloudAuthSyncService {
             res = await _postJson(
               uri: Uri.parse('$baseUrl/api/v1/sync/push'),
               bearerToken: activeSession.accessToken,
-              maxWakeRetries: forceImmediate ? 2 : 0,
+              maxWakeRetries: forceImmediate ? 2 : 1,
               body: {
                 'syncBatchId': batchId,
                 'timezone': tzName,
@@ -1860,12 +1902,14 @@ class CloudAuthSyncService {
           // list means nothing was stored), and only if they were not re-queued
           // after being sent: a newer edit made mid-push stays in the queue.
           final removeIds = <String>[];
-          for (final c in chunk.where((c) => acked.contains(c.id))) {
-            final deleted = await (_db.delete(_db.syncQueue)
-                  ..where((t) => t.id.equals(c.id) & t.createdAtMs.equals(c.createdAtMs)))
-                .go();
-            if (deleted > 0) removeIds.add(c.id);
-          }
+          await _db.transaction(() async {
+            for (final c in chunk.where((c) => acked.contains(c.id))) {
+              final deleted = await (_db.delete(_db.syncQueue)
+                    ..where((t) => t.id.equals(c.id) & t.createdAtMs.equals(c.createdAtMs)))
+                  .go();
+              if (deleted > 0) removeIds.add(c.id);
+            }
+          });
           syncedTotal += removeIds.length;
           final failedById = <String, String>{
             for (final f in (res['failed'] as List<dynamic>? ?? const []))
@@ -1877,9 +1921,11 @@ class CloudAuthSyncService {
             await _markRetryBackoff(item, failedById[item.id] ?? 'Not acknowledged by server; will retry');
           }
         } catch (e) {
-          for (final item in chunk) {
-            await _markRetryBackoff(item, e.toString());
-          }
+          await _db.transaction(() async {
+            for (final item in chunk) {
+              await _markRetryBackoff(item, e.toString(), serverUnreachable: e is NetworkApiFailure);
+            }
+          });
           await _recordSyncError(e.toString());
           final after = await getSyncStatus();
           await configureEventDrivenPlatformSync();
@@ -1914,9 +1960,17 @@ class CloudAuthSyncService {
     }
   }
 
-  Future<void> _markRetryBackoff(SyncQueueData item, String err) async {
+  Future<void> _markRetryBackoff(
+    SyncQueueData item,
+    String err, {
+    bool serverUnreachable = false,
+  }) async {
     final nextAttempt = item.attemptCount + 1;
-    final delaySec = min(6 * 3600, 60 * (1 << min(nextAttempt - 1, 9)));
+    // A sleeping or unreachable server says nothing about the record: try again
+    // soon. Only records the server itself refused wait for hours.
+    final delaySec = serverUnreachable
+        ? min(300, 10 * (1 << min(nextAttempt - 1, 5)))
+        : min(6 * 3600, 60 * (1 << min(nextAttempt - 1, 9)));
     final nextRetryMs =
         DateTime.now().toUtc().millisecondsSinceEpoch + delaySec * 1000;
     await (_db.update(_db.syncQueue)..where((t) => t.id.equals(item.id))).write(
@@ -2017,7 +2071,8 @@ class CloudAuthSyncService {
         : const Duration(seconds: 55);
 
     for (var attempt = 0; attempt <= maxWakeRetries; attempt++) {
-      final client = (_httpClientFactory ?? () => HttpClient())()
+      // Kept open between requests: a new TLS handshake each time doubles the wait.
+      final client = (_sharedClient ??= (_httpClientFactory ?? () => HttpClient())())
         ..connectionTimeout = connectTimeout;
       try {
         Future<({int status, String body, Uri? redirectUri})> sendOnce(
@@ -2086,13 +2141,21 @@ class CloudAuthSyncService {
           throw ValidationFailure(msg);
         }
         throw NetworkApiFailure(msg);
-      } on SocketException catch (e) {
+      } on IOException catch (e) {
+        _dropClient();
         if (attempt < maxWakeRetries && !isLocal) {
           await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
           continue;
         }
-        throw NetworkApiFailure('Cloud server unreachable: ${e.message}');
+        final reason = switch (e) {
+          SocketException(:final message) => message,
+          HttpException(:final message) => message,
+          TlsException(:final message) => message,
+          _ => 'connection failed',
+        };
+        throw NetworkApiFailure('Cloud server unreachable: $reason');
       } on TimeoutException {
+        _dropClient();
         if (attempt < maxWakeRetries && !isLocal) {
           await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
           continue;
@@ -2100,8 +2163,6 @@ class CloudAuthSyncService {
         throw const NetworkApiFailure(
           'Cloud server is waking up or timed out. Your local data remains safely saved.',
         );
-      } finally {
-        client.close(force: true);
       }
     }
     throw const NetworkApiFailure('Cloud request failed after wake retries.');

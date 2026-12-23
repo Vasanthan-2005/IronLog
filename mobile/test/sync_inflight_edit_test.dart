@@ -10,7 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/repositories/nutrition_repository_impl.dart';
 import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
+import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
+import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:path/path.dart' as p;
 
 class _Direct extends HttpOverrides {
@@ -40,11 +42,15 @@ void main() {
   final pushed = <Map<String, dynamic>>[];
   Completer<void>? holdFirstPush;
   var emptyAcks = false;
+  var pushStatus = 200;
+  var connections = <int>{};
 
   setUp(() async {
     pushed.clear();
     holdFirstPush = null;
     emptyAcks = false;
+    pushStatus = 200;
+    connections = {};
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     backendUrl = 'http://127.0.0.1:${server.port}';
     server.listen((req) async {
@@ -62,6 +68,12 @@ void main() {
       } else if (req.uri.path.endsWith('/sync/pull')) {
         response = {'ok': true, 'profile': {}, 'nutritionTargets': {}, 'settings': {}, 'workouts': [], 'exercises': [], 'bodyMeasurements': [], 'foodEntries': [], 'tombstones': []};
       } else if (req.uri.path.endsWith('/sync/push')) {
+        connections.add(req.connectionInfo!.remotePort);
+        if (pushStatus != 200) {
+          req.response.statusCode = pushStatus;
+          await req.response.close();
+          return;
+        }
         final records = (body['records'] as List).cast<Map<String, dynamic>>();
         pushed.addAll(records);
         final hold = holdFirstPush;
@@ -118,6 +130,53 @@ void main() {
     final lastSent = pushed.where((r) => r['entityId'] == 'f1').last;
     expect((lastSent['payload'] as Map)['caloriesKcal'], 450);
     expect(await queued(db, 'food_entry::f1'), 0);
+  });
+
+  test('records of another account on this phone are neither sent, counted nor marked failed', () async {
+    final (db, svc, nutrition) = await signedInDevice();
+    await SyncOutboxWriter(db).enqueueMapped(userId: 'usr_other', entityType: 'food_entry', entityId: 'theirs', payload: {'id': 'theirs'});
+    expect((await svc.getSyncStatus()).totalPendingOrFailed, 0, reason: 'not "queued" for the signed-in account');
+
+    await nutrition.addFoodEntry(_food('mine', 200, 1796780000002));
+    final res = await svc.runDueSyncIfNeeded(forceImmediate: true, customBackendUrl: backendUrl);
+    expect(res.remainingPendingCount, 0);
+    expect(pushed.map((r) => r['entityId']), ['mine']);
+    final status = await svc.getSyncStatus();
+    expect(status.lastSyncError, isNull);
+    expect(status.visualState, CloudSyncVisualState.synced);
+    final kept = await (db.select(db.syncQueue)..where((t) => t.id.equals('food_entry::theirs'))).getSingle();
+    expect(kept.attemptCount, 0, reason: 'kept untouched until that account signs in');
+  });
+
+  test('an unavailable server is retried within minutes, and at once when the app is opened', () async {
+    final (db, svc, nutrition) = await signedInDevice();
+    await nutrition.addFoodEntry(_food('f3', 200, 1796780000003));
+    pushStatus = 500;
+    for (var i = 0; i < 8; i++) {
+      await svc.runDueSyncIfNeeded(forceImmediate: true, customBackendUrl: backendUrl);
+    }
+    final row = await (db.select(db.syncQueue)..where((t) => t.id.equals('food_entry::f3'))).getSingle();
+    final wait = row.nextRetryAtMs - DateTime.now().millisecondsSinceEpoch;
+    expect(wait, lessThanOrEqualTo(5 * 60 * 1000));
+    expect((await svc.listSyncQueueItems()).single.status, 'failed', reason: 'not "syncing" while nothing is being sent');
+
+    pushStatus = 200;
+    final notDue = await svc.runDueSyncIfNeeded(customBackendUrl: backendUrl);
+    expect(notDue.remainingPendingCount, 1);
+    expect((await svc.getSyncStatus()).lastSyncError, isNotNull, reason: 'waiting to retry is not reported as synced');
+    await svc.runDueSyncIfNeeded(triggerSource: 'app_resumed', customBackendUrl: backendUrl);
+    expect(await queued(db, 'food_entry::f3'), 0);
+  });
+
+  test('pushes share one connection', () async {
+    final (_, svc, nutrition) = await signedInDevice();
+    connections.clear();
+    for (var i = 0; i < 4; i++) {
+      await nutrition.addFoodEntry(_food('k$i', 200, 1796780000010 + i));
+      await svc.runDueSyncIfNeeded(forceImmediate: true, customBackendUrl: backendUrl);
+    }
+    expect(pushed.length, 4);
+    expect(connections.length, 1);
   });
 
   test('an empty acknowledgement never deletes queued records', () async {
