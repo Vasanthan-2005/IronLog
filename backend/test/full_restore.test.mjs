@@ -33,12 +33,14 @@ async function start(makeStore) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: `u${Math.random()}@x.io`, password: 'secret123', displayName: 'U' }),
     });
-    const auth = { Authorization: `Bearer ${(await res.json()).accessToken}` };
+    const account = await res.json();
+    const auth = { Authorization: `Bearer ${account.accessToken}` };
     const json = async (path, init = {}) => {
       const r = await fetch(base + path, { ...init, headers: { ...auth, ...init.headers } });
       return { status: r.status, json: await r.json().catch(() => null) };
     };
     return {
+      id: account.user.userId,
       push: async (records) => (await json('/api/v1/sync/push', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ syncBatchId: `b${Math.random()}`, records }),
       })).json,
@@ -109,6 +111,74 @@ for (const [name, makeStore] of stores) {
     assert.equal(snap.records.length, 0);
     assert.ok(snap.tombstones.some((t) => t.id === 'activity::r'));
     assert.equal((await u.inventory()).items['activity::r'], undefined);
+  });
+
+  it('a deleted record of any kind leaves its collection; its tombstone keeps a copy', async ({ newUser, store }) => {
+    const [u, other] = [await newUser(), await newUser()];
+    const generic = ['activity', 'custom_food', 'exercise_note', 'exercise_pref', 'progress_photo', 'routine', 'routine_folder', 'workout_split'];
+    const day = '2026-12-19';
+    const measuredAtMs = Date.parse(`${day}T06:00:00Z`);
+    const set = (id) => ({ id, reps: 5, weightGrams: 60_000, isCompleted: true, sortOrder: 0 });
+    const all = (at) => [
+      ...generic.map((t) => rec(t, 'x', at, { id: 'x', name: `my ${t}` })),
+      rec('exercise', 'ex', at, { name: 'My Curl', equipment: 'cable' }),
+      rec('workout', 'w', at, { name: 'Push', startedAtMs: 900, localDateKey: day, exercises: [{ id: 'we', exerciseId: 'ex', sets: [set('s1'), set('s2')] }] }),
+      rec('food_entry', 'f', at, { loggedDateKey: day, loggedAtMs: 900, foodName: 'Rice', caloriesKcal: 200 }),
+      rec('body_measurement', 'm', at, { measuredAtMs, bodyWeightGrams: 80_000, notes: 'morning' }),
+      rec('daily_activity', day, at, { dateKey: day, bodyWeightGrams: 80_000, notes: 'morning' }),
+    ];
+    const collections = ['workouts', 'workout_sets', 'exercises', 'food_entries', 'body_measurements', 'user_records'];
+    const stored = async (user) => (await Promise.all(collections.map((c) => store.c[c].findMany({ userId: user.id })))).flat().length;
+    const copies = async () => Object.fromEntries((await store.c.deleted_tombstones.findMany({ userId: u.id })).map((t) => [t.id, t.snapshot]));
+    await other.push(all(1000));
+    assert.deepEqual((await u.push(all(1000))).failed, []);
+    assert.equal(await stored(u), generic.length + 6);
+
+    // One set first, then everything. The app sends deletions without the record.
+    await u.push([rec('workout_set', 's1', 1500, { workoutId: 'w' }, 'delete')]);
+    assert.deepEqual((await store.c.workout_sets.findMany({ userId: u.id })).map((s) => s.id), ['s2']);
+    const deletions = all(2000).filter((r) => r.entityType !== 'daily_activity').map((r) => ({ ...r, operation: 'delete', payload: {} }));
+    for (const attempt of ['first', 'repeated because the reply was lost']) {
+      const res = await u.push(deletions);
+      assert.equal(res.ackedIds.length, deletions.length, attempt);
+      assert.equal(await stored(u), 0, attempt);
+      const kept = await copies();
+      assert.equal(Object.keys(kept).length, generic.length + 6);
+      assert.equal(kept['activity::x'].payload.name, 'my activity');
+      assert.deepEqual([kept['exercise::ex'].name, kept['exercise::ex'].equipment], ['My Curl', 'cable']);
+      assert.deepEqual([kept['food_entry::f'].foodName, kept['food_entry::f'].caloriesKcal], ['Rice', 200]);
+      assert.deepEqual([kept['workout::w'].name, kept['workout_set::s1'].reps, kept['workout_set::s2'].reps], ['Push', 5, 5]);
+      assert.equal(kept['body_measurement::m'].bodyWeightGrams, 80_000);
+    }
+    const [summary] = await store.c.daily_activities.findMany({ userId: u.id });
+    assert.deepEqual([summary.bodyWeightGrams, summary.notes, summary.workoutCount, summary.caloriesConsumed], [null, '', 0, 0], "the day's summary forgets them too");
+
+    // Other phones are told, without the copies.
+    const snap = await u.pull();
+    assert.equal(snap.tombstones.length, generic.length + 6);
+    assert.ok(snap.tombstones.every((t) => t.deletedAtMs && !('snapshot' in t)));
+    assert.deepEqual((await u.inventory()).items, {});
+
+    // An older copy on another phone stays out, a set of the deleted workout too; undoing works.
+    await u.push([...all(1800), rec('workout_set', 's1', 1400, { workoutId: 'w' }), rec('workout_set', 's9', 1800, { workoutId: 'w' })]);
+    await u.push(deletions.map((r) => ({ ...r, updatedAtMs: 1200 })));
+    await u.push(all(1900));
+    assert.equal(await stored(u), 0);
+    await u.push(all(3000));
+    assert.equal(await stored(u), generic.length + 6);
+    assert.equal(await stored(other), generic.length + 6, 'the other account is untouched');
+  });
+
+  it('records an earlier version only flagged as deleted are removed at the start', async ({ newUser, store }) => {
+    const u = await newUser();
+    await u.push([rec('activity', 'live', 1000, { name: 'Run' }), rec('activity', 'gone', 1000, { name: 'Swim' })]);
+    const id = 'activity::gone';
+    await store.c.user_records.upsertOne({ userId: u.id, id }, { ...(await store.c.user_records.findOne({ userId: u.id, id })), deleted: true, updatedAtMs: 2000 });
+    assert.equal(await store.removeDeletedRecords(), 1);
+    assert.deepEqual((await store.c.user_records.findMany({ userId: u.id })).map((r) => r.entityId), ['live']);
+    const [t] = await store.c.deleted_tombstones.findMany({ userId: u.id });
+    assert.deepEqual([t.id, t.deletedAtMs, t.snapshot.payload.name], [id, 2000, 'Swim']);
+    assert.equal(await store.removeDeletedRecords(), 0);
   });
 
   it('an incremental pull returns only later changes, whatever the phone clock says', async ({ newUser, store }) => {

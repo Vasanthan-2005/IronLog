@@ -58,6 +58,7 @@ SQLite is what the app reads and writes; the cloud holds a copy per user.
 - **Finding changes**: `CloudRecordSync` compares every record with `sync_shadow`, the last version the cloud confirmed, and queues differences in `sync_queue`. Screens do not have to queue anything.
 - **Uploading**: `POST /api/v1/sync/push` stores records by user and id, so repeats create nothing. Only acknowledged records leave the queue; failures are retried with backoff.
 - **Downloading**: `GET /api/v1/sync/pull?sinceMs=` returns what changed since the cursor, including deletions. The newest change to a record wins.
+- **Deleting**: a deleted record leaves its collection. `deleted_tombstones` tells the other phones, keeps older copies from coming back, and holds a full copy (`snapshot`) for recovery.
 - **Checking**: `GET /api/v1/sync/inventory` lists what is stored. "Synced" is shown only when nothing is waiting and every confirmed record is listed; anything missing is sent again.
 - **Photos**: `PUT` and `GET /api/v1/sync/photos/:id`.
 - **Sign-in** restores everything before anything is uploaded, so defaults cannot replace real values.

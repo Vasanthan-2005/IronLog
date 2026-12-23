@@ -26,7 +26,7 @@ const app = createNutritionBackendServer({
   clientAppToken: '',
 });
 
-const COLLECTIONS = ['workouts', 'exercises', 'food_entries', 'body_measurements', 'user_records', 'progress_photo_files'];
+const COLLECTIONS = ['workouts', 'workout_sets', 'exercises', 'food_entries', 'body_measurements', 'user_records', 'progress_photo_files'];
 let failuresLeft = 0;
 
 const front = http.createServer(async (req, res) => {
@@ -46,7 +46,7 @@ const front = http.createServer(async (req, res) => {
     const userId = url.searchParams.get('userId');
     const out = { users: await db.collection('users').find({ userId }, { projection: { passwordHash: 0 } }).toArray() };
     for (const name of COLLECTIONS) {
-      out[name] = await db.collection(name).find({ userId, deleted: { $ne: true } }, { projection: { data: 0 } }).toArray();
+      out[name] = await db.collection(name).find({ userId }, { projection: { data: 0 } }).toArray();
     }
     return reply(200, out);
   }

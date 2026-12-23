@@ -290,6 +290,9 @@ function buildChronologicalUserPrsAndMilestones({ workouts = [], setsByWorkout =
   };
 }
 
+/** Tombstones without the copy of the deleted record they keep. */
+const WITHOUT_SNAPSHOT = { projection: { snapshot: 0 } };
+
 /** Collections a sync batch reads and writes, with their per-user key. */
 const SYNC_BATCH_COLLECTIONS = [
   ['workouts', ['id']],
@@ -299,9 +302,22 @@ const SYNC_BATCH_COLLECTIONS = [
   ['body_measurements', ['id']],
   ['food_entries', ['id']],
   ['nutrition_summaries', ['dateKey']],
-  ['deleted_tombstones', ['id']],
+  ['deleted_tombstones', ['id'], WITHOUT_SNAPSHOT],
   ['user_records', ['id']],
 ];
+
+/**
+ * Collections users delete records from, with the entity type of their tombstones
+ * (`user_records` hold several types and name their own).
+ */
+const DELETABLE_COLLECTIONS = {
+  workouts: 'workout',
+  workout_sets: 'workout_set',
+  exercises: 'exercise',
+  body_measurements: 'body_measurement',
+  food_entries: 'food_entry',
+  user_records: null,
+};
 
 /**
  * Records stored as the app sends them, one document per record in `user_records`.
@@ -377,6 +393,12 @@ class BufferedCollection {
 
   async upsertOne(filter, doc) {
     const key = this._key(filter);
+    if (doc.deleted) {
+      // A deletion only flags what is stored, so the copy its tombstone keeps is the
+      // record as it was. For a record that is not stored the tombstone is enough.
+      if (!this.rows.has(key)) return;
+      doc = { deleted: true, updatedAtMs: doc.updatedAtMs };
+    }
     // Stamped with server time: incremental pulls must not depend on phone clocks.
     doc = { ...doc, syncedAtMs: Date.now() };
     this.rows.set(key, { ...this.rows.get(key), ...doc });
@@ -722,6 +744,7 @@ class BaseCloudStore {
 
   async _recordTombstone(tombstones, userId, entityType, entityId, deletedAtMs) {
     const key = `${entityType}::${entityId}`;
+    const known = await tombstones.findOne({ userId, id: key });
     await tombstones.upsertOne(
       { userId, id: key },
       {
@@ -729,9 +752,56 @@ class BaseCloudStore {
         id: key,
         entityType,
         entityId,
-        deletedAtMs,
+        // A late, older deletion must not reopen the door to edits in between.
+        deletedAtMs: Math.max(deletedAtMs, Number(known?.deletedAtMs) || 0),
       },
     );
+  }
+
+  /**
+   * Takes records flagged as deleted out of their collection. The tombstone, which tells
+   * the user's other phones about the deletion, first gets a full copy, so a mistake can
+   * still be undone. Interrupted halfway, the next push or start finishes the job.
+   */
+  async _removeDeleted(name, docs) {
+    if (docs.length === 0) return 0;
+    const now = Date.now();
+    const errors = await this.c.deleted_tombstones.bulkUpsert(docs.map((d) => {
+      const entityType = d.entityType || DELETABLE_COLLECTIONS[name];
+      const entityId = d.entityId || d.id;
+      const id = `${entityType}::${entityId}`;
+      return {
+        filter: { userId: d.userId, id },
+        doc: { userId: d.userId, id, entityType, entityId, deletedAtMs: d.updatedAtMs || now, snapshot: d, syncedAtMs: now },
+      };
+    }));
+    const notCopied = new Set(errors.map((e) => e.index));
+    return this.c[name].bulkDelete(
+      docs.filter((_, i) => !notCopied.has(i)).map((d) => ({ userId: d.userId, id: d.id, deleted: true })),
+    );
+  }
+
+  /** Earlier versions flagged deleted records but left them in place: removes those. */
+  async removeDeletedRecords() {
+    let removed = 0;
+    for (const name of Object.keys(DELETABLE_COLLECTIONS)) {
+      removed += await this._removeDeleted(name, await this.c[name].findMany({ deleted: true }));
+    }
+    return removed;
+  }
+
+  /** The app copies a weigh-in into its day's summary: a deleted one leaves there too. */
+  async _clearDayWeight(buf, userId, measurement) {
+    const { id, bodyWeightGrams, notes, measuredAtMs } = measurement;
+    // The phone's date is at most half a day from the UTC one.
+    const days = new Set([-12, 0, 14].map((h) => toDateKeyUtc(measuredAtMs + h * 3600_000)));
+    const same = (d) => d.bodyWeightGrams === bodyWeightGrams && (d.notes || '') === (notes || '');
+    const others = await buf.body_measurements.findMany({ userId });
+    if (others.some((m) => m.id !== id && !m.deleted && same(m) && days.has(toDateKeyUtc(m.measuredAtMs)))) return;
+    for (const day of await buf.daily_activities.findMany({ userId })) {
+      if (!days.has(day.dateKey) || !same(day)) continue;
+      await buf.daily_activities.upsertOne({ userId, dateKey: day.dateKey }, { ...day, bodyWeightGrams: null, notes: '' });
+    }
   }
 
   /**
@@ -754,7 +824,7 @@ class BaseCloudStore {
     const [existingLog, user, ...loaded] = await Promise.all([
       this.c.sync_logs.findOne({ userId, syncBatchId }),
       this.getUserById(userId),
-      ...SYNC_BATCH_COLLECTIONS.map(([name]) => this.c[name].findMany({ userId })),
+      ...SYNC_BATCH_COLLECTIONS.map(([name, , options]) => this.c[name].findMany({ userId }, options)),
     ]);
     if (existingLog) {
       return {
@@ -785,10 +855,9 @@ class BaseCloudStore {
     const customExById = new Map(customExList.map((e) => [e.id, e]));
 
     const failed = [];
-    const tombstoneRows = await buf.deleted_tombstones.findMany({ userId });
-    const tombstoneAt = new Map(tombstoneRows.map((t) => [t.id, Number(t.deletedAtMs) || 0]));
     /** A record deleted at/after this change must not come back. */
-    const isTombstoned = (type, id, updatedAtMs) => (tombstoneAt.get(`${type}::${id}`) ?? -1) >= updatedAtMs;
+    const isTombstoned = (type, id, updatedAtMs) =>
+      Number(buf.deleted_tombstones.rows.get(`${type}::${id}`)?.deletedAtMs ?? -1) >= updatedAtMs;
     user.syncClock = { ...(user.syncClock || {}) };
 
     for (const rec of records) {
@@ -910,6 +979,7 @@ class BaseCloudStore {
         const isDel = operation === 'delete';
         if (isDel) {
           await this._recordTombstone(buf.deleted_tombstones, userId, 'body_measurement', entityId, updatedAtMs);
+          if (existingMeas) await this._clearDayWeight(buf, userId, existingMeas);
         }
         await buf.body_measurements.upsertOne(
           { userId, id: entityId },
@@ -1100,7 +1170,9 @@ class BaseCloudStore {
 
       if (entityType === 'workout_set') {
         const existingSet = await buf.workout_sets.findOne({ userId, id: entityId });
-        if (existingSet && (existingSet.updatedAtMs || 0) > updatedAtMs) {
+        if ((existingSet && (existingSet.updatedAtMs || 0) > updatedAtMs) ||
+            (operation !== 'delete' &&
+              (isTombstoned('workout_set', entityId, updatedAtMs) || isTombstoned('workout', payload.workoutId, updatedAtMs)))) {
           ackedIds.push(rec.queueId || `${entityType}:${entityId}`);
           continue;
         }
@@ -1223,16 +1295,18 @@ class BaseCloudStore {
           continue;
         }
         affectedDates.add(dk);
+        // The day keeps its workout and meal totals: a deletion clears what was entered.
+        const entered = operation === 'delete' ? {} : payload;
         await buf.daily_activities.upsertOne(
           { userId, dateKey: dk },
           {
             userId,
             dateKey: dk,
-            steps: payload.steps ?? null,
-            activeMinutes: payload.activeMinutes ?? null,
-            bodyWeightGrams: payload.bodyWeightGrams ?? null,
-            notes: String(payload.notes || ''),
-            deleted: operation === 'delete',
+            steps: entered.steps ?? null,
+            activeMinutes: entered.activeMinutes ?? null,
+            bodyWeightGrams: entered.bodyWeightGrams ?? null,
+            notes: String(entered.notes || ''),
+            deleted: false,
             updatedAtMs,
           },
         );
@@ -1379,6 +1453,8 @@ class BaseCloudStore {
     // Everything must be stored before the batch is logged or acknowledged. A lost
     // connection throws here, so the device keeps its queue and safely retries.
     const [, ...writeErrors] = await Promise.all([saveUser, ...Object.values(buf).map((col) => col.flush())]);
+    await Promise.all(Object.keys(DELETABLE_COLLECTIONS).map((name) =>
+      this._removeDeleted(name, [...buf[name].rows.values()].filter((d) => d.deleted))));
     const notStored = new Map(writeErrors.flat());
     if (notStored.size > 0) {
       ackedIds = ackedIds.filter((id) => !notStored.has(id));
@@ -1394,7 +1470,7 @@ class BaseCloudStore {
     for (const rec of records) {
       if (rec?.entityType !== 'progress_photo' || rec.operation !== 'delete') continue;
       if (!acked.has(rec.queueId || `${rec.entityType}:${rec.entityId}`)) continue;
-      if (buf.user_records.rows.get(`progress_photo::${rec.entityId}`)?.deleted) {
+      if (buf.user_records.rows.get(`progress_photo::${rec.entityId}`)?.deleted !== false) {
         await this.c.progress_photo_files.findOneAndDelete({ userId, id: String(rec.entityId) });
       }
     }
@@ -2049,7 +2125,8 @@ class BaseCloudStore {
   async pullUserSnapshot(userId, { sinceMs = 0 } = {}) {
     const cursorMs = Date.now() - PULL_OVERLAP_MS;
     const cutoff = Number(sinceMs) || 0;
-    const live = async (name) => (await this.c[name].findMany({ userId })).filter((d) => !d.deleted && changedAt(d) >= cutoff);
+    const live = async (name, options) =>
+      (await this.c[name].findMany({ userId }, options)).filter((d) => !d.deleted && changedAt(d) >= cutoff);
     const [user, workouts, exercises, bodyMeasurements, foodEntries, records, tombstones] = await Promise.all([
       this.getUserById(userId),
       live('workouts'),
@@ -2057,7 +2134,7 @@ class BaseCloudStore {
       live('body_measurements'),
       live('food_entries'),
       live('user_records'),
-      live('deleted_tombstones'),
+      live('deleted_tombstones', WITHOUT_SNAPSHOT),
     ]);
     if (!user) return null;
     const newestFirst = (key) => (a, b) => (b[key] || 0) - (a[key] || 0);
@@ -2143,7 +2220,7 @@ class BaseCloudStore {
         this.getUserById(userId),
         this.c.workouts.findMany({ userId, deleted: { $ne: true } }),
         this.c.exercises.findMany({ userId }),
-        this.c.deleted_tombstones.findMany({ userId }),
+        this.c.deleted_tombstones.findMany({ userId }, WITHOUT_SNAPSHOT),
         this.c.workout_sets.findMany({ userId, deleted: { $ne: true } }),
         this.c.body_measurements.findMany({ userId, deleted: { $ne: true } }),
         this.c.food_entries.findMany({ userId, deleted: { $ne: true } }),
@@ -2961,13 +3038,20 @@ class MemoryCollection {
     }
   }
 
+  /** Keeps fields [doc] does not name, as MongoDB's `$set` does. */
   async upsertOne(filter, doc) {
     const k = this._keyOf(filter);
-    this.rows.set(k, structuredClone(doc));
+    this.rows.set(k, { ...this.rows.get(k), ...structuredClone(doc) });
   }
 
   async bulkUpsert(ops) {
     return upsertEach(this, ops);
+  }
+
+  async bulkDelete(filters) {
+    let removed = 0;
+    for (const filter of filters) if (await this.findOneAndDelete(filter)) removed++;
+    return removed;
   }
 
   async findOneAndDelete(filter) {
@@ -3060,6 +3144,12 @@ class MongoCollectionAdapter {
       }
       return errors;
     }
+  }
+
+  async bulkDelete(filters) {
+    if (filters.length === 0) return 0;
+    const res = await this.col.bulkWrite(filters.map((filter) => ({ deleteOne: { filter } })), { ordered: false });
+    return res.deletedCount;
   }
 
   async findOneAndDelete(filter) {
@@ -3330,6 +3420,12 @@ export async function createResilientCloudStore({
         }
         if (process.env.NODE_ENV !== 'test') {
           console.log(`[db] Cloud store connected (mongo=${Boolean(store.isMongo)}).`);
+        }
+        if (typeof store.removeDeletedRecords === 'function') {
+          store.removeDeletedRecords().then(
+            (n) => n > 0 && console.log(`[db] Removed ${n} records that were only flagged as deleted.`),
+            (err) => console.warn(`[db] Removing flagged records failed, retrying at the next start: ${err?.message}`),
+          );
         }
         if (typeof store.prewarmAdminCaches === 'function') {
           void store.prewarmAdminCaches();
