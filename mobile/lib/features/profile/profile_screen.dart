@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,7 +10,7 @@ import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/features/onboarding/profile_setup_screen.dart';
-import 'package:ironlog/features/settings/settings_widgets.dart';
+import 'package:ironlog/features/profile/profile_picture.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -16,89 +18,66 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Profile & Tools'),
+      title: const Text('Profile'),
       actions: [
-        IconButton(
-          tooltip: 'Gym Calendar',
-          icon: const Icon(Icons.calendar_month_rounded),
-          onPressed: () => openGymCalendarPage(context),
-        ),
         IconButton(
           tooltip: 'Settings',
           icon: const Icon(Icons.settings_outlined),
           onPressed: () => context.push('/settings'),
         ),
+        const SizedBox(width: AppSpacing.xxs),
       ],
     ),
     body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.xl),
-        children: [
-          const _AboutYou(),
-          const SizedBox(height: AppSpacing.lg),
-          AppGroup(
-            title: 'Body',
-            indent: 50,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final side = max(AppSpacing.md, (box.maxWidth - 640) / 2);
+          return ListView(
+            padding: EdgeInsets.fromLTRB(side, AppSpacing.xs, side, AppSpacing.xl),
             children: [
-              AppRow(
-                icon: Icons.straighten_rounded,
-                title: 'Body Measurements',
-                subtitle: 'Weight, body fat and circumferences',
-                onTap: () => context.push('/measurements'),
+              const _AboutYou(),
+              const SizedBox(height: AppSpacing.lg),
+              AppSectionHeader(
+                title: 'Calendar',
+                actionLabel: 'Full View',
+                onAction: () => openGymCalendarPage(context),
               ),
-              AppRow(
-                icon: Icons.photo_library_outlined,
-                title: 'Progress Photos',
-                subtitle: 'Only on this phone',
-                onTap: () => context.push('/measurements/photos'),
-              ),
-              AppRow(
-                icon: Icons.restaurant_rounded,
-                title: 'Nutrition',
-                subtitle: 'Calories, protein, carbs and fat of your day',
-                onTap: () => context.push('/nutrition'),
+              const SizedBox(height: AppSpacing.xs),
+              const GymAttendanceCalendarSection(),
+              const SizedBox(height: AppSpacing.lg),
+              AppGroup(
+                title: 'More',
+                indent: 50,
+                children: [
+                  AppRow(
+                    icon: Icons.straighten_rounded,
+                    title: 'Body Measurements',
+                    subtitle: 'Weight, body fat and circumferences',
+                    onTap: () => context.push('/measurements'),
+                  ),
+                  AppRow(
+                    icon: Icons.photo_library_outlined,
+                    title: 'Progress Photos',
+                    subtitle: 'Only on this phone',
+                    onTap: () => context.push('/measurements/photos'),
+                  ),
+                  AppRow(
+                    icon: Icons.restaurant_rounded,
+                    title: 'Nutrition',
+                    subtitle: 'Your meals, calories and macros',
+                    onTap: () => context.push('/nutrition'),
+                  ),
+                  AppRow(
+                    icon: Icons.menu_book_outlined,
+                    title: 'Exercise Library',
+                    subtitle: 'How to do every exercise, and your own ones',
+                    onTap: () => context.push('/exercises'),
+                  ),
+                ],
               ),
             ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          AppGroup(
-            title: 'Training',
-            indent: 50,
-            children: [
-              AppRow(
-                icon: Icons.menu_book_outlined,
-                title: 'Exercise Library',
-                subtitle: 'How to do every exercise, and your own ones',
-                onTap: () => context.push('/exercises'),
-              ),
-              AppRow(
-                icon: Icons.local_fire_department_outlined,
-                title: 'Warm-Up Calculator',
-                subtitle: 'Light sets up to your working weight',
-                onTap: () => context.push('/utilities/warmup'),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          AppSectionHeader(
-            title: 'Gym Calendar',
-            actionLabel: 'Full View',
-            onAction: () => openGymCalendarPage(context),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          const GymAttendanceCalendarSection(),
-          const SizedBox(height: AppSpacing.lg),
-          AppGroup(
-            children: [
-              AppRow(
-                icon: Icons.settings_outlined,
-                title: 'Settings',
-                subtitle: 'Units, timers, theme, cloud sync and backup',
-                onTap: () => context.push('/settings'),
-              ),
-            ],
-          ),
-        ],
+          );
+        },
       ),
     ),
   );
@@ -130,7 +109,32 @@ class _AboutYou extends ConsumerWidget {
         children: [
           Row(
             children: [
-              NameAvatar(name: name, radius: 26),
+              InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => changeProfilePicture(context, ref),
+                child: Semantics(
+                  button: true,
+                  label: 'Change profile picture',
+                  child: Stack(
+                    children: [
+                      ProfileAvatar(name: name, radius: 36),
+                      PositionedDirectional(
+                        end: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHighest,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: theme.colorScheme.surface, width: 2),
+                          ),
+                          child: Icon(Icons.photo_camera_outlined, size: 14, color: theme.colorScheme.onSurface),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
@@ -156,16 +160,6 @@ class _AboutYou extends ConsumerWidget {
           StatGrid(
             columns: 3,
             tiles: [
-              StatTile(label: 'Weight', value: weight(profile?.currentWeightGrams)),
-              StatTile(label: 'Target', value: weight(profile?.targetWeightGrams)),
-              StatTile(
-                label: 'Height',
-                value: switch (profile?.heightMm) {
-                  final mm? => UnitConverter.formatBodyLength(mm, lengthUnit),
-                  null => '–',
-                },
-              ),
-              StatTile(label: 'Weekly Goal', value: '${profile?.weeklyWorkoutGoal ?? 4} days'),
               StatTile(
                 label: 'Age',
                 value: switch (birthDateOf(profile)) {
@@ -173,7 +167,17 @@ class _AboutYou extends ConsumerWidget {
                   null => '–',
                 },
               ),
+              StatTile(
+                label: 'Height',
+                value: switch (profile?.heightMm) {
+                  final mm? => UnitConverter.formatBodyLength(mm, lengthUnit),
+                  null => '–',
+                },
+              ),
+              StatTile(label: 'Weight', value: weight(profile?.currentWeightGrams)),
               StatTile(label: 'Gender', value: profile?.gender.label ?? '–'),
+              StatTile(label: 'Target Weight', value: weight(profile?.targetWeightGrams)),
+              StatTile(label: 'Weekly Goal', value: '${profile?.weeklyWorkoutGoal ?? 4} days'),
             ],
           ),
         ],

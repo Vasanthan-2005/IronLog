@@ -1,8 +1,8 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
-import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
-import 'package:ironlog/core/widgets/anatomical_3d_viewer.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
@@ -10,6 +10,7 @@ import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/activity_analytics.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
+import 'package:ironlog/domain/services/training_effort.dart';
 import 'package:ironlog/domain/services/training_statistics.dart';
 
 /// Repository-level analytics, volume attribution & progression aggregation engine
@@ -50,9 +51,11 @@ class AnalyticsService {
       .distinct();
 
   /// Every finished workout with what the statistics add up, the oldest first. Volumes and sets
-  /// come from the same calculation as in the history and on the exercise pages.
-  Future<List<TrainingSession>> loadTrainingSessions() async {
-    final completed = _db.workouts.status.equals(WorkoutStatus.completed.dbValue);
+  /// come from the same calculation as in the history and on the exercise pages. With
+  /// [exerciseIds] only those exercises are read; the other ones are then missing.
+  Future<List<TrainingSession>> loadTrainingSessions({Set<String>? exerciseIds}) async {
+    var completed = _db.workouts.status.equals(WorkoutStatus.completed.dbValue);
+    if (exerciseIds != null) completed = completed & _db.workoutExercises.exerciseId.isIn(exerciseIds);
     final references = await _loadReferences();
     final workoutRows =
         await (_db.select(_db.workouts)
@@ -101,6 +104,7 @@ class AnalyticsService {
     }
 
     final bodyWeight = await _db.loadBodyweightFallbackContext();
+    final history = StrengthHistory(); // needs the workouts in their order
     return [
       for (final w in workoutRows)
         TrainingSession(
@@ -114,7 +118,9 @@ class AnalyticsService {
                 _sessionExercise(
                   we,
                   sets,
-                  references.profileOf(we),
+                  references,
+                  history,
+                  DateTime.fromMillisecondsSinceEpoch(w.startedAtMs),
                   AppDatabase.resolveBodyweightForTimestamp(
                     snapshotGrams: w.bodyweightGramsSnapshot,
                     startedAtMs: w.startedAtMs,
@@ -130,21 +136,41 @@ class AnalyticsService {
   SessionExercise _sessionExercise(
     WorkoutExercise we,
     List<WorkoutSet> sets,
-    ExerciseCalculationProfile profile,
+    _References references,
+    StrengthHistory history,
+    DateTime at,
     int? bodyweightGrams,
   ) {
+    final profile = references.profileOf(we);
+    final entities = sets.map(_setEntity).toList();
     final summary = ExerciseCalculationEngine.calculateWorkoutExercise(
       profile: profile,
-      sets: sets.map(_setEntity).toList(),
+      sets: entities,
       bodyweightGrams: bodyweightGrams,
       loadInputMode: LoadInputMode.fromDb(we.loadInputMode),
       excludeWarmupsFromWorking: true,
+    );
+    final primarySlug = references.slugOf(profile.primaryMuscleId);
+    final effort = history.add(
+      exerciseId: we.exerciseId,
+      at: at,
+      summary: summary,
+      sets: entities,
+      isCardio: primarySlug == 'cardio' || ExerciseType.fromDb(we.exerciseTypeSnapshot) == ExerciseType.cardio,
     );
     return SessionExercise(
       exerciseId: we.exerciseId,
       name: we.exerciseNameSnapshot,
       equipment: EquipmentType.fromDb(we.equipmentSnapshot),
       primaryMuscleId: profile.primaryMuscleId,
+      primaryMuscleSlug: primarySlug,
+      secondaryMuscleSlugs: [
+        for (final id in profile.secondaryMuscleIds)
+          if (references.slugOf(id) case final slug when slug.isNotEmpty) slug,
+      ],
+      hardSets: effort.hardSets,
+      intensity: effort.intensity,
+      bestOneRepMaxGrams: effort.bestOneRepMax?.round(),
       completedSets: summary.completedSetCount,
       workingSets: summary.workingSetCount,
       reps: summary.totalReps,
@@ -172,6 +198,7 @@ class AnalyticsService {
     notes: s.notes,
     assistanceGrams: s.assistanceGrams,
     manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
+    rpeTenths: s.rpeTenths,
   );
 
   /// Every personal record that was ever set, the latest first.
@@ -207,26 +234,6 @@ class AnalyticsService {
     exercises: await _db.select(_db.exercises).get(),
     links: await _db.select(_db.exerciseMuscles).get(),
   );
-
-  Future<TrainingDashboardStats> getDashboardStatsFiltered(
-    AnalyticsFilter filter, {
-    int weekStartDay = 7,
-    int weekOffset = 0,
-    DateTime? nowOverride,
-  }) {
-    return getDashboardStats(
-      range: filter.range,
-      todayOnly: filter.todayOnly,
-      customStartMs: filter.customStartMs,
-      customEndMs: filter.customEndMs,
-      weekStartDay: weekStartDay,
-      weekOffset: weekOffset,
-      nowOverride: nowOverride,
-      exerciseId: filter.exerciseId,
-      muscleGroupId: filter.muscleGroupId,
-      equipment: filter.equipment,
-    );
-  }
 
   Future<TrainingDashboardStats> getDashboardStats({
     required TimeFilterRange range,
@@ -396,9 +403,7 @@ class AnalyticsService {
     final periodMuscleAccum = <String, _PeriodMuscleBucket>{};
     final weeklyMuscleAccum = <String, _PeriodMuscleBucket>{};
     final exAccum = <String, _ExerciseAccumBucket>{};
-    final anatomyInputs = <AnatomyExerciseInput>[];
-    final parentAccum = <String, _MutableMuscleAccum>{};
-    final subAccum = <String, _MutableMuscleAccum>{};
+    final shownExercises = <(String, String)>{};
     final allStreakTimestamps = <int>[];
 
     for (final w in workoutRows) {
@@ -575,96 +580,7 @@ class AnalyticsService {
             );
           }
 
-          if (exSummary.completedSetCount > 0) {
-            final primSlug = AnatomyCatalog.normalizeParentSlug(
-              mgById[we.primaryMuscleIdSnapshot]?.slug ?? '',
-            );
-            final secSlugs = prof.secondaryMuscleIds
-                .map((id) => mgById[id]?.slug ?? '')
-                .where((s) => s.isNotEmpty)
-                .map(AnatomyCatalog.normalizeParentSlug)
-                .toList();
-            final anatVol = exSummary.estimatedEffectiveVolumeGramReps > 0
-                ? exSummary.estimatedEffectiveVolumeGramReps
-                : legacyExVol;
-
-            anatomyInputs.add(
-              AnatomyExerciseInput(
-                exerciseId: we.exerciseId,
-                exerciseName: we.exerciseNameSnapshot,
-                equipment: prof.equipment,
-                primaryMuscleSlug: primSlug,
-                secondaryMuscleSlugs: secSlugs,
-                completedSets: exSummary.completedSetCount,
-                totalVolumeGramReps: anatVol,
-              ),
-            );
-
-            void recordAccum(
-              Map<String, _MutableMuscleAccum> targetMap,
-              String key, {
-              required bool isPrimary,
-            }) {
-              if (key.isEmpty) return;
-              final acc = targetMap.putIfAbsent(
-                key,
-                () => _MutableMuscleAccum(),
-              );
-              acc.exerciseIds.add(we.exerciseId);
-              acc.workoutIds.add(w.id);
-              if (isPrimary) {
-                acc.primarySets += exSummary.completedSetCount;
-              } else {
-                acc.secondarySets += exSummary.completedSetCount;
-              }
-              acc.totalVolumeGramReps +=
-                  isPrimary ? anatVol : (anatVol * 0.5).round();
-              if (w.startedAtMs > acc.lastTrainedMs) {
-                acc.lastTrainedMs = w.startedAtMs;
-              }
-              if (w.startedAtMs >= startOfWeekMs && w.startedAtMs <= weekEndMs) {
-                acc.recent7dSets += exSummary.completedSetCount;
-              }
-              if (w.startedAtMs >= prevWeekStartMs &&
-                  w.startedAtMs <= prevWeekEndMs) {
-                acc.prev7dSets += exSummary.completedSetCount;
-              }
-            }
-
-            recordAccum(parentAccum, primSlug, isPrimary: true);
-            for (final sec in secSlugs) {
-              if (sec != primSlug) {
-                recordAccum(parentAccum, sec, isPrimary: false);
-              }
-            }
-            final primarySubWeights = AnatomyCatalog.subMuscleWeightsForExercise(
-              exerciseName: we.exerciseNameSnapshot,
-              muscleSlug: primSlug,
-              isPrimary: true,
-            );
-            for (final subEntry in primarySubWeights.entries) {
-              recordAccum(
-                subAccum,
-                subEntry.key,
-                isPrimary: true,
-              );
-            }
-            for (final sec in secSlugs) {
-              if (sec == primSlug) continue;
-              final secSubWeights = AnatomyCatalog.subMuscleWeightsForExercise(
-                exerciseName: we.exerciseNameSnapshot,
-                muscleSlug: sec,
-                isPrimary: false,
-              );
-              for (final subEntry in secSubWeights.entries) {
-                recordAccum(
-                  subAccum,
-                  subEntry.key,
-                  isPrimary: false,
-                );
-              }
-            }
-          }
+          if (exSummary.completedSetCount > 0) shownExercises.add((w.id, we.exerciseId));
         }
 
         if (w.startedAtMs >= startOfWeekMs && w.startedAtMs <= weekEndMs) {
@@ -912,13 +828,16 @@ class AnalyticsService {
         )
         .toList();
 
-    final anatomyProfile = AnatomyCatalog.buildWorkoutProfile(anatomyInputs);
-    final parentMuscleStats = {
-      for (final e in parentAccum.entries) e.key: e.value.toStats(),
-    };
-    final subMuscleStats = {
-      for (final e in subAccum.entries) e.key: e.value.toStats(),
-    };
+    // Counted with everything lifted before, so it is the same here and on the statistics page.
+    final shown = [
+      for (final s in await loadTrainingSessions())
+        if (s.exercises.where((e) => shownExercises.contains((s.id, e.exerciseId))).toList()
+            case final exercises when exercises.isNotEmpty)
+          TrainingSession(id: s.id, name: s.name, startedAt: s.startedAt, exercises: exercises),
+    ];
+    final firstShown = startMs ?? shown.firstOrNull?.startedAt.millisecondsSinceEpoch ?? nowMs;
+    final shownDays = (math.min(endMs ?? nowMs, nowMs) - firstShown) / Duration.millisecondsPerDay;
+    final anatomyProfile = muscleActivation(shown, weeks: shownDays <= 1 ? null : math.max(1, shownDays / 7));
 
     return TrainingDashboardStats(
       totalWorkouts: matchedWorkoutCount,
@@ -936,8 +855,6 @@ class AnalyticsService {
       muscleDistribution: muscleDistribution,
       topExercises: topExercises.take(50).toList(),
       anatomyProfile: anatomyProfile,
-      subMuscleStats: subMuscleStats,
-      parentMuscleStats: parentMuscleStats,
       prCountInRange: prCountInRange,
       setsSeries: setsSeries,
       repsSeries: repsSeries,
@@ -1110,8 +1027,6 @@ class AnalyticsService {
       repsSeries: stats.repsSeries,
       recentRecords: stats.recentRecords,
       anatomyProfile: stats.anatomyProfile,
-      subMuscleStats: stats.subMuscleStats,
-      parentMuscleStats: stats.parentMuscleStats,
       totalDurationVolumeSeconds: stats.totalDurationVolumeSeconds,
     );
   }
@@ -1267,8 +1182,6 @@ class AnalyticsService {
       monthlyBreakdown: monthlyBreakdown,
       recentRecords: stats.recentRecords,
       anatomyProfile: stats.anatomyProfile,
-      subMuscleStats: stats.subMuscleStats,
-      parentMuscleStats: stats.parentMuscleStats,
       totalDurationVolumeSeconds: stats.totalDurationVolumeSeconds,
     );
   }
@@ -1319,6 +1232,7 @@ class _References {
 
   final List<MuscleGroup> muscleGroups;
   final Map<String, MuscleGroup> muscleGroupById;
+  String slugOf(String muscleId) => muscleGroupById[muscleId]?.slug ?? '';
   final Map<String, Exercise> _exercises;
   final _secondaries = <String, List<String>>{};
   final _stabilizers = <String, List<String>>{};
@@ -1487,37 +1401,3 @@ class _ExerciseAccumBucket {
   }
 }
 
-class _MutableMuscleAccum {
-  final Set<String> exerciseIds = <String>{};
-  final Set<String> workoutIds = <String>{};
-  int primarySets = 0;
-  int secondarySets = 0;
-  int totalVolumeGramReps = 0;
-  int lastTrainedMs = 0;
-  int recent7dSets = 0;
-  int prev7dSets = 0;
-
-  AnatomyMuscleStats toStats() {
-    String? trend;
-    if (recent7dSets > 0 || prev7dSets > 0) {
-      final delta = recent7dSets - prev7dSets;
-      if (delta > 0) {
-        trend = '+$delta sets vs prev 7d';
-      } else if (delta < 0) {
-        trend = '$delta sets vs prev 7d';
-      } else {
-        trend = 'Steady vs prev 7d';
-      }
-    }
-    return AnatomyMuscleStats(
-      exerciseCount: exerciseIds.length,
-      totalSets: primarySets + secondarySets,
-      totalVolumeGramReps: totalVolumeGramReps,
-      sessionFrequency: workoutIds.length,
-      primarySets: primarySets,
-      secondarySets: secondarySets,
-      lastTrainedMs: lastTrainedMs > 0 ? lastTrainedMs : null,
-      weeklyTrendLabel: trend,
-    );
-  }
-}

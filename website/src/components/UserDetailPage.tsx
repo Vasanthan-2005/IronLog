@@ -16,6 +16,7 @@ import {
 } from '../api';
 import { getSwrCache, makeCacheKey, setSwrCache } from '../swrCache';
 import { preloadAnatomyAssets } from '../utils/anatomyAssets';
+import { mealLabel } from '../utils/meals';
 import { HoloCard } from './HoloCard';
 import {
   BarComparisonChart,
@@ -1340,9 +1341,7 @@ export function UserDetailPage({
                             <td style={{ fontWeight: 700 }}>{f.foodName}</td>
                             <td className="text-muted">{f.loggedDateKey}</td>
                             <td>
-                              <span className="status-badge inactive" style={{ textTransform: 'capitalize' }}>
-                                {f.mealCategory}
-                              </span>
+                              <span className="status-badge inactive">{mealLabel(f.mealCategory)}</span>
                             </td>
                             <td className="text-muted">
                               {f.quantity} {f.unit}

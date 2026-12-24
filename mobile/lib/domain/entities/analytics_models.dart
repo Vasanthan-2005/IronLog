@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
-import 'package:ironlog/core/widgets/anatomical_3d_viewer.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
@@ -130,51 +129,6 @@ class TopExerciseStat {
 }
 
 @immutable
-class AnalyticsFilter {
-  const AnalyticsFilter({
-    this.range = TimeFilterRange.thirtyDays,
-    this.todayOnly = false,
-    this.customStartMs,
-    this.customEndMs,
-    this.exerciseId,
-    this.muscleGroupId,
-    this.equipment,
-  });
-
-  final TimeFilterRange range;
-  final bool todayOnly;
-  final int? customStartMs;
-  final int? customEndMs;
-  final String? exerciseId;
-  final String? muscleGroupId;
-  final EquipmentType? equipment;
-
-  bool get hasEntityFilter =>
-      exerciseId != null || muscleGroupId != null || equipment != null;
-
-  AnalyticsFilter copyWith({
-    TimeFilterRange? range,
-    bool? todayOnly,
-    int? Function()? customStartMs,
-    int? Function()? customEndMs,
-    String? Function()? exerciseId,
-    String? Function()? muscleGroupId,
-    EquipmentType? Function()? equipment,
-  }) {
-    return AnalyticsFilter(
-      range: range ?? this.range,
-      todayOnly: todayOnly ?? this.todayOnly,
-      customStartMs: customStartMs != null ? customStartMs() : this.customStartMs,
-      customEndMs: customEndMs != null ? customEndMs() : this.customEndMs,
-      exerciseId: exerciseId != null ? exerciseId() : this.exerciseId,
-      muscleGroupId:
-          muscleGroupId != null ? muscleGroupId() : this.muscleGroupId,
-      equipment: equipment != null ? equipment() : this.equipment,
-    );
-  }
-}
-
-@immutable
 class TrainingDashboardStats {
   const TrainingDashboardStats({
     required this.totalWorkouts,
@@ -192,8 +146,6 @@ class TrainingDashboardStats {
     required this.muscleDistribution,
     required this.topExercises,
     this.anatomyProfile = WorkoutAnatomyProfile.empty,
-    this.subMuscleStats = const {},
-    this.parentMuscleStats = const {},
     this.prCountInRange = 0,
     this.setsSeries = const [],
     this.repsSeries = const [],
@@ -235,8 +187,6 @@ class TrainingDashboardStats {
   final List<MuscleDistributionEntry> muscleDistribution;
   final List<TopExerciseStat> topExercises;
   final WorkoutAnatomyProfile anatomyProfile;
-  final Map<String, AnatomyMuscleStats> subMuscleStats;
-  final Map<String, AnatomyMuscleStats> parentMuscleStats;
   final int prCountInRange;
   final List<AnalyticsTimePoint> setsSeries;
   final List<AnalyticsTimePoint> repsSeries;
@@ -313,8 +263,6 @@ class MonthlyReportSummary {
     this.repsSeries = const [],
     this.recentRecords = const [],
     this.anatomyProfile = WorkoutAnatomyProfile.empty,
-    this.subMuscleStats = const {},
-    this.parentMuscleStats = const {},
     this.totalDurationVolumeSeconds = 0,
   });
 
@@ -340,8 +288,6 @@ class MonthlyReportSummary {
   final List<AnalyticsTimePoint> repsSeries;
   final List<RecentPersonalRecord> recentRecords;
   final WorkoutAnatomyProfile anatomyProfile;
-  final Map<String, AnatomyMuscleStats> subMuscleStats;
-  final Map<String, AnatomyMuscleStats> parentMuscleStats;
   final int totalDurationVolumeSeconds;
 }
 
@@ -365,8 +311,6 @@ class YearlyReportSummary {
     this.monthlyBreakdown = const [],
     this.recentRecords = const [],
     this.anatomyProfile = WorkoutAnatomyProfile.empty,
-    this.subMuscleStats = const {},
-    this.parentMuscleStats = const {},
     this.totalDurationVolumeSeconds = 0,
   });
 
@@ -388,32 +332,7 @@ class YearlyReportSummary {
   final List<YearMonthBreakdownPoint> monthlyBreakdown;
   final List<RecentPersonalRecord> recentRecords;
   final WorkoutAnatomyProfile anatomyProfile;
-  final Map<String, AnatomyMuscleStats> subMuscleStats;
-  final Map<String, AnatomyMuscleStats> parentMuscleStats;
   final int totalDurationVolumeSeconds;
-}
-
-@immutable
-class WarmupStage {
-  const WarmupStage({required this.percentOfWorking, required this.reps});
-
-  final int percentOfWorking;
-  final int reps;
-}
-
-@immutable
-class WarmupSetPlan {
-  const WarmupSetPlan({
-    required this.stageIndex,
-    required this.weightGrams,
-    required this.reps,
-    required this.percentOfWorking,
-  });
-
-  final int stageIndex;
-  final int weightGrams;
-  final int reps;
-  final int percentOfWorking;
 }
 
 @immutable

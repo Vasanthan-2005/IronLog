@@ -17,13 +17,13 @@ class EnterFoodScreen extends ConsumerStatefulWidget {
   const EnterFoodScreen({
     super.key,
     required this.dateKey,
-    this.initialMeal = MealCategory.lunch,
+    this.initialMeal = MealSlot.first,
     this.existingEntry,
     this.initialAiMode = false,
   });
 
   final String dateKey;
-  final MealCategory initialMeal;
+  final MealSlot initialMeal;
   final FoodEntryEntity? existingEntry;
   final bool initialAiMode;
 
@@ -46,7 +46,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
   final _notesCtrl = TextEditingController();
 
   late _Mode _mode;
-  late MealCategory _meal;
+  late MealSlot _meal;
   late FoodMeasurementUnit _unit;
   late String _idempotencyKey;
   String _selectedCategory = 'All';
@@ -60,7 +60,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
   @override
   void initState() {
     super.initState();
-    _meal = widget.existingEntry?.mealCategory ?? widget.initialMeal;
+    _meal = widget.existingEntry?.mealSlot ?? widget.initialMeal;
     _mode = !_isEditing && widget.initialAiMode ? _Mode.photo : _Mode.search;
     _idempotencyKey = 'manual-${_uuid.v4()}';
 
@@ -273,7 +273,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
         }
         await repo.updateFoodEntry(
           orig.copyWith(
-            mealCategory: _meal,
+            mealSlot: _meal,
             foodName: foodName,
             quantity: qty,
             unit: _unit,
@@ -293,7 +293,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
             id: '',
             loggedDateKey: widget.dateKey,
             loggedAtMs: now,
-            mealCategory: _meal,
+            mealSlot: _meal,
             foodId: foodId,
             foodName: foodName,
             quantity: qty,
@@ -601,33 +601,67 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
   }
 }
 
-/// The food taken from the list, and where its values come from.
-class _ChosenFood extends StatelessWidget {
+/// The food taken from the list: how it is prepared, how sure the values are, and their source.
+class _ChosenFood extends StatefulWidget {
   const _ChosenFood({required this.food, required this.onChange});
 
   final FoodCatalogItem food;
   final VoidCallback onChange;
 
   @override
+  State<_ChosenFood> createState() => _ChosenFoodState();
+}
+
+class _ChosenFoodState extends State<_ChosenFood> {
+  bool _showsSource = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final food = widget.food;
+    final per = food.isLiquid ? '100 ml' : '100 g';
+    final low = food.caloriesLow;
+    final high = food.caloriesHigh;
+    final facts = [
+      [
+        food.effectiveDataType.displayLabel,
+        if (food.preparationState.isNotEmpty) food.preparationState,
+      ].join(' · '),
+      if (low != null && high != null)
+        'Usually ${low.round()} to ${high.round()} kcal per $per, depending on how it is made',
+      ?food.sourceNotes,
+    ];
     final source = [food.sourceName, food.sourceReference].where((text) => text.isNotEmpty).join(' · ');
     return AppCard(
       padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(food.name, style: theme.textTheme.titleMedium),
-                const SizedBox(height: 2),
-                Text(food.effectiveDataType.displayLabel, style: theme.textTheme.bodySmall),
-                if (source.isNotEmpty) Text(source, style: theme.textTheme.bodySmall),
-              ],
-            ),
+          Row(
+            children: [
+              Expanded(child: Text(food.name, style: theme.textTheme.titleMedium)),
+              TextButton(onPressed: widget.onChange, child: const Text('Change')),
+            ],
           ),
-          TextButton(onPressed: onChange, child: const Text('Change')),
+          for (final fact in facts)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.sm, bottom: 2),
+              child: Text(fact, style: theme.textTheme.bodySmall),
+            ),
+          if (source.isNotEmpty)
+            InkWell(
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              onTap: () => setState(() => _showsSource = !_showsSource),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                child: Text(
+                  _showsSource ? source : 'Where the values come from',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    decoration: _showsSource ? null : TextDecoration.underline,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

@@ -10,10 +10,12 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/decimal_input.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/data/seed/nutrition_food_catalog.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/features/nutrition/enter_food_screen.dart';
 import 'package:ironlog/features/nutrition/food_parts.dart';
 import 'package:ironlog/features/nutrition/nutrition_sheets.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
@@ -21,13 +23,13 @@ class FoodPhotoAnalysisScreen extends StatelessWidget {
   const FoodPhotoAnalysisScreen({
     super.key,
     required this.dateKey,
-    this.initialMeal = MealCategory.lunch,
+    this.initialMeal = MealSlot.first,
     this.initialImageBytes,
     this.initialImageMimeType,
   });
 
   final String dateKey;
-  final MealCategory initialMeal;
+  final MealSlot initialMeal;
   final Uint8List? initialImageBytes;
   final String? initialImageMimeType;
 
@@ -52,7 +54,7 @@ class FoodPhotoAnalysisBody extends ConsumerStatefulWidget {
   const FoodPhotoAnalysisBody({
     super.key,
     required this.dateKey,
-    this.initialMeal = MealCategory.lunch,
+    this.initialMeal = MealSlot.first,
     this.initialImageBytes,
     this.initialImageMimeType,
     this.onMealChanged,
@@ -61,11 +63,11 @@ class FoodPhotoAnalysisBody extends ConsumerStatefulWidget {
   });
 
   final String dateKey;
-  final MealCategory initialMeal;
+  final MealSlot initialMeal;
   final Uint8List? initialImageBytes;
   final String? initialImageMimeType;
-  final ValueChanged<MealCategory>? onMealChanged;
-  final ValueChanged<MealCategory>? onSwitchToManual;
+  final ValueChanged<MealSlot>? onMealChanged;
+  final ValueChanged<MealSlot>? onSwitchToManual;
   final VoidCallback? onSaved;
 
   @override
@@ -78,7 +80,7 @@ class _FoodPhotoAnalysisBodyState
   static const _uuid = Uuid();
 
   final _contextCtrl = TextEditingController();
-  late MealCategory _meal;
+  late MealSlot _meal;
   Uint8List? _imageBytes;
   String _mimeType = 'image/jpeg';
   String? _activeRequestId;
@@ -164,7 +166,6 @@ class _FoodPhotoAnalysisBodyState
       final analysis = await client.analyzeFoodImage(
         imageBytes: bytes,
         mimeType: _mimeType,
-        mealHint: _meal,
         requestId: requestId,
         customBackendBaseUrl: targets.nutritionApiBaseUrl,
         contextNote: _contextCtrl.text.trim(),
@@ -236,7 +237,8 @@ class _FoodPhotoAnalysisBodyState
           id: '',
           loggedDateKey: widget.dateKey,
           loggedAtMs: now,
-          mealCategory: _meal,
+          mealSlot: _meal,
+          foodId: item.foodId,
           foodName: item.name,
           quantity: item.quantity,
           unit: item.unit,
@@ -325,6 +327,8 @@ class _FoodPhotoAnalysisBodyState
       0,
       (s, i) => s + i.caloriesKcal.round(),
     );
+    final low = selectedItems.fold<double>(0, (s, i) => s + (i.caloriesLow ?? i.caloriesKcal));
+    final high = selectedItems.fold<double>(0, (s, i) => s + (i.caloriesHigh ?? i.caloriesKcal));
     final totP = selectedItems.fold<double>(0, (s, i) => s + i.proteinGrams);
     final totC = selectedItems.fold<double>(0, (s, i) => s + i.carbsGrams);
     final totF = selectedItems.fold<double>(0, (s, i) => s + i.fatGrams);
@@ -540,50 +544,7 @@ class _FoodPhotoAnalysisBodyState
 
             if (_result != null) ...[
               const SizedBox(height: AppSpacing.md),
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.info_outline_rounded,
-                          color: AppColors.warning,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'These Are Estimates',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: AppColors.warning,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _result!.estimateDisclaimer,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    if (_result!.uncertaintyNotes.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      ..._result!.uncertaintyNotes.map(
-                        (n) => Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            '• $n',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+              _EstimateNote(result: _result!),
               const SizedBox(height: AppSpacing.md),
               if (_editableItems.isEmpty)
                 AppCard(
@@ -609,132 +570,17 @@ class _FoodPhotoAnalysisBodyState
                   onAction: _addMissingDetectedItem,
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                ..._editableItems.asMap().entries.map((entry) {
-                  final idx = entry.key;
-                  final item = entry.value;
-                  return Padding(
+                for (final (index, item) in _editableItems.indexed)
+                  Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                    child: AppCard(
-                      borderColor: item.selected
-                          ? theme.colorScheme.primary.withValues(alpha: 0.4)
-                          : theme.colorScheme.outline,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Checkbox(
-                                value: item.selected,
-                                onChanged: (v) {
-                                  setState(() {
-                                    _editableItems[idx] = item.copyWith(
-                                      selected: v ?? true,
-                                    );
-                                  });
-                                },
-                              ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      item.name,
-                                      style: theme.textTheme.titleSmall,
-                                    ),
-                                    Text(
-                                      '${amountText(item.quantity)} ${item.unit.shortLabel}'
-                                      '${item.estimatedGrams != null ? ' (~${item.estimatedGrams!.round()} g)' : ''}',
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Edit',
-                                icon: const Icon(Icons.edit_outlined, size: 18),
-                                onPressed: () => _editDetectedItem(idx),
-                              ),
-                            ],
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 12),
-                            child: Wrap(
-                              spacing: AppSpacing.sm,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                AppChip(
-                                  label: item.confidence.label,
-                                  
-                                ),
-                                Text(
-                                  '${item.caloriesKcal.round()} kcal',
-                                  style: AppTypography.metric(context, size: 14),
-                                ),
-                                Text(
-                                  'Protein ${amountText(item.proteinGrams)} g',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                                Text(
-                                  'Carbs ${amountText(item.carbsGrams)} g',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                                Text(
-                                  'Fat ${amountText(item.fatGrams)} g',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                                if (item.fiberGrams != null)
-                                  Text(
-                                    'Fiber ${amountText(item.fiberGrams!)} g',
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                              ],
-                            ),
-                          ),
-                          if (item.visualBasis != null &&
-                              item.visualBasis!.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Padding(
-                              padding: const EdgeInsets.only(left: 12),
-                              child: Text(
-                                item.visualBasis!,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ],
-                          if (item.referenceSource != null &&
-                              item.referenceSource!.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Padding(
-                              padding: const EdgeInsets.only(left: 12),
-                              child: Text(
-                                'Values from ${item.referenceSource!}',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: AppColors.success,
-                                ),
-                              ),
-                            ),
-                          ],
-                          if (item.uncertaintyNote != null &&
-                              item.uncertaintyNote!.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Padding(
-                              padding: const EdgeInsets.only(left: 12),
-                              child: Text(
-                                item.uncertaintyNote!,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: AppColors.warning,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+                    child: _FoundFood(
+                      item: item,
+                      onSelected: (on) =>
+                          setState(() => _editableItems[index] = item.copyWith(selected: on)),
+                      onEdit: () => _editDetectedItem(index),
+                      onSwap: (food) => setState(() => _editableItems[index] = item.asFood(food)),
                     ),
-                  );
-                }),
+                  ),
                 const SizedBox(height: AppSpacing.sm),
                 AppCard(
                   child: Column(
@@ -746,10 +592,18 @@ class _FoodPhotoAnalysisBodyState
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '$totCal kcal · ${macroText(protein: totP, carbs: totC, fat: totF)} · Fiber ${amountText(totFib)} g',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                        'About $totCal kcal',
+                        style: AppTypography.metric(context, size: 20),
+                      ),
+                      if (high - low >= 20)
+                        Text(
+                          'Probably between ${low.round()} and ${high.round()} kcal',
+                          style: theme.textTheme.bodySmall,
                         ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${shortMacros(protein: totP, carbs: totC, fat: totF)} · Fiber ${totFib.round()} g',
+                        style: theme.textTheme.bodyMedium,
                       ),
                     ],
                   ),
@@ -767,6 +621,153 @@ class _FoodPhotoAnalysisBodyState
             ],
           ],
         );
+  }
+}
+
+/// Says once that all numbers are estimates, and what could not be seen.
+class _EstimateNote extends StatelessWidget {
+  const _EstimateNote({required this.result});
+
+  final VisionAnalysisResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.info_outline_rounded, size: 18, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(child: Text('These Are Estimates', style: theme.textTheme.titleSmall)),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(result.estimateDisclaimer, style: theme.textTheme.bodySmall),
+          for (final note in result.uncertaintyNotes)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xxs),
+              child: Text('• $note', style: theme.textTheme.bodySmall),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One food that was found on the photo: what it is, how much, and what else it could be.
+class _FoundFood extends StatelessWidget {
+  const _FoundFood({
+    required this.item,
+    required this.onSelected,
+    required this.onEdit,
+    required this.onSwap,
+  });
+
+  final VisionAnalyzedFoodItem item;
+  final ValueChanged<bool> onSelected;
+  final VoidCallback onEdit;
+  final ValueChanged<FoodCatalogItem> onSwap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final low = item.caloriesLow;
+    final high = item.caloriesHigh;
+    final weighed = item.unit == FoodMeasurementUnit.grams || item.unit == FoodMeasurementUnit.ml;
+    final others = [
+      for (final id in item.alternatives.take(3)) ?NutritionFoodCatalog.findById(id),
+    ];
+    final sure = item.confidence == EstimateConfidence.high;
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.xxs, AppSpacing.xs, AppSpacing.xs, AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Checkbox(value: item.selected, onChanged: (on) => onSelected(on ?? true)),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.name, style: theme.textTheme.titleSmall),
+                      Text(
+                        [
+                          '${amountText(item.quantity)} ${item.unit.shortLabel}'
+                              '${item.estimatedGrams != null && !weighed ? ' (about ${item.estimatedGrams!.round()} g)' : ''}',
+                          '${item.caloriesKcal.round()} kcal',
+                        ].join(' · '),
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined, size: 20), onPressed: onEdit),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpacing.sm, 0, AppSpacing.xs, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (low != null && high != null && high - low >= 10)
+                  Text(
+                    'Probably ${low.round()} to ${high.round()} kcal',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                Text(
+                  macroText(protein: item.proteinGrams, carbs: item.carbsGrams, fat: item.fatGrams),
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Row(
+                  children: [
+                    Icon(
+                      sure ? Icons.check_circle_outline_rounded : Icons.help_outline_rounded,
+                      size: 16,
+                      color: sure ? AppColors.success : AppColors.warning,
+                    ),
+                    const SizedBox(width: AppSpacing.xxs),
+                    Expanded(
+                      child: Text(
+                        [
+                          item.confidence.label,
+                          if (item.foodId == null) 'not in the food list, so the values are a rough guess',
+                        ].join(' · '),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+                if (item.visualBasis case final seen? when seen.isNotEmpty)
+                  Text(seen, style: theme.textTheme.bodySmall),
+                if (item.uncertaintyNote case final note? when note.isNotEmpty)
+                  Text(note, style: theme.textTheme.bodySmall),
+                if (others.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text('Is it something else?', style: theme.textTheme.bodySmall),
+                  const SizedBox(height: AppSpacing.xxs),
+                  Wrap(
+                    spacing: AppSpacing.xs,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      for (final food in others) AppChip(label: food.name, onTap: () => onSwap(food)),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -793,12 +794,15 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
   late final TextEditingController _cCtrl;
   late final TextEditingController _fCtrl;
   late final TextEditingController _fibCtrl;
+  /// What a new quantity or weight is worked out from.
+  late VisionAnalyzedFoodItem _base;
   late FoodMeasurementUnit _unit;
 
   @override
   void initState() {
     super.initState();
     final item = widget.item;
+    _base = item;
     _unit = item.unit;
     _nameCtrl = TextEditingController(text: item.name);
     _qtyCtrl = TextEditingController(
@@ -855,6 +859,34 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
         : '';
   }
 
+  /// Units whose weight is known for this food. The user can name any for an own food.
+  List<FoodMeasurementUnit> get _units {
+    if (widget.isNewItem || widget.item.estimatedGrams == null) return FoodMeasurementUnit.values;
+    final food = NutritionFoodCatalog.findById(widget.item.foodId);
+    return {widget.item.unit, ...?food?.supportedUnits, FoodMeasurementUnit.grams}.toList();
+  }
+
+  /// The same amount of food in another unit: 2 pieces become 100 g, not 2 g.
+  void _changeUnit(FoodMeasurementUnit unit) {
+    final item = widget.item;
+    final grams = parseDecimalInput(_gramsCtrl.text) ?? item.estimatedGrams;
+    final double? each;
+    if (unit == FoodMeasurementUnit.grams || unit == FoodMeasurementUnit.ml) {
+      each = 1;
+    } else if (unit == item.unit && item.quantity > 0 && item.estimatedGrams != null) {
+      each = item.estimatedGrams! / item.quantity;
+    } else {
+      each = NutritionFoodCatalog.findById(item.foodId)?.gramsPerUnit[unit];
+    }
+    setState(() {
+      _unit = unit;
+      if (grams == null || grams <= 0 || each == null || each <= 0) return;
+      final quantity = (grams / each * 10).round() / 10;
+      _base = item.scaleToGrams(grams).copyWith(quantity: quantity > 0 ? quantity : 0.1, unit: unit);
+      _qtyCtrl.text = NumberFormat('0.#').format(_base.quantity);
+    });
+  }
+
   void _syncCaloriesFromMacros() {
     final p = parseDecimalInput(_pCtrl.text) ?? 0;
     final c = parseDecimalInput(_cCtrl.text) ?? 0;
@@ -868,7 +900,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
     final item = widget.item;
     return AlertDialog(
       title: Text(
-        widget.isNewItem ? 'Add Missing Item' : 'Verify & Adjust Item',
+        widget.isNewItem ? 'Add Food' : 'Edit Food',
       ),
       content: SingleChildScrollView(
         child: Column(
@@ -890,7 +922,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                       final nextQ = parseDecimalInput(val);
                       if (nextQ != null && nextQ > 0) {
                         _applyScaledMacros(
-                          item.scaleToQuantity(nextQ),
+                          _base.scaleToQuantity(nextQ),
                           updateQty: false,
                           updateGrams: true,
                         );
@@ -904,7 +936,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                     isExpanded: true,
                     initialValue: _unit,
                     decoration: const InputDecoration(labelText: 'Unit'),
-                    items: FoodMeasurementUnit.values
+                    items: _units
                         .map(
                           (u) => DropdownMenuItem(
                             value: u,
@@ -916,7 +948,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                         )
                         .toList(),
                     onChanged: (v) {
-                      if (v != null) setState(() => _unit = v);
+                      if (v != null) _changeUnit(v);
                     },
                   ),
                 ),
@@ -926,7 +958,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
               const SizedBox(height: AppSpacing.xs),
               AppTextField(
                 controller: _gramsCtrl,
-                label: 'Estimated Weight (g)',
+                label: 'Weight (g)',
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -934,7 +966,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                   final nextG = parseDecimalInput(val);
                   if (nextG != null && nextG > 0) {
                     _applyScaledMacros(
-                      item.scaleToGrams(nextG),
+                      _base.scaleToGrams(nextG),
                       updateQty: true,
                       updateGrams: false,
                     );
@@ -1038,6 +1070,8 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                 fatGrams: r1(f < 0 ? 0 : f),
                 fiberGrams: () =>
                     fib == null ? null : r1(fib < 0 ? 0 : fib),
+                foodId: _nameCtrl.text.trim() == item.name ? null : () => null,
+                caloriesRange: () => null,
               ),
             );
           },

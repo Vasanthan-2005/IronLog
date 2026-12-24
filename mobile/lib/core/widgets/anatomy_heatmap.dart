@@ -22,14 +22,12 @@ class AnatomicalBodyMap extends StatefulWidget {
     this.primaryMuscleSlug,
     this.secondaryMuscleSlugs = const [],
     this.muscleIntensity = const {},
-    this.muscleSetCounts = const {},
     this.subMuscleIntensities = const {},
-    this.secondarySubKeys = const {},
     this.profile,
     this.bodyModel = 'male',
     this.weightUnit = WeightUnit.kg,
-    this.statsLookup,
-    this.height = 330,
+    this.periodLabel,
+    this.height = 290,
     this.compact = false,
     this.allowExpandModal = true,
     this.onOpen3DModal,
@@ -40,14 +38,13 @@ class AnatomicalBodyMap extends StatefulWidget {
   final String? primaryMuscleSlug;
   final List<String> secondaryMuscleSlugs;
   final Map<String, double> muscleIntensity;
-  final Map<String, int> muscleSetCounts;
   final Map<String, double> subMuscleIntensities;
-  final Set<String> secondarySubKeys;
   final WorkoutAnatomyProfile? profile;
   final String bodyModel;
   final WeightUnit weightUnit;
-  final AnatomyMuscleStats? Function(String subKey, String parentSlug)?
-      statsLookup;
+
+  /// The days or the workout that the colours belong to, such as "This week".
+  final String? periodLabel;
   final double height;
   final bool compact;
   final bool allowExpandModal;
@@ -77,14 +74,12 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
       profile: widget.profile,
       subMuscleIntensities: widget.subMuscleIntensities,
       muscleIntensity: widget.muscleIntensity,
-      muscleSetCounts: widget.muscleSetCounts,
-      secondarySubKeys: widget.secondarySubKeys,
       secondaryMuscleSlugs: widget.secondaryMuscleSlugs,
       primaryMuscleSlug: widget.primaryMuscleSlug,
       initialSelectedSubKey: initialSubKey,
       initialViewPreset: initialViewPreset,
       weightUnit: widget.weightUnit,
-      statsLookup: widget.statsLookup,
+      periodLabel: widget.periodLabel,
     );
   }
 
@@ -112,11 +107,8 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
         muscle: ?highlight.subColor(muscle, palette),
     };
 
-    final figureHeight =
-        (widget.compact
-                ? math.min(widget.height, 230.0)
-                : math.min(widget.height, 290.0))
-            .clamp(155.0, 290.0);
+    final most = math.min(widget.height, widget.compact ? 230.0 : 420.0);
+    final isDark = theme.brightness == Brightness.dark;
     final modelLabel = widget.bodyModel == 'female' ? 'Female' : 'Male';
     final tappable =
         widget.allowExpandModal || widget.onSubMuscleSelected != null;
@@ -125,25 +117,36 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: figureHeight,
-          child: Row(
-            children: [
-              for (final front in const [true, false]) ...[
-                if (!front) const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _FigureTile(
-                    label: front ? 'Front' : 'Back',
-                    bodyModel: widget.bodyModel,
-                    front: front,
-                    colours: colours,
-                    onTapMuscle: tappable
-                        ? (muscle) => _tapped(muscle, front: front)
-                        : null,
+        LayoutBuilder(
+          builder: (context, box) => Ink(
+            // As high as the two figures side by side can fill.
+            height: math.min(most, box.maxWidth / 2 * _FigureTile.shape + _FigureTile.labelHeight(context)),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: isDark
+                    ? const [Color(0xFF313A4C), Color(0xFF232A38)]
+                    : const [Color(0xFFD6CEC8), Color(0xFFE8E2DC)],
+              ),
+            ),
+            child: Row(
+              children: [
+                for (final front in const [true, false])
+                  Expanded(
+                    child: _FigureTile(
+                      label: front ? 'Front' : 'Back',
+                      bodyModel: widget.bodyModel,
+                      front: front,
+                      colours: colours,
+                      onTapMuscle: tappable
+                          ? (muscle) => _tapped(muscle, front: front)
+                          : null,
+                    ),
                   ),
-                ),
               ],
-            ],
+            ),
           ),
         ),
         if (widget.allowExpandModal) ...[
@@ -209,7 +212,7 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
   }
 }
 
-/// One side of the body on its card.
+/// One side of the body.
 class _FigureTile extends StatefulWidget {
   const _FigureTile({
     required this.label,
@@ -226,6 +229,12 @@ class _FigureTile extends StatefulWidget {
 
   /// Called with the muscle under the finger, or null beside the muscles.
   final ValueChanged<String?>? onTapMuscle;
+
+  /// Height of a picture for its width.
+  static const double shape = 1020 / 540;
+
+  /// The word below the figure.
+  static double labelHeight(BuildContext context) => MediaQuery.textScalerOf(context).scale(16) + 8;
 
   @override
   State<_FigureTile> createState() => _FigureTileState();
@@ -290,65 +299,45 @@ class _FigureTileState extends State<_FigureTile> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final image = _image;
-    final radius = BorderRadius.circular(AppRadius.sm);
     return Material(
       color: Colors.transparent,
-      borderRadius: radius,
       child: InkWell(
         onTapUp: widget.onTapMuscle == null
             ? null
             : (details) => _tapPosition = details.globalPosition,
         onTap: widget.onTapMuscle == null ? null : _handleTap,
-        borderRadius: radius,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
         child: Column(
           children: [
             Expanded(
-              child: Ink(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: theme.colorScheme.outlineVariant.withValues(
-                      alpha: 0.45,
-                    ),
-                  ),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: isDark
-                        ? const [Color(0xFF313A4C), Color(0xFF232A38)]
-                        : const [Color(0xFFD6CEC8), Color(0xFFE8E2DC)],
-                  ),
-                ),
-                child: Semantics(
-                  image: true,
-                  label: '${widget.label} of the body with the trained muscles',
-                  child: SizedBox.expand(
-                    key: _pictureKey,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      child: image != null
-                          ? CustomPaint(
-                              size: Size.infinite,
-                              painter: _FigurePainter(image),
-                            )
-                          : _missing
-                          ? Icon(
-                              Icons.accessibility_new_rounded,
-                              size: 72,
-                              color: theme.colorScheme.outline,
-                            )
-                          : const SizedBox.expand(),
-                    ),
+              child: Semantics(
+                image: true,
+                label: '${widget.label} of the body with the trained muscles',
+                child: SizedBox.expand(
+                  key: _pictureKey,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: image != null
+                        ? CustomPaint(
+                            size: Size.infinite,
+                            painter: _FigurePainter(image),
+                          )
+                        : _missing
+                        ? Icon(
+                            Icons.accessibility_new_rounded,
+                            size: 72,
+                            color: theme.colorScheme.outline,
+                          )
+                        : const SizedBox.expand(),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 4),
-            Text(widget.label, style: theme.textTheme.labelSmall),
+            SizedBox(
+              height: _FigureTile.labelHeight(context),
+              child: Center(child: Text(widget.label, style: theme.textTheme.labelSmall)),
+            ),
           ],
         ),
       ),

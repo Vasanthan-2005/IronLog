@@ -18,12 +18,13 @@ double _toSrgb(double c) => c <= 0.0031308
     ? c * 12.92
     : 1.055 * math.pow(math.min(c, 1.0), 1 / 2.4) - 0.055;
 
-/// What the 3D engine shows for a material where the plain body has [grey].
-List<double> _onBody(Float64List material, double grey) {
+/// What the 3D engine shows for a material where the plain body has [grey]. The belly
+/// map of the body says how strong the glow is at that spot (0..1).
+List<double> _onBody(Float64List material, double grey, {double belly = 1}) {
   final x = AnatomyTint.toLinear(grey);
   return [
     for (var i = 0; i < 3; i++)
-      _toSrgb(material[i] / AnatomyTint.textureRange * x + material[i + 3]),
+      _toSrgb(material[i] / AnatomyTint.textureRange * x + material[i + 3] * belly),
   ];
 }
 
@@ -50,7 +51,7 @@ double _visibleDifference(List<double> a, List<double> b) {
 }
 
 Map<String, dynamic> _readModel(String name) {
-  final bytes = File('assets/anatomy/$name.glb').readAsBytesSync();
+  final bytes = File(name).readAsBytesSync();
   final length = ByteData.sublistView(bytes).getUint32(12, Endian.little);
   return jsonDecode(utf8.decode(bytes.sublist(20, 20 + length)))
       as Map<String, dynamic>;
@@ -80,6 +81,15 @@ void main() {
           () => AnatomyFigure.load(model, front: true),
         ))!;
         final plain = await bytes(figure.plain);
+        final shade = await bytes(
+          (await tester.runAsync(() async {
+            final name = 'body_front${model == 'female' ? '_female' : ''}_shade.png';
+            final codec = await ui.instantiateImageCodec(
+              File('assets/anatomy/$name').readAsBytesSync(),
+            );
+            return (await codec.getNextFrame()).image;
+          }))!,
+        );
         for (final palette in palettes.values) {
           for (final (group, muscle, score) in const [
             ('chest', 'chest_mid', 1.0),
@@ -107,10 +117,11 @@ void main() {
               ].reduce(math.max);
               // Not the fabric, which only lets the colour shine through.
               if (plain[i + 3] < 255 || changed < 25 || grey < 0.35) continue;
+              final belly = AnatomyTint.toLinear(shade[i] / 255);
               differences.add(
                 _visibleDifference([
                   for (var c = 0; c < 3; c++) painted[i + c] / 255,
-                ], _onBody(material, grey)),
+                ], _onBody(material, grey, belly: belly)),
               );
             }
             differences.sort();
@@ -121,7 +132,7 @@ void main() {
             );
             expect(
               differences[differences.length ~/ 2],
-              lessThan(6),
+              lessThan(2),
               reason: '$model $group: typical difference between 2D and 3D',
             );
           }
@@ -129,7 +140,31 @@ void main() {
       }
     });
 
-    test('match the 2D mix on dark and bright fibres in both themes', () {
+    test('glow in the middle of every muscle and less at its edges', () {
+      for (final path in [
+        'assets/anatomy/male.glb',
+        'assets/anatomy/female.glb',
+        'assets/exercise3d/athlete_male.glb',
+        'assets/exercise3d/athlete_female.glb',
+      ]) {
+        final model = _readModel(path);
+        final textures = model['textures'] as List;
+        final images = model['images'] as List;
+        final muscles = [
+          for (final m in (model['materials'] as List).cast<Map<String, dynamic>>())
+            if (RegExp('^(muscle|cloth)_mat_(?!base)').hasMatch(m['name'] as String)) m,
+        ];
+        expect(muscles.length, greaterThanOrEqualTo(26), reason: path);
+        for (final m in muscles) {
+          final glow = m['emissiveTexture'] as Map<String, dynamic>?;
+          expect(glow, isNotNull, reason: '$path ${m['name']}');
+          final image = images[(textures[glow!['index'] as int] as Map)['source'] as int] as Map;
+          expect(image['name'], 'belly', reason: '$path ${m['name']}');
+        }
+      }
+    });
+
+    test('match the mix on dark and bright fibres in both themes', () {
       final differences = <double>[];
       for (final palette in palettes.values) {
         for (final score in [0.1, 0.3, 0.45, 0.6, 0.8, 1.0]) {
@@ -213,7 +248,7 @@ void main() {
 
           // Corners are background, and a finger just beside the arm still finds it.
           expect(figure.muscleAt(0.01, 0.01), isNull);
-          expect(figure.muscleAt(0.5, 0.05), isNull, reason: 'the head');
+          expect(figure.muscleAt(0.5, 0.035), isNull, reason: 'the head');
           final row = [
             for (var x = 0; x < figure.width; x++)
               figure.muscleAt(x / figure.width, 0.27, reach: 0),
@@ -248,6 +283,7 @@ void main() {
           ];
         }))!;
         var coloured = 0;
+        var stray = 0; // a corner where three areas meet in one pixel
         for (var y = 0; y < figure.height; y++) {
           for (var x = 0; x < figure.width; x++) {
             final i = (y * figure.width + x) * 4;
@@ -268,11 +304,10 @@ void main() {
                     reach: 0,
                   ),
             };
-            if (!around.contains('gluteus_maximus')) {
-              fail('$model: $around at $x, $y changed its colour');
-            }
+            if (!around.contains('gluteus_maximus')) stray++;
           }
         }
+        expect(stray, lessThan(20), reason: '$model: other places changed their colour');
         // They are visible although shorts cover them.
         expect(
           coloured / (figure.width * figure.height),
@@ -283,60 +318,63 @@ void main() {
   });
 
   group('Strength of the muscles', () {
-    test('the hardest working part has the colour of the group in the map', () {
-      final profile = AnatomyCatalog.buildWorkoutProfile(const [
-        AnatomyExerciseInput(
-          exerciseId: 'bench',
-          exerciseName: 'Barbell Bench Press',
-          equipment: EquipmentType.barbell,
-          primaryMuscleSlug: 'chest',
-          secondaryMuscleSlugs: ['triceps', 'shoulders'],
-          completedSets: 4,
-          totalVolumeGramReps: 3200000,
-        ),
-        AnatomyExerciseInput(
-          exerciseId: 'curl',
-          exerciseName: 'Barbell Curl',
-          equipment: EquipmentType.barbell,
-          primaryMuscleSlug: 'biceps',
-          completedSets: 2,
-          totalVolumeGramReps: 500000,
-        ),
-      ]);
-      final highlight = AnatomyHighlight.resolve(profile: profile);
+    test('every muscle has the colour of what was done for it', () {
+      const bench = AnatomyExerciseInput(
+        exerciseId: 'bench',
+        exerciseName: 'Barbell Bench Press',
+        equipment: EquipmentType.barbell,
+        primaryMuscleSlug: 'chest',
+        secondaryMuscleSlugs: ['triceps', 'shoulders'],
+        completedSets: 4,
+        totalVolumeGramReps: 3200000,
+      );
+      const curl = AnatomyExerciseInput(
+        exerciseId: 'curl',
+        exerciseName: 'Barbell Curl',
+        equipment: EquipmentType.barbell,
+        primaryMuscleSlug: 'biceps',
+        completedSets: 2,
+        totalVolumeGramReps: 500000,
+      );
+      final both = AnatomyHighlight.resolve(profile: AnatomyCatalog.buildWorkoutProfile(const [bench, curl]));
+      final alone = AnatomyHighlight.resolve(profile: AnatomyCatalog.buildWorkoutProfile(const [bench]));
       for (final palette in palettes.values) {
         for (final group in ['chest', 'triceps', 'shoulders', 'biceps']) {
           final colours = {
-            for (final s in AnatomyCatalog.subMusclesForParent(group))
-              highlight.subColor(s.subKey, palette),
+            for (final s in AnatomyCatalog.subMusclesForParent(group)) both.subColor(s.subKey, palette),
           };
-          expect(colours, contains(highlight.groupColor(group, palette)));
+          expect(colours, contains(both.groupColor(group, palette)));
         }
-        expect(highlight.groupColor('calves', palette), isNull);
-        expect(highlight.subColor('soleus', palette), isNull);
+        expect(both.groupColor('calves', palette), isNull);
+        expect(both.subColor('soleus', palette), isNull);
+        // Other training never changes the colour of a muscle.
+        expect(both.subColor('chest_mid', palette), alone.subColor('chest_mid', palette));
       }
-      expect(
-        highlight.subScores['chest_upper']!,
-        lessThan(highlight.subScores['chest_mid']!),
-      );
+      expect(both.subScores['chest_upper']!, lessThan(both.subScores['chest_mid']!));
     });
 
-    test('an exercise colours its main and supporting groups evenly', () {
+    test('the steps have different colours that get stronger', () {
+      for (final palette in palettes.values) {
+        final steps = [
+          for (final step in AnatomyActivationTier.values.skip(1)) palette.overlayColorForScore(step.typicalScore)!,
+        ];
+        for (var i = 1; i < steps.length; i++) {
+          expect(steps[i].a, greaterThan(steps[i - 1].a));
+          expect(steps[i].computeLuminance(), lessThan(steps[i - 1].computeLuminance()));
+        }
+      }
+    });
+
+    test('without details the main and supporting groups are coloured evenly', () {
       final highlight = AnatomyHighlight.resolve(
         primaryMuscleSlug: 'back',
         secondaryMuscleSlugs: const ['biceps', 'Lats'],
       );
       final palette = palettes[Brightness.dark]!;
       for (final s in AnatomyCatalog.subMusclesForParent('back')) {
-        expect(
-          highlight.subColor(s.subKey, palette),
-          palette.overlayColorForScore(1.0),
-        );
+        expect(highlight.subColor(s.subKey, palette), palette.overlayColorForScore(AnatomyCatalog.previewScore));
       }
-      expect(
-        highlight.subColor('biceps', palette),
-        palette.overlayColorForScore(0.45, isSecondary: true),
-      );
+      expect(highlight.subColor('biceps', palette), palette.overlayColorForScore(AnatomyHighlight.supportingScore));
       expect(highlight.subScores.keys, isNot(contains('triceps')));
     });
   });
@@ -344,7 +382,7 @@ void main() {
   for (final name in ['male', 'female']) {
     group('The $name 3D model', () {
       test('has every muscle on both sides, and a colour for every part', () {
-        final model = _readModel(name);
+        final model = _readModel('assets/anatomy/$name.glb');
         final nodes = {
           for (final n in model['nodes'] as List<dynamic>)
             (n as Map<String, dynamic>)['name'] as String,

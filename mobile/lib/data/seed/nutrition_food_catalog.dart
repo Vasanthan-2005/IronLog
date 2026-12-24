@@ -1,3 +1,4 @@
+import 'package:ironlog/data/seed/more_foods.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 
 /// Bundled offline Indian & fitness food reference catalog (per 100g or 100ml).
@@ -24,7 +25,9 @@ abstract final class NutritionFoodCatalog {
     'food-grilled-fish': 'food-rohu-cooked',
   };
 
-  static const List<FoodCatalogItem> items = [
+  static const List<FoodCatalogItem> items = [..._foods, ...moreFoods, ...plateMeals];
+
+  static const List<FoodCatalogItem> _foods = [
     // --- RICE & GRAINS ---
     FoodCatalogItem(
       id: 'food-white-rice-raw',
@@ -55,7 +58,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 27.4,
       fatPer100: 0.2,
       fiberPer100: 1,
-      aliases: ['chawal', 'bhat', 'sadam', 'plain rice', 'rice'],
+      aliases: ['white rice', 'steamed rice', 'boiled rice', 'cooked rice', 'chawal', 'bhat', 'sadam', 'plain rice', 'rice'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '100g raw milled rice boiled in water (2.85x cooked yield) -> 285g cooked batch',
@@ -237,7 +240,7 @@ abstract final class NutritionFoodCatalog {
     // --- ROTI & TIFFIN ---
     FoodCatalogItem(
       id: 'food-chapati-phulka',
-      name: 'Whole Wheat Chapati / Phulka (Dry)',
+      name: 'Chapati / Phulka (Whole Wheat, No Ghee)',
       category: 'Roti & Tiffin',
       defaultUnit: FoodMeasurementUnit.piece,
       gramsPerUnit: {FoodMeasurementUnit.piece: 35, FoodMeasurementUnit.serving: 70},
@@ -246,7 +249,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 47.6,
       fatPer100: 1.1,
       fiberPer100: 8.4,
-      aliases: ['roti', 'chapathi', 'fulka', 'phulka', 'wheat roti'],
+      aliases: ['chapati', 'chappathi', 'whole wheat chapati', 'roti', 'chapathi', 'fulka', 'phulka', 'wheat roti'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '100g IFCT whole wheat atta A019 + water baked without ghee -> 135g cooked batch',
@@ -398,7 +401,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 49,
       fatPer100: 2.5,
       fiberPer100: 5.2,
-      aliases: ['brown bread', 'atta bread', 'whole wheat bread'],
+      aliases: ['atta bread', 'whole wheat bread'],
       dataType: FoodNutritionDataType.manufacturerLabel,
       sourceName: 'Commercial Indian Whole Wheat Loaf Label',
       sourceReference: 'Britannia / 100% Whole Wheat commercial nutrition panel',
@@ -458,7 +461,7 @@ abstract final class NutritionFoodCatalog {
       aliases: ['dry moong dal', 'green gram dal raw', 'pasi paruppu', 'dal'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'IFCT 2017 (ICMR-NIN)',
-      sourceReference: 'Food Code B012 · Green gram, dal (1363 kJ)',
+      sourceReference: 'Food Code B010 · Green gram, dal (1363 kJ)',
       preparationState: 'Raw · Dry pulse',
       lastVerifiedDate: '2026-12-08',
     ),
@@ -663,7 +666,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 1.1,
       fatPer100: 10.6,
       fiberPer100: 0,
-      aliases: ['egg', 'anda', 'muttai', 'boiled eggs'],
+      aliases: ['boiled egg', 'avicha muttai', 'egg', 'anda', 'muttai', 'boiled eggs'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'USDA FoodData Central',
       sourceReference: 'FDC ID 173424 (NDB 01129 · Hard-boiled, peeled 50g)',
@@ -684,7 +687,7 @@ abstract final class NutritionFoodCatalog {
       aliases: ['egg whites', 'anda', 'egg'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'USDA FoodData Central',
-      sourceReference: 'FDC ID 172187 (NDB 01124 · 33g per large egg white)',
+      sourceReference: 'FDC ID 172183 (NDB 01124 · 33g per large egg white)',
       preparationState: 'Raw / Boiled · White only',
       lastVerifiedDate: '2026-12-08',
     ),
@@ -699,7 +702,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 2.4,
       fatPer100: 12.5,
       fiberPer100: 0.6,
-      aliases: ['omelet', 'bhurji', 'eggs', 'egg'],
+      aliases: ['omelet', 'bhurji', 'eggs', 'egg', 'egg podimas', 'muttai podimas', 'scrambled egg'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '2 eggs (100g edible) + onion/tomato + 6g cooking oil -> 125g cooked batch',
@@ -811,7 +814,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 0.8,
       fatPer100: 11,
       fiberPer100: 0,
-      aliases: ['chicken tikka', 'tandoori', 'chicken'],
+      aliases: ['tandoori', 'chicken'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '500g skinless chicken marinated in 80g curd + 12g basting oil, oven-roasted -> 415g cooked batch',
@@ -1094,7 +1097,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 5.9,
       fatPer100: 5.9,
       fiberPer100: 4.5,
-      aliases: ['ladyfinger', 'okra', 'vendakkai fry', 'sabzi'],
+      aliases: ['ladyfinger', 'okra', 'sabzi'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '250g IFCT D056 okra + 70g onion + 15g oil stir-fried -> 265g cooked batch',
@@ -1134,7 +1137,7 @@ abstract final class NutritionFoodCatalog {
       aliases: ['shakarkandi', 'sakkaraivalli kizhangu', 'sweet potato'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'USDA FoodData Central',
-      sourceReference: 'FDC ID 168483 · Cooked, boiled without skin',
+      sourceReference: 'FDC ID 168484 · Cooked, boiled without skin',
       preparationState: 'Cooked · Boiled, peeled',
       lastVerifiedDate: '2026-12-08',
       sourceNotes: 'Corrected from baked/raw density (86 kcal) to boiled without skin (76 kcal).',
@@ -1172,10 +1175,10 @@ abstract final class NutritionFoodCatalog {
       aliases: ['broccoli', 'vegetables', 'greens'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'USDA FoodData Central',
-      sourceReference: 'FDC ID 170380 · Cooked, boiled, drained',
+      sourceReference: 'FDC ID 169967 · Cooked, boiled, drained',
       preparationState: 'Cooked · Steamed / Boiled',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: 'USDA reports total carbs by difference (includes 3.3g fiber); protein corrected to cooked FDC 170380 (2.4g).',
+      sourceNotes: 'USDA reports total carbs by difference (includes 3.3g fiber); protein corrected to cooked FDC 169967 (2.4g).',
     ),
     FoodCatalogItem(
       id: 'food-drumstick-raw',
@@ -1390,7 +1393,7 @@ abstract final class NutritionFoodCatalog {
       aliases: ['muttaikose', 'patta gobhi', 'cabbage', 'vegetables'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'IFCT 2017 (ICMR-NIN)',
-      sourceReference: 'Food Code C002 · Green cabbage',
+      sourceReference: 'Food Code C015 · Green cabbage',
       preparationState: 'Raw · Shredded leaves',
       lastVerifiedDate: '2026-12-08',
     ),
@@ -1408,7 +1411,7 @@ abstract final class NutritionFoodCatalog {
       aliases: ['gobi', 'phool gobhi', 'cauliflower', 'vegetables'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'IFCT 2017 (ICMR-NIN)',
-      sourceReference: 'Food Code C003 · Cauliflower (96 kJ · Available carbs)',
+      sourceReference: 'Food Code D036 · Cauliflower (96 kJ · Available carbs)',
       preparationState: 'Raw · Florets',
       lastVerifiedDate: '2026-12-08',
     ),
@@ -1423,7 +1426,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 2,
       fatPer100: 0.6,
       fiberPer100: 2.4,
-      aliases: ['keerai', 'palak', 'murungai keerai', 'araikeerai', 'greens'],
+      aliases: ['keerai', 'palak', 'greens'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'IFCT 2017 (ICMR-NIN)',
       sourceReference: 'Spinach · Available carbohydrates',
@@ -1491,15 +1494,15 @@ abstract final class NutritionFoodCatalog {
       category: 'Vegetables & Salad',
       defaultUnit: FoodMeasurementUnit.piece,
       gramsPerUnit: {FoodMeasurementUnit.piece: 100, FoodMeasurementUnit.katori: 85},
-      caloriesPer100: 22,
+      caloriesPer100: 16,
       proteinPer100: 1.3,
-      carbsPer100: 3.5,
+      carbsPer100: 1.8,
       fatPer100: 0.2,
       fiberPer100: 2.1,
       aliases: ['kudaimilagai', 'shimla mirch', 'capsicum', 'vegetables'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'IFCT 2017 (ICMR-NIN)',
-      sourceReference: 'Capsicum · Available carbohydrates',
+      sourceReference: 'Food Code D033 · Capsicum, green · Available carbohydrates',
       preparationState: 'Raw · Deseeded',
       lastVerifiedDate: '2026-12-08',
     ),
@@ -1509,15 +1512,15 @@ abstract final class NutritionFoodCatalog {
       category: 'Vegetables & Salad',
       defaultUnit: FoodMeasurementUnit.katori,
       gramsPerUnit: {FoodMeasurementUnit.katori: 95, FoodMeasurementUnit.cup: 145},
-      caloriesPer100: 94,
+      caloriesPer100: 81,
       proteinPer100: 7.2,
-      carbsPer100: 15.9,
+      carbsPer100: 11.9,
       fatPer100: 0.1,
       fiberPer100: 4,
       aliases: ['pattani', 'matar', 'peas', 'vegetables'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'IFCT 2017 (ICMR-NIN)',
-      sourceReference: 'Food Code B001 · Green peas (393 kJ)',
+      sourceReference: 'Food Code D061 · Peas, fresh',
       preparationState: 'Raw · Shelled green peas',
       lastVerifiedDate: '2026-12-08',
     ),
@@ -1550,10 +1553,10 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 21,
       fatPer100: 1.5,
       fiberPer100: 2.4,
-      aliases: ['cholam', 'makka', 'corn', 'vegetables'],
+      aliases: ['makka', 'corn', 'vegetables'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'USDA FoodData Central',
-      sourceReference: 'FDC ID 168538 · Yellow sweet corn boiled, drained',
+      sourceReference: 'FDC ID 169999 · Yellow sweet corn boiled, drained',
       preparationState: 'Cooked · Boiled kernels',
       lastVerifiedDate: '2026-12-08',
       sourceNotes: 'Corrected from raw kernels (86 kcal) to cooked boiled sweet corn (96 kcal).',
@@ -1598,22 +1601,22 @@ abstract final class NutritionFoodCatalog {
     ),
     FoodCatalogItem(
       id: 'food-red-banana',
-      name: 'Red / Small Banana (Sevvazhai / Yelakki, Peeled)',
+      name: 'Red Banana (Sevvazhai, Peeled)',
       category: 'Fruits, Nuts & Fats',
       defaultUnit: FoodMeasurementUnit.piece,
-      gramsPerUnit: {FoodMeasurementUnit.piece: 65, FoodMeasurementUnit.serving: 65},
+      gramsPerUnit: {FoodMeasurementUnit.piece: 100, FoodMeasurementUnit.serving: 100},
       caloriesPer100: 112,
       proteinPer100: 1.3,
       carbsPer100: 25.2,
       fatPer100: 0.3,
       fiberPer100: 2,
-      aliases: ['sevvazhai', 'yelakki', 'poovan', 'vazhaipazham', 'banana', 'fruit'],
+      aliases: ['sevvazhai', 'vazhaipazham', 'banana', 'fruit'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'IFCT 2017 (ICMR-NIN)',
       sourceReference: 'Food Code E011 · Red banana ripe (467 kJ)',
       preparationState: 'Raw · Peeled small banana',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: 'Peeled edible weight ~65g (smaller cultivar than Cavendish).',
+      sourceNotes: 'Weight without peel; the fruits differ a lot in size, so weigh it if you can.',
     ),
     FoodCatalogItem(
       id: 'food-apple',
@@ -1738,7 +1741,7 @@ abstract final class NutritionFoodCatalog {
       aliases: ['aam', 'mambazham', 'mango', 'fruit'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'IFCT 2017 (ICMR-NIN)',
-      sourceReference: 'Food Code E037 · Mango ripe avg (209 kJ)',
+      sourceReference: 'Food Code E037 · Mango, ripe (Gulabkhas) (209 kJ)',
       preparationState: 'Raw · Peeled stone-free pulp',
       lastVerifiedDate: '2026-12-08',
     ),
@@ -1995,7 +1998,7 @@ abstract final class NutritionFoodCatalog {
       aliases: ['singdana', 'groundnut', 'verkadalai', 'peanuts'],
       dataType: FoodNutritionDataType.verifiedReference,
       sourceName: 'USDA FoodData Central',
-      sourceReference: 'FDC ID 172430 · Dry-roasted without salt',
+      sourceReference: 'FDC ID 173806 · Dry-roasted without salt',
       preparationState: 'Roasted · Dry-roasted',
       lastVerifiedDate: '2026-12-08',
     ),
@@ -2005,15 +2008,15 @@ abstract final class NutritionFoodCatalog {
       category: 'Fruits, Nuts & Fats',
       defaultUnit: FoodMeasurementUnit.tbsp,
       gramsPerUnit: {FoodMeasurementUnit.tbsp: 16, FoodMeasurementUnit.tsp: 5.3, FoodMeasurementUnit.serving: 32},
-      caloriesPer100: 639,
-      proteinPer100: 30,
+      caloriesPer100: 598,
+      proteinPer100: 22.2,
       carbsPer100: 18,
       fatPer100: 49,
       fiberPer100: 9,
       aliases: ['pb', 'peanut butter'],
       dataType: FoodNutritionDataType.manufacturerLabel,
-      sourceName: 'Pintola All Natural Unsweetened PB Label',
-      sourceReference: '100% roasted peanuts · 0g added sugar/oil',
+      sourceName: 'USDA FoodData Central',
+      sourceReference: 'FDC ID 172470 · Peanut butter, smooth · Carbohydrate by difference (includes fibre)',
       preparationState: 'Paste · Roasted & ground',
       lastVerifiedDate: '2026-12-08',
     ),
@@ -2107,8 +2110,8 @@ abstract final class NutritionFoodCatalog {
       fiberPer100: 7.5,
       aliases: ['foxnuts', 'lotus seeds', 'makhana'],
       dataType: FoodNutritionDataType.verifiedReference,
-      sourceName: 'NIN Indian Food Composition Benchmark',
-      sourceReference: 'Popped / Dry-roasted lotus seeds (no ghee)',
+      sourceName: 'Estimate',
+      sourceReference: 'Popped lotus seeds without ghee; dried lotus seeds have 332 kcal (USDA 170149)',
       preparationState: 'Roasted · Dry puffed',
       lastVerifiedDate: '2026-12-08',
       sourceNotes: '1 standard 150ml katori puffed makhana weighs only ~12g; add oil/ghee separately if roasted in ghee.',
@@ -2337,7 +2340,7 @@ abstract final class NutritionFoodCatalog {
       aliases: ['vada', 'vadai', 'ulundhu vadai', 'medu vada', 'tamil'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
-      sourceReference: '100g IFCT B007 urad dal soaked & whipped, deep-fried (~11.5% oil uptake) -> 240g cooked batch',
+      sourceReference: '100g IFCT B003 urad dal soaked & whipped, deep-fried (~11.5% oil uptake) -> 240g cooked batch',
       preparationState: 'Cooked · Deep-fried',
       lastVerifiedDate: '2026-12-08',
       sourceNotes: 'Recipe estimate: actual nutrition varies with oil, ghee, meat & gravy thickness.',
@@ -2356,7 +2359,7 @@ abstract final class NutritionFoodCatalog {
       aliases: ['paruppu vadai', 'vada', 'masala vada', 'tamil'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
-      sourceReference: '100g IFCT B004 chana dal + 40g onion deep-fried (~12% oil uptake) -> 215g cooked batch',
+      sourceReference: '100g IFCT B001 chana dal + 40g onion deep-fried (~12% oil uptake) -> 215g cooked batch',
       preparationState: 'Cooked · Deep-fried',
       lastVerifiedDate: '2026-12-08',
       sourceNotes: 'Recipe estimate: actual nutrition varies with oil, ghee, meat & gravy thickness.',
@@ -2375,7 +2378,7 @@ abstract final class NutritionFoodCatalog {
       aliases: ['porotta', 'barotta', 'parotta', 'tamil'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
-      sourceReference: '100g IFCT A020 maida + 18g layering/griddle oil + 10ml milk -> 150g cooked batch',
+      sourceReference: '100g IFCT A018 maida + 18g layering/griddle oil + 10ml milk -> 150g cooked batch',
       preparationState: 'Cooked · Flaky pan-fried',
       lastVerifiedDate: '2026-12-08',
       sourceNotes: 'Recipe estimate: actual nutrition varies with oil, ghee, meat & gravy thickness.',
@@ -2449,7 +2452,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 5.4,
       fatPer100: 6.9,
       fiberPer100: 5.1,
-      aliases: ['beans poriyal', 'cabbage poriyal', 'carrot poriyal', 'poriyal', 'tamil'],
+      aliases: ['poriyal', 'tamil'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '250g mixed vegetables + 20g grated fresh coconut + 7g oil tempering -> 235g cooked batch',
@@ -2506,7 +2509,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 5.9,
       fatPer100: 4.1,
       fiberPer100: 1,
-      aliases: ['vatha kuzhambu', 'kara kulambu', 'kuzhambu', 'tamil'],
+      aliases: ['vatha kuzhambu', 'kara kulambu', 'kuzhambu', 'tamil', 'puli kulambu', 'puli kuzhambu'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '25g tamarind + onion/tomato + 18g sesame oil reduced gravy -> 450g cooked batch',
@@ -2563,7 +2566,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 2.2,
       fatPer100: 12,
       fiberPer100: 1,
-      aliases: ['mutton kuzhambu', 'goat curry', 'mutton kulambu', 'tamil'],
+      aliases: ['mutton curry', 'mutton gravy', 'mutton kuzhambu', 'goat curry', 'mutton kulambu', 'tamil'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '500g IFCT O001 edible goat meat + aromatics + 25g coconut + 28g oil -> 820g cooked batch',
@@ -2696,7 +2699,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 21.4,
       fatPer100: 1.5,
       fiberPer100: 2.8,
-      aliases: ['thinai', 'kambu', 'samai', 'varagu', 'foxtail millet', 'tamil'],
+      aliases: ['tamil'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '100g NIN foxtail millet boiled in water (2.85x cooked yield) -> 285g cooked batch',
@@ -2715,7 +2718,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 16.5,
       fatPer100: 6.7,
       fiberPer100: 10.9,
-      aliases: ['chana sundal', 'beach sundal', 'moong sundal', 'sundal', 'tamil'],
+      aliases: ['chana sundal', 'beach sundal', 'sundal', 'tamil'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '100g IFCT B002 black chana boiled + 15g fresh coconut + 5g oil -> 245g cooked batch',
@@ -2792,7 +2795,7 @@ abstract final class NutritionFoodCatalog {
       fatPer100: 2.8,
       fiberPer100: 0,
       isLiquid: true,
-      aliases: ['kaapi', 'kumbakonam degree coffee', 'filter kaapi', 'coffee', 'tamil'],
+      aliases: ['filter coffee', 'milk coffee', 'coffee with milk', 'kaapi', 'kumbakonam degree coffee', 'filter kaapi', 'coffee', 'tamil'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '100ml whole cow milk + 44ml coffee decoction + 6g sugar (per 150ml davara/cup) -> 150g cooked batch',
@@ -2811,7 +2814,7 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 38.9,
       fatPer100: 9.1,
       fiberPer100: 2.3,
-      aliases: ['kesari', 'sheera', 'halwa', 'tamil'],
+      aliases: ['kesari', 'sheera', 'tamil'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '100g IFCT rava + 100g sugar + 35g ghee + 10g cashews -> 440g cooked batch',
@@ -2872,31 +2875,119 @@ abstract final class NutritionFoodCatalog {
     return mapped == null ? null : itemsById[mapped];
   }
 
-  /// Deterministic case-insensitive search across name & aliases.
+  /// Foods whose name or other names fit [query], the best first. Spelling variants
+  /// that are common for Indian food ("dosai", "sambhar", "puri") are found as well.
   static List<FoodCatalogItem> search(
     String query, {
     String? category,
     List<FoodCatalogItem> customFoods = const [],
   }) {
-    final all = [...customFoods, ...items];
-    final q = query.trim().toLowerCase();
     final cat = (category == null || category == 'All') ? null : category;
+    final all = [
+      for (final food in [...customFoods, ..._inOrder])
+        if (cat == null || food.category == cat) food,
+    ];
+    final words = _words(query);
+    if (words.isEmpty) return all;
 
-    final matches = all.where((item) {
-      if (cat != null && item.category != cat) return false;
-      if (q.isEmpty) return true;
-      if (item.name.toLowerCase().contains(q)) return true;
-      return item.aliases.any((a) => a.toLowerCase().contains(q));
-    }).toList();
-
-    if (q.isNotEmpty) {
-      matches.sort((a, b) {
-        final aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1;
-        final bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1;
-        if (aStarts != bStarts) return aStarts.compareTo(bStarts);
-        return a.name.compareTo(b.name);
-      });
+    var ranked = _ranked(all, words, (food) => _texts(food));
+    if (ranked.length < 3) {
+      final close = _ranked(
+        all,
+        [for (final w in words) _sound(w)],
+        (food) => [for (final text in _texts(food)) _words(text).map(_sound).join(' ')],
+      );
+      ranked = {...ranked, ...close}.toList();
     }
-    return matches;
+    return ranked;
+  }
+
+  /// Group by group as in [categories], in each of them what is eaten as it is before raw ingredients.
+  static final List<FoodCatalogItem> _inOrder = [
+    for (final category in categories)
+      for (final raw in [false, true])
+        for (final food in items)
+          if (food.category == category && _isRaw(food) == raw) food,
+  ];
+
+  static const _cookedGroups = {'Rice & Grains', 'Dal & Legumes', 'Eggs, Meat & Soya'};
+
+  static final RegExp _raw = RegExp(r'[(,] ?Raw(?! /)');
+
+  static bool _isRaw(FoodCatalogItem food) => _raw.hasMatch(food.name);
+
+  /// First what it is called, then its full name, then its other names.
+  static List<String> _texts(FoodCatalogItem food) => [
+    food.name.split('(').first.toLowerCase(),
+    food.name.toLowerCase(),
+    for (final alias in food.aliases) alias.toLowerCase(),
+  ];
+
+  static List<String> _words(String text) => [
+    for (final w in text.toLowerCase().split(RegExp(r'[^a-z0-9]+')))
+      if (w.isNotEmpty) w,
+  ];
+
+  static List<FoodCatalogItem> _ranked(
+    List<FoodCatalogItem> foods,
+    List<String> query,
+    List<String> Function(FoodCatalogItem food) textsOf,
+  ) {
+    final whole = query.join(' ');
+    final found = <(int, FoodCatalogItem)>[];
+    for (final food in foods) {
+      var best = 9;
+      final texts = textsOf(food);
+      for (var i = 0; i < texts.length; i++) {
+        final text = _words(texts[i]).join(' ');
+        final rank = text == whole
+            ? 0
+            : text.startsWith('$whole ')
+            ? 1
+            : ' $text'.contains(' $whole')
+            ? 2
+            : query.every((w) => ' $text'.contains(' $w'))
+            ? 3
+            : query.every(text.contains)
+            ? 5
+            : 9;
+        // The same hit counts a little less in another name than in the name that is shown.
+        final value = rank == 9 ? 9 : (i < 2 ? rank : rank + 1);
+        if (value < best) best = value;
+      }
+      // Rice, dal and meat are eaten cooked: raw they have up to three times the calories.
+      if (best < 5 && _isRaw(food) && _cookedGroups.contains(food.category) && !query.contains('raw')) best++;
+      if (best < 9) found.add((best, food));
+    }
+    found.sort((a, b) {
+      if (a.$1 != b.$1) return a.$1.compareTo(b.$1);
+      if (a.$2.isCustom != b.$2.isCustom) return a.$2.isCustom ? -1 : 1;
+      if (_isRaw(a.$2) != _isRaw(b.$2)) return _isRaw(a.$2) ? 1 : -1;
+      if (a.$2.name.length != b.$2.name.length) return a.$2.name.length.compareTo(b.$2.name.length);
+      return a.$2.name.compareTo(b.$2.name);
+    });
+    return [for (final hit in found) hit.$2];
+  }
+
+  /// Brings the many ways to write a Tamil or Hindi word in Latin letters together.
+  static String _sound(String word) {
+    var w = word
+        .replaceAll('zh', 'l')
+        .replaceAll('kh', 'k')
+        .replaceAll('gh', 'g')
+        .replaceAll('dh', 'd')
+        .replaceAll('th', 't')
+        .replaceAll('bh', 'b')
+        .replaceAll('ph', 'p')
+        .replaceAll('ee', 'i')
+        .replaceAll('oo', 'u')
+        .replaceAll('aa', 'a')
+        .replaceAll('w', 'v')
+        .replaceAll('y', 'i')
+        .replaceAll('ck', 'k')
+        .replaceAllMapped(RegExp(r'(.)\1+'), (m) => m[1]!);
+    if (w.length > 4 && w.endsWith('ai')) w = '${w.substring(0, w.length - 2)}a';
+    if (w.length > 4 && w.endsWith('s')) w = w.substring(0, w.length - 1);
+    return w;
   }
 }

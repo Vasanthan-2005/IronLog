@@ -267,7 +267,7 @@ class SyncOutboxWriter {
     'id': e.id,
     'loggedDateKey': e.loggedDateKey,
     'loggedAtMs': e.loggedAtMs,
-    'mealCategory': e.mealCategory.dbValue,
+    'mealCategory': e.mealSlot.dbValue,
     'foodId': e.foodId,
     'foodName': e.foodName,
     'quantity': e.quantity,

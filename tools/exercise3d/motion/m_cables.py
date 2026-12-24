@@ -59,7 +59,10 @@ def reach_up(
 ):  # height of a bar held with straight arms above the head, hands at x (dy above the bar's middle), depth z
     S, _ = shoulders(b, p, **dict(dict(dir=(0.25, 1, 0.2), flex=3), **arm))
     r = (b.L1 + b.L2 + b.hl * 0.82) * k
-    return S[1] + np.sqrt(max(0, r * r - (x - S[0]) ** 2 - (z - S[2]) ** 2)) - dy
+    y = S[1] + np.sqrt(max(0, r * r - (x - S[0]) ** 2 - (z - S[2]) ** 2))
+    q = bare(p)
+    hold = dict(thumb=(-1, 0, 0), pole=(1, -0.5, 0.35))
+    return y - dy + taut(b, lambda h: dict(q, arms=dict(hold, at=(x, y + h, z))), 9)
 
 
 POST = (
@@ -73,7 +76,7 @@ FRONT = dict(male=0.150, female=0.100)  # upper chest in front of the hip line, 
 
 
 # ---------------------------------------------------------------- lat pulldown
-def pulldown(b, s, x, dy=0.0, lean=(-6, -16), zt=0.17, up=0.465, gap=0.020, spine=(0, -9)):
+def pulldown(b, s, x, dy=0.0, lean=(-11, -15), zt=0.17, up=0.465, gap=0.020, spine=(-2, -8)):
     k = b.k
     zh = LAT_PAD - 0.78 * b.T1
     yk = b.T2 + b.ank - 0.006 * k
@@ -106,7 +109,7 @@ def pulldown(b, s, x, dy=0.0, lean=(-6, -16), zt=0.17, up=0.465, gap=0.020, spin
 )
 def _(b, s):
     x = dict(male=0.455, female=0.375)[b.g]
-    p, src, c = pulldown(b, s, x, lat_pt(x)[1])
+    p, src, c = pulldown(b, s, x, lat_pt(x)[1] - 0.016 * b.k)
     R = src.aim(c, EYE)
     g = lat_pt(x)
     a = np.array([-np.cos(A_LAT * D2R), np.sin(A_LAT * D2R), 0]) if x > B_LAT else V3(-1, 0, 0)
@@ -132,7 +135,7 @@ def _(b, s):
     labels=("Start: arms extended", "Elbows down and close", "Handle at the chest", "Return with control"),
 )
 def _(b, s):
-    p, src, c = pulldown(b, s, VX, 0, lean=(-8, -19), zt=0.20, up=0.45, gap=0.098)
+    p, src, c = pulldown(b, s, VX, 0, lean=(-13, -18), zt=0.20, up=0.45, gap=0.098)
     R = src.aim(c, EYE_V)
     p["arms"] = dict(
         at=c + R @ V3(VX, 0, 0),
@@ -157,7 +160,7 @@ def _(b, s):
 )
 def _(b, s):
     x = 0.205 * b.k
-    p, src, c = pulldown(b, s, x, 0, lean=(-6, -17), zt=0.18, up=0.44, gap=0.022)
+    p, src, c = pulldown(b, s, x, 0, lean=(-11, -16), zt=0.18, up=0.44, gap=0.022)
     R = src.aim(c, EYE)
     p["arms"] = dict(
         at=c + R @ V3(x, 0, 0),
@@ -216,8 +219,8 @@ def _(b, s):
     e = smooth(s)
     q = lambda u: dict(
         hip=(0, yh, zh),
-        pel=(mix(13, -5, u),),
-        spine=(mix(10, -6, u),),
+        pel=(mix(7, -3, u),),
+        spine=(mix(6, -5, u),),
         head=(0, 0),
         gaze=(0, -0.08, 1),
         legs=dict(ank=A, Rf=Rf, pole=(0.10, 1, 0.25)),
@@ -227,6 +230,15 @@ def _(b, s):
     r = (b.L1 + b.L2 + b.hl * 0.82) * 0.985
     y0 = S[1] - 0.27 * k
     c0 = V3(0, y0, S[2] + np.sqrt(r * r - (S[1] - y0) ** 2 - (S[0] - VX) ** 2))
+
+    def far(h):
+        c = c0 + [0, 0, h]
+        R = src.aim(c, EYE_V)
+        return dict(
+            at=c + R @ V3(VX, 0, 0), thumb=R @ V3(0, 0, -1), pole=(0.45, -1, -0.1), r=R_V, reach=10, shrug=2
+        )
+
+    c0[2] += taut(b, lambda h: dict(q(0), arms=far(h)), 9, n=9)
     c1 = on_chest(b, q(1), 0.135, dict(male=0.142, female=0.108)[b.g] + 0.068)
     c = mix(c0, c1, s)
     R = src.aim(c, EYE_V)
@@ -387,7 +399,7 @@ def push(
 def _(b, s):
     k = b.k
     src = Column(0, 0.24 + 0.40 * k, 180, min(1.97, 1.93 * k))
-    p, g = push(b, s, 0, f0=102, f1=14, u0=0.17, u1=0.09)
+    p, g = push(b, s, 0, f0=102, f1=8, u0=0.10, u1=0.07)
     e = smooth(clamp((s - 0.35) / 0.65))
     p["arms"] = dict(
         at=(mix(0.055, 0.245, e) * k, g[1] + 0.016 * k * e, g[2] - 0.010 * k * e),
@@ -414,7 +426,7 @@ def _(b, s):
     k = b.k
     src = Column(0, 0.24 + 0.40 * k, 180, min(1.97, 1.93 * k))
     x = 0.185 * k
-    p, g = push(b, s, x, u1=0.15)
+    p, g = push(b, s, x, u0=0.13, u1=0.12)
     c = V3(0, g[1], g[2])
     R = src.aim(c, EYE)
     p["arms"] = dict(at=g, thumb=(-1, 0, 0), pole=TUCK(1 - s, 0.22), r=R_BAR, shrug=-4)
@@ -434,7 +446,7 @@ def _(b, s):
     k = b.k
     src = Column(0.14 * k, 0.24 + 0.40 * k, 180, min(1.97, 1.93 * k))
     x = 0.232 * k
-    p, g = push(b, s, x, u1=0.10, f1=13)
+    p, g = push(b, s, x, u0=0.12, u1=0.10, f1=10)
     p["L"] = dict(at=g, thumb=mix((-1, 0.25, 0), (-1, 0.03, 0.05), s), pole=TUCK(1 - s, 0.22), r=R_GRIP, shrug=-4)
     p["R"] = hiphand(b, p)
     return p, [(src, handle("L", 0.20))]
@@ -447,7 +459,7 @@ TUCK = lambda s, z=0.12: mix(
 
 
 def curl_path(
-    b, s, x, f0=17, f1=134, u0=0.10, u1=0.20, lean=-1, thumb=(1, 0, 0)
+    b, s, x, f0=11, f1=134, u0=0.10, u1=0.17, lean=-1, thumb=(1, 0, 0)
 ):  # elbows at the sides: pose and grip point of a curl
     k = b.k
     p = dict(
@@ -491,7 +503,7 @@ def _(b, s):
 def _(b, s):
     k = b.k
     src = Column(0, 0.30 + 0.42 * k, 180, 0.17)
-    p, g = curl_path(b, s, 0.1, f0=30, f1=132, u0=0.17, thumb=(0, 1, 0.3))
+    p, g = curl_path(b, s, 0.1, f0=14, f1=132, u0=0.12, thumb=(0, 1, 0.3))
     p["arms"] = dict(
         at=(mix(0.115, 0.150, s) * k, g[1], g[2]),
         thumb=mix((-0.10, 0.55, 0.80), (-0.10, 0.75, -0.65), s),
@@ -937,19 +949,25 @@ def two_hands(
 )
 def _(b, s):
     k = b.k
-    src = Column(-0.92 * k - 0.06, 0.17 * k, 90, 0.780 * b.sh)
+    src = Column(-0.92 * k - 0.06, 0.17 * k, 90, 0.850 * b.sh)
     p = dict(
         hip=(0, b.hip - 0.027 * k, -0.030 * k), pel=(4,), gaze=(0, -0.02, 1), legs=dict(at=(b.hw * 1.75, 0), yaw=11)
     )
     S, _o = shoulders(b, p, dir=(-0.3, -0.35, 1), thumb=(0, 1, 0))
-    y = 0.825 * b.sh
+    y = 0.900 * b.sh  # level with the breastbone, all the way
     r = (b.L1 + b.L2 + b.hl * 0.82) * 0.955
     z0 = p["hip"][2] + b.front_chest + 0.075 * k
     z1 = S[2] + np.sqrt(r * r - S[0] ** 2 - (S[1] - y) ** 2)
-    c = V3(0, y, mix(z0, z1, s))
-    p.update(
-        two_hands(c, (0, 1, 0), "L", mix((1, -0.75, -0.3), (0.7, -1, 0), s), mix((-1, -0.75, -0.3), (-0.7, -1, 0), s))
+    hold = lambda z, s: two_hands(
+        V3(0, y, z),
+        (0, 1, 0),
+        "L",
+        mix((1, -0.75, -0.3), (0.7, -1, 0), s),
+        mix((-1, -0.75, -0.3), (-0.7, -1, 0), s),
+        reach=8 * s,
     )
+    z1 += taut(b, lambda q: dict(p, **hold(z1 + q, 1.0)), 9, side="R", n=9)
+    p.update(hold(mix(z0, z1, s), s))
     return p, [(src, handle("R", 0.205))]
 
 

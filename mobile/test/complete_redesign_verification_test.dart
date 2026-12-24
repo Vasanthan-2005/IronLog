@@ -55,13 +55,7 @@ void main() {
       // Session 1: Initial creation & complete with custom reps/duration + warm-up/cool-down
       final w1 = await workoutRepo.startEmptyWorkout(name: 'Day 1 Session');
       for (final (phase, minutes) in [(WorkoutPhase.warmup, 8), (WorkoutPhase.cooldown, 5)]) {
-        await workoutRepo.savePhaseActivity(WorkoutPhaseActivityEntity(
-          id: '',
-          workoutId: w1.workout.id,
-          phase: phase,
-          name: phase.label,
-          durationSeconds: minutes * 60,
-        ));
+        await workoutRepo.setPhaseMinutes(w1.workout.id, phase, minutes);
       }
 
       final bench1 = await workoutRepo.addExerciseToWorkout(
@@ -367,7 +361,7 @@ void main() {
             id: 'food-test-1',
             loggedDateKey: todayKey,
             loggedAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
-            mealCategory: MealCategory.lunch,
+            mealSlot: const MealSlot(2),
             foodName: 'Chicken Rice',
             quantity: 1,
             unit: FoodMeasurementUnit.serving,
@@ -533,16 +527,12 @@ void main() {
       final scroll = find.byType(Scrollable).first;
       final warmup = find.byKey(const ValueKey('phase-warmup'));
       final cooldown = find.byKey(const ValueKey('phase-cooldown'));
-      Future<void> addActivity(WorkoutPhase phase, String name, String minutes) async {
-        final add = find.byKey(ValueKey('add-${phase.dbValue}'));
-        await tester.scrollUntilVisible(add, phase == WorkoutPhase.warmup ? -180 : 180, scrollable: scroll);
-        await tester.ensureVisible(add);
+      Future<void> enterMinutes(WorkoutPhase phase, String minutes) async {
+        final field = find.byKey(ValueKey('minutes-${phase.dbValue}'));
+        await tester.scrollUntilVisible(field, phase == WorkoutPhase.warmup ? -180 : 180, scrollable: scroll);
+        await tester.ensureVisible(field);
         await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(add);
-        await settle();
-        await tester.enterText(find.byKey(const ValueKey('phase-activity-name')), name);
-        await tester.enterText(find.byKey(const ValueKey('phase-activity-minutes')), minutes);
-        await tester.tap(find.text('Save'));
+        await tester.enterText(field, minutes);
         await settle();
       }
 
@@ -550,19 +540,16 @@ void main() {
       expect(warmup, findsOneWidget);
       final exerciseName = find.text(ExerciseSeedCatalog.exercises.first.name).first;
       expect(tester.getTopLeft(warmup).dy, lessThan(tester.getTopLeft(exerciseName).dy));
-      await addActivity(WorkoutPhase.warmup, 'Rowing', '12');
-      expect(find.text('Rowing'), findsOneWidget);
+      await enterMinutes(WorkoutPhase.warmup, '12');
       await tester.scrollUntilVisible(cooldown, 180, scrollable: scroll);
       final exerciseAfterScroll = find.text(ExerciseSeedCatalog.exercises.first.name);
       if (exerciseAfterScroll.evaluate().isNotEmpty) {
         expect(tester.getTopLeft(cooldown).dy, greaterThan(tester.getTopLeft(exerciseAfterScroll.first).dy));
       }
-      await addActivity(WorkoutPhase.cooldown, 'Stretching', '7');
+      await enterMinutes(WorkoutPhase.cooldown, '7');
       final updatedDetail = await tester.runAsync(() => workoutRepo.getWorkoutDetail(wId));
       expect(updatedDetail!.workout.warmupMinutes, 12);
       expect(updatedDetail.workout.cooldownMinutes, 7);
-      expect(updatedDetail.warmupActivities.single.name, 'Rowing');
-      expect(updatedDetail.cooldownActivities.single.name, 'Stretching');
 
       // A finished workout can be made a routine
       await tester.runAsync(() => workoutRepo.finishWorkout(wId));

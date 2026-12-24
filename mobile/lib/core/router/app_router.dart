@@ -38,7 +38,6 @@ import 'package:ironlog/features/settings/settings_category_screen.dart';
 import 'package:ironlog/features/settings/settings_screen.dart';
 import 'package:ironlog/features/splits/workout_splits_screen.dart';
 import 'package:ironlog/features/statistics/statistics_screen.dart';
-import 'package:ironlog/features/utilities/utilities_screens.dart';
 import 'package:ironlog/features/workouts/active_workout_screen.dart';
 import 'package:ironlog/features/workouts/workout_summary_screen.dart';
 
@@ -238,14 +237,24 @@ GoRouter createIronLogRouter({
         builder: (_, state) => ActivityDetailScreen(activityId: state.pathParameters['id']!),
       ),
       GoRoute(
+        path: '/statistics/exercises',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const ExerciseStatisticsScreen(),
+      ),
+      GoRoute(
+        path: '/statistics/activities',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const ActivityStatisticsScreen(),
+      ),
+      GoRoute(
+        path: '/statistics/reports',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const ReportsScreen(),
+      ),
+      GoRoute(
         path: '/calendar',
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, _) => const GymCalendarScreen(),
-      ),
-      GoRoute(
-        path: '/utilities/warmup',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (_, _) => const WarmupCalculatorScreen(),
       ),
       GoRoute(
         path: '/nutrition',
@@ -259,9 +268,9 @@ GoRouter createIronLogRouter({
           final extra = state.extra is Map ? state.extra as Map : const {};
           final dateKey =
               extra['dateKey'] as String? ?? nutritionDateKey(DateTime.now());
-          final meal = extra['meal'] is MealCategory
-              ? extra['meal'] as MealCategory
-              : MealCategory.lunch;
+          final meal = extra['meal'] is MealSlot
+              ? extra['meal'] as MealSlot
+              : MealSlot.first;
           final existingEntry = extra['existingEntry'] is FoodEntryEntity
               ? extra['existingEntry'] as FoodEntryEntity
               : null;
@@ -281,9 +290,9 @@ GoRouter createIronLogRouter({
           final extra = state.extra is Map ? state.extra as Map : const {};
           final dateKey =
               extra['dateKey'] as String? ?? nutritionDateKey(DateTime.now());
-          final meal = extra['meal'] is MealCategory
-              ? extra['meal'] as MealCategory
-              : MealCategory.lunch;
+          final meal = extra['meal'] is MealSlot
+              ? extra['meal'] as MealSlot
+              : MealSlot.first;
           return FoodPhotoAnalysisScreen(dateKey: dateKey, initialMeal: meal);
         },
       ),

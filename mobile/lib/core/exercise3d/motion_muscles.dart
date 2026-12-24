@@ -1,7 +1,7 @@
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/anatomy/anatomy_highlight.dart';
+import 'package:ironlog/core/anatomy/muscle_engagement.dart';
 import 'package:ironlog/core/exercise3d/exercise_motion_catalog.dart';
-import 'package:ironlog/domain/enums/workout_enums.dart';
 
 /// The muscles that a demonstration shows in colour.
 class MotionMuscles {
@@ -11,6 +11,7 @@ class MotionMuscles {
   /// "cardio", give way to the muscles that do the work in the movement.
   factory MotionMuscles.of(
     ExerciseMotion motion, {
+    String? exerciseId,
     String? exerciseName,
     String? primaryMuscle,
     List<String>? secondaryMuscles,
@@ -24,23 +25,20 @@ class MotionMuscles {
         if (isMuscle(slug)) AnatomyCatalog.normalizeParentSlug(slug),
     }..remove(primary);
 
+    // The same shares as in the statistics and in the muscle map of the exercise. Activities that
+    // are not made for one muscle, such as running, show the muscles of the movement itself.
+    final shares = given ? null : MuscleEngagement.ofMovement(motion.key);
     return MotionMuscles._(
       primary,
       secondary.toList(growable: false),
-      // The same rule as in the muscle map of the exercise
       AnatomyHighlight.resolve(
-        primaryMuscleSlug: primary,
-        secondaryMuscleSlugs: secondary.toList(),
-        profile: AnatomyCatalog.buildWorkoutProfile([
-          AnatomyExerciseInput(
-            exerciseId: motion.key,
-            exerciseName: exerciseName ?? motion.name,
-            equipment: EquipmentType.fromDb(motion.equipment),
-            primaryMuscleSlug: primary,
-            secondaryMuscleSlugs: secondary.toList(),
-            completedSets: 1,
-          ),
-        ]),
+        profile: AnatomyCatalog.exerciseProfile(
+          exerciseId: exerciseId ?? '',
+          exerciseName: exerciseName ?? motion.name,
+          primaryMuscleSlug: primary,
+          secondaryMuscleSlugs: secondary.toList(),
+          shares: shares,
+        ),
       ),
     );
   }

@@ -36,6 +36,15 @@ const USER_SETTINGS_KEYS = [
   'activeSplitId', 'activeSplitFolderId',
 ];
 
+// Foods that were saved when the meals still had names keep their place in the day, as in the app.
+const NAMED_MEALS = { breakfast: 1, lunch: 2, evening_snacks: 3, snacks: 3, dinner: 4 };
+
+function mealLabel(category) {
+  const text = String(category || '').toLowerCase().trim();
+  const number = /^meal_\d+$/.test(text) ? Number(text.slice(5)) : NAMED_MEALS[text];
+  return `Meal ${number || 1}`;
+}
+
 function round1(v) {
   return Math.round((Number(v) || 0) * 10) / 10;
 }
@@ -1293,7 +1302,7 @@ class BaseCloudStore {
             id: entityId,
             loggedDateKey,
             loggedAtMs: Number(payload.loggedAtMs) || existingFood?.loggedAtMs || now,
-            mealCategory: String(payload.mealCategory || existingFood?.mealCategory || 'lunch'),
+            mealCategory: String(payload.mealCategory || existingFood?.mealCategory || 'meal_1'),
             foodId: pick(payload, 'foodId', existingFood?.foodId ?? null),
             foodName: String(payload.foodName || existingFood?.foodName || 'Food'),
             quantity: pickNum(payload, 'quantity', existingFood?.quantity, 1),
@@ -1778,7 +1787,7 @@ class BaseCloudStore {
         userName: userById.get(f.userId)?.displayName || 'User',
         title: f.foodName,
         timestampMs: f.loggedAtMs,
-        meta: `${Math.round(f.caloriesKcal || 0)} kcal (${f.mealCategory})`,
+        meta: `${Math.round(f.caloriesKcal || 0)} kcal (${mealLabel(f.mealCategory)})`,
       })),
       ...recentSyncLogs
         .filter((s) => inRange(s.syncedAtMs || 0))

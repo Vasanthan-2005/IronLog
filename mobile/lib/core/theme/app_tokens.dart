@@ -12,10 +12,13 @@ abstract final class AppColors {
 
   /// Kinds of training days, everywhere they are shown. Checked against the dark and the light
   /// card: they keep 3:1 contrast and stay apart for colour-blind eyes.
-  static const Color gym = Color(0xFF2F80ED);
-  static const Color cardio = Color(0xFF17A567);
+  static const Color gym = Color(0xFF17A567);
+  static const Color cardio = Color(0xFF2F80ED);
   static const Color sport = Color(0xFFE8650F);
   static const Color rest = Color(0xFF8A94A6);
+
+  /// Weight and size of the body in charts.
+  static const Color body = Color(0xFF8B6CEF);
 
   static const Color gold = Color(0xFFFFB547);
   static const Color goldSoft = Color(0x24FFB547);

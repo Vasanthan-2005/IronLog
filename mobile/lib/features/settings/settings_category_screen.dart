@@ -15,6 +15,7 @@ import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/features/nutrition/nutrition_sheets.dart';
+import 'package:ironlog/features/profile/profile_picture.dart';
 import 'package:ironlog/features/settings/backup_screen.dart';
 import 'package:ironlog/features/settings/settings_screen.dart';
 import 'package:ironlog/features/settings/settings_widgets.dart';
@@ -87,7 +88,7 @@ class _AccountPage extends ConsumerWidget {
         AppCard(
           child: Row(
             children: [
-              NameAvatar(name: name, radius: 26),
+              ProfileAvatar(name: name, radius: 26),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(

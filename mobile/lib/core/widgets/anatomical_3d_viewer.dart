@@ -1,39 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart' hide TextDirection;
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/anatomy/anatomy_highlight.dart';
 import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 import 'package:ironlog/core/anatomy/anatomy_tint.dart';
 import 'package:ironlog/core/anatomy/anatomy_touch_model.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
-import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/core/widgets/muscle_activation_panel.dart';
 import 'package:ironlog/core/widgets/studio_texture.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
-
-@immutable
-class AnatomyMuscleStats {
-  const AnatomyMuscleStats({
-    required this.exerciseCount,
-    required this.totalSets,
-    required this.totalVolumeGramReps,
-    required this.sessionFrequency,
-    required this.primarySets,
-    required this.secondarySets,
-    this.lastTrainedMs,
-    this.weeklyTrendLabel,
-  });
-
-  final int exerciseCount;
-  final int totalSets;
-  final int totalVolumeGramReps;
-  final int sessionFrequency;
-  final int primarySets;
-  final int secondarySets;
-  final int? lastTrainedMs;
-  final String? weeklyTrendLabel;
-}
 
 class Anatomical3DViewer extends StatefulWidget {
   const Anatomical3DViewer({
@@ -42,13 +18,11 @@ class Anatomical3DViewer extends StatefulWidget {
     this.profile,
     this.subMuscleIntensities = const {},
     this.muscleIntensity = const {},
-    this.muscleSetCounts = const {},
-    this.secondarySubKeys = const {},
     this.secondaryMuscleSlugs = const [],
     this.primaryMuscleSlug,
     this.selectedSubKey,
     this.weightUnit = WeightUnit.kg,
-    this.statsLookup,
+    this.periodLabel,
     this.height = 340,
     this.compact = false,
     this.allowExpandModal = true,
@@ -61,14 +35,13 @@ class Anatomical3DViewer extends StatefulWidget {
   final WorkoutAnatomyProfile? profile;
   final Map<String, double> subMuscleIntensities;
   final Map<String, double> muscleIntensity;
-  final Map<String, int> muscleSetCounts;
-  final Set<String> secondarySubKeys;
   final List<String> secondaryMuscleSlugs;
   final String? primaryMuscleSlug;
   final String? selectedSubKey;
   final WeightUnit weightUnit;
-  final AnatomyMuscleStats? Function(String subKey, String parentSlug)?
-      statsLookup;
+
+  /// The days or the workout that the colours belong to, such as "This week".
+  final String? periodLabel;
   final double height;
   final bool compact;
   final bool allowExpandModal;
@@ -85,6 +58,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
   bool _isModelLoaded = false;
   String? _loadError;
   String? _selectedSubKey;
+  final _panelKey = GlobalKey();
   bool _showAllMuscles = false;
   String _activePreset = 'front';
 
@@ -155,22 +129,6 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     };
   }
 
-  Set<String> _resolvedSecondarySubKeys() {
-    final out = <String>{...widget.secondarySubKeys};
-    if (widget.profile != null) {
-      out.addAll(widget.profile!.secondarySubKeys);
-    }
-    for (final secSlug in widget.secondaryMuscleSlugs) {
-      for (final s in AnatomyCatalog.subMusclesForParent(secSlug)) {
-        if (widget.profile == null ||
-            !widget.profile!.primarySubKeys.contains(s.subKey)) {
-          out.add(s.subKey);
-        }
-      }
-    }
-    return out;
-  }
-
   void _onSceneCreated(StudioChannel channel) {
     _channel = channel;
     _pushNativeState();
@@ -200,9 +158,24 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     _selectSubKey(model.muscleAt(tap), focusCamera: false);
   }
 
+  /// The panel opens under the body; on a small screen the page moves up to show it.
+  void _showPanel() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final panel = _panelKey.currentContext;
+      if (panel == null || Scrollable.maybeOf(panel) == null) return;
+      Scrollable.ensureVisible(
+        panel,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
+
   void _selectSubKey(String? subKey, {bool focusCamera = true}) {
     final normalized = (subKey == _selectedSubKey) ? null : subKey;
     setState(() => _selectedSubKey = normalized);
+    if (normalized != null) _showPanel();
     widget.onSubMuscleSelected?.call(normalized);
     _pushNativeState();
 
@@ -260,7 +233,6 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     final palette = AnatomyThemePalette.of(context);
     final highlight = _highlight();
     final subScores = highlight.subScores;
-    final secKeys = _resolvedSecondarySubKeys();
     final activatedSpecs = AnatomyCatalog.subMuscles
         .where((s) => (subScores[s.subKey] ?? 0) > 0.01)
         .toList()
@@ -326,7 +298,6 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                     child: _HeadlessAnatomyCanvas(
                       bodyModel: widget.bodyModel,
                       subScores: subScores,
-                      secondarySubKeys: secKeys,
                       selectedSubKey: _selectedSubKey,
                       onSelectSubKey: (k) => _selectSubKey(k, focusCamera: false),
                     ),
@@ -378,106 +349,8 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                     ),
                   ),
 
-                // Top-left model & orbit badge OR active muscle activation HUD when tapped
-                if (selectedSpec != null)
-                  Positioned(
-                    left: 10,
-                    top: 10,
-                    right: widget.allowExpandModal ? 154 : 118,
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      child: GestureDetector(
-                        onTap: () => _selectSubKey(null, focusCamera: false),
-                        child: Builder(
-                          builder: (context) {
-                            final selScore = subScores[selectedSpec.subKey] ?? 0;
-                            final selContribs =
-                                widget.profile?.contributionsBySubKey[selectedSpec.subKey] ??
-                                const <AnatomyExerciseContribution>[];
-                            final selStats = widget.statsLookup?.call(
-                              selectedSpec.subKey,
-                              selectedSpec.parentSlug,
-                            );
-                            final isActivated =
-                                selScore > 0.01 ||
-                                selContribs.isNotEmpty ||
-                                (selStats?.totalSets ?? 0) > 0;
-                            final reasonLine = _buildBriefReasonLine(
-                              score: selScore,
-                              contributions: selContribs,
-                              stats: selStats,
-                            );
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xD90A0E14),
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: isActivated
-                                      ? const Color(0xFFFF8C2B)
-                                      : Colors.white24,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: BoxDecoration(
-                                      color: isActivated
-                                          ? const Color(0xFFFF8C2B)
-                                          : Colors.white38,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Flexible(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          '${selectedSpec.shortLabel} · ${selectedSpec.parentName}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        Text(
-                                          reasonLine,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 10,
-                                            color: Colors.white70,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  const Icon(
-                                    Icons.close_rounded,
-                                    size: 14,
-                                    color: Colors.white60,
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  Positioned(
+                // Top-left model and hint
+                Positioned(
                     left: 10,
                     top: 10,
                     child: IgnorePointer(
@@ -554,10 +427,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                                 context,
                                 bodyModel: widget.bodyModel,
                                 profile: widget.profile,
-                                subMuscleIntensities: subScores,
                                 muscleIntensity: widget.muscleIntensity,
-                                muscleSetCounts: widget.muscleSetCounts,
-                                secondarySubKeys: secKeys,
                                 secondaryMuscleSlugs:
                                     widget.secondaryMuscleSlugs,
                                 primaryMuscleSlug: widget.primaryMuscleSlug,
@@ -566,7 +436,8 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                                     ? 'front'
                                     : _activePreset,
                                 weightUnit: widget.weightUnit,
-                                statsLookup: widget.statsLookup,
+                                subMuscleIntensities: widget.subMuscleIntensities,
+                                periodLabel: widget.periodLabel,
                               ),
                         ),
                       ],
@@ -618,86 +489,32 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
             ),
           ),
         ),
-        const SizedBox(height: AppSpacing.xs),
-        // Heat activation legend
-        Wrap(
-          spacing: 12,
-          runSpacing: 6,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Wrap(
-              spacing: 10,
-              runSpacing: 4,
-              children: [
-                _LegendDot(
-                  color: palette.inactiveColor,
-                  label: 'Inactive',
-                ),
-                _LegendDot(
-                  color: palette.colorForScore(0.2),
-                  label: 'Low',
-                ),
-                _LegendDot(
-                  color: palette.colorForScore(0.5),
-                  label: 'Moderate',
-                ),
-                _LegendDot(
-                  color: palette.colorForScore(1.0),
-                  label: 'High',
-                ),
-              ],
-            ),
-            InkWell(
-              onTap: () => setState(() => _showAllMuscles = !_showAllMuscles),
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                child: Text(
-                  _showAllMuscles
-                      ? 'Activated Only (${activatedSpecs.length})'
-                      : 'All Muscles (${AnatomyCatalog.subMuscles.length})',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xs),
+        const SizedBox(height: AppSpacing.sm),
         // Sub-muscle selector chips
         SizedBox(
           height: 36,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            itemCount: pillSpecs.length,
+            itemCount: pillSpecs.length + (activatedSpecs.isEmpty ? 0 : 1),
             separatorBuilder: (_, _) => const SizedBox(width: 6),
             itemBuilder: (context, idx) {
+              if (idx == pillSpecs.length) {
+                return ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  label: Text(_showAllMuscles ? 'Trained only' : 'All muscles'),
+                  onPressed: () => setState(() => _showAllMuscles = !_showAllMuscles),
+                );
+              }
               final spec = pillSpecs[idx];
-              final score = subScores[spec.subKey] ?? 0;
               final isSelected = _selectedSubKey == spec.subKey;
-              final color = highlight.subColor(spec.subKey, palette);
-              final dotColor = color == null
-                  ? palette.inactiveColor
-                  : AnatomyTint.swatch(color);
               return FilterChip(
                 selected: isSelected,
                 visualDensity: VisualDensity.compact,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                avatar: Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: dotColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
+                avatar: MuscleLevelDot(score: subScores[spec.subKey] ?? 0, size: 9),
                 label: Text(
-                  score > 0.01
-                      ? '${spec.shortLabel} ${(score * 100).round()}'
-                      : spec.shortLabel,
+                  spec.shortLabel,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
@@ -710,30 +527,22 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
         ),
         if (selectedSpec != null) ...[
           const SizedBox(height: AppSpacing.sm),
-          _SelectedMuscleInspectorCard(
-            spec: selectedSpec,
+          MuscleActivationPanel(
+            key: _panelKey,
+            subKey: selectedSpec.subKey,
             score: subScores[selectedSpec.subKey] ?? 0,
-            role: widget.profile != null
-                ? widget.profile!.roleForSubKey(selectedSpec.subKey)
-                : (secKeys.contains(selectedSpec.subKey)
-                      ? MuscleInvolvementRole.secondary
-                      : ((subScores[selectedSpec.subKey] ?? 0) > 0.01
-                            ? MuscleInvolvementRole.primary
-                            : MuscleInvolvementRole.inactive)),
-            contributions:
-                widget.profile?.contributionsBySubKey[selectedSpec.subKey] ??
-                const [],
-            stats: widget.statsLookup?.call(
-              selectedSpec.subKey,
-              selectedSpec.parentSlug,
-            ),
+            profile: widget.profile,
+            periodLabel: widget.periodLabel,
             weightUnit: widget.weightUnit,
-            onClear: () => _selectSubKey(null),
+            onClose: () => _selectSubKey(null),
           ),
-        ] else if (!widget.compact) ...[
+        ],
+        const SizedBox(height: AppSpacing.sm),
+        const MuscleLevelLegend(),
+        if (selectedSpec == null && !widget.compact) ...[
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Tap any muscle directly on the 3D body or select a chip to inspect activation and contributing exercises.',
+            'Tap a muscle to see which exercises trained it. $muscleEstimateNote',
             style: theme.textTheme.bodySmall,
             textAlign: TextAlign.center,
           ),
@@ -753,14 +562,12 @@ class _HeadlessAnatomyCanvas extends StatelessWidget {
   const _HeadlessAnatomyCanvas({
     required this.bodyModel,
     required this.subScores,
-    required this.secondarySubKeys,
     required this.selectedSubKey,
     required this.onSelectSubKey,
   });
 
   final String bodyModel;
   final Map<String, double> subScores;
-  final Set<String> secondarySubKeys;
   final String? selectedSubKey;
   final ValueChanged<String?> onSelectSubKey;
 
@@ -815,338 +622,6 @@ class _HeadlessAnatomyCanvas extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _SelectedMuscleInspectorCard extends StatelessWidget {
-  const _SelectedMuscleInspectorCard({
-    required this.spec,
-    required this.score,
-    required this.role,
-    required this.contributions,
-    required this.weightUnit,
-    this.stats,
-    required this.onClear,
-  });
-
-  final AnatomySubMuscleSpec spec;
-  final double score;
-  final MuscleInvolvementRole role;
-  final List<AnatomyExerciseContribution> contributions;
-  final AnatomyMuscleStats? stats;
-  final WeightUnit weightUnit;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tier = AnatomyActivationTier.fromScore(score);
-    final relativeScore = (score * 100).round().clamp(0, 100);
-
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      spec.displayName,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Group: ${spec.parentName} · ${role.label}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                ),
-                child: Text(
-                  score > 0.01 ? '${tier.label} · $relativeScore' : 'Inactive',
-                  style: AppTypography.metric(context, size: 12).copyWith(
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: onClear,
-                icon: const Icon(Icons.close_rounded, size: 18),
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Clear selection',
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface.withValues(alpha: 0.65),
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-              border: Border.all(
-                color: (score > 0.01 || contributions.isNotEmpty || (stats?.totalSets ?? 0) > 0)
-                    ? theme.colorScheme.primary.withValues(alpha: 0.32)
-                    : theme.colorScheme.outline.withValues(alpha: 0.25),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Why activated',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  _buildDetailedActivationReason(
-                    spec: spec,
-                    score: score,
-                    role: role,
-                    contributions: contributions,
-                    stats: stats,
-                    weightUnit: weightUnit,
-                  ),
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          if (stats != null) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                _StatBadge(
-                  label: 'Exercises',
-                  value: '${stats!.exerciseCount}',
-                ),
-                _StatBadge(
-                  label: 'Total Sets',
-                  value: '${stats!.totalSets}',
-                ),
-                _StatBadge(
-                  label: 'Volume',
-                  value: _formatVolume(stats!.totalVolumeGramReps, weightUnit),
-                ),
-                _StatBadge(
-                  label: 'Sessions',
-                  value: '${stats!.sessionFrequency}x',
-                ),
-                _StatBadge(
-                  label: 'Split Role',
-                  value:
-                      '${stats!.primarySets}P / ${stats!.secondarySets}S',
-                ),
-                if (stats!.lastTrainedMs != null)
-                  _StatBadge(
-                    label: 'Last Trained',
-                    value: DateFormat.MMMd().format(
-                      DateTime.fromMillisecondsSinceEpoch(stats!.lastTrainedMs!),
-                    ),
-                  ),
-                if (stats!.weeklyTrendLabel != null)
-                  _StatBadge(
-                    label: 'Trend',
-                    value: stats!.weeklyTrendLabel!,
-                  ),
-              ],
-            ),
-          ],
-          if (contributions.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Contributing Exercises',
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            for (final c in contributions.take(5))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: c.role == MuscleInvolvementRole.primary
-                            ? theme.colorScheme.primary.withValues(alpha: 0.16)
-                            : theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(AppRadius.xs),
-                      ),
-                      child: Text(
-                        c.role.label,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: c.role == MuscleInvolvementRole.primary
-                              ? theme.colorScheme.primary
-                              : null,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        c.exerciseName,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      c.volumeGramReps > 0
-                          ? '${c.sets} ${c.sets == 1 ? 'set' : 'sets'} · ${_formatVolume(c.volumeGramReps, weightUnit)}'
-                          : '${c.sets} ${c.sets == 1 ? 'set' : 'sets'}',
-                      style: AppTypography.metric(context, size: 12),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  static String _formatVolume(int volumeGramReps, WeightUnit unit) {
-    final kg = volumeGramReps / 1000.0;
-    final val = unit == WeightUnit.kg ? kg : kg * 2.20462;
-    if (val >= 1000) {
-      return '${(val / 1000).toStringAsFixed(1)}k ${unit.label}';
-    }
-    return '${val.round()} ${unit.label}';
-  }
-}
-
-String _buildBriefReasonLine({
-  required double score,
-  required List<AnatomyExerciseContribution> contributions,
-  required AnatomyMuscleStats? stats,
-}) {
-  if (contributions.isNotEmpty) {
-    final top = contributions
-        .take(2)
-        .map((c) => '${c.exerciseName} (${c.sets}s)')
-        .join(', ');
-    return 'Activated by $top';
-  }
-  if (stats != null && stats.totalSets > 0) {
-    return 'Activated across ${stats.totalSets} sets (${stats.exerciseCount} exercises)';
-  }
-  if (score > 0.01) {
-    return 'Activated in selected training · tap again to reset';
-  }
-  return 'Untrained in this period · tap again to reset';
-}
-
-String _buildDetailedActivationReason({
-  required AnatomySubMuscleSpec spec,
-  required double score,
-  required MuscleInvolvementRole role,
-  required List<AnatomyExerciseContribution> contributions,
-  required AnatomyMuscleStats? stats,
-  required WeightUnit weightUnit,
-}) {
-  if (contributions.isNotEmpty) {
-    final primaryList = contributions
-        .where((c) => c.role == MuscleInvolvementRole.primary)
-        .toList();
-    final secondaryList = contributions
-        .where((c) => c.role == MuscleInvolvementRole.secondary)
-        .toList();
-    final parts = <String>[];
-    if (primaryList.isNotEmpty) {
-      final summary = primaryList
-          .take(2)
-          .map((c) {
-            final volText = c.volumeGramReps > 0
-                ? ' · ${_SelectedMuscleInspectorCard._formatVolume(c.volumeGramReps, weightUnit)}'
-                : '';
-            return '${c.exerciseName} (${c.sets} ${c.sets == 1 ? 'set' : 'sets'}$volText)';
-          })
-          .join(' & ');
-      parts.add('Primary target in $summary');
-    }
-    if (secondaryList.isNotEmpty) {
-      final summary = secondaryList
-          .take(2)
-          .map((c) => '${c.exerciseName} (${c.sets}s)')
-          .join(' & ');
-      parts.add('Secondary involvement from $summary');
-    }
-    return '${parts.join('; ')}. Tap the muscle again to return to normal view.';
-  }
-  if (stats != null && stats.totalSets > 0) {
-    return 'Triggered across ${stats.totalSets} completed set(s) in ${stats.exerciseCount} exercise(s) (${stats.primarySets} primary, ${stats.secondarySets} secondary). Tap again to reset.';
-  }
-  if (score > 0.01) {
-    return 'Highlighted as ${role.label.toLowerCase()} muscle from your logged activity. Tap again to return to normal view.';
-  }
-  return 'No exercises targeted ${spec.displayName} in this workout or date window. Tap the muscle again to return to normal view.';
-}
-
-class _StatBadge extends StatelessWidget {
-  const _StatBadge({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        border: Border.all(
-          color: theme.colorScheme.outline.withValues(alpha: 0.35),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(fontSize: 10),
-          ),
-          Text(
-            value,
-            style: AppTypography.metric(context, size: 12),
-          ),
-        ],
       ),
     );
   }
@@ -1223,45 +698,18 @@ class _CameraPresetChip extends StatelessWidget {
   }
 }
 
-class _LegendDot extends StatelessWidget {
-  const _LegendDot({required this.color, required this.label});
-  final Color color;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 9,
-          height: 9,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall,
-        ),
-      ],
-    );
-  }
-}
-
 Future<void> showAnatomical3DModal(
   BuildContext context, {
   String bodyModel = 'male',
   WorkoutAnatomyProfile? profile,
   Map<String, double> subMuscleIntensities = const {},
   Map<String, double> muscleIntensity = const {},
-  Map<String, int> muscleSetCounts = const {},
-  Set<String> secondarySubKeys = const {},
   List<String> secondaryMuscleSlugs = const [],
   String? primaryMuscleSlug,
   String? initialSelectedSubKey,
   String initialViewPreset = 'front',
   WeightUnit weightUnit = WeightUnit.kg,
-  AnatomyMuscleStats? Function(String subKey, String parentSlug)? statsLookup,
+  String? periodLabel,
 }) {
   return showDialog<void>(
     context: context,
@@ -1286,14 +734,12 @@ Future<void> showAnatomical3DModal(
               profile: profile,
               subMuscleIntensities: subMuscleIntensities,
               muscleIntensity: muscleIntensity,
-              muscleSetCounts: muscleSetCounts,
-              secondarySubKeys: secondarySubKeys,
               secondaryMuscleSlugs: secondaryMuscleSlugs,
               primaryMuscleSlug: primaryMuscleSlug,
               selectedSubKey: initialSelectedSubKey,
               initialViewPreset: initialViewPreset,
               weightUnit: weightUnit,
-              statsLookup: statsLookup,
+              periodLabel: periodLabel,
               height: viewerHeight,
               allowExpandModal: false,
             ),

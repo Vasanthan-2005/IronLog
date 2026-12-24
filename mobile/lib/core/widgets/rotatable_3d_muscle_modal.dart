@@ -1,57 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/widgets/anatomical_3d_viewer.dart';
-import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
-/// Launches the full-screen interactive 360-degree Filament 3D anatomical viewer modal.
+/// Opens the 3D body in full screen with the muscles that [anatomyProfile] says were trained.
+/// [initialSelected] is a muscle or a muscle group.
 Future<void> showRotatable3DMuscleModal(
   BuildContext context, {
-  required Map<String, double> muscleIntensity,
-  required Map<String, int> muscleSetCounts,
-  required List<ExerciseSummaryLine> exercises,
+  required WorkoutAnatomyProfile anatomyProfile,
   required WeightUnit weightUnit,
   String bodyModel = 'male',
-  WorkoutAnatomyProfile? anatomyProfile,
-  String? initialSelectedSlug,
+  String? initialSelected,
   String initialViewPreset = 'front',
-  AnatomyMuscleStats? Function(String subKey, String parentSlug)? statsLookup,
+  String? periodLabel,
 }) {
-  final effectiveProfile =
-      anatomyProfile ??
-      AnatomyCatalog.buildWorkoutProfile([
-        for (final ex in exercises)
-          AnatomyExerciseInput(
-            exerciseId: ex.exerciseId,
-            exerciseName: ex.exerciseName,
-            equipment: EquipmentType.other,
-            primaryMuscleSlug: ex.primaryMuscleSlug,
-            completedSets: ex.completedSets,
-            totalVolumeGramReps: ex.totalVolumeGramReps,
-          ),
-      ]);
-
-  String? initialSubKey;
-  if (initialSelectedSlug != null && initialSelectedSlug.isNotEmpty) {
-    if (AnatomyCatalog.subMuscleByKey.containsKey(initialSelectedSlug)) {
-      initialSubKey = initialSelectedSlug;
-    } else {
-      final matches = AnatomyCatalog.subMusclesForParent(initialSelectedSlug);
-      if (matches.isNotEmpty) {
-        initialSubKey = matches.first.subKey;
-      }
-    }
-  }
-
+  final selected = initialSelected == null
+      ? null
+      : AnatomyCatalog.subMuscleByKey.containsKey(initialSelected)
+      ? initialSelected
+      : AnatomyCatalog.subMusclesForParent(initialSelected).firstOrNull?.subKey;
   return showAnatomical3DModal(
     context,
     bodyModel: bodyModel,
-    profile: effectiveProfile,
-    muscleIntensity: muscleIntensity,
-    muscleSetCounts: muscleSetCounts,
-    initialSelectedSubKey: initialSubKey,
+    profile: anatomyProfile,
+    initialSelectedSubKey: selected,
     initialViewPreset: initialViewPreset,
     weightUnit: weightUnit,
-    statsLookup: statsLookup,
+    periodLabel: periodLabel,
   );
 }

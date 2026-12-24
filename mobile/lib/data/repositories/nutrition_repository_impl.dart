@@ -53,7 +53,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
     id: row.id,
     loggedDateKey: row.loggedDateKey,
     loggedAtMs: row.loggedAtMs,
-    mealCategory: MealCategory.fromDb(row.mealType),
+    mealSlot: MealSlot.fromDb(row.mealType),
     foodId: row.foodId,
     foodName: row.foodName,
     quantity: row.quantity,
@@ -111,9 +111,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
     NutritionTargetsEntity targets,
     List<FoodEntryEntity> entries,
   ) {
-    final byMeal = <MealCategory, List<FoodEntryEntity>>{
-      for (final m in MealCategory.values) m: <FoodEntryEntity>[],
-    };
+    final byMeal = <MealSlot, List<FoodEntryEntity>>{};
     var totalCal = 0.0;
     var totalProt = 0.0;
     var totalCarbs = 0.0;
@@ -122,7 +120,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
     var estCount = 0;
 
     for (final e in entries) {
-      byMeal.putIfAbsent(e.mealCategory, () => []).add(e);
+      byMeal.putIfAbsent(e.mealSlot, () => []).add(e);
       totalCal += e.caloriesKcal;
       totalProt += e.proteinGrams;
       totalCarbs += e.carbsGrams;
@@ -331,7 +329,6 @@ class NutritionRepositoryImpl implements NutritionRepository {
               (t) =>
                   t.aiRequestKey.equals(entry.aiRequestKey!) &
                   t.loggedDateKey.equals(entry.loggedDateKey) &
-                  t.mealType.equals(entry.mealCategory.dbValue) &
                   t.foodName.equals(entry.foodName.trim()),
             )
             ..limit(1))
@@ -348,7 +345,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
             id: id,
             loggedDateKey: entry.loggedDateKey,
             loggedAtMs: entry.loggedAtMs,
-            mealType: entry.mealCategory.dbValue,
+            mealType: entry.mealSlot.dbValue,
             foodId: Value(entry.foodId),
             foodName: entry.foodName.trim(),
             quantity: entry.quantity,
@@ -414,7 +411,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
                 id: id,
                 loggedDateKey: e.loggedDateKey,
                 loggedAtMs: e.loggedAtMs + i,
-                mealType: e.mealCategory.dbValue,
+                mealType: e.mealSlot.dbValue,
                 foodId: Value(e.foodId),
                 foodName: e.foodName.trim(),
                 quantity: e.quantity,
@@ -461,7 +458,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
       FoodEntriesCompanion(
         loggedDateKey: Value(entry.loggedDateKey),
         loggedAtMs: Value(entry.loggedAtMs),
-        mealType: Value(entry.mealCategory.dbValue),
+        mealType: Value(entry.mealSlot.dbValue),
         foodId: Value(entry.foodId),
         foodName: Value(entry.foodName.trim()),
         quantity: Value(entry.quantity),

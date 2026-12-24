@@ -99,10 +99,33 @@ def shoulders(b, p, **arm):  # where the shoulders are when the arms hang (or po
     return o["shoulderL"], o
 
 
-def hang(b, p, x, z, k=0.99):  # height of a bar held with straight arms, hands at x, at depth z
+LONG = 7.0  # bend of the elbow (degrees) of an arm that counts as straight
+
+
+def taut(b, mk, flex=LONG, side="L", n=6, slope=1.0):
+    """mk(q) -> pose in which the hand is about q metres further from the shoulder than for q = 0. returns the q for which the elbow is bent by flex degrees.
+    The solver moves the shoulder blade with the arm, therefore a straight arm is found on the solved pose and not on the resting shoulder."""
+    want = np.sqrt(b.L1**2 + b.L2**2 + 2 * b.L1 * b.L2 * np.cos(flex * D2R))
+    q = 0.0
+    for _ in range(n):
+        e = want - b.solve(mk(q))["span" + side]
+        if abs(e) < 0.0004:
+            break
+        q += float(np.clip(e * slope, -0.12, 0.12))
+    return q
+
+
+def bare(p):  # the pose without its arms
+    return {k: v for k, v in p.items() if k not in ("arms", "L", "R")}
+
+
+def hang(b, p, x, z, flex=LONG, **arm):  # height of a bar held with straight arms, hands at x, at depth z
     S, _ = shoulders(b, p)
-    r = (b.L1 + b.L2 + b.hl * 0.82) * k
-    return S[1] - np.sqrt(max(0, r * r - (x - S[0]) ** 2 - (z - S[2]) ** 2))
+    r = b.L1 + b.L2 + b.hl * 0.82
+    y = S[1] - np.sqrt(max(0, r * r - (x - S[0]) ** 2 - (z - S[2]) ** 2))
+    a = dict(dict(thumb=(-1, 0, 0), pole=(0.8, 0, -0.7)), **arm)
+    p = bare(p)
+    return y - taut(b, lambda q: dict(p, arms=dict(a, at=(x, y - q, z))), flex)
 
 
 def supine(b, top=BENCH, inc=0.0, z=0.0, arch=7.0, feet=(0.30, 0.46), yaw=18.0, sink=0.012, **k):
@@ -193,10 +216,15 @@ def legpose(b, p, w=1.05):
     return p
 
 
-def pull(b, y, knee, x, z, k=0.985, lo=-6.0, hi=100.0, **kw):
+def pull(b, y, knee, x, z, lo=-6.0, hi=100.0, thumb=(-1, 0, 0), flex=LONG, **kw):
     """standing pull with straight arms: knee bend is given, the hip bend follows so that a bar at height y, depth z is just held"""
-    r = reach(b, k)
     over = kw.pop("over", 0.02)
+    a = dict(at=(x, y, z), thumb=thumb, pole=(0.8, 0, -0.7))
+    at = lambda q: dict(_pull(b, y, knee, x, z, reach(b) + q, lo, hi, over, kw), arms=a)
+    return at(taut(b, at, flex))
+
+
+def _pull(b, y, knee, x, z, r, lo, hi, over, kw):
 
     def f(th):
         p = hinge(b, th, knee, z=z / b.k, over=over, **kw)
@@ -232,10 +260,15 @@ def mid(o):
     return (a + c) / 2
 
 
-def fit(pf, y, x, z, k=0.985, lo=-6.0, hi=100.0):
+def fit(pf, y, x, z, lo=-6.0, hi=100.0, thumb=(-1, 0, 0), flex=LONG):
     """trunk pitch th for which straight arms just reach a bar at height y, depth z (hands at x); pf(th) -> pose"""
+    a = dict(at=(x, y, z), thumb=thumb, pole=(0.8, 0, -0.7))
+    at = lambda q: dict(_fit(pf, y, x, z, reach(pf.b) + q, lo, hi), arms=a)
+    return at(taut(pf.b, at, flex))
+
+
+def _fit(pf, y, x, z, r, lo, hi):
     b_ = pf.b
-    r = reach(b_, k)
     for _ in range(26):
         th = (lo + hi) / 2
         p = pf(th)

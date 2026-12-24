@@ -2,12 +2,14 @@ import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
+import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/activity_analytics.dart';
+import 'package:ironlog/domain/services/training_effort.dart';
 
 // The numbers behind the statistics screen. Everything is worked out from finished workouts and
-// logged activities as they are now; nothing is estimated and nothing is stored, so an edited or
+// logged activities as they are now; nothing is stored, so an edited or
 // deleted workout can never leave an old number behind.
 
 DateTime dayOf(DateTime time) => DateTime(time.year, time.month, time.day);
@@ -31,12 +33,19 @@ class SessionExercise {
     this.reps = 0,
     this.volumeGramReps = 0,
     this.setsByMuscle = const {},
+    this.primaryMuscleSlug = '',
+    this.secondaryMuscleSlugs = const [],
+    this.hardSets = 0,
+    this.intensity,
+    this.bestOneRepMaxGrams,
   });
 
   final String exerciseId;
   final String name;
   final EquipmentType equipment;
   final String primaryMuscleId;
+  final String primaryMuscleSlug;
+  final List<String> secondaryMuscleSlugs;
   final int completedSets;
 
   /// Completed sets without warm-up sets.
@@ -46,6 +55,15 @@ class SessionExercise {
 
   /// Working sets credited to each muscle: whole for the main muscle, in part for others.
   final Map<String, double> setsByMuscle;
+
+  /// Working sets by effort, see [StrengthHistory].
+  final double hardSets;
+
+  /// Average load of the working sets as a part of the estimated best single lift, 0 to 1.
+  final double? intensity;
+
+  /// The best set of this workout, as the load that could probably be lifted once.
+  final int? bestOneRepMaxGrams;
 }
 
 /// A finished workout.
@@ -97,9 +115,31 @@ class TrainingSession {
   }
 }
 
+/// How much every muscle was trained in these workouts. [weeks] is the length of the period they
+/// come from; leave it out for a single day or workout.
+WorkoutAnatomyProfile muscleActivation(Iterable<TrainingSession> sessions, {double? weeks}) =>
+    AnatomyCatalog.buildWorkoutProfile([
+      for (final s in sessions)
+        for (final e in s.exercises)
+          AnatomyExerciseInput(
+            exerciseId: e.exerciseId,
+            exerciseName: e.name,
+            equipment: e.equipment,
+            primaryMuscleSlug: e.primaryMuscleSlug,
+            secondaryMuscleSlugs: e.secondaryMuscleSlugs,
+            completedSets: e.workingSets > 0 ? e.workingSets : e.completedSets,
+            totalVolumeGramReps: e.volumeGramReps,
+            hardSets: e.hardSets,
+            intensity: e.intensity,
+            workoutId: s.id,
+            performedAtMs: s.startedAt.millisecondsSinceEpoch,
+          ),
+    ], weeks: weeks);
+
 // ---- Periods
 
 enum StatsRange {
+  today('Today'),
   week('Week'),
   month('Month'),
   quarter('3 months'),
@@ -159,6 +199,13 @@ class StatsPeriod {
     }
 
     return switch (range) {
+      StatsRange.today => StatsPeriod._(
+        range,
+        _plusDays(today, -back),
+        _plusDays(today, 1 - back),
+        StatsStep.day,
+        weekStartDay,
+      ),
       StatsRange.week => weeks(1, StatsStep.day),
       StatsRange.month => StatsPeriod._(
         range,
@@ -192,6 +239,9 @@ class StatsPeriod {
   /// What one column of a chart stands for.
   final StatsStep step;
   final int weekStartDay;
+
+  /// The same days in other columns.
+  StatsPeriod by(StatsStep step) => StatsPeriod._(range, start, end, step, weekStartDay);
 
   DateTime get lastDay => _plusDays(end, -1);
   bool contains(DateTime day) => !day.isBefore(start) && day.isBefore(end);
@@ -576,6 +626,43 @@ class TrainingConsistency {
   /// 0 to 1.
   double get week => math.min(1, sessionsThisWeek / weeklyGoal);
   double get month => math.min(1, sessionsThisMonth / monthlyGoal);
+}
+
+/// The sessions of [period] against the weekly goal. A single day is judged by its week, and of a
+/// month that is still running only the days so far.
+({int done, int goal}) goalOf(
+  StatsPeriod period,
+  Map<DateTime, TrainingDay> days, {
+  required DateTime now,
+  required int weeklyGoal,
+}) {
+  final shown = period.range == StatsRange.today
+      ? StatsPeriod.of(StatsRange.week, now: period.start, weekStartDay: period.weekStartDay)
+      : period;
+  final done = days.entries.where((d) => shown.contains(d.key)).fold(0, (sum, d) => sum + d.value.sessions);
+  final length = shown.range == StatsRange.week ? 7 : daysBetween(shown.start, shown.elapsedEnd(now));
+  return (done: done, goal: math.max(1, (math.max(1, weeklyGoal) * length / 7).round()));
+}
+
+/// The sessions of the last [count] weeks up to [last], the oldest first. Weeks before the first
+/// training ever are left out.
+List<({DateTime start, int sessions})> sessionsPerWeek(
+  Map<DateTime, TrainingDay> days, {
+  required DateTime last,
+  required int count,
+  int weekStartDay = DateTime.sunday,
+}) {
+  DateTime weekOf(DateTime day) => startOfPeriod(TrainingPeriod.week, day, weekStartDay: weekStartDay);
+  final first = days.keys.minOrNull;
+  if (first == null) return const [];
+  final perWeek = <DateTime, int>{};
+  days.forEach((day, d) => perWeek.update(weekOf(day), (n) => n + d.sessions, ifAbsent: () => d.sessions));
+  final end = weekOf(last);
+  return [
+    for (var i = 1 - count; i <= 0; i++)
+      if (addPeriods(TrainingPeriod.week, end, i) case final week when !week.isBefore(weekOf(first)))
+        (start: week, sessions: perWeek[week] ?? 0),
+  ];
 }
 
 /// A goal per week, for all days of a month.

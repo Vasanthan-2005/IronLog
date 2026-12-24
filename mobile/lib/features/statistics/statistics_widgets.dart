@@ -22,6 +22,7 @@ class StatsChartCard extends StatelessWidget {
     this.choice,
     this.legend = const [],
     this.footnote,
+    this.footer,
   });
 
   final String title;
@@ -31,6 +32,7 @@ class StatsChartCard extends StatelessWidget {
   final Widget? choice;
   final List<Widget> legend;
   final String? footnote;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +56,7 @@ class StatsChartCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.xs),
             Text(footnote!, style: theme.textTheme.bodySmall),
           ],
+          ?footer,
         ],
       ),
     );

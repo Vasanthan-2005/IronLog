@@ -82,30 +82,46 @@ void main() {
     expect((await activities.watchActivities().first).single.distanceMeters, 5000);
   });
 
-  test('warm-up and cool-down are edited independently', () async {
+  test('warm-up and warm-down are only a time, each on its own', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final repo = _workouts(db);
     final id = (await repo.startEmptyWorkout()).workout.id;
-    for (final name in ['Bike', 'Row', 'Arms']) {
-      await repo.savePhaseActivity(_phase(id, WorkoutPhase.warmup, name));
-    }
-    await repo.savePhaseActivity(_phase(id, WorkoutPhase.cooldown, 'Stretch'));
+    await repo.setPhaseMinutes(id, WorkoutPhase.warmup, 10);
+    await repo.setPhaseMinutes(id, WorkoutPhase.cooldown, 5);
+    await repo.setPhaseMinutes(id, WorkoutPhase.warmup, 12);
     var d = await repo.getWorkoutDetail(id);
-    expect(d.warmupActivities.map((a) => a.name), ['Bike', 'Row', 'Arms']);
     expect(d.exercises, isEmpty);
+    expect((d.workout.warmupMinutes, d.workout.cooldownMinutes), (12, 5));
+    expect(d.warmupActivities, hasLength(1));
 
-    await repo.savePhaseActivity(_phase(id, WorkoutPhase.warmup, 'Rowing', id: d.warmupActivities[1].id));
-    await repo.deletePhaseActivity(d.warmupActivities.first.id);
-    d = await repo.getWorkoutDetail(id);
-    expect(d.warmupActivities.map((a) => a.name), ['Rowing', 'Arms']);
-    expect(d.cooldownActivities.single.name, 'Stretch');
-
-    await repo.clearPhase(id, WorkoutPhase.warmup);
+    await repo.setPhaseMinutes(id, WorkoutPhase.warmup, 0);
     d = await repo.getWorkoutDetail(id);
     expect(d.warmupActivities, isEmpty);
-    expect(d.workout.warmupMinutes, 0);
-    expect(d.cooldownActivities, hasLength(1));
+    expect((d.workout.warmupMinutes, d.workout.cooldownMinutes), (0, 5));
+  });
+
+  test('named warm-up activities of older workouts count, and a new time keeps their names', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = _workouts(db);
+    final id = (await repo.startEmptyWorkout()).workout.id;
+    for (final name in ['Bike', 'Rowing', 'Arms']) {
+      await repo.savePhaseActivity(_phase(id, WorkoutPhase.warmup, name)); // two minutes each
+    }
+    var d = await repo.getWorkoutDetail(id);
+    expect(d.warmupActivities.map((a) => a.name), ['Bike', 'Rowing', 'Arms']);
+    expect(d.workout.warmupMinutes, 6);
+
+    final first = d.warmupActivities.first.id;
+    await repo.setPhaseMinutes(id, WorkoutPhase.warmup, 8);
+    d = await repo.getWorkoutDetail(id);
+    expect(d.workout.warmupMinutes, 8);
+    expect(d.warmupActivities.single.id, first);
+    expect(d.warmupActivities.single.name, 'Warm-up');
+    expect(d.warmupActivities.single.notes, 'Bike, Rowing, Arms');
+    await repo.setPhaseMinutes(id, WorkoutPhase.warmup, 9);
+    expect((await repo.getWorkoutDetail(id)).warmupActivities.single.notes, 'Bike, Rowing, Arms');
   });
 
   group('exercise catalogue', () {

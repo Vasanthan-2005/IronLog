@@ -135,7 +135,6 @@ class MonthlyReportDashboardView extends StatelessWidget {
           bodyModel: bodyModel,
           muscles: report.muscleDistribution,
           anatomy: report.anatomyProfile,
-          stats: (subKey, slug) => report.subMuscleStats[subKey] ?? report.parentMuscleStats[slug],
           records: report.recentRecords,
           exercises: report.topExercises,
           units: (weight: weightUnit, distance: distanceUnit),
@@ -225,7 +224,6 @@ class YearlyReportDashboardView extends StatelessWidget {
           bodyModel: bodyModel,
           muscles: yearly.muscleDistribution,
           anatomy: yearly.anatomyProfile,
-          stats: (subKey, slug) => yearly.subMuscleStats[subKey] ?? yearly.parentMuscleStats[slug],
           records: yearly.recentRecords,
           exercises: yearly.topExercises,
           units: (weight: weightUnit, distance: distanceUnit),
@@ -240,14 +238,13 @@ List<Widget> _details({
   required String bodyModel,
   required List<MuscleDistributionEntry> muscles,
   required WorkoutAnatomyProfile anatomy,
-  required AnatomyMuscleStats? Function(String subKey, String parentSlug) stats,
   required List<RecentPersonalRecord> records,
   required List<TopExerciseStat> exercises,
   required TrainingUnits units,
 }) => [
   if (muscles.isNotEmpty) ...[
     _gap,
-    _MusclesCard(bodyModel: bodyModel, muscles: muscles, anatomy: anatomy, stats: stats, unit: units.weight),
+    _MusclesCard(bodyModel: bodyModel, muscles: muscles, anatomy: anatomy, unit: units.weight),
   ],
   if (records.isNotEmpty) ...[
     _gap,
@@ -569,19 +566,16 @@ class _MusclesCard extends StatelessWidget {
     required this.bodyModel,
     required this.muscles,
     required this.anatomy,
-    required this.stats,
     required this.unit,
   });
 
   final String bodyModel;
   final List<MuscleDistributionEntry> muscles;
   final WorkoutAnatomyProfile anatomy;
-  final AnatomyMuscleStats? Function(String subKey, String parentSlug) stats;
   final WeightUnit unit;
 
   @override
   Widget build(BuildContext context) {
-    final setCounts = {for (final m in muscles) m.muscleSlug: m.setCount};
     final byVolume = muscles.any((m) => m.volumeGramReps > 0);
     final sorted = muscles.toList()
       ..sort((a, b) => byVolume ? b.volumeGramReps.compareTo(a.volumeGramReps) : b.setCount.compareTo(a.setCount));
@@ -596,19 +590,14 @@ class _MusclesCard extends StatelessWidget {
             bodyModel: bodyModel,
             profile: anatomy,
             weightUnit: unit,
-            statsLookup: stats,
             height: 290,
             onOpen3DViewModal: (slug, preset) => showRotatable3DMuscleModal(
               context,
               bodyModel: bodyModel,
               anatomyProfile: anatomy,
-              muscleIntensity: anatomy.parentScores,
-              muscleSetCounts: setCounts,
-              exercises: const [],
               weightUnit: unit,
-              initialSelectedSlug: slug,
+              initialSelected: slug,
               initialViewPreset: preset,
-              statsLookup: stats,
             ),
           ),
           _gap,

@@ -18,47 +18,8 @@ class ExercisePrescription {
   final String focusTag;
 }
 
-/// Pure deterministic utility calculators:
-/// - Warm-up sequence calculator (configurable percentages & rounding)
-/// - Progressive overload recommendation engine
+/// What to lift next, worked out from the last sets.
 abstract final class TrainingCalculators {
-  static const List<WarmupStage> defaultWarmupStages = [
-    WarmupStage(percentOfWorking: 40, reps: 10),
-    WarmupStage(percentOfWorking: 60, reps: 6),
-    WarmupStage(percentOfWorking: 75, reps: 4),
-    WarmupStage(percentOfWorking: 85, reps: 2),
-  ];
-
-  /// Generates warm-up sets honoring configurable stages, bar floor, and increment rounding.
-  static List<WarmupSetPlan> calculateWarmupSets({
-    required int workingWeightGrams,
-    required List<WarmupStage> stages,
-    required int roundingIncrementGrams,
-    int minimumBarWeightGrams = 0,
-  }) {
-    if (workingWeightGrams <= 0 || stages.isEmpty) return const [];
-    final step = roundingIncrementGrams > 0 ? roundingIncrementGrams : 2500;
-    final plans = <WarmupSetPlan>[];
-
-    for (var i = 0; i < stages.length; i++) {
-      final stage = stages[i];
-      final raw = (workingWeightGrams * stage.percentOfWorking) / 100.0;
-      final rounded = ((raw / step).round() * step).clamp(
-        minimumBarWeightGrams,
-        workingWeightGrams,
-      );
-      plans.add(
-        WarmupSetPlan(
-          stageIndex: i + 1,
-          weightGrams: rounded,
-          reps: stage.reps,
-          percentOfWorking: stage.percentOfWorking,
-        ),
-      );
-    }
-    return plans;
-  }
-
   /// Deterministic progressive overload advisor.
   ///
   /// Never mutates historical sets; strictly produces a recommendation.

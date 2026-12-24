@@ -67,12 +67,12 @@ void main() {
       await tester.tap(navTab('Statistics'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Reports'), findsOneWidget);
+      expect(find.text('Week'), findsOneWidget);
 
       await tester.tap(navTab('Profile'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Profile & Tools'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Profile'), findsOneWidget);
 
       // Switch back to Home and verify navigation survives tab switches.
       await tester.tap(navTab('Home'));
@@ -159,13 +159,10 @@ void main() {
       expect(find.text('Not Done Yet'), findsOneWidget);
 
       // The statistics of the exercises, before there is any workout.
-      router.go('/statistics');
+      router.go('/statistics/exercises');
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.text('Exercises'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.takeException(), isNull);
@@ -479,14 +476,13 @@ void main() {
       final afterApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(afterApp.darkTheme!.colorScheme.primary, isNot(beforePrimary));
 
-      router.go('/statistics');
+      router.go('/statistics/reports');
       await tester.pump();
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 150)),
       );
       await tester.pump(const Duration(milliseconds: 250));
 
-      await tester.tap(find.text('Reports'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       for (final kind in ['Monthly', 'Yearly']) {
@@ -534,7 +530,7 @@ void main() {
         summary = await workoutRepo.finishWorkout(active.workout.id);
       });
 
-      expect(summary.muscleIntensity.containsKey('chest'), isTrue);
+      expect(summary.anatomyProfile.parentScores.containsKey('chest'), isTrue);
 
       final router = createIronLogRouter(initialLocation: '/home');
       addTearDown(router.dispose);

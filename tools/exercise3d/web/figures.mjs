@@ -1,0 +1,31 @@
+// The pictures of the 2D body map, drawn from the 3D bodies of the app in the app's engine: picture, muscle map and belly map.
+//   node web/figures.mjs <folder with male.glb and female.glb, relative to exercise3d> <out folder>
+// Map: red = muscle (1..26, +32 on clothes), green = second muscle of the pixel, blue = share of the second. Shade: how strongly a colour glows there.
+import fs from 'fs'; import { start } from './lib.mjs'; import sharp from 'sharp';
+import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
+const [, , src, out] = process.argv, W = 540, H = 1020, SS = 4, FILL = .976;
+const MUSCLES = 'chest_upper chest_mid chest_lower anterior_deltoid lateral_deltoid posterior_deltoid rotator_cuff biceps brachialis triceps forearm_extensors forearm_flexors rectus_abdominis obliques traps_upper traps_mid_lower lats lower_back gluteus_maximus gluteus_medius quadriceps adductors hamstrings tibialis_anterior gastrocnemius soleus'.split(' ');
+const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4, level = n => (n + 1) * 28, plain = [1.6, 1.576, 1.5392, 0, 0, 0], own = { prop_hair: [1, 1, 1, 0, 0, 0], prop_eyes: [1, 1, 1, 0, 0, 0], prop_shoes: [1, 1, 1, 0, 0, 0] };
+const code = id => [0, 0, 0, lin(level(id % 8) / 255), lin(level(id >> 3) / 255), 0], glow = [0, 0, 0, 1, 1, 1], dark = [0, 0, 0, 0, 0, 0];
+const all = f => ({ body_mat_base: f(0), cloth_mat_base: f(0), ...Object.fromEntries(MUSCLES.flatMap((m, i) => [['muscle_mat_' + m, f(i + 1)], ['cloth_mat_' + m, f(i + 33)]])) });
+const looks = { picture: { ...all(() => plain), ...own }, ids: { ...all(code), prop_hair: code(0), prop_eyes: code(0), prop_shoes: code(0) }, belly: { ...all(i => i ? glow : dark), prop_hair: dark, prop_eyes: dark, prop_shoes: dark } };
+const s = await start('web/mview.html', W * SS, H * SS), { pg } = s; await pg.waitForFunction('window.ready'); await pg.evaluate((w, h) => boot(w, h, { alpha: 1 }), W * SS, H * SS);
+await pg.evaluate(() => { G.view.setBlendMode(Filament.View$BlendMode.TRANSLUCENT); G.view.setAntiAliasing(Filament.View$AntiAliasing.NONE); G.renderer.setClearOptions({ clearColor: [0, 0, 0, 0], clear: true, discard: true }); });
+const shoot = async (file, yaw, look, zoom) => { const d = await pg.evaluate(async (f, yaw, look, zoom) => { await still(f); paint(look); const { cam, w, h } = G, b = G.cur.box; stillCam(yaw, 0, 1); const t = Math.tan(G.fov / 2 * Math.PI / 180), dist = b[4] / t / zoom, sgn = yaw ? -1 : 1; cam.setProjectionFov(G.fov, w / h, .05, 60, Filament.Camera$Fov.VERTICAL); cam.lookAt([b[0], b[1], b[2] + sgn * dist], [b[0], b[1], b[2]], [0, 1, 0]); await draw(2); return document.getElementById('c').toDataURL('image/png'); }, '/' + file, yaw, look, zoom); return (await sharp(Buffer.from(d.split(',')[1], 'base64'), { limitInputPixels: false }).ensureAlpha().raw().toBuffer()); };
+fs.mkdirSync(out, { recursive: true }); fs.mkdirSync('out/plain', { recursive: true }); await MeshoptDecoder.ready; await MeshoptEncoder.ready; const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
+// the ids need the bodies without the belly map, which would dim them
+for (const g of ['male', 'female']) { const doc = await io.read(`${src}/${g}.glb`); doc.getRoot().listTextures().filter(t => t.getName() === 'belly').forEach(t => t.dispose()); await io.write(`out/plain/${g}.glb`, doc); }
+for (const g of ['male', 'female']) for (const [side, yaw] of [['front', 0], ['back', 180]]) {
+  const f = `${src}/${g}.glb`, w = W * SS, h = H * SS; let zoom = .97, px, top, end, left, right;
+  for (let k = 0; k < 4; k++) { px = await shoot(f, yaw, looks.picture, zoom); top = h; end = 0; left = w; right = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 127) { if (y < top) top = y; if (y > end) end = y; if (x < left) left = x; if (x > right) right = x; } const now = (end - top + 1) / h; if (Math.abs(now - FILL) < .003 && k) break; zoom *= FILL / now; }
+  const ids = await shoot(`out/plain/${g}.glb`, yaw, looks.ids, zoom), belly = await shoot(f, yaw, looks.belly, zoom), dy = Math.round((h - 1 - end - top) / 2), dx = Math.round((w - 1 - right - left) / 2);
+  const P = Buffer.alloc(W * H * 4), M = Buffer.alloc(W * H * 3), B = Buffer.alloc(W * H), seen = new Set(); let odd = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const n = new Map(); let c = [0, 0, 0], a = 0, bs = 0, bn = 0;
+    for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) { const X = x * SS + i - dx, Y = y * SS + j - dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const k = (Y * w + X) * 4; if (px[k + 3] < 128) continue; a++; for (let q = 0; q < 3; q++) c[q] += px[k + q];
+      const lo = ids[k] / 28 - 1, hi = ids[k + 1] / 28 - 1, id = Math.round(lo) + 8 * Math.round(hi); if (Math.abs(lo - Math.round(lo)) > .2 || Math.abs(hi - Math.round(hi)) > .2) { odd++; continue; } n.set(id, (n.get(id) || 0) + 1); if (id % 32) { bs += belly[k]; bn++; } }
+    const o = y * W + x; if (!a) continue; for (let q = 0; q < 3; q++) P[o * 4 + q] = Math.round(c[q] / a); P[o * 4 + 3] = Math.round(255 * a / SS / SS); const r = [...n].sort((p, q) => q[1] - p[1] || p[0] - q[0]); if (!r.length) continue; const [i1, n1] = r[0], [i2, n2] = r[1] || [i1, 0]; M[o * 3] = i1; M[o * 3 + 1] = i2; M[o * 3 + 2] = Math.round(255 * n2 / (n1 + n2)); if (bn) B[o] = Math.round(bs / bn); if (i1 % 32) seen.add(i1 % 32); }
+
+  const name = `${out}/body_${side}${g === 'female' ? '_female' : ''}`, png = { compressionLevel: 9, effort: 10 };
+  await sharp(P, { raw: { width: W, height: H, channels: 4 } }).png(png).toFile(name + '.png'); await sharp(M, { raw: { width: W, height: H, channels: 3 } }).png(png).toFile(name + '_map.png'); await sharp(B, { raw: { width: W, height: H, channels: 1 } }).toColourspace('b-w').png(png).toFile(name + '_shade.png');
+  console.log(g, side, 'zoom', zoom.toFixed(3), 'width', ((right - left) / SS).toFixed(0), 'muscles', seen.size, 'unclear spots', odd, ['', '_map', '_shade'].map(e => (fs.statSync(name + e + '.png').size / 1024).toFixed(0) + ' kB').join(' ')); }
+await s.close();

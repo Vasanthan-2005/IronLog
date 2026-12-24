@@ -59,7 +59,7 @@ Future<void> openGymCalendarPage(BuildContext context) {
   );
 }
 
-/// A month: gym days blue, cardio green, sports orange, past days without training grey. A day
+/// A month: gym days green, cardio blue, sports orange, past days without training grey. A day
 /// with several kinds shows all of their colours.
 class GymMonthlyCalendarView extends StatelessWidget {
   const GymMonthlyCalendarView({

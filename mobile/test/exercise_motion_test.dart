@@ -191,8 +191,10 @@ void main() {
       final bench = MotionMuscles.of(_catalog.motions['1']!);
       expect(bench.primary, 'chest');
       expect(bench.secondary, containsAll(['triceps', 'shoulders']));
-      expect(bench.highlight.supportingGroups, {'triceps', 'shoulders'});
-      expect(bench.highlight.subScores['chest_mid'], 1);
+      final strength = bench.highlight.subScores;
+      expect(strength['chest_mid'], AnatomyCatalog.previewScore);
+      expect(strength['triceps'], inExclusiveRange(0.3, 0.6));
+      expect(strength['anterior_deltoid'], inExclusiveRange(0.3, 0.6));
 
       // Values of the exercise itself win over those of the movement
       final own = MotionMuscles.of(
@@ -318,7 +320,7 @@ void main() {
 
     testWidgets('names the muscles and the stand-in movement', (tester) async {
       await show(tester, exact: false);
-      expect(find.textContaining('Primary', findRichText: true), findsOneWidget);
+      expect(find.textContaining('Main', findRichText: true), findsOneWidget);
       expect(find.textContaining('Chest', findRichText: true), findsWidgets);
       expect(find.text('Similar movement shown: Barbell Bench Press'), findsOneWidget);
     });

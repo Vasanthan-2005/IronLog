@@ -7,10 +7,10 @@ import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 /// How a highlight colour is mixed with the grey anatomy underneath.
 ///
 /// A highlight consists of three layers over the grey: the hue, a fill and a
-/// glaze. The 2D map mixes them for every pixel ([onPicture]). The 3D body has to
-/// look the same, so [bodyMaterials] turns that mix into the two numbers per
-/// colour channel that the 3D engine needs: a factor for the lit surface and a
-/// constant glow.
+/// glaze. [bodyMaterials] turns that mix into the two numbers per colour channel
+/// that the 3D engine needs: a factor for the lit surface and a glow. The glow is
+/// full in the middle of a muscle and falls off towards its edges (the belly map of
+/// the body). The 2D map uses the same numbers and the same belly map.
 abstract final class AnatomyTint {
   /// The surface texture stores brightness divided by this number, so that the
   /// white tendons keep their detail.
@@ -34,7 +34,7 @@ abstract final class AnatomyTint {
   static ({double hue, double fill, double glaze}) layers(Color overlay) {
     return (
       hue: (overlay.a * 1.42 + 0.22).clamp(0.72, 1.0),
-      fill: (overlay.a * 0.68 + 0.16).clamp(0.32, 0.72),
+      fill: (overlay.a * 0.50 + 0.08).clamp(0.25, 0.50),
       glaze: (overlay.a * 0.54).clamp(0.20, 0.46),
     );
   }
@@ -53,20 +53,6 @@ abstract final class AnatomyTint {
           return (v + (glaze - v) * alpha.glaze).clamp(0.0, 1.0);
         }(),
     ];
-  }
-
-  /// The same for one spot of the picture, with or without clothing above the
-  /// muscle. [group] is the muscle group. The 3D body follows this rule too.
-  static List<double> onPicture(
-    Color overlay,
-    double grey, {
-    required String group,
-    bool fabric = false,
-  }) {
-    final colour = onGrey(overlay, grey);
-    if (!fabric || _coveredGroups.contains(group)) return colour;
-    final own = toLinear(grey) * (1 - _shineThrough);
-    return [for (final c in colour) toSrgb(own + toLinear(c) * _shineThrough)];
   }
 
   /// The colour as it appears on the body, for legends and dots.
@@ -121,7 +107,7 @@ abstract final class AnatomyTint {
   }
 
   /// Fits factor and glow so that a dark and a bright spot of the surface get
-  /// the same colour as in the 2D map.
+  /// the colour that [onGrey] gives them.
   static Float64List _tinted(
     Color overlay,
     double shade,

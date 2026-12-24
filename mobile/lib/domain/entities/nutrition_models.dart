@@ -1,27 +1,57 @@
 import 'package:flutter/foundation.dart';
 
-/// Daily meal compartments on the Nutrition Dashboard.
-enum MealCategory {
-  breakfast('breakfast', 'Breakfast'),
-  lunch('lunch', 'Lunch'),
-  eveningSnacks('evening_snacks', 'Snacks'),
-  dinner('dinner', 'Dinner');
+/// A meal of the day. Meals have numbers and no names, and a day has as many as wanted.
+@immutable
+class MealSlot implements Comparable<MealSlot> {
+  const MealSlot(this.number) : assert(number > 0);
 
-  const MealCategory(this.dbValue, this.label);
+  /// Meals that every day shows, also when nothing was eaten yet.
+  static const int usualCount = 4;
 
-  final String dbValue;
-  final String label;
+  static const MealSlot first = MealSlot(1);
 
-  static MealCategory fromDb(String value) {
-    final normalized = value.toLowerCase().trim();
-    if (normalized == 'snacks' || normalized == 'evening_snacks') {
-      return MealCategory.eveningSnacks;
-    }
-    return MealCategory.values.firstWhere(
-      (e) => e.dbValue == normalized,
-      orElse: () => MealCategory.breakfast,
-    );
+  final int number;
+
+  String get dbValue => 'meal_$number';
+  String get label => 'Meal $number';
+
+  /// Foods that were saved when the meals still had names keep their place in the day.
+  static const Map<String, int> _named = {
+    'breakfast': 1,
+    'lunch': 2,
+    'evening_snacks': 3,
+    'snacks': 3,
+    'dinner': 4,
+  };
+
+  static MealSlot fromDb(String value) {
+    final text = value.toLowerCase().trim();
+    final number = text.startsWith('meal_') ? int.tryParse(text.substring(5)) : _named[text];
+    return MealSlot(number == null || number < 1 ? 1 : number);
   }
+
+  /// The meal that a food added now belongs to: the one of the last hour and a half, or the
+  /// next one. [eaten] are the foods of today.
+  static MealSlot forNow(List<FoodEntryEntity> eaten, DateTime now) {
+    if (eaten.isEmpty) return first;
+    final last = eaten.reduce((a, b) => b.loggedAtMs > a.loggedAtMs ? b : a);
+    final pause = now.millisecondsSinceEpoch - last.loggedAtMs;
+    if (pause < const Duration(minutes: 90).inMilliseconds) return last.mealSlot;
+    final highest = eaten.map((e) => e.mealSlot.number).reduce((a, b) => a > b ? a : b);
+    return MealSlot(highest + 1);
+  }
+
+  @override
+  int compareTo(MealSlot other) => number.compareTo(other.number);
+
+  @override
+  bool operator ==(Object other) => other is MealSlot && other.number == number;
+
+  @override
+  int get hashCode => number.hashCode;
+
+  @override
+  String toString() => label;
 }
 
 /// Supported units for manual and AI-assisted food portions.
@@ -69,9 +99,9 @@ enum FoodEntrySource {
 
 /// Visual uncertainty level returned by AI portion & food detection.
 enum EstimateConfidence {
-  high('high', 'High confidence'),
-  medium('medium', 'Moderate confidence'),
-  low('low', 'Low confidence');
+  high('high', 'Clearly seen'),
+  medium('medium', 'Please check'),
+  low('low', 'Not sure');
 
   const EstimateConfidence(this.dbValue, this.label);
 
@@ -198,6 +228,9 @@ class FoodCatalogItem {
     this.preparationState = '',
     this.lastVerifiedDate = '2026-12-08',
     this.sourceNotes,
+    this.caloriesLow,
+    this.caloriesHigh,
+    this.looksLike = const [],
   });
 
   final String id;
@@ -221,6 +254,13 @@ class FoodCatalogItem {
   final String preparationState;
   final String lastVerifiedDate;
   final String? sourceNotes;
+
+  /// Per 100 g with little and with much oil, or with leaner and fatter meat.
+  final double? caloriesLow;
+  final double? caloriesHigh;
+
+  /// Foods that are easily mistaken for this one on a photo.
+  final List<String> looksLike;
 
   FoodNutritionDataType get effectiveDataType =>
       isCustom ? FoodNutritionDataType.userCustom : dataType;
@@ -285,7 +325,7 @@ class FoodEntryEntity {
     required this.id,
     required this.loggedDateKey,
     required this.loggedAtMs,
-    required this.mealCategory,
+    required this.mealSlot,
     this.foodId,
     required this.foodName,
     required this.quantity,
@@ -309,7 +349,7 @@ class FoodEntryEntity {
   final String id;
   final String loggedDateKey;
   final int loggedAtMs;
-  final MealCategory mealCategory;
+  final MealSlot mealSlot;
   final String? foodId;
   final String foodName;
   final double quantity;
@@ -333,7 +373,7 @@ class FoodEntryEntity {
     String? id,
     String? loggedDateKey,
     int? loggedAtMs,
-    MealCategory? mealCategory,
+    MealSlot? mealSlot,
     String? Function()? foodId,
     String? foodName,
     double? quantity,
@@ -356,7 +396,7 @@ class FoodEntryEntity {
       id: id ?? this.id,
       loggedDateKey: loggedDateKey ?? this.loggedDateKey,
       loggedAtMs: loggedAtMs ?? this.loggedAtMs,
-      mealCategory: mealCategory ?? this.mealCategory,
+      mealSlot: mealSlot ?? this.mealSlot,
       foodId: foodId != null ? foodId() : this.foodId,
       foodName: foodName ?? this.foodName,
       quantity: quantity ?? this.quantity,
@@ -402,7 +442,7 @@ class DailyNutritionSummary {
   final String dateKey;
   final NutritionTargetsEntity targets;
   final List<FoodEntryEntity> entries;
-  final Map<MealCategory, List<FoodEntryEntity>> entriesByMeal;
+  final Map<MealSlot, List<FoodEntryEntity>> entriesByMeal;
   final double totalCaloriesKcal;
   final double totalProteinGrams;
   final double totalCarbsGrams;
@@ -426,9 +466,13 @@ class DailyNutritionSummary {
       ? 0
       : (totalFiberGrams / targets.fiberGrams).clamp(0.0, 2.0);
 
-  int mealCalories(MealCategory meal) => (entriesByMeal[meal] ?? const [])
-      .fold<double>(0, (sum, e) => sum + e.caloriesKcal)
-      .round();
+  /// The meals to show: the usual ones, and as many more as were used.
+  List<MealSlot> get meals {
+    final highest = entriesByMeal.keys.fold(0, (most, meal) => meal.number > most ? meal.number : most);
+    return [
+      for (var n = 1; n <= (highest > MealSlot.usualCount ? highest : MealSlot.usualCount); n++) MealSlot(n),
+    ];
+  }
 }
 
 /// Single editable item detected from an AI food photo analysis response.
@@ -449,6 +493,10 @@ class VisionAnalyzedFoodItem {
     this.visualBasis,
     this.referenceSource,
     this.uncertaintyNote,
+    this.foodId,
+    this.caloriesLow,
+    this.caloriesHigh,
+    this.alternatives = const [],
     this.selected = true,
   });
 
@@ -466,7 +514,50 @@ class VisionAnalyzedFoodItem {
   final String? visualBasis;
   final String? referenceSource;
   final String? uncertaintyNote;
+
+  /// The food of the list that this is, or null when the list does not have it.
+  final String? foodId;
+
+  /// Between which numbers the calories probably lie.
+  final double? caloriesLow;
+  final double? caloriesHigh;
+
+  /// Foods of the list that it could be as well, the most likely first.
+  final List<String> alternatives;
   final bool selected;
+
+  /// The same amount of another food, chosen by the user.
+  VisionAnalyzedFoodItem asFood(FoodCatalogItem food) {
+    final grams = estimatedGrams ?? food.gramsFor(quantity, unit);
+    final values = food.calculateMacros(grams, FoodMeasurementUnit.grams);
+    final spread = caloriesKcal > 0 && caloriesLow != null && caloriesHigh != null
+        ? (low: caloriesLow! / caloriesKcal, high: caloriesHigh! / caloriesKcal)
+        : null;
+    return VisionAnalyzedFoodItem(
+      tempId: tempId,
+      name: food.name,
+      quantity: quantity,
+      unit: unit,
+      estimatedGrams: grams,
+      caloriesKcal: values.caloriesKcal,
+      proteinGrams: values.proteinGrams,
+      carbsGrams: values.carbsGrams,
+      fatGrams: values.fatGrams,
+      fiberGrams: values.fiberGrams,
+      confidence: confidence == EstimateConfidence.low ? EstimateConfidence.medium : confidence,
+      visualBasis: visualBasis,
+      referenceSource: food.sourceName,
+      uncertaintyNote: uncertaintyNote,
+      foodId: food.id,
+      caloriesLow: spread == null ? null : (values.caloriesKcal * spread.low).roundToDouble(),
+      caloriesHigh: spread == null ? null : (values.caloriesKcal * spread.high).roundToDouble(),
+      alternatives: [
+        for (final id in [?foodId, ...alternatives])
+          if (id != food.id) id,
+      ],
+      selected: selected,
+    );
+  }
 
   /// Returns a scaled copy when the user adjusts [newQuantity], preserving per-unit ratios.
   VisionAnalyzedFoodItem scaleToQuantity(double newQuantity) {
@@ -491,6 +582,10 @@ class VisionAnalyzedFoodItem {
       visualBasis: visualBasis,
       referenceSource: referenceSource,
       uncertaintyNote: uncertaintyNote,
+      foodId: foodId,
+      caloriesLow: caloriesLow == null ? null : (caloriesLow! * ratio).roundToDouble(),
+      caloriesHigh: caloriesHigh == null ? null : (caloriesHigh! * ratio).roundToDouble(),
+      alternatives: alternatives,
       selected: selected,
     );
   }
@@ -520,6 +615,10 @@ class VisionAnalyzedFoodItem {
       visualBasis: visualBasis,
       referenceSource: referenceSource,
       uncertaintyNote: uncertaintyNote,
+      foodId: foodId,
+      caloriesLow: caloriesLow == null ? null : (caloriesLow! * ratio).roundToDouble(),
+      caloriesHigh: caloriesHigh == null ? null : (caloriesHigh! * ratio).roundToDouble(),
+      alternatives: alternatives,
       selected: selected,
     );
   }
@@ -538,6 +637,8 @@ class VisionAnalyzedFoodItem {
     String? Function()? visualBasis,
     String? Function()? referenceSource,
     String? Function()? uncertaintyNote,
+    String? Function()? foodId,
+    ({double low, double high})? Function()? caloriesRange,
     bool? selected,
   }) {
     return VisionAnalyzedFoodItem(
@@ -561,6 +662,10 @@ class VisionAnalyzedFoodItem {
       uncertaintyNote: uncertaintyNote != null
           ? uncertaintyNote()
           : this.uncertaintyNote,
+      foodId: foodId != null ? foodId() : this.foodId,
+      caloriesLow: caloriesRange != null ? caloriesRange()?.low : caloriesLow,
+      caloriesHigh: caloriesRange != null ? caloriesRange()?.high : caloriesHigh,
+      alternatives: alternatives,
       selected: selected ?? this.selected,
     );
   }
@@ -610,6 +715,13 @@ class VisionAnalyzedFoodItem {
       visualBasis: (rawBasis != null && rawBasis.isNotEmpty) ? rawBasis : null,
       referenceSource: (rawRef != null && rawRef.isNotEmpty) ? rawRef : null,
       uncertaintyNote: (json['uncertaintyNote'] as String?)?.trim(),
+      foodId: json['referenceId'] as String?,
+      caloriesLow: optNum(json['caloriesLow']),
+      caloriesHigh: optNum(json['caloriesHigh']),
+      alternatives: [
+        for (final id in json['alternatives'] is List ? json['alternatives'] as List : const [])
+          if (id is String) id,
+      ],
     );
   }
 }
@@ -632,22 +744,6 @@ class VisionAnalysisResult {
   final List<String> uncertaintyNotes;
   final String modelProvider;
   final int analyzedAtMs;
-
-  double get selectedCalories => items
-      .where((i) => i.selected)
-      .fold<double>(0, (s, i) => s + i.caloriesKcal);
-  double get selectedProtein => items
-      .where((i) => i.selected)
-      .fold<double>(0, (s, i) => s + i.proteinGrams);
-  double get selectedCarbs => items
-      .where((i) => i.selected)
-      .fold<double>(0, (s, i) => s + i.carbsGrams);
-  double get selectedFat => items
-      .where((i) => i.selected)
-      .fold<double>(0, (s, i) => s + i.fatGrams);
-  double get selectedFiber => items
-      .where((i) => i.selected)
-      .fold<double>(0, (s, i) => s + (i.fiberGrams ?? 0));
 
   factory VisionAnalysisResult.fromJson(
     Map<String, dynamic> json, {

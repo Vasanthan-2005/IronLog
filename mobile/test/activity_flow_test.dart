@@ -497,11 +497,12 @@ void main() {
           await add(ActivityType.badminton, back: 60, minutes: 90);
         },
       );
-      // The last 3 months: one workout, two runs, a ride and a match.
-      expect(_text('5 sessions'), findsOneWidget);
-      expect(_containing('and 4 cardio or sports'), findsOneWidget);
+      // This week: one workout, a run and a ride.
+      expect(_text('3 sessions'), findsOneWidget);
+      expect(_containing('and 2 cardio or sports'), findsOneWidget);
 
-      await tap(tester, find.widgetWithText(Tab, 'Cardio'));
+      router.go('/statistics/activities');
+      await settle(tester);
       Finder tile(String label, String value) =>
           find
               .ancestor(of: _text(label), matching: find.byWidgetPredicate((w) => w is MergeSemantics))
@@ -532,7 +533,8 @@ void main() {
       expect(tile('Total time', '1h 30m'), findsOneWidget);
       expect(_text('Total distance'), findsNothing);
 
-      await tap(tester, find.text('Reports'));
+      router.go('/statistics/reports');
+      await settle(tester);
       expect(find.text('Cardio & Sports'), findsOneWidget);
       expect(_text('Cardio, 1 entry'), findsOneWidget);
       await close(tester);
@@ -563,7 +565,8 @@ void main() {
     testWidgets('without cardio everything looks as before', (tester) async {
       await open(tester, '/statistics', seed: () => addWorkout('Leg day'));
       expect(_containing('cardio or sports'), findsNothing);
-      await tap(tester, find.text('Cardio').first);
+      router.go('/statistics/activities');
+      await settle(tester);
       expect(find.text('No Cardio or Sports Yet'), findsOneWidget);
       await tap(tester, find.text('Log Cardio or Sport'));
       expect(find.byType(ActivityPickerScreen), findsOneWidget);
@@ -647,13 +650,12 @@ void main() {
           '/calendar',
           '/settings/backup',
           '/statistics',
+          '/statistics/exercises',
+          '/statistics/activities',
+          '/statistics/reports',
         ]) {
           router.go(location);
           await look(location);
-        }
-        for (final tab in ['Exercises', 'Cardio', 'Reports']) {
-          await tap(tester, find.widgetWithText(Tab, tab));
-          await look('$tab statistics');
         }
         await close(tester);
       });

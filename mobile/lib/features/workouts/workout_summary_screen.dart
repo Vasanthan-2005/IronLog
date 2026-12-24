@@ -173,7 +173,7 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
                     ],
                   ),
                 ],
-                if (summary.muscleIntensity.isNotEmpty) ...[
+                if (!summary.anatomyProfile.isEmpty) ...[
                   const SizedBox(height: AppSpacing.lg),
                   WorkoutMuscles(summary),
                 ],

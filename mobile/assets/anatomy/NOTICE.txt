@@ -20,7 +20,7 @@ The source authors do not endorse this application or its adaptations.
 
 The adapted male.glb and female.glb, their touch models (male_touch.bin and
 female_touch.bin), the pictures and muscle maps made from them
-(body_front_female.png, body_back_female.png, body_*_map.png) and the derived
+(body_*.png) and the derived
 anatomical metadata (anatomy_manifest.json) are distributed under Creative Commons
 Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
 https://creativecommons.org/licenses/by-sa/4.0/
@@ -29,8 +29,8 @@ Modifications for the male body (male.glb):
 - Selected muscle, tendon, and supporting bone geometry; removed internal systems.
 - Normalized scale and orientation for a single interactive view.
 - Closed all gaps between the muscles: the body is one continuous surface.
-- Reshaped that surface after the front and back reference pictures of this app
-  (body_front.png, body_back.png), including fuller lats, chest, glutes and thighs;
+- Reshaped that surface after front and back reference pictures of this app,
+  including fuller lats, chest, glutes and thighs;
   added shorts.
 - Redrew 26 muscle regions per body side on the new surface.
 - Replaced all materials with one grayscale texture, drawn from the reference
@@ -46,10 +46,12 @@ The female body (female.glb) is a model of her own, not a changed male body:
 - The muscles of the atlas were fitted to that body one by one; their relief, their
   borders and the direction of their fibres are carved and painted into its surface.
 - The same 26 muscle regions per body side, a sports top and shorts.
-- body_front_female.png and body_back_female.png are pictures of this model.
 
 Both bodies:
-- The muscle maps (body_*_map.png) say which muscle lies at each spot of a picture.
+- body_front*.png and body_back*.png are pictures of these models. The muscle maps
+  (body_*_map.png) say which muscle lies at each spot of a picture.
+- A belly map in the models, and as body_*_shade.png for the pictures, says how close
+  each spot is to the middle of its muscle.
 
 The textures are illustrative, not measured fascicle data. The models are teaching
 illustrations, not patient-specific anatomy.

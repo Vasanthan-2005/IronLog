@@ -16,21 +16,7 @@ import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/training_calculators.dart';
 
 void main() {
-  group('Warm-Up & Progressive Overload Calculators', () {
-    test('warm-up calculator honors stage percentages and rounding', () {
-      final plan = TrainingCalculators.calculateWarmupSets(
-        workingWeightGrams: 100000,
-        stages: TrainingCalculators.defaultWarmupStages,
-        roundingIncrementGrams: 2500,
-        minimumBarWeightGrams: 20000,
-      );
-      expect(plan.length, 4);
-      expect(plan[0].weightGrams, 40000);
-      expect(plan[1].weightGrams, 60000);
-      expect(plan[2].weightGrams, 75000);
-      expect(plan[3].weightGrams, 85000);
-    });
-
+  group('Progressive Overload', () {
     test(
       'progressive overload engine follows deterministic double progression',
       () {

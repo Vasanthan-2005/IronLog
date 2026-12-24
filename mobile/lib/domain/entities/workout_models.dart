@@ -550,8 +550,6 @@ class WorkoutSummaryResult {
     this.exerciseCount = 0,
     this.exercises = const [],
     this.previousSameRoutine,
-    this.muscleIntensity = const {},
-    this.muscleSetCounts = const {},
     this.anatomyProfile = WorkoutAnatomyProfile.empty,
     this.externalWorkingVolumeGramReps = 0,
     this.estimatedEffectiveVolumeGramReps = 0,
@@ -578,8 +576,6 @@ class WorkoutSummaryResult {
   final int exerciseCount;
   final List<ExerciseSummaryLine> exercises;
   final RoutineSessionComparison? previousSameRoutine;
-  final Map<String, double> muscleIntensity;
-  final Map<String, int> muscleSetCounts;
   final WorkoutAnatomyProfile anatomyProfile;
   final int externalWorkingVolumeGramReps;
   final int estimatedEffectiveVolumeGramReps;

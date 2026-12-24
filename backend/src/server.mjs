@@ -958,7 +958,6 @@ export function createNutritionBackendServer({
         const requestId = typeof body.requestId === 'string' && body.requestId.trim()
           ? body.requestId.trim().slice(0, 80)
           : crypto.randomUUID();
-        const mealHint = typeof body.mealHint === 'string' ? body.mealHint.trim().slice(0, 40) : '';
         const contextNote = typeof body.contextNote === 'string'
           ? body.contextNote.trim().slice(0, 200)
           : '';
@@ -997,7 +996,6 @@ export function createNutritionBackendServer({
           const promise = analyzeFn({
             imageBase64,
             mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
-            mealHint,
             contextNote,
             requestId,
           }).catch((err) => {

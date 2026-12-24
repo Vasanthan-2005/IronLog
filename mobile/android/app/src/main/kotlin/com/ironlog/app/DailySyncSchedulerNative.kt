@@ -26,9 +26,13 @@ object DailySyncSchedulerNative {
   private const val KEY_SYNC_DUE_SINCE_MS = "sync_due_since_ms"
   private const val ALARM_REQUEST_CODE = 9601
   private const val JOB_ID = 9602
+  private const val OPEN_APP_DELAY_MS = 60_000L
   private const val ACTION_NOON_SYNC = "com.ironlog.app.ACTION_DAILY_NOON_SYNC"
 
   private val bgRunning = AtomicBoolean(false)
+
+  /// The open app sends its changes itself. A second engine next to it would only slow it down.
+  @Volatile var isAppOpen = false
 
   fun computeNextNoonMillis(nowMs: Long = System.currentTimeMillis()): Long {
     val cal = Calendar.getInstance().apply {
@@ -77,6 +81,7 @@ object DailySyncSchedulerNative {
     val builder = JobInfo.Builder(JOB_ID, component)
       .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
       .setPersisted(true)
+    if (isAppOpen) builder.setMinimumLatency(OPEN_APP_DELAY_MS)
     scheduler.schedule(builder.build())
   }
 
@@ -111,7 +116,7 @@ object DailySyncSchedulerNative {
 
   fun runHeadlessDartSync(
     context: Context,
-    onDone: (Boolean) -> Unit,
+    onDone: (tryAgain: Boolean) -> Unit,
   ) {
     if (!bgRunning.compareAndSet(false, true)) {
       onDone(false)
@@ -134,12 +139,13 @@ object DailySyncSchedulerNative {
         channel.setMethodCallHandler { call, result ->
           if (call.method == "bgSyncDone") {
             val ok = call.argument<Boolean>("ok") ?: false
+            val tryAgain = call.argument<Boolean>("tryAgain") ?: false
             if (ok) {
               consumeDueFlagMs(context)
             }
             result.success(null)
             bgRunning.set(false)
-            onDone(ok)
+            onDone(tryAgain)
             mainHandler.post {
               engine?.destroy()
             }
@@ -155,7 +161,7 @@ object DailySyncSchedulerNative {
       } catch (_: Throwable) {
         engine?.destroy()
         bgRunning.set(false)
-        onDone(false)
+        onDone(true)
       }
     }
   }
@@ -182,8 +188,12 @@ class DailySyncBootReceiver : BroadcastReceiver() {
 
 class DailySyncJobService : JobService() {
   override fun onStartJob(params: JobParameters): Boolean {
-    DailySyncSchedulerNative.runHeadlessDartSync(applicationContext) { _ ->
-      jobFinished(params, false)
+    if (DailySyncSchedulerNative.isAppOpen) {
+      jobFinished(params, true) // Later, in case the app is closed before everything is sent.
+      return true
+    }
+    DailySyncSchedulerNative.runHeadlessDartSync(applicationContext) { tryAgain ->
+      jobFinished(params, tryAgain)
     }
     return true
   }

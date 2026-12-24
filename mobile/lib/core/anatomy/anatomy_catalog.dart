@@ -1,29 +1,42 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:ironlog/core/anatomy/muscle_engagement.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
+/// How much a muscle was trained, in words. The same four steps and colours everywhere.
 enum AnatomyActivationTier {
-  inactive('Inactive'),
+  inactive('Not trained'),
   low('Low'),
   moderate('Moderate'),
-  high('High');
+  high('High'),
+  veryHigh('Very high');
 
   const AnatomyActivationTier(this.label);
   final String label;
 
   static AnatomyActivationTier fromScore(double score) {
     if (score <= 0.02) return AnatomyActivationTier.inactive;
-    if (score < 0.36) return AnatomyActivationTier.low;
-    if (score < 0.68) return AnatomyActivationTier.moderate;
-    return AnatomyActivationTier.high;
+    if (score < 0.30) return AnatomyActivationTier.low;
+    if (score < 0.60) return AnatomyActivationTier.moderate;
+    if (score < 0.85) return AnatomyActivationTier.high;
+    return AnatomyActivationTier.veryHigh;
   }
+
+  /// A score in the middle of this step, for legends.
+  double get typicalScore => switch (this) {
+    inactive => 0,
+    low => 0.18,
+    moderate => 0.45,
+    high => 0.73,
+    veryHigh => 1,
+  };
 }
 
 enum MuscleInvolvementRole {
-  primary('Primary'),
-  secondary('Secondary'),
-  inactive('Not Targeted');
+  primary('Main muscle'),
+  secondary('Supporting'),
+  inactive('Not trained');
 
   const MuscleInvolvementRole(this.label);
   final String label;
@@ -50,6 +63,7 @@ class AnatomySubMuscleSpec {
   final List<double> focusDir;
 }
 
+/// An exercise of a finished workout, as the muscle map needs it.
 @immutable
 class AnatomyExerciseInput {
   const AnatomyExerciseInput({
@@ -60,6 +74,10 @@ class AnatomyExerciseInput {
     this.secondaryMuscleSlugs = const [],
     required this.completedSets,
     this.totalVolumeGramReps = 0,
+    this.hardSets,
+    this.intensity,
+    this.workoutId = '',
+    this.performedAtMs,
   });
 
   final String exerciseId;
@@ -69,8 +87,17 @@ class AnatomyExerciseInput {
   final List<String> secondaryMuscleSlugs;
   final int completedSets;
   final int totalVolumeGramReps;
+
+  /// Sets counted by effort. Without it every completed set counts in full.
+  final double? hardSets;
+
+  /// Average load as a part of the estimated best single lift, 0 to 1.
+  final double? intensity;
+  final String workoutId;
+  final int? performedAtMs;
 }
 
+/// What one exercise did for one muscle.
 @immutable
 class AnatomyExerciseContribution {
   const AnatomyExerciseContribution({
@@ -80,16 +107,36 @@ class AnatomyExerciseContribution {
     required this.sets,
     required this.volumeGramReps,
     required this.weight,
+    this.hardSets = 0,
+    this.intensity,
+    this.workouts = 1,
+    this.lastPerformedMs,
   });
 
   final String exerciseId;
   final String exerciseName;
   final MuscleInvolvementRole role;
+
+  /// Sets of the exercise.
   final int sets;
+
+  /// The part of its volume that counts for this muscle.
   final int volumeGramReps;
+
+  /// How much of a set counts for this muscle, 0 to 1.
   final double weight;
+
+  /// Hard sets for this muscle: sets by effort, times [weight].
+  final double hardSets;
+  final double? intensity;
+  final int workouts;
+  final int? lastPerformedMs;
 }
 
+/// How much every muscle was trained in some workouts, estimated from the logged sets.
+///
+/// This is not a measurement of muscle activity. It counts hard sets per muscle and compares them
+/// with fixed steps, so that the same training always gets the same colour.
 @immutable
 class WorkoutAnatomyProfile {
   const WorkoutAnatomyProfile({
@@ -99,6 +146,9 @@ class WorkoutAnatomyProfile {
     required this.contributionsBySubKey,
     required this.parentScores,
     required this.parentSetCounts,
+    this.hardSetsBySubKey = const {},
+    this.hardSetsByParent = const {},
+    this.weeks,
   });
 
   static const empty = WorkoutAnatomyProfile(
@@ -110,12 +160,24 @@ class WorkoutAnatomyProfile {
     parentSetCounts: {},
   );
 
+  /// 0 to 1, see [AnatomyActivationTier]. Muscles that were hardly trained are left out.
   final Map<String, double> subMuscleScores;
   final Set<String> secondarySubKeys;
   final Set<String> primarySubKeys;
+
+  /// The exercises that trained a muscle, the most effective first.
   final Map<String, List<AnatomyExerciseContribution>> contributionsBySubKey;
   final Map<String, double> parentScores;
   final Map<String, int> parentSetCounts;
+
+  /// Hard sets in the whole period.
+  final Map<String, double> hardSetsBySubKey;
+  final Map<String, double> hardSetsByParent;
+
+  /// Weeks that the sets are spread over; null for a single day or workout.
+  final double? weeks;
+
+  bool get isEmpty => subMuscleScores.isEmpty;
 
   MuscleInvolvementRole roleForSubKey(String subKey) {
     if (primarySubKeys.contains(subKey)) return MuscleInvolvementRole.primary;
@@ -392,14 +454,13 @@ abstract final class AnatomyCatalog {
     };
   }
 
+  /// The parts of a muscle group that an exercise trains, for exercises whose movement is not known.
   static Map<String, double> subMuscleWeightsForExercise({
     required String exerciseName,
     required String muscleSlug,
-    bool isPrimary = true,
   }) {
     final lower = exerciseName.toLowerCase();
     final norm = normalizeParentSlug(muscleSlug);
-    final roleScale = isPrimary ? 1.0 : 0.48;
 
     Map<String, double> base;
     switch (norm) {
@@ -545,126 +606,237 @@ abstract final class AnatomyCatalog {
         break;
     }
 
-    if (base.isEmpty) return const {};
-    return {
-      for (final e in base.entries) e.key: e.value * roleScale,
-    };
+    return base;
   }
 
-  /// Builds an accurate sub-muscle activation profile exclusively from the supplied exercise inputs.
-  static WorkoutAnatomyProfile buildWorkoutProfile(
-    List<AnatomyExerciseInput> exercises,
-  ) {
-    if (exercises.isEmpty) return WorkoutAnatomyProfile.empty;
+  /// Hard sets at which a muscle reaches the steps low, moderate, high and very high, and the
+  /// strongest colour. A day is judged by what one workout can do for a muscle; longer periods by
+  /// their average week. Ten to twenty hard sets a week are the usual advice for building muscle.
+  static const List<double> _daySteps = [0.3, 2, 5, 9, 14];
+  static const List<double> _weekSteps = [0.5, 4, 10, 18, 28];
+  static const List<double> _stepScores = [0.10, 0.30, 0.60, 0.85, 1.0];
 
-    final rawSubScores = <String, double>{};
-    final rawParentScores = <String, double>{};
-    final parentSets = <String, int>{};
-    final primarySubKeys = <String>{};
-    final secondarySubKeys = <String>{};
-    final contributions = <String, List<AnatomyExerciseContribution>>{};
-
-    for (final ex in exercises) {
-      final effectiveSets = ex.completedSets;
-      if (effectiveSets <= 0) continue;
-
-      final volumeKg = math.max(0.0, ex.totalVolumeGramReps / 1000.0);
-      // Combine completed sets and sqrt-damped volume so high-load lifts never erase isometric/arm work.
-      final workload =
-          effectiveSets + (volumeKg > 0 ? math.sqrt(volumeKg) * 0.28 : 0.0);
-
-      final primarySlug = normalizeParentSlug(ex.primaryMuscleSlug);
-      parentSets[primarySlug] = (parentSets[primarySlug] ?? 0) + effectiveSets;
-      rawParentScores[primarySlug] =
-          (rawParentScores[primarySlug] ?? 0.0) + workload;
-
-      final primaryWeights = subMuscleWeightsForExercise(
-        exerciseName: ex.exerciseName,
-        muscleSlug: primarySlug,
-        isPrimary: true,
-      );
-      for (final w in primaryWeights.entries) {
-        final add = workload * w.value;
-        rawSubScores[w.key] = (rawSubScores[w.key] ?? 0.0) + add;
-        primarySubKeys.add(w.key);
-        contributions
-            .putIfAbsent(w.key, () => [])
-            .add(
-              AnatomyExerciseContribution(
-                exerciseId: ex.exerciseId,
-                exerciseName: ex.exerciseName,
-                role: MuscleInvolvementRole.primary,
-                sets: effectiveSets,
-                volumeGramReps: ex.totalVolumeGramReps,
-                weight: w.value,
-              ),
-            );
+  /// The place of [hardSets] on the scale from 0 to 1.
+  static double activationScore(double hardSets, {double? weeks}) {
+    final steps = weeks == null ? _daySteps : _weekSteps;
+    final value = weeks == null ? hardSets : hardSets / math.max(1, weeks);
+    if (value < steps.first) return 0;
+    for (var i = 1; i < steps.length; i++) {
+      if (value < steps[i]) {
+        final part = (value - steps[i - 1]) / (steps[i] - steps[i - 1]);
+        return _stepScores[i - 1] + (_stepScores[i] - _stepScores[i - 1]) * part;
       }
+    }
+    return 1;
+  }
 
-      for (final secRaw in ex.secondaryMuscleSlugs) {
-        final secSlug = normalizeParentSlug(secRaw);
-        if (secSlug == primarySlug) continue;
-        rawParentScores[secSlug] =
-            (rawParentScores[secSlug] ?? 0.0) + workload * 0.48;
-        final secWeights = subMuscleWeightsForExercise(
-          exerciseName: ex.exerciseName,
-          muscleSlug: secSlug,
-          isPrimary: false,
+  /// The muscles that one exercise trains, as a preview: the main muscle strong, the others
+  /// according to their share.
+  static WorkoutAnatomyProfile exerciseProfile({
+    String exerciseId = '',
+    required String exerciseName,
+    String primaryMuscleSlug = '',
+    List<String> secondaryMuscleSlugs = const [],
+    Map<String, double>? shares,
+  }) {
+    final engaged = shares ??
+        MuscleEngagement.of(
+          exerciseId: exerciseId,
+          name: exerciseName,
+          primaryMuscleSlug: primaryMuscleSlug,
+          secondaryMuscleSlugs: secondaryMuscleSlugs,
         );
-        for (final w in secWeights.entries) {
-          final add = workload * w.value;
-          rawSubScores[w.key] = (rawSubScores[w.key] ?? 0.0) + add;
-          if (!primarySubKeys.contains(w.key)) {
-            secondarySubKeys.add(w.key);
-          }
-          contributions
-              .putIfAbsent(w.key, () => [])
-              .add(
-                AnatomyExerciseContribution(
-                  exerciseId: ex.exerciseId,
-                  exerciseName: ex.exerciseName,
-                  role: MuscleInvolvementRole.secondary,
-                  sets: effectiveSets,
-                  volumeGramReps: ex.totalVolumeGramReps,
-                  weight: w.value,
-                ),
-              );
-        }
-      }
-    }
-
-    Map<String, double> normalizeRobust(Map<String, double> rawMap) {
-      final positive = rawMap.values.where((v) => v > 0).toList()..sort();
-      if (positive.isEmpty) return const <String, double>{};
-      final p85Idx = ((positive.length - 1) * 0.85)
-          .round()
-          .clamp(0, positive.length - 1);
-      final p85 = positive[p85Idx];
-      final maxVal = positive.last;
-      final scaleRef = math.max(1e-6, p85 * 0.65 + maxVal * 0.35);
-      final denom = math.log(1.0 + scaleRef);
-      return {
-        for (final e in rawMap.entries)
-          if (e.value > 0)
-            e.key: (math.log(1.0 + e.value) / denom).clamp(0.14, 1.0),
-      };
-    }
-
-    final normalizedSubs = normalizeRobust(rawSubScores);
-    final normalizedParents = normalizeRobust(rawParentScores);
-
+    final scores = <String, double>{};
+    final groups = <String, double>{};
+    engaged.forEach((key, share) {
+      final group = subMuscleByKey[key]?.parentSlug;
+      if (group == null || share < 0.12) return;
+      final score = share * previewScore;
+      scores[key] = score;
+      groups[group] = math.max(groups[group] ?? 0, score);
+    });
     return WorkoutAnatomyProfile(
-      subMuscleScores: normalizedSubs,
-      secondarySubKeys: secondarySubKeys,
-      primarySubKeys: primarySubKeys,
-      contributionsBySubKey: {
-        for (final e in contributions.entries)
-          e.key: List.unmodifiable(
-            e.value..sort((a, b) => (b.sets * b.weight).compareTo(a.sets * a.weight)),
-          ),
+      subMuscleScores: scores,
+      parentScores: groups,
+      primarySubKeys: {
+        for (final e in engaged.entries)
+          if (e.value >= MuscleEngagement.mainShare) e.key,
       },
-      parentScores: normalizedParents,
-      parentSetCounts: parentSets,
+      secondarySubKeys: {
+        for (final key in scores.keys)
+          if (engaged[key]! < MuscleEngagement.mainShare) key,
+      },
+      contributionsBySubKey: const {},
+      parentSetCounts: const {},
     );
   }
+
+  /// Colour strength of the main muscle in the preview of an exercise.
+  static const double previewScore = 0.84;
+
+  /// Adds up what the exercises did for every muscle. [weeks] is how long the period is that they
+  /// come from; leave it out for a single day or workout.
+  static WorkoutAnatomyProfile buildWorkoutProfile(
+    List<AnatomyExerciseInput> exercises, {
+    double? weeks,
+  }) {
+    final subSets = <String, double>{};
+    final parentHardSets = <String, double>{};
+    final parentSets = <String, int>{};
+    final parts = <String, Map<String, _Contribution>>{};
+
+    for (final ex in exercises) {
+      if (ex.completedSets <= 0) continue;
+      final hardSets = ex.hardSets ?? ex.completedSets.toDouble();
+      final primary = normalizeParentSlug(ex.primaryMuscleSlug);
+      if (subMusclesForParent(primary).isNotEmpty) {
+        parentSets[primary] = (parentSets[primary] ?? 0) + ex.completedSets;
+      }
+
+      final groupShares = <String, double>{};
+      MuscleEngagement.of(
+        exerciseId: ex.exerciseId,
+        name: ex.exerciseName,
+        primaryMuscleSlug: ex.primaryMuscleSlug,
+        secondaryMuscleSlugs: ex.secondaryMuscleSlugs,
+      ).forEach((key, share) {
+        final group = subMuscleByKey[key]?.parentSlug;
+        if (group == null || share <= 0) return;
+        subSets[key] = (subSets[key] ?? 0) + hardSets * share;
+        groupShares[group] = math.max(groupShares[group] ?? 0, share);
+        parts
+            .putIfAbsent(key, () => {})
+            .putIfAbsent(ex.exerciseId, () => _Contribution(ex.exerciseId, ex.exerciseName, share))
+            .add(ex, hardSets);
+      });
+      // A set counts once for a group, however many of its parts it trains.
+      groupShares.forEach(
+        (group, share) => parentHardSets[group] = (parentHardSets[group] ?? 0) + hardSets * share,
+      );
+    }
+    if (parts.isEmpty) return WorkoutAnatomyProfile.empty;
+
+    Map<String, double> scored(Map<String, double> sets) {
+      final result = <String, double>{};
+      sets.forEach((key, value) {
+        final score = activationScore(value, weeks: weeks);
+        if (score > 0) result[key] = score;
+      });
+      return result;
+    }
+
+    final contributions = {
+      for (final e in parts.entries)
+        e.key: List<AnatomyExerciseContribution>.unmodifiable(
+          e.value.values.map((c) => c.result).toList()
+            ..sort((a, b) {
+              final byWork = b.hardSets.compareTo(a.hardSets);
+              return byWork != 0 ? byWork : a.exerciseName.compareTo(b.exerciseName);
+            }),
+        ),
+    };
+    bool isMain(List<AnatomyExerciseContribution> list) =>
+        list.any((c) => c.role == MuscleInvolvementRole.primary);
+    return WorkoutAnatomyProfile(
+      subMuscleScores: scored(subSets),
+      parentScores: scored(parentHardSets),
+      hardSetsBySubKey: subSets,
+      hardSetsByParent: parentHardSets,
+      primarySubKeys: {
+        for (final e in contributions.entries)
+          if (isMain(e.value)) e.key,
+      },
+      secondarySubKeys: {
+        for (final e in contributions.entries)
+          if (!isMain(e.value)) e.key,
+      },
+      contributionsBySubKey: contributions,
+      parentSetCounts: parentSets,
+      weeks: weeks,
+    );
+  }
+
+  /// Why a muscle was trained, in one or two plain sentences.
+  static String reasonFor(String subKey, List<AnatomyExerciseContribution> contributions) {
+    final spec = subMuscleByKey[subKey];
+    final work = _work[subKey];
+    if (spec == null || work == null || contributions.isEmpty) return '';
+    final several = contributions.length > 1;
+    final isMain = contributions.any((c) => c.role == MuscleInvolvementRole.primary);
+    final who = several ? 'These exercises' : 'This exercise';
+    final verb = '${several ? work.$2 : work.$1} ${work.$3}';
+    return isMain
+        ? '$who $verb, which directly trains this muscle.'
+        : '$who $verb along the way, so this muscle helps without being the main one.';
+  }
+
+  /// What an exercise does when it trains a muscle.
+  static const Map<String, (String, String, String)> _work = {
+    'chest_upper': ('pushes', 'push', 'the arms up and forward'),
+    'chest_mid': ('brings', 'bring', 'the arms forward and together'),
+    'chest_lower': ('pushes', 'push', 'the arms forward and down'),
+    'anterior_deltoid': ('raises', 'raise', 'the upper arms to the front'),
+    'lateral_deltoid': ('lifts', 'lift', 'the arms out to the side'),
+    'posterior_deltoid': ('pulls', 'pull', 'the upper arms back'),
+    'biceps': ('bends', 'bend', 'the elbows against a load'),
+    'brachialis': ('bends', 'bend', 'the elbows against a load'),
+    'triceps': ('straightens', 'straighten', 'the elbows against a load'),
+    'forearm_flexors': ('needs', 'need', 'a firm grip or bend the wrists'),
+    'forearm_extensors': ('keeps', 'keep', 'the wrists straight or lift the back of the hands'),
+    'traps_upper': ('lifts', 'lift', 'the shoulders or hold them up under load'),
+    'traps_mid_lower': ('pulls', 'pull', 'the shoulder blades together'),
+    'rotator_cuff': ('turns', 'turn', 'and steady the upper arms in the shoulders'),
+    'lats': ('pulls', 'pull', 'the upper arms down or back'),
+    'lower_back': ('keeps', 'keep', 'the back straight under load'),
+    'rectus_abdominis': ('bends', 'bend', 'the trunk or keep it from arching'),
+    'obliques': ('turns', 'turn', 'the trunk or keep it from turning'),
+    'gluteus_maximus': ('straightens', 'straighten', 'the hips against a load'),
+    'gluteus_medius': ('moves', 'move', 'the legs outward or keep the hips level'),
+    'quadriceps': ('straightens', 'straighten', 'the knees against a load'),
+    'adductors': ('draws', 'draw', 'the thighs inward or steady them'),
+    'hamstrings': ('bends', 'bend', 'the knees or straighten the hips'),
+    'gastrocnemius': ('lifts', 'lift', 'the heels'),
+    'soleus': ('lifts', 'lift', 'the heels'),
+    'tibialis_anterior': ('pulls', 'pull', 'the toes up'),
+  };
+}
+
+class _Contribution {
+  _Contribution(this.id, this.name, this.share);
+
+  final String id;
+  final String name;
+  final double share;
+  final Set<String> _workouts = {};
+  int _sets = 0;
+  int _volume = 0;
+  double _hardSets = 0;
+  double _intensity = 0;
+  int _intensitySets = 0;
+  int? _last;
+
+  void add(AnatomyExerciseInput ex, double hardSets) {
+    _workouts.add(ex.workoutId);
+    _sets += ex.completedSets;
+    _volume += ex.totalVolumeGramReps;
+    _hardSets += hardSets;
+    if (ex.intensity case final value?) {
+      _intensity += value * ex.completedSets;
+      _intensitySets += ex.completedSets;
+    }
+    if (ex.performedAtMs case final at?) _last = math.max(_last ?? at, at);
+  }
+
+  AnatomyExerciseContribution get result => AnatomyExerciseContribution(
+    exerciseId: id,
+    exerciseName: name,
+    role: share >= MuscleEngagement.mainShare ? MuscleInvolvementRole.primary : MuscleInvolvementRole.secondary,
+    sets: _sets,
+    volumeGramReps: (_volume * share).round(),
+    weight: share,
+    hardSets: _hardSets * share,
+    intensity: _intensitySets == 0 ? null : _intensity / _intensitySets,
+    workouts: _workouts.length,
+    lastPerformedMs: _last,
+  );
 }

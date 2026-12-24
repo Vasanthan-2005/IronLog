@@ -210,6 +210,7 @@ class Body:
             out["wrist" + sd_] = q(r["W"])
             out["elbow" + sd_] = q(r["E"])
             out["shoulder" + sd_] = q(r["S"])
+            out["span" + sd_] = r["D"] + r["err"]
             out["err"] = max(out["err"], r["err"])
         LG = p.get("legs")
         for sd_ in "LR":
@@ -306,6 +307,7 @@ class Body:
                 f = nrm(np.cos(fx * D2R) * u + np.sin(fx * D2R) * b)
                 E = S + s.L1 * u
                 W = E + s.L2 * f
+                D = np.linalg.norm(W - S)
                 th = np.asarray(a.get("thumb", (-0.2, 0, 1)), float)
                 th = Gc @ th if "dirc" in a else th
                 ax = nrm(th - (th @ f) * f)
@@ -400,7 +402,7 @@ class Body:
                 Gn = minrot(Gp @ seg[i], T_) @ Gp
                 R[f"finger1-{i+1}"] = Gp.T @ Gn
                 Gp = Gn
-        return dict(R=R, Gh=Gh, grip=W + Gh @ g0, a=ax, d=d, n=Gh @ s.n0, W=W, E=E, S=S, err=err)
+        return dict(R=R, Gh=Gh, grip=W + Gh @ g0, a=ax, d=d, n=Gh @ s.n0, W=W, E=E, S=S, D=D, err=err)
 
     def foot(
         s, at, yaw=6.0, heel=0.0, y=0.0

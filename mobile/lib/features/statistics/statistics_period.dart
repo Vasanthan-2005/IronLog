@@ -97,8 +97,8 @@ class StatisticsPeriodBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
             child: Row(
               children: [
-                for (final range in StatsRange.values) ...[
-                  if (range != StatsRange.values.first) const SizedBox(width: AppSpacing.xs),
+                for (final range in StatsRange.values.skip(1)) ...[
+                  if (range != StatsRange.week) const SizedBox(width: AppSpacing.xs),
                   AppChip(
                     label: range.label,
                     selected: range == scope.range,

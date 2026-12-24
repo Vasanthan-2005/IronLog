@@ -17,6 +17,7 @@ import 'package:path/path.dart' as p;
 
 typedef _Row = Map<String, dynamic>;
 typedef _Record = ({_Row payload, int updatedAtMs});
+typedef _Shadow = ({String content, int updatedAtMs});
 
 /// An image that belongs to a record and is stored next to it in the cloud.
 typedef CloudFile = ({String cloudId, String path});
@@ -56,6 +57,17 @@ class CloudRecordSync {
     'custom_food': 'custom_foods',
     'activity': 'activity_logs',
   };
+
+  /// Compared by its last-changed time.
+  static const _versionedTables = {
+    'workout': 'workouts',
+    'food_entry': 'food_entries',
+    'body_measurement': 'body_measurements',
+  };
+
+  /// So many records are written at once: whatever the user does waits for no more.
+  static const _batch = 20;
+  static const _workoutBatch = 4; // each with its exercises and sets
 
   static String _typeOf(String key) => key.substring(0, key.indexOf('::'));
   static String _idOf(String key) => key.substring(key.indexOf('::') + 2);
@@ -159,111 +171,193 @@ class CloudRecordSync {
   // Queueing what the cloud does not have yet
   // ---------------------------------------------------------------------------
 
-  Future<Map<String, ({String content, int updatedAtMs})>> _shadows() async => {
-    for (final r in await _rows('SELECT * FROM sync_shadow;'))
+  static const _ofFiles = "id LIKE 'photo_file::%'";
+  static final _ofContent =
+      "substr(id, 1, instr(id, '::') - 1) IN (${contentTypes.map((type) => "'$type'").join(', ')})";
+
+  Future<Map<String, _Shadow>> _shadows(String where, [List<Variable> variables = const []]) async => {
+    for (final r in await _rows('SELECT * FROM sync_shadow WHERE $where;', variables))
       '${r['id']}': (content: '${r['content']}', updatedAtMs: _int(r['updated_at_ms'])!),
   };
 
   /// Queues every change and deletion the cloud has not confirmed. Safe to call any
   /// time: a record that is already queued in its current form is left alone.
-  Future<int> queueChanges(String userId) => _db.transaction(() async {
-    final outbox = SyncOutboxWriter(_db);
-    final shadows = await _shadows();
-    final queued = {for (final q in await _db.select(_db.syncQueue).get()) q.id: q};
+  ///
+  /// Looking for changes does not lock the database, and what is found is written a
+  /// few records at a time, so nothing the user does has to wait for it.
+  Future<int> queueChanges(String userId) async {
+    var count = 0;
+    final content = _changedContent(await _readContent());
+    for (final keys in content.slices(_batch)) {
+      count += await _db.transaction(() => _queueContent(userId, keys.toSet()));
+    }
+    for (final type in _versionedTables.keys) {
+      final unsent = await _unsentIds(type);
+      if (unsent.isEmpty) continue;
+      final days = {
+        for (final r in await _rows("SELECT entity_id FROM sync_queue WHERE entity_type = 'daily_activity';"))
+          '${r['entity_id']}',
+      };
+      for (final ids in unsent.slices(type == 'workout' ? _workoutBatch : _batch)) {
+        count += await _db.transaction(() => _queueVersioned(userId, type, ids, queuedDays: days));
+      }
+    }
+    return count + await _queueSingletons(userId);
+  }
+
+  Future<void> _upsert(String userId, String key, _Row payload, int updatedAtMs) => SyncOutboxWriter(_db).enqueueMapped(
+    userId: userId,
+    entityType: _typeOf(key),
+    entityId: _idOf(key),
+    payload: payload,
+    recordUpdatedAtMs: updatedAtMs,
+  );
+
+  /// The marks are read before the records: a record that arrives in between looks
+  /// new for a moment, but never deleted.
+  Future<({Map<String, _Shadow> shadows, Map<String, SyncQueueData> queued, Map<String, _Record> records})>
+  _readContent() async => (
+    shadows: await _shadows(_ofContent),
+    queued: {
+      for (final q in await (_db.select(_db.syncQueue)..where((q) => q.entityType.isIn(contentTypes))).get()) q.id: q,
+    },
+    records: await _readContentRecords(),
+  );
+
+  /// Keys of the records that changed or are gone.
+  static List<String> _changedContent(
+    ({Map<String, _Shadow> shadows, Map<String, SyncQueueData> queued, Map<String, _Record> records}) state,
+  ) {
+    final (:shadows, :queued, :records) = state;
+    bool isKnown(String key, _Record record) {
+      final content = jsonEncode(record.payload);
+      final waiting = queued[key];
+      if (waiting != null) return waiting.operation == 'upsert' && _isSame(_contentOf(waiting), content);
+      final shadow = shadows[key];
+      return shadow != null && _isSame(shadow.content, content);
+    }
+
+    return [
+      for (final MapEntry(:key, :value) in records.entries)
+        if (!isKnown(key, value)) key,
+      for (final key in {
+        ...shadows.keys,
+        ...queued.values.where((q) => q.operation == 'upsert').map((q) => q.id),
+      })
+        if (!records.containsKey(key) && queued[key]?.operation != 'delete') key,
+    ];
+  }
+
+  Future<int> _queueContent(String userId, Set<String> keys) async {
+    // Read again: something may have changed since.
+    final state = await _readContent();
+    final (:shadows, :queued, :records) = state;
     final tombstones = await _db.deletedTombstoneTimes();
     var count = 0;
-
-    Future<void> upsert(String key, _Row payload, int updatedAtMs) async {
-      await outbox.enqueueMapped(
-        userId: userId,
-        entityType: _typeOf(key),
-        entityId: _idOf(key),
-        payload: payload,
-        recordUpdatedAtMs: updatedAtMs,
-      );
-      count++;
-    }
-
-    final records = await _readContentRecords();
-    for (final MapEntry(:key, value: record) in records.entries) {
-      final content = jsonEncode(record.payload);
-      final shadow = shadows[key];
-      final waiting = queued[key];
-      if (waiting != null) {
-        if (waiting.operation == 'upsert' && _isSame(_contentOf(waiting), content)) continue;
-      } else if (shadow != null && _isSame(shadow.content, content)) {
-        continue;
+    for (final key in _changedContent(state).where(keys.contains)) {
+      final record = records[key];
+      if (record == null) {
+        final last = shadows[key]?.updatedAtMs ?? queued[key]?.recordUpdatedAtMs ?? 0;
+        await SyncOutboxWriter(_db).enqueueDelete(
+          entityType: _typeOf(key),
+          entityId: _idOf(key),
+          ownerUserId: userId,
+          recordUpdatedAtMs: last >= _nowMs() ? last + 1 : _nowMs(),
+        );
+      } else {
+        // A first upload keeps the record's own time, so it cannot overrule a newer
+        // edit from another phone; a change made here is newer than what it replaces.
+        final known = [?shadows[key]?.updatedAtMs, ?queued[key]?.recordUpdatedAtMs, ?tombstones[key]];
+        final at = known.isEmpty
+            ? (record.updatedAtMs > 0 ? record.updatedAtMs : _nowMs())
+            : [_nowMs(), for (final k in known) k + 1].reduce((a, b) => a > b ? a : b);
+        await _upsert(userId, key, record.payload, at);
       }
-      // A first upload keeps the record's own time, so it cannot overrule a newer
-      // edit from another phone; a change made here is newer than what it replaces.
-      final known = [?shadow?.updatedAtMs, ?waiting?.recordUpdatedAtMs, ?tombstones[key]];
-      final at = known.isEmpty
-          ? (record.updatedAtMs > 0 ? record.updatedAtMs : _nowMs())
-          : [_nowMs(), for (final k in known) k + 1].reduce((a, b) => a > b ? a : b);
-      await upsert(key, record.payload, at);
-    }
-
-    final gone = {
-      ...shadows.keys.where((k) => contentTypes.contains(_typeOf(k))),
-      ...queued.values.where((q) => q.operation == 'upsert' && contentTypes.contains(q.entityType)).map((q) => q.id),
-    }.where((k) => !records.containsKey(k) && queued[k]?.operation != 'delete');
-    for (final key in gone) {
-      final last = shadows[key]?.updatedAtMs ?? queued[key]?.recordUpdatedAtMs ?? 0;
-      await outbox.enqueueDelete(
-        entityType: _typeOf(key),
-        entityId: _idOf(key),
-        ownerUserId: userId,
-        recordUpdatedAtMs: last >= _nowMs() ? last + 1 : _nowMs(),
-      );
       count++;
     }
+    return count;
+  }
 
-    bool unsent(String key, int updatedAtMs) {
-      final waiting = queued[key];
-      if (waiting != null) return waiting.recordUpdatedAtMs < updatedAtMs;
-      if ((tombstones[key] ?? -1) >= updatedAtMs) return false;
-      return shadows[key]?.updatedAtMs != updatedAtMs;
-    }
+  /// Joins what the cloud and the queue know about a record with the key `k`, and
+  /// says whether its version `at` still has to be sent.
+  static const _joinKnown = '''
+    LEFT JOIN sync_queue q ON q.id = k.key
+    LEFT JOIN deleted_tombstones t ON t.id = k.key
+    LEFT JOIN sync_shadow s ON s.id = k.key
+    WHERE CASE WHEN q.id IS NOT NULL THEN q.record_updated_at_ms < k.at
+      WHEN t.deleted_at_ms >= k.at THEN 0
+      ELSE s.updated_at_ms IS NOT k.at END''';
 
-    final workoutRepo = WorkoutRepositoryImpl(_db, PersonalRecordRepositoryImpl(_db));
-    for (final w in await _rows("SELECT id, updated_at_ms AS at FROM workouts WHERE status = 'completed';")) {
-      final key = 'workout::${w['id']}';
-      if (!unsent(key, w['at'] as int)) continue;
-      final detail = await workoutRepo.getWorkoutDetail('${w['id']}');
-      await upsert(key, SyncOutboxWriter.serializeWorkoutDetail(detail), w['at'] as int);
-    }
-    for (final f in await _db.select(_db.foodEntries).get()) {
-      final key = 'food_entry::${f.id}';
-      if (unsent(key, f.updatedAtMs)) await upsert(key, foodPayload(f), f.updatedAtMs);
-    }
-    for (final m in await _db.select(_db.bodyMeasurements).get()) {
-      final key = 'body_measurement::${m.id}';
-      if (!unsent(key, m.updatedAtMs)) continue;
-      await upsert(key, _measurementPayload(m), m.updatedAtMs);
-      final day = nutritionDateKey(DateTime.fromMillisecondsSinceEpoch(m.measuredAtMs, isUtc: true).toLocal());
-      if (queued.containsKey('daily_activity::$day')) continue;
-      await upsert('daily_activity::$day', {
-        'dateKey': day,
-        'bodyWeightGrams': m.bodyWeightGrams,
-        'notes': m.notes,
-      }, m.updatedAtMs);
-    }
+  /// Compared inside the database: with years of data there are thousands of records.
+  Future<List<String>> _unsentIds(String type, {List<String>? among}) async {
+    final conditions = [
+      if (type == 'workout') "status = 'completed'",
+      if (among != null) 'id IN (SELECT value FROM json_each(?))',
+    ];
+    final rows = await _rows(
+      '''
+      SELECT k.id FROM (
+        SELECT id, '$type::' || id AS key, updated_at_ms AS at FROM ${_versionedTables[type]}
+        ${conditions.isEmpty ? '' : 'WHERE ${conditions.join(' AND ')}'}
+      ) k $_joinKnown;
+      ''',
+      [if (among != null) Variable.withString(jsonEncode(among))],
+    );
+    return [for (final r in rows) '${r['id']}'];
+  }
 
+  Future<bool> _isUnsent(String key, int updatedAtMs) async => (await _rows(
+    'SELECT 1 FROM (SELECT ? AS key, ? AS at) k $_joinKnown;',
+    [Variable.withString(key), Variable.withInt(updatedAtMs)],
+  )).isNotEmpty;
+
+  Future<int> _queueVersioned(String userId, String type, List<String> found, {required Set<String> queuedDays}) async {
+    final ids = await _unsentIds(type, among: found);
+    switch (type) {
+      case 'workout':
+        final workoutRepo = WorkoutRepositoryImpl(_db, PersonalRecordRepositoryImpl(_db));
+        for (final id in ids) {
+          final detail = await workoutRepo.getWorkoutDetail(id);
+          await _upsert(userId, 'workout::$id', SyncOutboxWriter.serializeWorkoutDetail(detail), detail.workout.updatedAtMs);
+        }
+      case 'food_entry':
+        for (final f in await (_db.select(_db.foodEntries)..where((f) => f.id.isIn(ids))).get()) {
+          await _upsert(userId, 'food_entry::${f.id}', foodPayload(f), f.updatedAtMs);
+        }
+      case 'body_measurement':
+        for (final m in await (_db.select(_db.bodyMeasurements)..where((m) => m.id.isIn(ids))).get()) {
+          await _upsert(userId, 'body_measurement::${m.id}', _measurementPayload(m), m.updatedAtMs);
+          final day = nutritionDateKey(DateTime.fromMillisecondsSinceEpoch(m.measuredAtMs, isUtc: true).toLocal());
+          if (queuedDays.contains(day)) continue;
+          await _upsert(userId, 'daily_activity::$day', {
+            'dateKey': day,
+            'bodyWeightGrams': m.bodyWeightGrams,
+            'notes': m.notes,
+          }, m.updatedAtMs);
+        }
+    }
+    return ids.length;
+  }
+
+  Future<int> _queueSingletons(String userId) async {
     // Version 0 marks defaults nobody chose; uploading them could replace real ones.
     final settingsRepo = SettingsRepositoryImpl(_db);
     final profile = await settingsRepo.ensureProfile();
     final settings = await settingsRepo.getSettings();
     final targets = await NutritionRepositoryImpl(_db).getNutritionTargets();
+    var count = 0;
     for (final (type, at, payload) in [
       ('profile', profile.updatedAtMs, SyncOutboxWriter.serializeProfile(profile)),
       ('user_settings', settings.updatedAtMs, SyncOutboxWriter.serializeUserSettings(settings)),
       ('nutrition_targets', targets.updatedAtMs, SyncOutboxWriter.serializeNutritionTargets(targets)),
     ]) {
       final key = '$type::${_singletons[type]}';
-      if (at > 0 && unsent(key, at)) await upsert(key, payload, at);
+      if (at <= 0 || !await _isUnsent(key, at)) continue;
+      await _upsert(userId, key, payload, at);
+      count++;
     }
     return count;
-  });
+  }
 
   /// Whether [content] says what was [sent] before. A column added by an app update
   /// is empty here and missing there: that is no change, and uploading every record
@@ -302,12 +396,11 @@ class CloudRecordSync {
     if (items is! Map) return 0;
     var missing = 0;
     await _db.transaction(() async {
-      for (final MapEntry(:key, value: shadow) in (await _shadows()).entries) {
+      for (final r in await _rows('SELECT id, updated_at_ms AS at FROM sync_shadow;')) {
+        final key = '${r['id']}';
         final type = _typeOf(key);
-        if (!contentTypes.contains(type) && !const {'workout', 'food_entry', 'body_measurement'}.contains(type)) {
-          continue;
-        }
-        if ((_int(items[key]) ?? -1) >= shadow.updatedAtMs) continue;
+        if (!contentTypes.contains(type) && !_versionedTables.containsKey(type)) continue;
+        if ((_int(items[key]) ?? -1) >= (r['at'] as int)) continue;
         await _db.customStatement('DELETE FROM sync_shadow WHERE id = ?;', [key]);
         missing++;
       }
@@ -317,8 +410,8 @@ class CloudRecordSync {
         await _db.customStatement('DELETE FROM sync_shadow WHERE id = ?;', [r['id']]);
         missing++;
       }
-      if (missing > 0) await queueChanges(userId);
     });
+    if (missing > 0) await queueChanges(userId);
     return missing;
   }
 
@@ -329,7 +422,7 @@ class CloudRecordSync {
   /// Images whose transfer is not confirmed. An empty mark means the cloud did not
   /// have the image when this phone asked for it.
   Future<List<CloudFile>> unsettledFiles({bool includeAbsent = false}) async {
-    final marks = await _shadows();
+    final marks = await _shadows(_ofFiles);
     return [
       for (final f in await files())
         if (marks['photo_file::${f.cloudId}'] case final mark
@@ -345,139 +438,186 @@ class CloudRecordSync {
   // Writing cloud records into the local tables
   // ---------------------------------------------------------------------------
 
-  /// Applies a full or incremental snapshot in one transaction. With [restoring]
-  /// (first sign-in on this phone) cloud values replace local placeholders.
+  /// Set while workouts changed and the personal records do not know it yet.
+  static const _outdatedRecords = 'local::personal_records';
+
+  /// Applies a full or incremental snapshot. With [restoring] (first sign-in on this
+  /// phone) cloud values replace local placeholders.
+  ///
+  /// It is written a few records at a time, together with the marks of what the cloud
+  /// holds, so the app can be used while years of training come in. If the app is
+  /// closed meanwhile, the next sync goes on: the place in the cloud's list of changes
+  /// only moves on at the end.
   Future<void> applySnapshot(
     _Row snapshot, {
     required String userId,
     required bool restoring,
     required String documentsPath,
   }) async {
-    var workoutsChanged = false;
-    await _db.transaction(() async {
-      // Catch edits made while the request was under way: they are newer.
-      if (!restoring) await queueChanges(userId);
-      final queued = {for (final q in await _db.select(_db.syncQueue).get()) q.id: q.recordUpdatedAtMs};
-      final shadows = await _shadows();
-      final tombstones = await _db.deletedTombstoneTimes();
-      final applied = <String, int>{};
+    // Catch edits made while the request was under way: they are newer.
+    if (!restoring) await queueChanges(userId);
+    final writer = _Writer(_db);
+    final tombstones = await _db.deletedTombstoneTimes();
+    var changed = restoring;
+    List<_Row> list(String name) => (snapshot[name] as List? ?? const []).whereType<_Row>().toList();
+    void recordsAreOutdated() => writer.run(
+      'INSERT OR REPLACE INTO sync_shadow (id, content, updated_at_ms) VALUES (?, ?, ?);',
+      [_outdatedRecords, '', _nowMs()],
+    );
+    void confirmed(String key, String content, int at) => writer.run(
+      'INSERT OR REPLACE INTO sync_shadow (id, content, updated_at_ms) VALUES (?, ?, ?);',
+      [key, content, at],
+    );
 
-      // The newest change wins: an unsent one stays unless the cloud's is newer.
-      Future<bool> keepsLocal(String key, int cloudAt) async {
-        final waiting = queued[key];
-        if (waiting == null) return false;
-        if (waiting >= cloudAt) return true;
-        await (_db.delete(_db.syncQueue)..where((q) => q.id.equals(key))).go();
-        queued.remove(key);
-        return false;
-      }
+    /// Writes one group. The newest change wins: `keepsLocal` says that a change made
+    /// here is still waiting and newer than the cloud's.
+    Future<void> group(List<String> keys, Future<void> Function(Future<bool> Function(String key, int cloudAt) keepsLocal) write) =>
+        _db.transaction(() async {
+          final content = keys.where((k) => contentTypes.contains(_typeOf(k))).toSet();
+          if (!restoring && content.isNotEmpty) await _queueContent(userId, content);
+          final queued = {
+            for (final r in await _rows(
+              'SELECT id, record_updated_at_ms AS at FROM sync_queue WHERE id IN (SELECT value FROM json_each(?));',
+              [Variable.withString(jsonEncode(keys))],
+            ))
+              '${r['id']}': r['at'] as int,
+          };
+          await write((key, cloudAt) async {
+            final waiting = queued[key];
+            if (waiting == null) return false;
+            if (waiting >= cloudAt) return true;
+            writer.run('DELETE FROM sync_queue WHERE id = ?;', [key]);
+            queued.remove(key);
+            return false;
+          });
+          await writer.flush();
+        });
 
-      Future<bool> blocked(String key, int updatedAtMs) async =>
-          (tombstones[key] ?? -1) >= updatedAtMs || await keepsLocal(key, updatedAtMs);
-      List<_Row> list(String name) => (snapshot[name] as List? ?? const []).whereType<_Row>().toList();
-
-      for (final t in list('tombstones')) {
-        final key = '${t['entityType']}::${t['entityId']}';
-        final at = _int(t['deletedAtMs']) ?? 0;
-        if ((tombstones[key] ?? -1) >= at || await keepsLocal(key, at)) continue;
-        if (await _localVersion(key, shadows[key]?.updatedAtMs) > at) continue;
-        await _db.recordDeletedTombstone(
-          entityType: _typeOf(key), entityId: _idOf(key), userId: userId, deletedAtMs: at);
-        tombstones[key] = at;
-        await _deleteLocal(key);
-        await _db.customStatement('DELETE FROM sync_shadow WHERE id = ?;', [key]);
-        if (key.startsWith('workout')) workoutsChanged = true;
-      }
-
-      for (final ex in list('exercises')) {
-        final key = 'exercise::${ex['id']}';
-        final at = _int(ex['updatedAtMs']) ?? 0;
-        if (await blocked(key, at)) continue;
-        await _applyExercise(ex, at, documentsPath);
-        applied[key] = at;
-      }
-
-      // Measurements come before the photos that point to them.
-      for (final m in list('bodyMeasurements')) {
-        final key = 'body_measurement::${m['id']}';
-        final at = _int(m['updatedAtMs']) ?? _int(m['measuredAtMs']) ?? 0;
-        if (await blocked(key, at)) continue;
-        final local = await _localVersion(key, null);
-        if (local < at) await _applyMeasurement(m, at);
-        if (local <= at) await _setShadow(key, '', at);
-      }
-
-      final records = list('records');
-      for (final type in contentTypes) {
-        for (final r in records.where((r) => r['entityType'] == type)) {
-          final key = '$type::${r['entityId']}';
-          final at = _int(r['updatedAtMs']) ?? 0;
-          final payload = r['payload'];
-          if (payload is! _Row || await blocked(key, at)) continue;
-          await _applyContent(type, payload, documentsPath);
-          applied[key] = at;
+    for (final some in list('tombstones').slices(_batch)) {
+      final keys = [for (final t in some) '${t['entityType']}::${t['entityId']}'];
+      await group(keys, (keepsLocal) async {
+        final versions = await _localVersions(keys);
+        for (final (i, t) in some.indexed) {
+          final key = keys[i];
+          final at = _int(t['deletedAtMs']) ?? 0;
+          if ((tombstones[key] ?? -1) >= at || await keepsLocal(key, at) || (versions[key] ?? -1) > at) continue;
+          await _db.recordDeletedTombstone(
+            entityType: _typeOf(key), entityId: _idOf(key), userId: userId, deletedAtMs: at);
+          tombstones[key] = at;
+          await _deleteLocal(key);
+          writer.run('DELETE FROM sync_shadow WHERE id = ?;', [key]);
+          if (key.startsWith('workout')) recordsAreOutdated();
+          changed = true;
         }
-      }
+      });
+    }
 
-      for (final w in list('workouts')) {
-        final key = 'workout::${w['id']}';
-        final at = _int(w['updatedAtMs']) ?? _int(w['startedAtMs']) ?? 0;
-        if (await blocked(key, at)) continue;
-        final local = await _localVersion(key, null);
-        if (local < at) {
-          await _applyWorkout(w, at, tombstones);
-          workoutsChanged = true;
-        }
-        if (local <= at) await _setShadow(key, '', at);
+    /// Records that are compared by content.
+    Future<void> contents(String type, List<_Row> rows, Object? Function(_Row r) idOf, Future<bool> Function(_Row r, int at) apply) async {
+      for (final some in rows.slices(_batch)) {
+        await group([for (final r in some) '$type::${idOf(r)}'], (keepsLocal) async {
+          final applied = <String, int>{};
+          for (final r in some) {
+            final key = '$type::${idOf(r)}';
+            final at = _int(r['updatedAtMs']) ?? 0;
+            if ((tombstones[key] ?? -1) >= at || await keepsLocal(key, at)) continue;
+            if (await apply(r, at)) applied[key] = at;
+          }
+          if (applied.isEmpty) return;
+          changed = true;
+          await writer.flush();
+          // What was stored here is what the cloud is known to hold.
+          final local = await _readContentRecords();
+          for (final MapEntry(:key, value: at) in applied.entries) {
+            if (local[key] case final record?) confirmed(key, jsonEncode(record.payload), at);
+          }
+        });
       }
+    }
 
-      for (final f in list('foodEntries')) {
-        final key = 'food_entry::${f['id']}';
-        final at = _int(f['updatedAtMs']) ?? _int(f['loggedAtMs']) ?? 0;
-        if (await blocked(key, at)) continue;
-        final local = await _localVersion(key, null);
-        if (local < at) await _applyFood(f, at);
-        if (local <= at) await _setShadow(key, '', at);
+    /// Records that are compared by their last-changed time.
+    Future<void> versioned(String type, List<_Row> rows, int Function(_Row r) versionOf, Future<void> Function(_Row r, int at) apply) async {
+      for (final some in rows.slices(type == 'workout' ? _workoutBatch : _batch * 5)) {
+        final keys = [for (final r in some) '$type::${r['id']}'];
+        await group(keys, (keepsLocal) async {
+          final versions = await _localVersions(keys);
+          for (final (i, r) in some.indexed) {
+            final key = keys[i];
+            final at = versionOf(r);
+            if ((tombstones[key] ?? -1) >= at || await keepsLocal(key, at)) continue;
+            final local = versions[key] ?? -1;
+            if (local < at) {
+              await apply(r, at);
+              if (type == 'workout') recordsAreOutdated();
+              changed = true;
+            }
+            if (local <= at) confirmed(key, '', at);
+          }
+        });
       }
+    }
 
-      final countedWarmups = await _countsWarmups();
-      await _applySingletons(snapshot, keepsLocal: keepsLocal, restoring: restoring);
-      // Records depend on this setting, also when another phone changed it.
-      if (await _countsWarmups() != countedWarmups) workoutsChanged = true;
-
-      // What was stored here is what the cloud is known to hold.
-      final local = await _readContentRecords();
-      for (final MapEntry(:key, value: at) in applied.entries) {
-        final record = local[key];
-        if (record != null) await _setShadow(key, jsonEncode(record.payload), at);
-      }
-      if (workoutsChanged) {
-        await _db.convertLegacyPhaseMinutes();
-        await PersonalRecordRepositoryImpl(_db).recalculateAllRecords();
-      }
-      await _db.setPullState(
-        cursorMs: _int(snapshot['cursorMs']) ?? 0,
-        lastPullAtMs: _nowMs(),
-        restorePending: false,
-      );
+    await contents('exercise', list('exercises'), (r) => r['id'], (ex, at) async {
+      await _applyExercise(writer, ex, at, documentsPath);
+      return true;
     });
-    if (workoutsChanged) await _db.backfillHistoricalCalculationData();
-    _db.markTablesUpdated(_db.allTables);
+    // Measurements come before the photos that point to them.
+    await versioned(
+      'body_measurement', list('bodyMeasurements'), (m) => _int(m['updatedAtMs']) ?? _int(m['measuredAtMs']) ?? 0,
+      (m, at) => _applyMeasurement(writer, m, at));
+    final records = list('records');
+    for (final type in contentTypes) {
+      await contents(type, records.where((r) => r['entityType'] == type).toList(), (r) => r['entityId'], (r, at) async {
+        final payload = r['payload'];
+        if (payload is! _Row) return false;
+        await _applyContent(writer, type, payload, documentsPath);
+        return true;
+      });
+    }
+    await versioned(
+      'workout', list('workouts'), (w) => _int(w['updatedAtMs']) ?? _int(w['startedAtMs']) ?? 0,
+      (w, at) => _applyWorkout(writer, w, at, tombstones));
+    await versioned(
+      'food_entry', list('foodEntries'), (f) => _int(f['updatedAtMs']) ?? _int(f['loggedAtMs']) ?? 0,
+      (f, at) => _applyFood(writer, f, at));
+
+    if (!restoring) await _queueSingletons(userId);
+    await group([for (final MapEntry(:key, :value) in _singletons.entries) '$key::$value'], (keepsLocal) async {
+      final countedWarmups = await _countsWarmups();
+      if (await _applySingletons(writer, snapshot, keepsLocal: keepsLocal, restoring: restoring)) changed = true;
+      await writer.flush();
+      // Records depend on this setting, also when another phone changed it.
+      if (await _countsWarmups() != countedWarmups) recordsAreOutdated();
+    });
+
+    if ((await _shadows("id = '$_outdatedRecords'")).isNotEmpty) {
+      await _db.convertLegacyPhaseMinutes();
+      await _db.backfillHistoricalCalculationData();
+      await PersonalRecordRepositoryImpl(_db).recalculateAllRecords();
+      await _db.customStatement('DELETE FROM sync_shadow WHERE id = ?;', [_outdatedRecords]);
+    }
+    await _db.setPullState(cursorMs: _int(snapshot['cursorMs']) ?? 0, lastPullAtMs: _nowMs(), restorePending: false);
+    if (changed) _db.markTablesUpdated(_db.allTables);
   }
 
   Future<bool> _countsWarmups() async =>
       (await _rows('SELECT 1 FROM user_settings WHERE include_warmups_in_pr = 1;')).isNotEmpty;
 
-  Future<int> _localVersion(String key, int? shadowAt) async {
-    final table = switch (_typeOf(key)) {
-      'workout' => 'workouts',
-      'food_entry' => 'food_entries',
-      'body_measurement' => 'body_measurements',
-      _ => null,
-    };
-    if (table == null) return shadowAt ?? -1;
-    final rows = await _rows('SELECT updated_at_ms AS at FROM $table WHERE id = ?;', [Variable.withString(_idOf(key))]);
-    return rows.isEmpty ? -1 : rows.first['at'] as int;
+  /// When the local copies were changed last. Records compared by content have the time
+  /// the cloud confirmed.
+  Future<Map<String, int>> _localVersions(List<String> keys) async {
+    final out = <String, int>{};
+    for (final MapEntry(key: type, value: some) in groupBy(keys, _typeOf).entries) {
+      final table = _versionedTables[type];
+      final ids = [for (final key in some) table == null ? key : _idOf(key)];
+      for (final r in await _rows(
+        'SELECT id, updated_at_ms AS at FROM ${table ?? 'sync_shadow'} WHERE id IN (SELECT value FROM json_each(?));',
+        [Variable.withString(jsonEncode(ids))],
+      )) {
+        out[table == null ? '${r['id']}' : '$type::${r['id']}'] = r['at'] as int;
+      }
+    }
+    return out;
   }
 
   Future<void> _deleteLocal(String key) async {
@@ -524,41 +664,26 @@ class CloudRecordSync {
     if (table != null) await _db.customStatement('DELETE FROM $table WHERE id = ?;', [id]);
   }
 
-  /// Inserts or updates one row, keeping only columns this app version has.
-  Future<void> _upsertRow(String table, _Row row) async {
-    final columns = {for (final c in await _rows('PRAGMA table_info($table);')) '${c['name']}'};
-    final names = row.keys.where(columns.contains).toList();
-    final updates = names.where((n) => n != 'id').map((n) => '$n = excluded.$n').join(', ');
-    await _db.customStatement(
-      'INSERT INTO $table (${names.join(', ')}) VALUES (${List.filled(names.length, '?').join(', ')}) '
-      'ON CONFLICT(id) DO UPDATE SET $updates;',
-      [for (final n in names) row[n]],
-    );
-  }
-
-  Future<bool> _exists(String table, Object? id) async =>
-      id != null && (await _rows('SELECT 1 FROM $table WHERE id = ?;', [Variable.withString('$id')])).isNotEmpty;
-
-  Future<String> _muscleOrDefault(Object? id) async =>
-      await _exists('muscle_groups', id) ? '$id' : ExerciseSeedCatalog.mgChest;
+  Future<String> _muscleOrDefault(_Writer writer, Object? id) async =>
+      await writer.exists('muscle_groups', id) ? '$id' : ExerciseSeedCatalog.mgChest;
 
   /// History can refer to an exercise this phone does not have (an old custom one,
   /// or one built into a newer app version): keep the history, with its name.
-  Future<void> _ensureExercise(Object? id, {Object? name, Object? equipment, Object? type, Object? muscleId}) async {
-    if (await _exists('exercises', id)) return;
-    await _upsertRow('exercises', {
+  Future<void> _ensureExercise(_Writer writer, Object? id, {Object? name, Object? equipment, Object? type, Object? muscleId}) async {
+    if (await writer.exists('exercises', id)) return;
+    await writer.upsert('exercises', {
       'id': id,
       'name': '${name ?? 'Exercise'}',
       'equipment': '${equipment ?? 'other'}',
       'exercise_type': '${type ?? 'weighted_reps'}',
-      'primary_muscle_id': await _muscleOrDefault(muscleId),
+      'primary_muscle_id': await _muscleOrDefault(writer, muscleId),
       'is_custom': '$id'.startsWith('10000000-0000-4000-8000-') ? 0 : 1,
       'created_at_ms': 1,
       'updated_at_ms': 1,
     });
   }
 
-  Future<void> _applyExercise(_Row ex, int at, String documentsPath) async {
+  Future<void> _applyExercise(_Writer writer, _Row ex, int at, String documentsPath) async {
     final id = '${ex['id']}';
     final details = ex['details'] as _Row? ?? const {};
     final row = <String, dynamic>{
@@ -571,24 +696,24 @@ class CloudRecordSync {
       'exercise_type': '${ex['exerciseType'] ?? 'weighted_reps'}',
       'is_custom': 1,
     };
-    row['primary_muscle_id'] = await _muscleOrDefault(ex['primaryMuscleId'] ?? row['primary_muscle_id']);
-    await _upsertRow('exercises', row);
+    row['primary_muscle_id'] = await _muscleOrDefault(writer, ex['primaryMuscleId'] ?? row['primary_muscle_id']);
+    await writer.upsert('exercises', row);
 
     final muscles = (details['muscles'] as List?)?.whereType<_Row>().toList() ?? [
       {'muscle_group_id': row['primary_muscle_id'], 'role': 'primary'},
       for (final m in ex['secondaryMuscleIds'] as List? ?? const []) {'muscle_group_id': m, 'role': 'secondary'},
     ];
-    await _db.customStatement('DELETE FROM exercise_muscles WHERE exercise_id = ?;', [id]);
+    writer.run('DELETE FROM exercise_muscles WHERE exercise_id = ?;', [id]);
     for (final m in muscles) {
-      if (!await _exists('muscle_groups', m['muscle_group_id'])) continue;
-      await _db.customStatement(
+      if (!await writer.exists('muscle_groups', m['muscle_group_id'])) continue;
+      writer.run(
         'INSERT OR IGNORE INTO exercise_muscles (exercise_id, muscle_group_id, role) VALUES (?, ?, ?);',
         [id, m['muscle_group_id'], m['role']],
       );
     }
     final image = details['image'] as String?;
-    await _db.customStatement('DELETE FROM exercise_media WHERE exercise_id = ?;', [id]);
-    await _upsertRow('exercise_media', {
+    writer.run('DELETE FROM exercise_media WHERE exercise_id = ?;', [id]);
+    await writer.upsert('exercise_media', {
       'id': 'media-$id',
       'exercise_id': id,
       'media_type': image == null ? 'anatomical_rig' : 'custom_image',
@@ -600,51 +725,52 @@ class CloudRecordSync {
     });
   }
 
-  Future<void> _applyContent(String type, _Row payload, String documentsPath) async {
+  Future<void> _applyContent(_Writer writer, String type, _Row payload, String documentsPath) async {
     final row = {...payload};
     switch (type) {
       case 'routine':
-        if (!await _exists('routine_folders', row['folder_id'])) row['folder_id'] = null;
-        await _upsertRow('routines', row);
-        await _db.customStatement('DELETE FROM routine_exercises WHERE routine_id = ?;', [row['id']]);
+        if (!await writer.exists('routine_folders', row['folder_id'])) row['folder_id'] = null;
+        await writer.upsert('routines', row);
+        writer.run('DELETE FROM routine_exercises WHERE routine_id = ?;', [row['id']]);
         for (final e in (payload['exercises'] as List? ?? const []).whereType<_Row>()) {
           await _ensureExercise(
+            writer,
             e['exercise_id'],
             name: e['exercise_name'], equipment: e['equipment'], type: e['exercise_type'], muscleId: e['primary_muscle_id']);
-          await _upsertRow('routine_exercises', e);
+          await writer.upsert('routine_exercises', e);
           for (final s in (e['sets'] as List? ?? const []).whereType<_Row>()) {
-            await _upsertRow('routine_sets', s);
+            await writer.upsert('routine_sets', s);
           }
         }
       case 'workout_split':
-        if (!await _exists('routine_folders', row['folder_id'])) row['folder_id'] = null;
-        await _upsertRow('workout_splits', row);
+        if (!await writer.exists('routine_folders', row['folder_id'])) row['folder_id'] = null;
+        await writer.upsert('workout_splits', row);
       case 'exercise_note':
-        await _ensureExercise(row['exercise_id']);
-        await _upsertRow('exercise_notes', row);
+        await _ensureExercise(writer, row['exercise_id']);
+        await writer.upsert('exercise_notes', row);
       case 'exercise_pref':
-        if (!await _exists('exercises', row['id'])) return;
-        await _db.customStatement(
+        if (!await writer.exists('exercises', row['id'])) return;
+        writer.run(
           'UPDATE exercises SET is_favorite = ?, archived_at_ms = ?, resistance_ratio_bps = ?, '
           'machine_base_weight_grams = ? WHERE id = ?;',
           [row['is_favorite'], row['archived_at_ms'], row['resistance_ratio_bps'], row['machine_base_weight_grams'], row['id']],
         );
       case 'progress_photo':
-        if (!await _exists('body_measurements', row['measurement_id'])) row['measurement_id'] = null;
+        if (!await writer.exists('body_measurements', row['measurement_id'])) row['measurement_id'] = null;
         row['file_path'] = p.join(documentsPath, 'progress_photos', p.basename('${row['file_path']}'));
-        await _upsertRow('progress_photos', row);
+        await writer.upsert('progress_photos', row);
       default:
         final table = _plainTables[type];
-        if (table != null) await _upsertRow(table, row);
+        if (table != null) await writer.upsert(table, row);
     }
   }
 
-  Future<void> _applyWorkout(_Row w, int at, Map<String, int> tombstones) async {
+  Future<void> _applyWorkout(_Writer writer, _Row w, int at, Map<String, int> tombstones) async {
     final id = '${w['id']}';
     final started = _int(w['startedAtMs']) ?? at;
-    await _upsertRow('workouts', {
+    await writer.upsert('workouts', {
       'id': id,
-      'routine_id': await _exists('routines', w['routineId']) ? w['routineId'] : null,
+      'routine_id': await writer.exists('routines', w['routineId']) ? w['routineId'] : null,
       'name': '${w['name'] ?? 'Workout'}',
       'notes': '${w['notes'] ?? ''}',
       'status': '${w['status'] ?? 'completed'}',
@@ -658,10 +784,10 @@ class CloudRecordSync {
       'updated_at_ms': at,
     });
 
-    await _db.customStatement('DELETE FROM workout_phase_activities WHERE workout_id = ?;', [id]);
+    writer.run('DELETE FROM workout_phase_activities WHERE workout_id = ?;', [id]);
     for (final (phase, field) in const [('warmup', 'warmupActivities'), ('cooldown', 'cooldownActivities')]) {
       for (final (i, a) in (w[field] as List? ?? const []).whereType<_Row>().indexed) {
-        await _upsertRow('workout_phase_activities', {
+        await writer.upsert('workout_phase_activities', {
           'id': a['id'],
           'workout_id': id,
           'phase': phase,
@@ -676,32 +802,33 @@ class CloudRecordSync {
       }
     }
 
-    await _db.customStatement('DELETE FROM workout_tag_links WHERE workout_id = ?;', [id]);
+    writer.run('DELETE FROM workout_tag_links WHERE workout_id = ?;', [id]);
     for (final tag in w['tagIds'] as List? ?? const []) {
-      if (!await _exists('workout_tags', tag)) continue;
-      await _db.customStatement('INSERT OR IGNORE INTO workout_tag_links (workout_id, tag_id) VALUES (?, ?);', [id, tag]);
+      if (!await writer.exists('workout_tags', tag)) continue;
+      writer.run('INSERT OR IGNORE INTO workout_tag_links (workout_id, tag_id) VALUES (?, ?);', [id, tag]);
     }
 
     final exercises = (w['exercises'] as List? ?? const []).whereType<_Row>().toList();
     // The cloud copy is the newer one: what it no longer contains was removed.
-    await _db.customStatement(
+    writer.run(
       'DELETE FROM workout_exercises WHERE workout_id = ? AND id NOT IN (SELECT value FROM json_each(?));',
       [id, jsonEncode([for (final e in exercises) e['id']])],
     );
     for (final (i, e) in exercises.indexed) {
       if (e['id'] == null || e['exerciseId'] == null) continue;
       await _ensureExercise(
+        writer,
         e['exerciseId'],
         name: e['exerciseName'], equipment: e['equipment'], type: e['exerciseType'], muscleId: e['primaryMuscleId']);
       final calc = e['calculation'] as _Row?;
-      await _upsertRow('workout_exercises', {
+      await writer.upsert('workout_exercises', {
         'id': e['id'],
         'workout_id': id,
         'exercise_id': e['exerciseId'],
         'exercise_name_snapshot': '${e['exerciseName'] ?? 'Exercise'}',
         'exercise_type_snapshot': '${e['exerciseType'] ?? 'weighted_reps'}',
         'equipment_snapshot': '${e['equipment'] ?? 'other'}',
-        'primary_muscle_id_snapshot': await _muscleOrDefault(e['primaryMuscleId']),
+        'primary_muscle_id_snapshot': await _muscleOrDefault(writer, e['primaryMuscleId']),
         'sort_order': _int(e['sortOrder']) ?? i,
         if (e.containsKey('restSeconds')) 'rest_seconds': _int(e['restSeconds']) ?? 90,
         if (e.containsKey('notes')) 'notes': '${e['notes'] ?? ''}',
@@ -719,12 +846,12 @@ class CloudRecordSync {
       final sets = (e['sets'] as List? ?? const []).whereType<_Row>()
           .where((s) => s['id'] != null && (tombstones['workout_set::${s['id']}'] ?? -1) < at)
           .toList();
-      await _db.customStatement(
+      writer.run(
         'DELETE FROM workout_sets WHERE workout_exercise_id = ? AND id NOT IN (SELECT value FROM json_each(?));',
         [e['id'], jsonEncode([for (final s in sets) s['id']])],
       );
       for (final (j, s) in sets.indexed) {
-        await _upsertRow('workout_sets', {
+        await writer.upsert('workout_sets', {
           'id': s['id'],
           'workout_exercise_id': e['id'],
           'sort_order': _int(s['sortOrder']) ?? j,
@@ -768,13 +895,13 @@ class CloudRecordSync {
     'createdAtMs': f.createdAtMs,
   };
 
-  Future<void> _applyFood(_Row f, int at) async {
+  Future<void> _applyFood(_Writer writer, _Row f, int at) async {
     final logged = _int(f['loggedAtMs']) ?? at;
-    await _upsertRow('food_entries', {
+    await writer.upsert('food_entries', {
       'id': f['id'],
       'logged_date_key': '${f['loggedDateKey'] ?? nutritionDateKey(DateTime.fromMillisecondsSinceEpoch(logged))}',
       'logged_at_ms': logged,
-      'meal_type': '${f['mealCategory'] ?? 'lunch'}',
+      'meal_type': '${f['mealCategory'] ?? MealSlot.first.dbValue}',
       'food_id': f['foodId'],
       'food_name': '${f['foodName'] ?? 'Food'}',
       'quantity': _double(f['quantity']) ?? 1.0,
@@ -828,7 +955,7 @@ class CloudRecordSync {
     };
   }
 
-  Future<void> _applyMeasurement(_Row m, int at) => _upsertRow('body_measurements', {
+  Future<void> _applyMeasurement(_Writer writer, _Row m, int at) => writer.upsert('body_measurements', {
     'id': m['id'],
     for (final MapEntry(key: name, value: column) in _measurementFields.entries) column: _int(m[name]),
     'measured_at_ms': _int(m['measuredAtMs']) ?? at,
@@ -837,11 +964,13 @@ class CloudRecordSync {
     'updated_at_ms': at,
   });
 
-  Future<void> _applySingletons(_Row snapshot, {
+  /// Returns whether anything here changed.
+  Future<bool> _applySingletons(_Writer writer, _Row snapshot, {
     required Future<bool> Function(String key, int cloudAt) keepsLocal,
     required bool restoring,
   }) async {
     final clock = snapshot['syncClock'] as Map? ?? const {};
+    var changed = false;
 
     /// Returns the version to store, or null when the local copy stays.
     Future<int?> newer(String type, String table) async {
@@ -854,6 +983,7 @@ class CloudRecordSync {
         if (local == at) await _setShadow(key, '', at);
         return null;
       }
+      changed = true;
       return at;
     }
 
@@ -865,7 +995,7 @@ class CloudRecordSync {
             profile['heightMm'] != null ||
             profile['currentWeightGrams'] != null ||
             await _db.hasUnclaimedLocalData();
-        await _upsertRow('user_profiles', {
+        await writer.upsert('user_profiles', {
           'id': AppDatabase.defaultProfileId,
           'display_name': '${profile['displayName'] ?? 'Athlete'}',
           'gender': '${profile['gender'] ?? 'male'}',
@@ -914,7 +1044,7 @@ class CloudRecordSync {
           'restCompletionNotification': 'rest_completion_notification',
           'vibrationPattern': 'vibration_pattern',
         };
-        await _upsertRow('user_settings', {
+        await writer.upsert('user_settings', {
           'id': AppDatabase.defaultSettingsId,
           for (final MapEntry(key: name, value: column) in fields.entries)
             if (s[name] != null) column: s[name] is bool ? (s[name] == true ? 1 : 0) : s[name],
@@ -930,7 +1060,7 @@ class CloudRecordSync {
     if (t is _Row && t.isNotEmpty) {
       final at = await newer('nutrition_targets', 'nutrition_targets');
       if (at != null) {
-        await _upsertRow('nutrition_targets', {
+        await writer.upsert('nutrition_targets', {
           'id': AppDatabase.defaultNutritionTargetsId,
           'calories_kcal': (t['caloriesKcal'] as num?)?.round() ?? 2200,
           'protein_grams': _double(t['proteinGrams']) ?? 140.0,
@@ -942,6 +1072,7 @@ class CloudRecordSync {
         if (at > 0) await _setShadow('nutrition_targets::${AppDatabase.defaultNutritionTargetsId}', '', at);
       }
     }
+    return changed;
   }
 
   /// A workout that is still running lives only on this phone until it is finished.
@@ -949,4 +1080,53 @@ class CloudRecordSync {
     'SELECT 1 FROM workouts WHERE status = ? LIMIT 1;',
     [Variable.withString(WorkoutStatus.inProgress.dbValue)],
   )).isNotEmpty;
+}
+
+/// Collects what a group of records changes and writes it with one request, and knows
+/// which rows exist by then: asking for every set of every workout takes minutes.
+class _Writer {
+  _Writer(this._db);
+
+  final AppDatabase _db;
+  final _columns = <String, Set<String>>{};
+  final _ids = <String, Set<String>>{};
+  final _statements = <(String, List<Object?>)>[];
+
+  void run(String sql, List<Object?> values) => _statements.add((sql, values));
+
+  Future<void> flush() async {
+    if (_statements.isEmpty) return;
+    final statements = [..._statements];
+    _statements.clear();
+    await _db.batch((batch) {
+      for (final (sql, values) in statements) {
+        batch.customStatement(sql, values);
+      }
+    });
+  }
+
+  Future<bool> exists(String table, Object? id) async {
+    if (id == null) return false;
+    var ids = _ids[table];
+    if (ids == null) {
+      await flush();
+      ids = _ids[table] = {for (final r in await _db.customSelect('SELECT id FROM $table;').get()) '${r.data['id']}'};
+    }
+    return ids.contains('$id');
+  }
+
+  /// Inserts or updates one row, keeping only columns this app version has.
+  Future<void> upsert(String table, _Row row) async {
+    final columns = _columns[table] ??= {
+      for (final c in await _db.customSelect('PRAGMA table_info($table);').get()) '${c.data['name']}',
+    };
+    final names = row.keys.where(columns.contains).toList();
+    final updates = names.where((n) => n != 'id').map((n) => '$n = excluded.$n').join(', ');
+    run(
+      'INSERT INTO $table (${names.join(', ')}) VALUES (${List.filled(names.length, '?').join(', ')}) '
+      'ON CONFLICT(id) DO UPDATE SET $updates;',
+      [for (final n in names) row[n]],
+    );
+    _ids[table]?.add('${row['id']}');
+  }
 }

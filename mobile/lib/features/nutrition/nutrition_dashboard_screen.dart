@@ -41,14 +41,7 @@ class _NutritionDashboardScreenState extends ConsumerState<NutritionDashboardScr
     if (picked != null && mounted) _choose(DateTime(picked.year, picked.month, picked.day));
   }
 
-  static MealCategory _mealForNow() => switch (DateTime.now().hour) {
-    < 11 => MealCategory.breakfast,
-    < 16 => MealCategory.lunch,
-    < 19 => MealCategory.eveningSnacks,
-    _ => MealCategory.dinner,
-  };
-
-  void _enterFood(String dateKey, {required MealCategory meal, FoodEntryEntity? entry}) {
+  void _enterFood(String dateKey, {required MealSlot meal, FoodEntryEntity? entry}) {
     final router = GoRouter.maybeOf(context);
     if (router != null) {
       router.push('/nutrition/enter', extra: {'dateKey': dateKey, 'meal': meal, 'existingEntry': entry});
@@ -115,7 +108,10 @@ class _NutritionDashboardScreenState extends ConsumerState<NutritionDashboardScr
             child: AppButton(
               label: 'Add Food',
               icon: Icons.add_rounded,
-              onPressed: () => _enterFood(dateKey, meal: _mealForNow()),
+              onPressed: () => _enterFood(
+                dateKey,
+                meal: MealSlot.forNow(summary.value?.entries ?? const [], DateTime.now()),
+              ),
             ),
           ),
         ),
@@ -142,16 +138,22 @@ class _NutritionDashboardScreenState extends ConsumerState<NutritionDashboardScr
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   _DaySummary(summary: summary),
-                  for (final meal in MealCategory.values) ...[
+                  for (final meal in summary.meals) ...[
                     const SizedBox(height: AppSpacing.md),
                     _Meal(
                       meal: meal,
                       entries: summary.entriesByMeal[meal] ?? const [],
                       onAdd: () => _enterFood(dateKey, meal: meal),
-                      onEdit: (entry) => _enterFood(dateKey, meal: entry.mealCategory, entry: entry),
+                      onEdit: (entry) => _enterFood(dateKey, meal: entry.mealSlot, entry: entry),
                       onDelete: _delete,
                     ),
                   ],
+                  const SizedBox(height: AppSpacing.sm),
+                  TextButton.icon(
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Add Meal'),
+                    onPressed: () => _enterFood(dateKey, meal: MealSlot(summary.meals.length + 1)),
+                  ),
                   if (summary.estimatedEntryCount > 0) ...[
                     const SizedBox(height: AppSpacing.md),
                     Text(
@@ -306,7 +308,7 @@ class _Amount extends StatelessWidget {
           ),
           if (target > 0) ...[
             const SizedBox(height: 6),
-            MeterBar(value: eaten / target, color: AppColors.gym, height: 6),
+            MeterBar(value: eaten / target, height: 6),
           ],
         ],
       ),
@@ -323,7 +325,7 @@ class _Meal extends StatelessWidget {
     required this.onDelete,
   });
 
-  final MealCategory meal;
+  final MealSlot meal;
   final List<FoodEntryEntity> entries;
   final VoidCallback onAdd;
   final ValueChanged<FoodEntryEntity> onEdit;
@@ -331,12 +333,15 @@ class _Meal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final calories = entries.fold<double>(0, (sum, e) => sum + e.caloriesKcal).round();
+    double sum(double Function(FoodEntryEntity) of) => entries.fold(0, (total, e) => total + of(e));
     return AppGroup(
       children: [
         AppRow(
           title: meal.label,
-          subtitle: entries.isEmpty ? 'Nothing yet' : '${_whole.format(calories)} kcal',
+          subtitle: entries.isEmpty
+              ? 'Nothing yet'
+              : '${_whole.format(sum((e) => e.caloriesKcal).round())} kcal\n'
+                    '${shortMacros(protein: sum((e) => e.proteinGrams), carbs: sum((e) => e.carbsGrams), fat: sum((e) => e.fatGrams))}',
           trailing: IconButton(
             tooltip: 'Add to ${meal.label}',
             icon: const Icon(Icons.add_rounded),

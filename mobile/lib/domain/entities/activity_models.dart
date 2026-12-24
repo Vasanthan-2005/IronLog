@@ -1,20 +1,13 @@
 import 'package:flutter/foundation.dart';
 
-/// Warm-up and cool-down are parts of a workout, not exercises.
+/// Warm-up and warm-down are parts of a workout, not exercises. Only their time is logged.
 enum WorkoutPhase {
-  warmup('warmup', 'Warm-up', [
-    'Treadmill walk', 'Cycling', 'Rowing machine', 'Elliptical', 'Jump rope',
-    'Dynamic stretching', 'Arm circles', 'Mobility drills', 'Foam rolling', 'Light sets',
-  ]),
-  cooldown('cooldown', 'Cool-down', [
-    'Slow walk', 'Easy cycling', 'Static stretching', 'Hamstring stretch', 'Chest stretch',
-    'Shoulder stretch', "Child's pose", 'Foam rolling', 'Deep breathing',
-  ]);
+  warmup('warmup', 'Warm-up'),
+  cooldown('cooldown', 'Warm-down');
 
-  const WorkoutPhase(this.dbValue, this.label, this.suggestions);
+  const WorkoutPhase(this.dbValue, this.label);
   final String dbValue;
   final String label;
-  final List<String> suggestions;
 
   static WorkoutPhase fromDb(String value) => values.firstWhere((p) => p.dbValue == value, orElse: () => warmup);
 }
@@ -41,6 +34,36 @@ class WorkoutPhaseActivityEntity {
   final int? distanceMeters;
   final String notes;
   final int sortOrder;
+
+  /// The entry for [minutes] of a phase, or null for none. It takes the place of the entries
+  /// [before] it. Older workouts have them with names, such as "Rowing"; those stay in the notes.
+  static WorkoutPhaseActivityEntity? ofMinutes(
+    WorkoutPhase phase,
+    int minutes, {
+    required String workoutId,
+    List<WorkoutPhaseActivityEntity> before = const [],
+  }) => minutes <= 0
+      ? null
+      : WorkoutPhaseActivityEntity(
+          id: before.firstOrNull?.id ?? '',
+          workoutId: workoutId,
+          phase: phase,
+          name: phase.label,
+          durationSeconds: minutes * 60,
+          notes: namesOf(before),
+        );
+
+  /// The time of a phase in whole minutes, a part of a minute counting as one.
+  static int minutesOf(List<WorkoutPhaseActivityEntity> activities) =>
+      (activities.fold(0, (sum, a) => sum + (a.durationSeconds ?? 0)) + 59) ~/ 60;
+
+  /// What an older workout says about its phase, besides the time.
+  static String namesOf(List<WorkoutPhaseActivityEntity> activities) => {
+    for (final a in activities) ...[
+      if (!const {'Warm-up', 'Cool-down', 'Warm-down'}.contains(a.name)) a.name,
+      if (a.notes.isNotEmpty) a.notes,
+    ],
+  }.join(', ');
 
   WorkoutPhaseActivityEntity copyWith({String? id, String? workoutId, int? sortOrder}) => WorkoutPhaseActivityEntity(
     id: id ?? this.id,

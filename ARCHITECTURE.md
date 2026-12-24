@@ -31,7 +31,7 @@ lib/
 │   ├── entities/        # Immutable domain entities across user, exercise, routine, workout, measurement, analytics
 │   ├── enums/           # ExerciseType, EquipmentType, SetType, WorkoutStatus, PersonalRecordType, units
 │   ├── repositories/    # 7 repository interfaces
-│   └── services/        # TrainingCalculators (plate calculator, warm-up ramp, progressive overload engine), ActivityCalculator, activity validation and analytics
+│   └── services/        # TrainingCalculators (progressive overload), TrainingStatistics and TrainingInsights, muscle engagement, energy estimate, ActivityCalculator
 └── features/
     ├── onboarding/      # SplashScreen, OnboardingScreen, ProfileSetupScreen (with N-day split setup), MainShellScreen
     ├── home/            # HomeScreen dashboard
@@ -40,10 +40,10 @@ lib/
     ├── workouts/        # WorkoutInteractionCoordinator, ActiveWorkoutScreen, WorkoutSummaryScreen
     ├── activities/      # Cardio & sports: ActivityPickerScreen, ActivityFormScreen, ActivityDetailScreen, ActivityProgressScreen, charts; pictures only through activity_demo.dart
     ├── history/         # HistoryScreen (list + calendar), WorkoutDetailScreen, EditCompletedWorkoutScreen
-    ├── statistics/      # StatisticsScreen (anatomical heat map + monthly/yearly), SetCountMuscleScreen, MuscleDistributionChartScreen, MuscleDistributionBodyScreen, MainExercisesScreen
+    ├── statistics/      # StatisticsScreen (dashboard for today, week, month), exercises, cardio and sports, reports
     ├── measurements/    # MeasurementsScreen, ProgressPhotosScreen (camera + ghost overlay + comparisons)
-    ├── utilities/       # PlateCalculatorScreen, WarmupCalculatorScreen
-    ├── profile/         # ProfileScreen hub
+    ├── nutrition/       # NutritionDashboardScreen (meals), food list, photo analysis
+    ├── profile/         # ProfileScreen (header, calendar, links), profile picture
     └── settings/        # SettingsScreen, BackupScreen
 ```
 
@@ -67,6 +67,14 @@ Each exercise is a small recording, not a model or a video of its own:
 
 To add or change an exercise, use `tools/exercise3d`. `test/exercise_motion_test.dart` fails when an exercise has no movement or picture.
 
+## Muscle Activation
+
+A number from the training log, not a measurement of muscle activity, and the app says so.
+
+- `training_effort.dart` turns each completed set into hard sets (repetitions, weight against the best estimated single lift, set type).
+- `muscle_engagement.dart` says how much each of the 26 muscles works in an exercise.
+- The sum is set against what is a lot for that muscle in the chosen time. The same scale and colours are used on the 2D body, the 3D body and in the panel of a muscle.
+
 ## Cardio & Sports
 
 An activity is one row of `activity_logs`; workouts never contain one.
@@ -81,6 +89,8 @@ An activity is one row of `activity_logs`; workouts never contain one.
 SQLite is what the app reads and writes; the cloud holds a copy per user.
 
 - **Finding changes**: `CloudRecordSync` compares every record with `sync_shadow`, the last version the cloud confirmed, and queues differences in `sync_queue`. Screens do not have to queue anything.
+- **Never in the way**: looking for changes takes no lock, and records are compared inside SQLite. Queueing and restoring write a few records per transaction, each group with its marks in `sync_shadow`, so a set can be ticked in between. The cursor moves only after everything is written; an interrupted restore goes on with the next sync. `test/sync_background_test.dart` covers this.
+- **When**: shortly after a change, when the connection comes back, when the app opens, and every five minutes while it is open. If the app is closed with changes waiting, Android's JobScheduler starts the upload; it does not run next to the open app.
 - **Uploading**: `POST /api/v1/sync/push` stores records by user and id, so repeats create nothing. Only acknowledged records leave the queue; failures are retried with backoff.
 - **Downloading**: `GET /api/v1/sync/pull?sinceMs=` returns what changed since the cursor, including deletions. The newest change to a record wins.
 - **Deleting**: a deleted record leaves its collection. `deleted_tombstones` tells the other phones, keeps older copies from coming back, and holds a full copy (`snapshot`) for recovery.

@@ -166,7 +166,7 @@ class _Content extends StatelessWidget {
         ],
         if (detail.warmupActivities.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
-          WorkoutPhaseSection(phase: WorkoutPhase.warmup, activities: detail.warmupActivities),
+          WorkoutPhaseMinutes(phase: WorkoutPhase.warmup, activities: detail.warmupActivities),
         ],
         if (detail.exercises.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
@@ -183,9 +183,9 @@ class _Content extends StatelessWidget {
         ],
         if (detail.cooldownActivities.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
-          WorkoutPhaseSection(phase: WorkoutPhase.cooldown, activities: detail.cooldownActivities),
+          WorkoutPhaseMinutes(phase: WorkoutPhase.cooldown, activities: detail.cooldownActivities),
         ],
-        if (summary.muscleIntensity.isNotEmpty) ...[
+        if (!summary.anatomyProfile.isEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
           WorkoutMuscles(summary),
         ],

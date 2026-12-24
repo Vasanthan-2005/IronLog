@@ -695,8 +695,11 @@ void main() {
         final summaryA = await workoutRepo.getWorkoutSummary(wA.workout.id);
         expect(
           summaryA.anatomyProfile.primarySubKeys,
-          containsAll(['chest_upper', 'chest_mid', 'chest_lower']),
+          containsAll(['chest_mid', 'chest_lower']),
         );
+        // A flat press trains the upper chest as well, but less.
+        final chest = summaryA.anatomyProfile.subMuscleScores;
+        expect(chest['chest_upper'], inExclusiveRange(0, chest['chest_mid']!));
         expect(summaryA.anatomyProfile.subMuscleScores.containsKey('quads'), isFalse);
         expect(summaryA.anatomyProfile.subMuscleScores.containsKey('glutes'), isFalse);
 
@@ -712,10 +715,9 @@ void main() {
           range: TimeFilterRange.sixMonths,
         );
         expect(stats6M.totalWorkouts, 2);
-        expect(stats6M.subMuscleStats['chest_mid'], isNotNull);
-        expect(stats6M.subMuscleStats['chest_mid']!.primarySets, 1);
-        expect(stats6M.subMuscleStats['quadriceps'], isNotNull);
-        expect(stats6M.subMuscleStats['quadriceps']!.sessionFrequency, 1);
+        final trained = stats6M.anatomyProfile.contributionsBySubKey;
+        expect(trained['chest_mid']!.single.sets, 1);
+        expect(trained['quadriceps']!.single.workouts, 1);
       },
     );
 
@@ -1078,7 +1080,7 @@ void main() {
         expect(find.byType(GymCalendarScreen), findsNothing);
         expect(tester.takeException(), isNull);
 
-        // 2. ProfileScreen hosts Gym Calendar section & top calendar button
+        // 2. ProfileScreen hosts the Gym Calendar section
         await tester.pumpWidget(
           ProviderScope(
             overrides: [appDatabaseProvider.overrideWithValue(db)],
@@ -1091,9 +1093,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
-        expect(find.byTooltip('Gym Calendar'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('1 gym day'), 200, scrollable: find.byType(Scrollable).first);
-        expect(find.text('Gym Calendar'), findsOneWidget);
         expect(find.text('1 gym day'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
@@ -1114,12 +1114,7 @@ void main() {
         expect(find.text('Gym Calendar'), findsNothing);
 
         final statsVerticalScroll = find
-            .descendant(
-              of: find.byType(TabBarView),
-              matching: find.byWidgetPredicate(
-                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-              ),
-            )
+            .byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)
             .first;
 
         await tester.scrollUntilVisible(
@@ -1202,14 +1197,16 @@ void main() {
         await tester.tap(midChestChip.first);
         await tester.pump();
         expect(latestSelected, 'chest_mid');
-        expect(find.text('Why activated'), findsOneWidget);
+        expect(find.textContaining('directly trains this muscle'), findsOneWidget);
+        expect(find.textContaining('Not a measurement of muscle activity'), findsOneWidget);
         expect(find.textContaining('Barbell Bench Press'), findsWidgets);
 
         // 2. Tap the same muscle chip again -> toggles OFF back to normal unselected state
+        await tester.pumpAndSettle();
         await tester.tap(midChestChip.first);
         await tester.pump();
         expect(latestSelected, isNull);
-        expect(find.text('Why activated'), findsNothing);
+        expect(find.textContaining('directly trains this muscle'), findsNothing);
       },
     );
   });
