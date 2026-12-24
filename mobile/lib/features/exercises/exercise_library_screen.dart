@@ -428,8 +428,9 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                                       exerciseType: ex.exerciseType,
                                       muscleSlug: ex.primaryMuscleSlug,
                                       exerciseId: ex.id,
+                                      exerciseName: ex.name,
                                       assetPath: ex.mediaAssetPath,
-                                      size: 44,
+                                      size: 56,
                                     ),
                                     const SizedBox(width: AppSpacing.sm),
                                     Expanded(

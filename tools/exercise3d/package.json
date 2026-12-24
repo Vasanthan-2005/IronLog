@@ -1,0 +1,12 @@
+{
+  "name": "ironlog-exercise3d",
+  "private": true,
+  "description": "Builds the 3D exercise demonstrations of the IronLog app",
+  "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "meshoptimizer": "^1.3.0",
+    "puppeteer-core": "^26.3.0"
+  }
+}

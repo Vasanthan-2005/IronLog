@@ -15,25 +15,19 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import com.google.android.filament.Camera
 import com.google.android.filament.ColorGrading
-import com.google.android.filament.Colors
 import com.google.android.filament.Engine
-import com.google.android.filament.Filament
 import com.google.android.filament.IndirectLight
-import com.google.android.filament.LightManager
 import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
 import com.google.android.filament.SwapChain
-import com.google.android.filament.ToneMapper
 import com.google.android.filament.View as FilamentView
 import com.google.android.filament.Viewport
 import com.google.android.filament.android.UiHelper
 import com.google.android.filament.gltfio.AssetLoader
 import com.google.android.filament.gltfio.FilamentAsset
-import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
-import io.flutter.FlutterInjector
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -41,7 +35,6 @@ import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 import java.nio.ByteBuffer
-import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -68,48 +61,11 @@ class AnatomicalFilamentPlatformView(
 ) : PlatformView, MethodChannel.MethodCallHandler {
 
   companion object {
-    @Volatile
-    private var filamentInitialized = false
-
-    private val ioExecutor = Executors.newSingleThreadExecutor()
-
-    private fun ensureFilamentInit() {
-      if (!filamentInitialized) {
-        synchronized(this) {
-          if (!filamentInitialized) {
-            Filament.init()
-            Gltfio.init()
-            filamentInitialized = true
-          }
-        }
-      }
-    }
-
-    private fun srgbToLinear(c: Float): Float {
-      return if (c <= 0.04045f) {
-        c / 12.92f
-      } else {
-        Math.pow(((c + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
-      }
-    }
-
-    /** Long lens, so the body keeps the proportions of the reference pictures. */
-    private const val FOV_Y_DEG = 18.0
-
     private const val MIN_ZOOM = 0.70f
     private const val MAX_ZOOM = 3.40f
 
     /** How far around the finger a muscle still counts. */
     private const val TOUCH_RADIUS_DP = 12f
-
-    // Studio light, relative to the viewer: x to the right, y up, z towards the viewer.
-    // Filament supports a single directional light, so the softer second light from the
-    // right is part of the ambient light (spherical harmonics, 3 bands).
-    private val KEY_LIGHT_FROM = floatArrayOf(-0.300587f, 0.500978f, 0.811584f)
-    private const val KEY_LIGHT_INTENSITY = 1.507964f
-    private val AMBIENT_LIGHT = floatArrayOf(
-      0.355f, 0.034006f, 0.150478f, 0.071413f, 0.026785f, 0.05644f, 0.035874f, 0.118524f, 0.010873f,
-    )
 
     /** Natural white; only used until the first colours arrive from Dart. */
     private val PLAIN_MATERIAL = doubleArrayOf(1.6, 1.576, 1.5392, 0.0, 0.0, 0.0)
@@ -191,7 +147,7 @@ class AnatomicalFilamentPlatformView(
   }
 
   init {
-    ensureFilamentInit()
+    FilamentStudio.ensureInit()
 
     touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     textureView = createTouchTextureView()
@@ -243,15 +199,7 @@ class AnatomicalFilamentPlatformView(
 
     filamentView.scene = scene
     filamentView.camera = camera
-    filamentView.isShadowingEnabled = false
-    filamentView.antiAliasing = FilamentView.AntiAliasing.FXAA
-    // Disable heavy mobile SSAO so all Android GPUs compile shaders fast without black/blank frames.
-    filamentView.ambientOcclusionOptions = filamentView.ambientOcclusionOptions.apply {
-      enabled = false
-    }
-
-    colorGrading = ColorGrading.Builder().toneMapper(ToneMapper.Linear()).build(engine)
-    filamentView.colorGrading = colorGrading
+    colorGrading = FilamentStudio.configureView(engine, filamentView)
 
     setupStudioLighting()
 
@@ -287,7 +235,7 @@ class AnatomicalFilamentPlatformView(
         val h = height.coerceAtLeast(1)
         filamentView.viewport = Viewport(0, 0, w, h)
         viewAspect = w.toDouble() / h.toDouble()
-        camera.setProjection(FOV_Y_DEG, viewAspect, 0.05, 50.0, Camera.Fov.VERTICAL)
+        camera.setProjection(FilamentStudio.FOV_Y_DEG, viewAspect, 0.05, 50.0, Camera.Fov.VERTICAL)
         fitModelIntoView()
       }
     }
@@ -373,45 +321,12 @@ class AnatomicalFilamentPlatformView(
   }
 
   private fun setupStudioLighting() {
-    indirectLight = IndirectLight.Builder()
-      .irradiance(3, FloatArray(27) { AMBIENT_LIGHT[it / 3] })
-      .intensity(1.0f)
-      .build(engine)
+    indirectLight = FilamentStudio.createAmbientLight(engine)
     scene.indirectLight = indirectLight
 
-    keyLightEntity = engine.entityManager.create()
-    LightManager.Builder(LightManager.Type.DIRECTIONAL)
-      .color(1.0f, 1.0f, 1.0f)
-      .intensity(KEY_LIGHT_INTENSITY)
-      .direction(-KEY_LIGHT_FROM[0], -KEY_LIGHT_FROM[1], -KEY_LIGHT_FROM[2])
-      .castShadows(false)
-      .build(engine, keyLightEntity)
+    keyLightEntity = FilamentStudio.createKeyLight(engine)
     scene.addEntity(keyLightEntity)
     lightEntities.add(keyLightEntity)
-  }
-
-  /** Turns the studio light with the camera, so the body is lit the same from every side. */
-  private fun updateStudioLightDirections(yawRad: Double, pitchRad: Double) {
-    val sinYaw = sin(yawRad).toFloat()
-    val cosYaw = cos(yawRad).toFloat()
-    val sinPitch = sin(pitchRad).toFloat()
-    val cosPitch = cos(pitchRad).toFloat()
-    // To the right, up, and towards the viewer, in world space
-    val axes = floatArrayOf(
-      cosYaw, 0f, -sinYaw,
-      -sinYaw * sinPitch, cosPitch, -cosYaw * sinPitch,
-      sinYaw * cosPitch, sinPitch, cosYaw * cosPitch,
-    )
-    indirectLight?.setRotation(axes)
-
-    val lm = engine.lightManager
-    val li = if (keyLightEntity != 0) lm.getInstance(keyLightEntity) else 0
-    if (li != 0) {
-      val from = FloatArray(3) { i ->
-        KEY_LIGHT_FROM[0] * axes[i] + KEY_LIGHT_FROM[1] * axes[3 + i] + KEY_LIGHT_FROM[2] * axes[6 + i]
-      }
-      lm.setDirection(li, -from[0], -from[1], -from[2])
-    }
   }
 
   private fun applyInitialState(params: Map<String, Any?>) {
@@ -433,16 +348,7 @@ class AnatomicalFilamentPlatformView(
       updateClearColor()
     }
 
-    val rawMaterials = params["materials"] as? Map<*, *>
-    if (rawMaterials != null) {
-      val parsed = HashMap<String, DoubleArray>()
-      for ((name, values) in rawMaterials) {
-        if (name is String && values is DoubleArray && values.size == 6) {
-          parsed[name] = values
-        }
-      }
-      materialColors = parsed
-    }
+    FilamentStudio.parseMaterialColors(params["materials"])?.let { materialColors = it }
 
     if (forceReloadModel || requestedModel != currentBodyModel || (asset == null && asyncLoadingAsset == null)) {
       currentBodyModel = requestedModel
@@ -453,9 +359,9 @@ class AnatomicalFilamentPlatformView(
   }
 
   private fun updateClearColor() {
-    val r = srgbToLinear(Color.red(clearBgColor) / 255f)
-    val g = srgbToLinear(Color.green(clearBgColor) / 255f)
-    val b = srgbToLinear(Color.blue(clearBgColor) / 255f)
+    val r = FilamentStudio.srgbToLinear(Color.red(clearBgColor) / 255f)
+    val g = FilamentStudio.srgbToLinear(Color.green(clearBgColor) / 255f)
+    val b = FilamentStudio.srgbToLinear(Color.blue(clearBgColor) / 255f)
 
     renderer.clearOptions = Renderer.ClearOptions().apply {
       setClearColor(r.toDouble(), g.toDouble(), b.toDouble(), 1.0)
@@ -486,15 +392,9 @@ class AnatomicalFilamentPlatformView(
     modelLoaded = false
     lastErrorMessage = null
     val assetPath = "assets/anatomy/$bodyModel.glb"
-    ioExecutor.execute {
+    FilamentStudio.ioExecutor.execute {
       try {
-        val flutterLoader = FlutterInjector.instance().flutterLoader()
-        val lookupKey = flutterLoader.getLookupKeyForAsset(assetPath)
-        val bytes = context.assets.open(lookupKey).use { it.readBytes() }
-        val buffer = ByteBuffer.allocateDirect(bytes.size).apply {
-          put(bytes)
-          rewind()
-        }
+        val buffer = FilamentStudio.readAsset(context, assetPath)
         mainHandler.post {
           if (disposed || gen != loadGeneration) return@post
           installLoadedBuffer(buffer, bodyModel)
@@ -597,7 +497,7 @@ class AnatomicalFilamentPlatformView(
   /** Distance at which the whole body fits, also in a narrow view. */
   private fun fitModelIntoView() {
     val halfHeight = max(modelHalfHeight.toDouble(), modelHalfWidth / viewAspect)
-    baseDistance = (halfHeight / tan(Math.toRadians(FOV_Y_DEG * 0.5)) * 1.14).toFloat()
+    baseDistance = (halfHeight / tan(Math.toRadians(FilamentStudio.FOV_Y_DEG * 0.5)) * 1.14).toFloat()
   }
 
   private fun finalizeLoadedAsset(loaded: FilamentAsset, bodyModel: String) {
@@ -619,27 +519,8 @@ class AnatomicalFilamentPlatformView(
   /** Dart decides the colour of every part; this only hands the values to the materials. */
   private fun applyMaterialColors(target: FilamentAsset) {
     val instance = target.instance ?: return
-    for (mi in instance.materialInstances) {
-      val c = materialColors[mi.name] ?: materialColors["body_mat_base"] ?: PLAIN_MATERIAL
-      if (mi.material.hasParameter("baseColorFactor")) {
-        mi.setParameter(
-          "baseColorFactor",
-          Colors.RgbaType.LINEAR,
-          c[0].toFloat(),
-          c[1].toFloat(),
-          c[2].toFloat(),
-          1.0f,
-        )
-      }
-      if (mi.material.hasParameter("emissiveFactor")) {
-        mi.setParameter(
-          "emissiveFactor",
-          Colors.RgbType.LINEAR,
-          c[3].toFloat(),
-          c[4].toFloat(),
-          c[5].toFloat(),
-        )
-      }
+    FilamentStudio.paint(instance) { name ->
+      materialColors[name] ?: materialColors["body_mat_base"] ?: PLAIN_MATERIAL
     }
   }
 
@@ -666,7 +547,7 @@ class AnatomicalFilamentPlatformView(
         "focusX" to focusPoint[0].toDouble(),
         "focusY" to focusPoint[1].toDouble(),
         "focusZ" to focusPoint[2].toDouble(),
-        "fovY" to FOV_Y_DEG,
+        "fovY" to FilamentStudio.FOV_Y_DEG,
       ),
     )
   }
@@ -681,7 +562,7 @@ class AnatomicalFilamentPlatformView(
     val eyeY = focusPoint[1] + dist * sin(pitchRad)
     val eyeZ = focusPoint[2] + dist * cosPitch * cos(yawRad)
 
-    updateStudioLightDirections(yawRad, pitchRad)
+    FilamentStudio.turnLight(engine, indirectLight, keyLightEntity, yawRad, pitchRad)
 
     camera.lookAt(
       eyeX,

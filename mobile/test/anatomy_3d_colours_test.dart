@@ -7,12 +7,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
+import 'package:ironlog/core/anatomy/anatomy_figure.dart';
 import 'package:ironlog/core/anatomy/anatomy_highlight.dart';
 import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 import 'package:ironlog/core/anatomy/anatomy_tint.dart';
 import 'package:ironlog/core/anatomy/anatomy_touch_model.dart';
-import 'package:ironlog/core/animations/exercise_sprite_atlas.dart';
-import 'package:ironlog/core/widgets/anatomy_heatmap.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
 double _toSrgb(double c) => c <= 0.0031308
@@ -69,88 +68,65 @@ void main() {
 
   group('Colours of the 3D body', () {
     testWidgets('are the colours that the 2D map paints', (tester) async {
-      await tester.runAsync(ExerciseSpriteAtlas.preload);
-      const size = Size(700, 1400);
-
-      // The map blurs the rims of each muscle by a fixed amount, so it is painted
-      // large here: that leaves the pure colour of each muscle.
-      Future<Uint8List> paint(
-        Brightness brightness,
-        Map<String, double> intensity,
-      ) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: ThemeData(
-              colorScheme: brightness == Brightness.dark
-                  ? const ColorScheme.dark()
-                  : const ColorScheme.light(),
-            ),
-            home: Center(child: AnatomicalBodyMap(muscleIntensity: intensity)),
-          ),
+      Future<Uint8List> bytes(ui.Image image) async {
+        final data = await tester.runAsync(
+          () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
         );
-        await tester.pump(const Duration(seconds: 1));
-        final front = tester
-            .widgetList<CustomPaint>(
-              find.descendant(
-                of: find.byType(AnatomicalBodyMap),
-                matching: find.byType(CustomPaint),
-              ),
-            )
-            .map((w) => w.painter)
-            .nonNulls
-            .firstWhere((p) => '${p.runtimeType}' == '_AnatomyFigurePainter');
-        final recorder = ui.PictureRecorder();
-        front.paint(Canvas(recorder), size);
-        final picture = recorder.endRecording();
-        final data = await tester.runAsync(() async {
-          final image = await picture.toImage(
-            size.width.toInt(),
-            size.height.toInt(),
-          );
-          return image.toByteData(format: ui.ImageByteFormat.rawRgba);
-        });
         return data!.buffer.asUint8List();
       }
 
-      for (final MapEntry(key: brightness, value: palette)
-          in palettes.entries) {
-        final plain = await paint(brightness, const {});
-        for (final (group, muscle, score) in const [
-          ('chest', 'chest_mid', 1.0),
-          ('quadriceps', 'quadriceps', 0.6),
-          ('biceps', 'biceps', 0.35),
-          ('calves', 'gastrocnemius', 0.1),
-        ]) {
-          final painted = await paint(brightness, {group: score});
-          final material = AnatomyTint.bodyMaterials(
-            colorOf: (k) =>
-                AnatomyHighlight.resolve(muscleIntensity: {group: score})
-                    .subColor(k, palette),
-          )['muscle_mat_$muscle']!;
+      for (final model in ['male', 'female']) {
+        final figure = (await tester.runAsync(
+          () => AnatomyFigure.load(model, front: true),
+        ))!;
+        final plain = await bytes(figure.plain);
+        for (final palette in palettes.values) {
+          for (final (group, muscle, score) in const [
+            ('chest', 'chest_mid', 1.0),
+            ('quadriceps', 'quadriceps', 0.6),
+            ('biceps', 'biceps', 0.35),
+            ('calves', 'gastrocnemius', 0.1),
+          ]) {
+            final highlight = AnatomyHighlight.resolve(
+              muscleIntensity: {group: score},
+            );
+            final colour = highlight.subColor(muscle, palette)!;
+            final painted = await bytes(
+              (await tester.runAsync(() => figure.paint({muscle: colour})))!,
+            );
+            final material = AnatomyTint.bodyMaterials(
+              colorOf: (k) => highlight.subColor(k, palette),
+            )['muscle_mat_$muscle']!;
 
-          final differences = <double>[];
-          for (var i = 0; i < plain.length; i += 4) {
-            final grey = (plain[i] + plain[i + 1] + plain[i + 2]) / 765;
-            final changed = [
-              for (var c = 0; c < 3; c++) (painted[i + c] - plain[i + c]).abs(),
-            ].reduce(math.max);
-            if (plain[i + 3] < 255 || changed < 25 || grey < 0.35) continue;
-            differences.add(
-              _visibleDifference([
-                for (var c = 0; c < 3; c++) painted[i + c] / 255,
-              ], _onBody(material, grey)),
+            final differences = <double>[];
+            for (var i = 0; i < plain.length; i += 4) {
+              final grey = plain[i] / 255;
+              final changed = [
+                for (var c = 0; c < 3; c++)
+                  (painted[i + c] - plain[i + c]).abs(),
+              ].reduce(math.max);
+              // Not the fabric, which only lets the colour shine through.
+              if (plain[i + 3] < 255 || changed < 25 || grey < 0.35) continue;
+              differences.add(
+                _visibleDifference([
+                  for (var c = 0; c < 3; c++) painted[i + c] / 255,
+                ], _onBody(material, grey)),
+              );
+            }
+            differences.sort();
+            expect(
+              differences.length,
+              greaterThan(500),
+              reason: '$model $group',
+            );
+            expect(
+              differences[differences.length ~/ 2],
+              lessThan(6),
+              reason: '$model $group: typical difference between 2D and 3D',
             );
           }
-          differences.sort();
-          expect(differences.length, greaterThan(2000), reason: group);
-          expect(
-            differences[differences.length ~/ 2],
-            lessThan(8),
-            reason: '$group: typical difference between 2D and 3D',
-          );
         }
       }
-      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     test('match the 2D mix on dark and bright fibres in both themes', () {
@@ -181,7 +157,12 @@ void main() {
 
     test('are natural white where nothing is trained', () {
       final materials = AnatomyTint.bodyMaterials(colorOf: (_) => null);
-      for (final material in materials.values) {
+      for (final MapEntry(key: name, value: material) in materials.entries) {
+        if (name.startsWith('prop_')) {
+          // Hair and eyes have a coloured texture of their own.
+          expect(material, [1, 1, 1, 0, 0, 0], reason: name);
+          continue;
+        }
         final colour = _onBody(material, 0.8);
         expect(colour[0], closeTo(0.8, 0.01));
         expect(colour[0] - colour[2], inInclusiveRange(0.0, 0.03));
@@ -215,6 +196,89 @@ void main() {
         untrained['muscle_mat_biceps']![0],
         lessThan(normal['muscle_mat_biceps']![0]),
       );
+    });
+  });
+
+  group('The 2D map', () {
+    testWidgets('shows every muscle of the 3D body, and knows it when tapped', (
+      tester,
+    ) async {
+      for (final model in ['male', 'female']) {
+        final seen = <String>{};
+        for (final front in [true, false]) {
+          final figure = (await tester.runAsync(
+            () => AnatomyFigure.load(model, front: front),
+          ))!;
+          seen.addAll(figure.visibleMuscles);
+
+          // Corners are background, and a finger just beside the arm still finds it.
+          expect(figure.muscleAt(0.01, 0.01), isNull);
+          expect(figure.muscleAt(0.5, 0.05), isNull, reason: 'the head');
+          final row = [
+            for (var x = 0; x < figure.width; x++)
+              figure.muscleAt(x / figure.width, 0.27, reach: 0),
+          ];
+          final edge = row.indexWhere((m) => m != null);
+          expect(
+            figure.muscleAt((edge - 3) / figure.width, 0.27),
+            row[edge],
+          );
+          expect(figure.muscleAt((edge - 40) / figure.width, 0.27), isNull);
+          // Both halves of the body are the same.
+          expect(row.lastWhere((m) => m != null), row[edge]);
+        }
+        expect(seen, {for (final s in AnatomyCatalog.subMuscles) s.subKey});
+        expect(AnatomyFigure.muscles.toSet(), seen);
+      }
+    });
+
+    testWidgets('colours only the trained muscles', (tester) async {
+      final overlay = palettes[Brightness.dark]!.overlayColorForScore(1.0)!;
+      for (final model in ['male', 'female']) {
+        final figure = (await tester.runAsync(
+          () => AnatomyFigure.load(model, front: false),
+        ))!;
+        final images = (await tester.runAsync(() async {
+          final painted = await figure.paint({'gluteus_maximus': overlay});
+          expect(await figure.paint({'gluteus_maximus': overlay}), painted);
+          expect(await figure.paint(const {}), figure.plain);
+          return [
+            for (final image in [figure.plain, painted])
+              (await image.toByteData())!.buffer.asUint8List(),
+          ];
+        }))!;
+        var coloured = 0;
+        for (var y = 0; y < figure.height; y++) {
+          for (var x = 0; x < figure.width; x++) {
+            final i = (y * figure.width + x) * 4;
+            final changed = [
+              for (var c = 0; c < 3; c++)
+                (images[1][i + c] - images[0][i + c]).abs(),
+            ].reduce(math.max);
+            expect(images[1][i + 3], images[0][i + 3]);
+            if (changed < 12) continue;
+            coloured++;
+            // The soft border may reach into the neighbouring muscle.
+            final around = {
+              for (var dy = -2; dy <= 2; dy++)
+                for (var dx = -2; dx <= 2; dx++)
+                  figure.muscleAt(
+                    (x + dx + 0.5) / figure.width,
+                    (y + dy + 0.5) / figure.height,
+                    reach: 0,
+                  ),
+            };
+            if (!around.contains('gluteus_maximus')) {
+              fail('$model: $around at $x, $y changed its colour');
+            }
+          }
+        }
+        // They are visible although shorts cover them.
+        expect(
+          coloured / (figure.width * figure.height),
+          inInclusiveRange(0.02, 0.09),
+        );
+      }
     });
   });
 
@@ -296,6 +360,19 @@ void main() {
         final colours = AnatomyTint.bodyMaterials(colorOf: (_) => null);
         expect(colours.keys, containsAll(used));
         expect(used, containsAll(['body_mat_base', 'cloth_mat_base']));
+        // Everything but the chosen muscle steps back, hair and eyes as well.
+        final selected = AnatomyTint.bodyMaterials(
+          colorOf: (_) => null,
+          selectedSubKey: 'biceps',
+        );
+        for (final material in used) {
+          if (material.endsWith('_mat_biceps')) continue;
+          expect(
+            selected[material]![0],
+            lessThan(colours[material]![0] / 2),
+            reason: material,
+          );
+        }
       });
 
       test('finds the muscle that was tapped', () {

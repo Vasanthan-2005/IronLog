@@ -36,6 +36,9 @@ class AnalyticsGridLineChart extends StatelessWidget {
     this.height = 215,
     this.curved = false,
     this.yUnitLabel = '',
+    this.axisStep,
+    this.axisLabel,
+    this.lowerIsBetter = false,
   });
 
   final List<AnalyticsChartPoint> points;
@@ -44,6 +47,13 @@ class AnalyticsGridLineChart extends StatelessWidget {
   final double height;
   final bool curved;
   final String yUnitLabel;
+
+  /// Distance between the horizontal lines, for round numbers on the axis.
+  final double? axisStep;
+  final String Function(double value)? axisLabel;
+
+  /// Draws small values at the top, so that a faster pace goes up.
+  final bool lowerIsBetter;
 
   @override
   Widget build(BuildContext context) {
@@ -63,14 +73,23 @@ class AnalyticsGridLineChart extends StatelessWidget {
 
     final span = (maxYVal - minYVal).abs();
     final pad = span < 1e-6 ? math.max(maxYVal.abs() * 0.25, 1.0) : span * 0.16;
-    final chartMinY = math.max(0.0, minYVal - pad * 0.5);
-    final chartMaxY = maxYVal + pad;
+    var chartMinY = math.max(0.0, minYVal - pad * 0.5);
+    var chartMaxY = maxYVal + pad;
     final yRange = math.max(chartMaxY - chartMinY, 1.0);
-    final yInterval = math.max(yRange / 4.0, 0.25);
+    final yInterval = axisStep ?? math.max(yRange / 4.0, 0.25);
+    if (axisStep != null) {
+      chartMinY = (chartMinY / yInterval).floorToDouble() * yInterval;
+      chartMaxY = (chartMaxY / yInterval).ceilToDouble() * yInterval;
+    }
+    // Upside down, a value is drawn as its negative.
+    final sign = lowerIsBetter ? -1.0 : 1.0;
+    if (lowerIsBetter) (chartMinY, chartMaxY) = (-chartMaxY, -chartMinY);
 
     final count = points.length;
-    final minX = count == 1 ? -0.5 : 0.0;
-    final maxX = count == 1 ? 0.5 : (count - 1).toDouble();
+    // Room for the whole first and last dot.
+    final edge = count == 1 ? 0.5 : (count - 1) * 0.025;
+    final minX = -edge;
+    final maxX = count - 1 + edge;
     final xInterval = count <= 1 ? 0.25 : math.max((count - 1) / 4.0, 1.0);
 
     return SizedBox(
@@ -162,7 +181,7 @@ class AnalyticsGridLineChart extends StatelessWidget {
                   return Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: Text(
-                      _compactAxisLabel(value, yUnitLabel),
+                      axisLabel?.call(value * sign) ?? _compactAxisLabel(value * sign, yUnitLabel),
                       textAlign: TextAlign.right,
                       style: theme.textTheme.labelSmall?.copyWith(
                         fontFeatures: AppTypography.tabular,
@@ -250,7 +269,7 @@ class AnalyticsGridLineChart extends StatelessWidget {
               spots: points
                   .asMap()
                   .entries
-                  .map((e) => FlSpot(e.key.toDouble(), e.value.value))
+                  .map((e) => FlSpot(e.key.toDouble(), e.value.value * sign))
                   .toList(),
             ),
           ],

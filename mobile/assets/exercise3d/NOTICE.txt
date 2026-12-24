@@ -1,0 +1,35 @@
+EXERCISE DEMONSTRATIONS - ATTRIBUTION
+
+The athletes (athlete_male.glb, athlete_female.glb) and the pictures of them
+(pictures/*.webp) are adapted from:
+
+Z-Anatomy - The libre 3D atlas of anatomy - CC-BY-SA 4.0
+https://github.com/Z-Anatomy/Models-of-human-anatomy
+Source revision: 6271cab1422c5b7baf7ee2a16ac21695da1bb295
+Z-Anatomy design, 3D, anatomy: Gauthier Kervyn.
+
+BodyParts3D - The Database Center for Life Science - CC-BY-SA 2.1 Japan
+https://dbarchive.biosciencedbc.jp/en/bodyparts3d/
+Original model: Kousaku Okubo / BodyParts3D.
+
+MakeHuman base mesh, skeleton, hair, eyes, eyebrows and shoes - CC0 1.0
+http://www.makehumancommunity.org
+https://github.com/makehumancommunity/makehuman
+Source revision: a8bc2d54ff0ac92e78ff71431b1023eda42bf482
+
+The source authors do not endorse this application or its adaptations.
+
+The athletes and their pictures are distributed under Creative Commons
+Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+https://creativecommons.org/licenses/by-sa/4.0/
+The complete legal code is bundled in ../anatomy/CC-BY-SA-4.0.txt.
+
+Modifications:
+- Two athletic bodies with a skeleton, shaped from the MakeHuman base mesh.
+- The muscles of the atlas were fitted to each body one by one; their relief,
+  borders and fibres are carved and painted into its surface.
+- 26 muscle regions with materials of their own, sportswear and shoes.
+
+The movements (motions.json, motions.bin) and the gym equipment (gym/*.glb) were
+made for this app with the tools in tools/exercise3d. No recordings, models or
+pictures of other fitness services were used.

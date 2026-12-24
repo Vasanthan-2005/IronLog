@@ -14,6 +14,7 @@ import {
   bodyMaterialValues,
   createBodyMaterial,
   createStudioLight,
+  hasOwnColours,
   isFabricMaterial,
 } from '../utils/anatomyTint';
 
@@ -183,6 +184,7 @@ function Anatomy3DCanvasInner({
       {
         region?: AnatomyManifestRegion;
         isFabric: boolean;
+        hasOwnColours: boolean;
         mat: THREE.MeshLambertMaterial;
       }
     >();
@@ -323,14 +325,17 @@ function Anatomy3DCanvasInner({
         } = dataRef.current;
 
         const anySelected = selSet.size > 0 || Boolean(selSlug);
-        for (const { region, isFabric, mat } of bodyParts.values()) {
+        for (const { region, isFabric, hasOwnColours, mat } of bodyParts.values()) {
           const muscle = region && {
             muscleSlug: region.muscleSlug,
             score: sbMap.get(region.subKey) ?? sMap.get(region.muscleSlug) ?? 0,
             selected: resolveRegionForHit(region, selSet, selSlug),
             hovered: region.nodeName === hoveredNode,
           };
-          applyBodyMaterialValues(mat, bodyMaterialValues({ isFabric, muscle }, tm, anySelected));
+          applyBodyMaterialValues(
+            mat,
+            bodyMaterialValues({ isFabric, hasOwnColours, muscle }, tm, anySelected),
+          );
         }
         requestRender();
       };
@@ -603,7 +608,12 @@ function Anatomy3DCanvasInner({
                 const mat = createBodyMaterial(original);
                 original?.dispose();
                 obj.material = mat;
-                bodyParts.set(obj, { region, isFabric: isFabricMaterial(origMatName), mat });
+                bodyParts.set(obj, {
+                  region,
+                  isFabric: isFabricMaterial(origMatName),
+                  hasOwnColours: hasOwnColours(origMatName),
+                  mat,
+                });
               });
 
               scene.add(rootRig);

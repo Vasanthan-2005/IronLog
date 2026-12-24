@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ironlog/core/exercise3d/athlete_scope.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/router/app_router.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
@@ -112,6 +113,10 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
   Widget build(BuildContext context) {
     final router = widget.routerOverride ?? ref.watch(appRouterProvider);
     final settings = ref.watch(userSettingsProvider).asData?.value;
+    final bodyModel =
+        ref.watch(userProfileProvider).asData?.value?.gender.dbValue ??
+        settings?.bodyModel.dbValue ??
+        'male';
     final pref = settings?.themeMode ?? AppThemePreference.dark;
     final variant = settings?.themeVariant ?? AppThemeVariant.obsidianOrange;
 
@@ -128,6 +133,10 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
       theme: AppTheme.lightThemeFor(variant),
       darkTheme: AppTheme.darkThemeFor(variant),
       routerConfig: router,
+      builder: (context, child) => AthleteScope(
+        bodyModel: bodyModel,
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 }

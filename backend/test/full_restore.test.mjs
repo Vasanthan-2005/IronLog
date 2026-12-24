@@ -113,6 +113,63 @@ for (const [name, makeStore] of stores) {
     assert.equal((await u.inventory()).items['activity::r'], undefined);
   });
 
+  // The rows of the app's activity table, as an old and as the current version send them.
+  const oldRow = (change = {}) => ({
+    id: 'a', kind: 'cardio', activity_type: 'running', name: 'Running', started_at_ms: 900, date_key: '2026-12-20',
+    duration_seconds: 1800, distance_meters: 5000, calories_kcal: null, avg_heart_rate_bpm: null, steps: null, notes: '',
+    created_at_ms: 900, updated_at_ms: 1000, ...change,
+  });
+  const newRow = (change = {}) => ({
+    ...oldRow(), date_only: 0, elevation_gain_mm: null, pool_length_mm: null, laps: null, cadence_per_minute: null,
+    max_heart_rate_bpm: null, ...change,
+  });
+  const stored = async (u) => (await u.pull()).records.find((r) => r.entityType === 'activity').payload;
+
+  it('the details of an activity are stored as sent, and can be changed and cleared', async ({ newUser }) => {
+    const u = await newUser();
+    const run = newRow({
+      activity_type: 'trail_running', name: 'Hill', date_only: 1, elevation_gain_mm: 640_000, avg_heart_rate_bpm: 151,
+      max_heart_rate_bpm: 178, cadence_per_minute: 170,
+    });
+    await u.push([rec('activity', 'a', 1000, run)]);
+    assert.deepEqual(await stored(u), run);
+    const swim = newRow({ activity_type: 'pool_swimming', name: 'Swim', distance_meters: 1000, pool_length_mm: 25_000, laps: 40 });
+    await u.push([rec('activity', 'a', 2000, swim)]);
+    assert.deepEqual(await stored(u), swim, 'what the app cleared is gone');
+  });
+
+  it('an old app version changes an activity without losing what it does not know', async ({ newUser }) => {
+    const u = await newUser();
+    await u.push([rec('activity', 'a', 1000, newRow({
+      activity_type: 'trail_running', name: 'Hill', date_only: 1, elevation_gain_mm: 640_000, avg_heart_rate_bpm: 151,
+      max_heart_rate_bpm: 178, steps: 9000,
+    }))]);
+    // It shows the activity as "Other Cardio" and has no place for the rest.
+    await u.push([rec('activity', 'a', 2000, oldRow({ activity_type: 'other_cardio', name: 'Hill', duration_seconds: 2400, notes: 'Windy' }))]);
+    const row = await stored(u);
+    assert.deepEqual([row.activity_type, row.duration_seconds, row.notes], ['trail_running', 2400, 'Windy']);
+    assert.deepEqual([row.elevation_gain_mm, row.avg_heart_rate_bpm, row.max_heart_rate_bpm, row.steps, row.date_only], [640_000, 151, 178, 9000, 1]);
+    // Choosing another activity there still counts.
+    await u.push([rec('activity', 'a', 3000, oldRow({ activity_type: 'hiking', name: 'Hiking', distance_meters: 4000 }))]);
+    assert.deepEqual([(await stored(u)).activity_type, (await stored(u)).distance_meters], ['hiking', 4000]);
+  });
+
+  it('between old app versions a value can still be cleared', async ({ newUser }) => {
+    const u = await newUser();
+    await u.push([rec('activity', 'a', 1000, oldRow({ calories_kcal: 300 }))]);
+    await u.push([rec('activity', 'a', 2000, oldRow())]);
+    assert.deepEqual(await stored(u), oldRow());
+  });
+
+  it('a row from before the update that was edited before the next sync keeps the details', async ({ newUser }) => {
+    const u = await newUser();
+    await u.push([rec('activity', 'a', 1000, newRow({ elevation_gain_mm: 120_000, max_heart_rate_bpm: 180, calories_kcal: 300 }))]);
+    await u.push([rec('activity', 'a', 2000, newRow({ date_only: null, notes: 'Edited offline' }))]);
+    const row = await stored(u);
+    assert.deepEqual([row.elevation_gain_mm, row.max_heart_rate_bpm, row.date_only, row.notes], [120_000, 180, 0, 'Edited offline']);
+    assert.equal(row.calories_kcal, null, 'this version does know calories: they were cleared');
+  });
+
   it('a deleted record of any kind leaves its collection; its tombstone keeps a copy', async ({ newUser, store }) => {
     const [u, other] = [await newUser(), await newUser()];
     const generic = ['activity', 'custom_food', 'exercise_note', 'exercise_pref', 'progress_photo', 'routine', 'routine_folder', 'workout_split'];

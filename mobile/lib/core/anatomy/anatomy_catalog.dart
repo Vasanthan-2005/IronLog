@@ -134,7 +134,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Upper Chest',
       parentSlug: 'chest',
       parentName: 'Chest',
-      focusTarget: [0.0, 1.6, 0.06],
+      focusTarget: [0.0, 1.6, 0.04],
       focusDir: [0.0, 0.03, 1.0],
     ),
     AnatomySubMuscleSpec(
@@ -143,7 +143,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Mid Chest',
       parentSlug: 'chest',
       parentName: 'Chest',
-      focusTarget: [0.0, 1.54, 0.12],
+      focusTarget: [0.0, 1.55, 0.09],
       focusDir: [0.0, 0.03, 1.0],
     ),
     AnatomySubMuscleSpec(
@@ -152,7 +152,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Lower Chest',
       parentSlug: 'chest',
       parentName: 'Chest',
-      focusTarget: [0.0, 1.47, 0.11],
+      focusTarget: [0.0, 1.45, 0.11],
       focusDir: [0.0, 0.03, 1.0],
     ),
     AnatomySubMuscleSpec(
@@ -161,7 +161,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Front Delt',
       parentSlug: 'shoulders',
       parentName: 'Shoulders',
-      focusTarget: [0.2, 1.58, 0.02],
+      focusTarget: [0.2, 1.58, 0.01],
       focusDir: [0.5, 0.03, 0.87],
     ),
     AnatomySubMuscleSpec(
@@ -170,7 +170,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Side Delt',
       parentSlug: 'shoulders',
       parentName: 'Shoulders',
-      focusTarget: [0.24, 1.56, -0.04],
+      focusTarget: [0.25, 1.56, -0.05],
       focusDir: [1.0, 0.03, 0.15],
     ),
     AnatomySubMuscleSpec(
@@ -179,7 +179,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Rear Delt',
       parentSlug: 'shoulders',
       parentName: 'Shoulders',
-      focusTarget: [0.2, 1.58, -0.1],
+      focusTarget: [0.22, 1.56, -0.1],
       focusDir: [0.5, 0.03, -0.87],
     ),
     AnatomySubMuscleSpec(
@@ -188,7 +188,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Biceps',
       parentSlug: 'biceps',
       parentName: 'Biceps',
-      focusTarget: [0.23, 1.42,0.01],
+      focusTarget: [0.25, 1.41, 0.0],
       focusDir: [0.15, 0.03, 1.0],
     ),
     AnatomySubMuscleSpec(
@@ -197,7 +197,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Brachialis',
       parentSlug: 'biceps',
       parentName: 'Biceps',
-      focusTarget: [0.27, 1.42, -0.02],
+      focusTarget: [0.29, 1.39, -0.03],
       focusDir: [0.93, 0.03, 0.37],
     ),
     AnatomySubMuscleSpec(
@@ -206,7 +206,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Triceps',
       parentSlug: 'triceps',
       parentName: 'Triceps',
-      focusTarget: [0.22, 1.41, -0.07],
+      focusTarget: [0.24, 1.39, -0.08],
       focusDir: [0.25, 0.03, -1.0],
     ),
     AnatomySubMuscleSpec(
@@ -215,7 +215,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Forearm Flex',
       parentSlug: 'forearms',
       parentName: 'Forearms',
-      focusTarget: [0.31, 1.18, -0.01],
+      focusTarget: [0.31, 1.18, -0.02],
       focusDir: [0.1, 0.03, 1.0],
     ),
     AnatomySubMuscleSpec(
@@ -224,7 +224,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Forearm Ext',
       parentSlug: 'forearms',
       parentName: 'Forearms',
-      focusTarget: [0.34, 1.24, -0.02],
+      focusTarget: [0.35, 1.23, -0.03],
       focusDir: [0.75, 0.03, -0.66],
     ),
     AnatomySubMuscleSpec(
@@ -233,7 +233,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Upper Traps',
       parentSlug: 'back',
       parentName: 'Back',
-      focusTarget: [0.0, 1.69, -0.06],
+      focusTarget: [0.0, 1.72, -0.05],
       focusDir: [0.0, 0.03, -1.0],
     ),
     AnatomySubMuscleSpec(
@@ -242,7 +242,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Mid/Low Traps',
       parentSlug: 'back',
       parentName: 'Back',
-      focusTarget: [0.0, 1.54, -0.12],
+      focusTarget: [0.0, 1.58, -0.12],
       focusDir: [0.0, 0.03, -1.0],
     ),
     AnatomySubMuscleSpec(
@@ -251,8 +251,8 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Rotator Cuff',
       parentSlug: 'back',
       parentName: 'Back',
-      focusTarget: [0.14, 1.52, -0.12],
-      focusDir: [0.19, 0.03, -0.98],
+      focusTarget: [0.15, 1.54, -0.12],
+      focusDir: [0.14, 0.03, -0.99],
     ),
     AnatomySubMuscleSpec(
       subKey: 'lats',
@@ -260,7 +260,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Lats',
       parentSlug: 'back',
       parentName: 'Back',
-      focusTarget: [0.0, 1.36, -0.06],
+      focusTarget: [0.0, 1.38, -0.08],
       focusDir: [0.0, 0.03, -1.0],
     ),
     AnatomySubMuscleSpec(
@@ -269,7 +269,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Lower Back',
       parentSlug: 'back',
       parentName: 'Back',
-      focusTarget: [0.0, 1.24, -0.07],
+      focusTarget: [0.0, 1.26, -0.08],
       focusDir: [0.0, 0.03, -1.0],
     ),
     AnatomySubMuscleSpec(
@@ -278,7 +278,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Abs',
       parentSlug: 'core',
       parentName: 'Core',
-      focusTarget: [0.0, 1.29, 0.1],
+      focusTarget: [0.0, 1.27, 0.1],
       focusDir: [0.0, 0.03, 1.0],
     ),
     AnatomySubMuscleSpec(
@@ -287,7 +287,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Obliques',
       parentSlug: 'core',
       parentName: 'Core',
-      focusTarget: [0.12, 1.28, 0.05],
+      focusTarget: [0.13, 1.3, 0.03],
       focusDir: [0.72, 0.03, 0.7],
     ),
     AnatomySubMuscleSpec(
@@ -296,7 +296,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Glute Max',
       parentSlug: 'glutes',
       parentName: 'Glutes',
-      focusTarget: [0.0, 1.0, -0.11],
+      focusTarget: [0.0, 1.01, -0.11],
       focusDir: [0.22, 0.03, -1.0],
     ),
     AnatomySubMuscleSpec(
@@ -305,7 +305,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Glute Med',
       parentSlug: 'glutes',
       parentName: 'Glutes',
-      focusTarget: [0.15, 1.1, -0.06],
+      focusTarget: [0.15, 1.13, -0.04],
       focusDir: [0.79, 0.03, -0.62],
     ),
     AnatomySubMuscleSpec(
@@ -314,7 +314,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Quads',
       parentSlug: 'quadriceps',
       parentName: 'Quadriceps',
-      focusTarget: [0.0, 0.86, 0.02],
+      focusTarget: [0.0, 0.81, 0.04],
       focusDir: [0.0, 0.03, 1.0],
     ),
     AnatomySubMuscleSpec(
@@ -323,7 +323,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Adductors',
       parentSlug: 'quadriceps',
       parentName: 'Quadriceps',
-      focusTarget: [0.0, 0.82, - 0.01],
+      focusTarget: [0.0, 0.81, 0.0],
       focusDir: [0.0, 0.03, 1.0],
     ),
     AnatomySubMuscleSpec(
@@ -341,7 +341,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Gastrocnemius',
       parentSlug: 'calves',
       parentName: 'Calves',
-      focusTarget: [0.0, 0.45, -0.09],
+      focusTarget: [0.0, 0.44, -0.08],
       focusDir: [0.0, 0.03, -1.0],
     ),
     AnatomySubMuscleSpec(
@@ -350,7 +350,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Soleus',
       parentSlug: 'calves',
       parentName: 'Calves',
-      focusTarget: [0.0, 0.35, -0.08],
+      focusTarget: [0.0, 0.32, -0.06],
       focusDir: [0.22, 0.03, -1.0],
     ),
     AnatomySubMuscleSpec(
@@ -359,7 +359,7 @@ abstract final class AnatomyCatalog {
       shortLabel: 'Tibialis',
       parentSlug: 'calves',
       parentName: 'Calves',
-      focusTarget: [0.0, 0.41, -0.02],
+      focusTarget: [0.0, 0.39, -0.01],
       focusDir: [0.22, 0.03, 1.0],
     ),
   ];

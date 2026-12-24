@@ -122,12 +122,13 @@ export interface MuscleState {
 
 /** Colour of one part of the body. Without a muscle it is plain skin or fabric. */
 export function bodyMaterialValues(
-  part: { isFabric: boolean; muscle?: MuscleState },
+  part: { isFabric: boolean; hasOwnColours?: boolean; muscle?: MuscleState },
   themeMode: 'dark' | 'light',
   anySelected: boolean,
 ): BodyMaterialValues {
   const { muscle, isFabric } = part;
   let shade = anySelected ? UNSELECTED_SHADE : 1;
+  if (part.hasOwnColours) return [shade, shade, shade, 0, 0, 0];
   if (!muscle) return plain(shade);
   if (muscle.selected) shade = SELECTED_SHADE;
   if (muscle.hovered) shade *= HOVER_SHADE;
@@ -144,10 +145,17 @@ export function bodyMaterialValues(
 /** Whether a part of the model is clothing, from the name of its material. */
 export const isFabricMaterial = (name: string) => name.startsWith('cloth_mat_');
 
-/** Matte material with the drawn muscle fibres of the model. */
+/** Whether a part keeps the colours of its texture: hair and eyes. */
+export const hasOwnColours = (name: string) => name.startsWith('prop_');
+
+/** Matte material with the drawn muscle fibres of the model; hair has cut-out strands. */
 export function createBodyMaterial(source: THREE.Material | undefined): THREE.MeshLambertMaterial {
-  const map = (source as THREE.MeshStandardMaterial | undefined)?.map ?? null;
-  return new THREE.MeshLambertMaterial({ map });
+  const from = source as THREE.MeshStandardMaterial | undefined;
+  return new THREE.MeshLambertMaterial({
+    map: from?.map ?? null,
+    alphaTest: from?.alphaTest ?? 0,
+    side: from?.side ?? THREE.FrontSide,
+  });
 }
 
 export function applyBodyMaterialValues(

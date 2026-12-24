@@ -6,10 +6,11 @@ import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 
 /// How a highlight colour is mixed with the grey anatomy underneath.
 ///
-/// The 2D map paints three layers over the picture: the hue, a fill and a glaze.
-/// The 3D body has to look the same, so [bodyMaterials] turns that mix into the
-/// two numbers per colour channel that the 3D engine needs: a factor for the lit
-/// surface and a constant glow.
+/// A highlight consists of three layers over the grey: the hue, a fill and a
+/// glaze. The 2D map mixes them for every pixel ([onPicture]). The 3D body has to
+/// look the same, so [bodyMaterials] turns that mix into the two numbers per
+/// colour channel that the 3D engine needs: a factor for the lit surface and a
+/// constant glow.
 abstract final class AnatomyTint {
   /// The surface texture stores brightness divided by this number, so that the
   /// white tendons keep their detail.
@@ -27,7 +28,9 @@ abstract final class AnatomyTint {
   static const Set<String> _coveredGroups = {'glutes', 'chest'};
   static const double _shineThrough = 0.4;
 
-  /// Opacity of the three layers of the 2D map.
+  static const List<String> _ownColours = ['prop_hair', 'prop_eyes', 'prop_shoes'];
+
+  /// Opacity of the three layers that make up a highlight.
   static ({double hue, double fill, double glaze}) layers(Color overlay) {
     return (
       hue: (overlay.a * 1.42 + 0.22).clamp(0.72, 1.0),
@@ -36,7 +39,7 @@ abstract final class AnatomyTint {
     );
   }
 
-  /// What the 2D map shows where the picture has the brightness [grey] (0..1).
+  /// What a highlight makes of a spot of the brightness [grey] (0..1).
   static List<double> onGrey(Color overlay, double grey) {
     final c = [overlay.r, overlay.g, overlay.b];
     final alpha = layers(overlay);
@@ -50,6 +53,20 @@ abstract final class AnatomyTint {
           return (v + (glaze - v) * alpha.glaze).clamp(0.0, 1.0);
         }(),
     ];
+  }
+
+  /// The same for one spot of the picture, with or without clothing above the
+  /// muscle. [group] is the muscle group. The 3D body follows this rule too.
+  static List<double> onPicture(
+    Color overlay,
+    double grey, {
+    required String group,
+    bool fabric = false,
+  }) {
+    final colour = onGrey(overlay, grey);
+    if (!fabric || _coveredGroups.contains(group)) return colour;
+    final own = toLinear(grey) * (1 - _shineThrough);
+    return [for (final c in colour) toSrgb(own + toLinear(c) * _shineThrough)];
   }
 
   /// The colour as it appears on the body, for legends and dots.
@@ -68,6 +85,8 @@ abstract final class AnatomyTint {
     final out = <String, Float64List>{
       'body_mat_base': _plain(rest),
       'cloth_mat_base': _plain(rest),
+      // Hair, eyes and shoes keep their own colours.
+      for (final part in _ownColours) part: Float64List(6)..fillRange(0, 3, rest),
     };
     for (final spec in AnatomyCatalog.subMuscles) {
       final key = spec.subKey;
@@ -128,6 +147,10 @@ abstract final class AnatomyTint {
 
   static double toLinear(double c) =>
       c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+
+  static double toSrgb(double c) => c <= 0.0031308
+      ? c * 12.92
+      : (1.055 * math.pow(c, 1 / 2.4) - 0.055).clamp(0.0, 1.0);
 
   static double _luminosity(List<double> c) =>
       0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];

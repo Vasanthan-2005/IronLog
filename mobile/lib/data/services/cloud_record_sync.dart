@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/data/database/app_database.dart';
@@ -189,8 +190,8 @@ class CloudRecordSync {
       final shadow = shadows[key];
       final waiting = queued[key];
       if (waiting != null) {
-        if (waiting.operation == 'upsert' && _contentOf(waiting) == content) continue;
-      } else if (shadow?.content == content) {
+        if (waiting.operation == 'upsert' && _isSame(_contentOf(waiting), content)) continue;
+      } else if (shadow != null && _isSame(shadow.content, content)) {
         continue;
       }
       // A first upload keeps the record's own time, so it cannot overrule a newer
@@ -263,6 +264,17 @@ class CloudRecordSync {
     }
     return count;
   });
+
+  /// Whether [content] says what was [sent] before. A column added by an app update
+  /// is empty here and missing there: that is no change, and uploading every record
+  /// again because of it would overrule newer edits from another phone.
+  static bool _isSame(String sent, String content) {
+    if (sent == content) return true;
+    final before = sent.isEmpty ? null : jsonDecode(sent);
+    if (before is! _Row) return false;
+    final now = (jsonDecode(content) as _Row)..removeWhere((key, value) => value == null && !before.containsKey(key));
+    return const DeepCollectionEquality().equals(before, now);
+  }
 
   static String _contentOf(SyncQueueData row) {
     final payload = jsonDecode(row.payloadJson) as _Row..remove('mappedUserId');

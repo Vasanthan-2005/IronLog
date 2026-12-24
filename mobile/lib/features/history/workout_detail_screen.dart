@@ -701,7 +701,8 @@ class WorkoutDetailScreen extends ConsumerWidget {
                                 exerciseType: ex.exerciseType,
                                 muscleSlug: ex.primaryMuscleSlug,
                                 exerciseId: ex.exerciseId,
-                                size: 48,
+                                exerciseName: ex.exerciseName,
+                                size: 52,
                               ),
                               const SizedBox(width: AppSpacing.sm),
                               Expanded(

@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/features/activities/activity_detail_screen.dart';
 import 'package:ironlog/features/activities/activity_form_screen.dart';
+import 'package:ironlog/features/activities/activity_picker_screen.dart';
+import 'package:ironlog/features/activities/activity_progress_screen.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/widgets/workout_calendar_widget.dart';
 import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/features/auth/forgot_password_screen.dart';
@@ -39,6 +42,12 @@ import 'package:ironlog/features/workouts/active_workout_screen.dart';
 import 'package:ironlog/features/workouts/workout_summary_screen.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
+
+/// The day an activity is logged for (`?date=YYYY-MM-DD`); null means today.
+DateTime? _pastDay(GoRouterState state) {
+  final date = DateTime.tryParse(state.uri.queryParameters['date'] ?? '');
+  return date == null || date.isAfter(DateTime.now()) ? null : date;
+}
 
 GoRouter createIronLogRouter({
   String initialLocation = '/splash',
@@ -204,7 +213,24 @@ GoRouter createIronLogRouter({
       GoRoute(
         path: '/activities/log',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (_, _) => const ActivityFormScreen(),
+        builder: (_, state) => ActivityPickerScreen(initialDate: _pastDay(state)),
+      ),
+      GoRoute(
+        path: '/activities/log/:type',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) => switch (ActivityType.byId(state.pathParameters['type']!)) {
+          final type? => ActivityFormScreen(
+            type: type,
+            name: state.uri.queryParameters['name'] ?? '',
+            date: _pastDay(state),
+          ),
+          null => ActivityPickerScreen(initialDate: _pastDay(state)),
+        },
+      ),
+      GoRoute(
+        path: '/activities/progress',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) => ActivityProgressScreen.fromQuery(state.uri.queryParameters),
       ),
       GoRoute(
         path: '/activities/:id',

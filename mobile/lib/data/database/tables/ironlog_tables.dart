@@ -651,6 +651,15 @@ class ActivityLogs extends Table {
   IntColumn get createdAtMs => integer()();
   IntColumn get updatedAtMs => integer()();
 
+  // Added in version 16, so all of them can be empty. Every row this version saves
+  // says whether the start time is known; a row from before has one.
+  BoolColumn get dateOnly => boolean().nullable()();
+  IntColumn get elevationGainMm => integer().nullable()();
+  IntColumn get poolLengthMm => integer().nullable()();
+  IntColumn get laps => integer().nullable()();
+  IntColumn get cadencePerMinute => integer().nullable()();
+  IntColumn get maxHeartRateBpm => integer().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

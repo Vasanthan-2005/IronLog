@@ -16,6 +16,10 @@ class MainActivity : FlutterActivity() {
       "com.ironlog.app/anatomy_3d_view",
       AnatomicalFilamentFactory(flutterEngine.dartExecutor.binaryMessenger),
     )
+    flutterEngine.platformViewsController.registry.registerViewFactory(
+      "com.ironlog.app/exercise_motion_view",
+      ExerciseMotionFactory(flutterEngine.dartExecutor.binaryMessenger),
+    )
 
     MethodChannel(
       flutterEngine.dartExecutor.binaryMessenger,

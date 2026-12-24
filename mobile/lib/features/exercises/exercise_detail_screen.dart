@@ -428,12 +428,7 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
           secondaryMuscleSlugs: detail.secondaryMuscles
               .map((m) => m.slug)
               .toList(),
-          height: 224,
-          autoPlay: true,
-          loop: true,
-          showPlaybackControl: true,
-          showMuscleLegend: true,
-          interactive3D: true,
+          height: 330,
         ),
         const SizedBox(height: AppSpacing.md),
         Text(ex.name, style: theme.textTheme.headlineSmall),

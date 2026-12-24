@@ -8,6 +8,7 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/data/seed/routine_split_templates.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
+import 'package:ironlog/features/activities/activity_picker_screen.dart';
 
 class WorkoutsRoutinesScreen extends ConsumerWidget {
   const WorkoutsRoutinesScreen({super.key});
@@ -246,6 +247,7 @@ class WorkoutsRoutinesScreen extends ConsumerWidget {
                     variant: AppButtonVariant.secondary,
                     onPressed: () => context.push('/activities/log'),
                   ),
+                  const RecentActivityChips(),
                   const SizedBox(height: AppSpacing.xs),
                   AppButton(
                     label: 'Enter Multi-Day Split (3–7 Days)',

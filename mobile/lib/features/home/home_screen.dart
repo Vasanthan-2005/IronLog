@@ -9,11 +9,17 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
+import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/activity_analytics.dart';
+import 'package:ironlog/features/activities/activity_demo.dart';
+import 'package:ironlog/features/activities/activity_picker_screen.dart';
+import 'package:ironlog/features/activities/activity_visuals.dart';
 
 final homeDashboardStatsProvider = FutureProvider<TrainingDashboardStats>((
   ref,
@@ -62,6 +68,7 @@ class HomeScreen extends ConsumerWidget {
       dailyNutritionSummaryProvider(nutritionDateKey(DateTime.now())),
     );
     final activeWorkout = ref.watch(activeWorkoutProvider).asData?.value;
+    final activities = ref.watch(activityLogsProvider).asData?.value ?? const <ActivityLogEntity>[];
 
     final theme = Theme.of(context);
     final weeklyGoal = profile?.weeklyWorkoutGoal ?? 4;
@@ -244,6 +251,7 @@ class HomeScreen extends ConsumerWidget {
                       variant: AppButtonVariant.secondary,
                       onPressed: () => context.push('/activities/log'),
                     ),
+                    const RecentActivityChips(),
                   ],
                 ),
               ),
@@ -360,6 +368,8 @@ class HomeScreen extends ConsumerWidget {
                               ),
                             ],
                           ),
+                          if (activities.isNotEmpty)
+                            _WeekActivities(activities: activities, settings: settings),
                         ],
                       ),
                     ),
@@ -712,7 +722,7 @@ class HomeScreen extends ConsumerWidget {
 
             const SizedBox(height: AppSpacing.lg),
             AppSectionHeader(
-              title: 'Recent Workouts',
+              title: 'Recent Activity',
               actionLabel: 'History',
               onAction: () => context.go('/history'),
             ),
@@ -721,7 +731,7 @@ class HomeScreen extends ConsumerWidget {
               loading: () => const SizedBox.shrink(),
               error: (e, _) => AppErrorView(message: e.toString()),
               data: (workouts) {
-                if (workouts.isEmpty) {
+                if (workouts.isEmpty && activities.isEmpty) {
                   return AppCard(
                     child: Text(
                       'Your completed sessions will appear here.',
@@ -730,77 +740,154 @@ class HomeScreen extends ConsumerWidget {
                   );
                 }
                 return Column(
-                  children: workouts.take(4).map((w) {
-                    final localDt = DateTime.fromMillisecondsSinceEpoch(
-                      w.startedAtMs,
-                      isUtc: true,
-                    ).toLocal();
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                      child: AppCard(
-                        onTap: () => context.push('/history/${w.id}'),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color:
-                                    theme.colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.sm,
-                                ),
-                              ),
-                              child: Icon(
-                                Icons.history_rounded,
-                                color: theme.colorScheme.primary,
-                                size: 20,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    w.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleSmall,
-                                  ),
-                                  Text(
-                                    DateFormat.yMMMd().add_jm().format(localDt),
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xs,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color:
-                                    theme.colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.sm,
-                                ),
-                              ),
-                              child: Text(
-                                UnitConverter.formatDuration(w.durationSeconds),
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontFeatures: AppTypography.tabular,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
+                  children: [
+                    for (final entry in latestFirst(workouts, activities).take(4))
+                      if (entry is ActivityLogEntity)
+                        _RecentTile.activity(entry, settings?.distanceUnit)
+                      else
+                        _RecentTile.workout(entry as WorkoutEntity),
+                  ],
                 );
               },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Cardio and sports of this week, below the gym numbers.
+class _WeekActivities extends StatelessWidget {
+  const _WeekActivities({required this.activities, required this.settings});
+
+  final List<ActivityLogEntity> activities;
+  final UserSettingsEntity? settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final start = startOfPeriod(
+      TrainingPeriod.week,
+      DateTime.now(),
+      weekStartDay: settings?.weekStartDay ?? DateTime.sunday,
+    );
+    final week = activities.where((a) => !a.day.isBefore(start));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: AppSpacing.sm),
+        const Divider(),
+        const SizedBox(height: 4),
+        if (week.isEmpty) Text('No cardio or sports yet this week', style: theme.textTheme.bodySmall),
+        for (final kind in ActivityKind.values)
+          if (ActivityTotals.of(week.where((a) => a.kind == kind)) case final totals when totals.count > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Row(
+                children: [
+                  Icon(TrainingKind.of(kind).icon, size: 18, color: TrainingKind.of(kind).color),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(kind.label, style: theme.textTheme.titleSmall),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      factLine([
+                        totals.count == 1 ? '1 time' : '${totals.count} times',
+                        formatTrainingTime(totals.durationSeconds),
+                        if (totals.distanceMeters > 0)
+                          formatActivityDistance(totals.distanceMeters, settings?.distanceUnit),
+                      ]),
+                      textAlign: TextAlign.end,
+                      style: theme.textTheme.bodyMedium?.copyWith(fontFeatures: AppTypography.tabular),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+/// A finished workout or activity.
+class _RecentTile extends StatelessWidget {
+  _RecentTile.workout(WorkoutEntity w)
+    : path = '/history/${w.id}',
+      type = null,
+      name = w.name,
+      details = factLine([DateFormat.yMMMd().add_jm().format(DateTime.fromMillisecondsSinceEpoch(w.startedAtMs))]),
+      seconds = w.durationSeconds;
+
+  _RecentTile.activity(ActivityLogEntity a, DistanceUnit? distanceUnit)
+    : path = '/activities/${a.id}',
+      type = a.type,
+      name = a.name,
+      details = factLine([a.whenText, ?a.distanceText(distanceUnit)]),
+      seconds = a.durationSeconds;
+
+  final String path;
+
+  /// Null for a gym workout.
+  final ActivityType? type;
+  final String name;
+  final String details;
+  final int seconds;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final kind = type == null ? TrainingKind.gym : TrainingKind.of(type!.kind);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+      child: AppCard(
+        onTap: () => context.push(path),
+        child: Row(
+          children: [
+            if (type != null)
+              ActivityPicture(type!, size: 38)
+            else
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: kind.color.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: Icon(kind.icon, color: kind.color, size: 20),
+              ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: kind.label,
+                          style: TextStyle(color: kind.color, fontWeight: FontWeight.w700),
+                        ),
+                        TextSpan(text: ' · $details'),
+                      ],
+                    ),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: 4),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
+              child: Text(
+                UnitConverter.formatDuration(seconds),
+                style: theme.textTheme.labelMedium?.copyWith(fontFeatures: AppTypography.tabular),
+              ),
             ),
           ],
         ),

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/anatomy/anatomy_tint.dart';
 
@@ -22,6 +24,14 @@ class AnatomyThemePalette {
   final Color studioBackground;
 
   int get studioBackgroundArgb => studioBackground.toARGB32();
+
+  /// Pool of light on the floor under an exercise demonstration: linear red, green,
+  /// blue and opacity.
+  Float64List get studioFloor =>
+      Float64List.fromList(isDark ? const [0.30, 0.40, 0.62, 0.12] : const [1, 0.98, 0.95, 0.42]);
+
+  /// Strength of the contact shadows on that floor.
+  double get studioShadow => isDark ? 1.15 : 0.8;
 
   static AnatomyThemePalette of(BuildContext context) {
     final theme = Theme.of(context);

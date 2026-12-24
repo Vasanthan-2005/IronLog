@@ -1,0 +1,19 @@
+// pictures of all demonstrations for lists: start (left half) and end position (right half), transparent, colours of the app's dark theme.
+// node pics.mjs <out folder> <colours.json> [part/parts] [id …]
+import fs from 'fs'; import {start} from './lib.mjs'; const [,,out,colf,part='0/1',...ids]=process.argv; const [pt,ps]=part.split('/').map(Number); const cols=JSON.parse(fs.readFileSync(colf)); fs.mkdirSync(out,{recursive:true}); const R=1024, P=256;
+const s=await start('web/mview.html',R,R); const {pg}=s; await pg.waitForFunction('window.ready'); await pg.evaluate(r=>boot(r,r,{alpha:1}),R); await pg.evaluate(()=>{ G.view.setBlendMode(Filament.View$BlendMode.TRANSLUCENT); G.renderer.setClearOptions({clearColor:[0,0,0,0],clear:true,discard:true}); window.OUT=document.createElement('canvas'); });
+const all=(await pg.evaluate(()=>Object.keys(G.data.moves))).filter(k=>!ids.length||ids.includes(k)); const t0=Date.now(); let n=0,kb=0;
+for(const [i,id] of all.entries()){ if(i%ps!==pt) continue; for(const g of ['male','female']){
+  const d=await pg.evaluate(async(id,g,cols,P)=>{ await show(id,g); paint(cols); const m=G.cur.move, clip=G.cur.clip, th=m.thumb&&m.thumb.length?m.thumb:[0,1]; const {tm,data,cam}=G; 
+    // what has to be seen: the body in both positions, and the equipment as far as it does not make the body small
+    camera(m.cam,m.pitch,{margin:1.0}); const MV=[...cam.getViewMatrix()], PM=[...cam.getProjectionMatrix()]; const mul=(M,v)=>[0,1,2,3].map(r=>M[r]*v[0]+M[4+r]*v[1]+M[8+r]*v[2]+M[12+r]*v[3]); const px=v=>{const c=mul(PM,mul(MV,[...v,1])); return [(c[0]/c[3]+1)/2,(1-c[1]/c[3])/2];}; const B=[1,1,0,0],E=[1,1,0,0]; const add=(b,p,r=0)=>{b[0]=Math.min(b[0],p[0]-r);b[1]=Math.min(b[1],p[1]-r);b[2]=Math.max(b[2],p[0]+r);b[3]=Math.max(b[3],p[1]+r);}; const o=px([clip.box[0],clip.box[1],clip.box[2]]), q=px([clip.box[0],clip.box[1]+.1,clip.box[2]]); const u=Math.abs(o[1]-q[1])*10;      // picture units per metre
+    for(const t of th){ setS(t); for(const [j,a] of G.cur.at.J.entries()){ const n=data.joints[j]; const w=tm.getWorldTransform(tm.getInstance(a.e)); add(B,px([w[12],w[13],w[14]]),u*(n==='head'?.17:/^(root|spine|upperleg|clav|shoulder|breast)/.test(n)?.13:/^(foot|toe)/.test(n)?.09:/^pony/.test(n)?.03:.05)); }
+      clip.props.forEach((p,k)=>{ const b=data.boxes[p.piece]; if(!b) return; const x=clip.frame(t).prop(k), M=Motion.mat(x.q,x.p[0],x.p[1],x.p[2],x.s); if(x.s[0]<.01) return; for(let c=0;c<8;c++) add(E,px(mul(M,[b[(c&1)*3],b[((c>>1)&1)*3+1],b[((c>>2)&1)*3+2],1]).slice(0,3))); }); }
+    if(clip.zoom){ B[0]=0;B[1]=0;B[2]=1;B[3]=1; }
+    const bs=Math.max(B[2]-B[0],B[3]-B[1]); const lim=bs*.16; const F=[Math.max(Math.min(B[0],E[0]),B[0]-lim),Math.max(Math.min(B[1],E[1]),B[1]-lim),Math.min(Math.max(B[2],E[2]),B[2]+lim),Math.min(Math.max(B[3],E[3]),B[3]+lim)]; const side=Math.max(F[2]-F[0],F[3]-F[1])*1.05, cx=(F[0]+F[2])/2, cy=(F[1]+F[3])/2;
+    // a camera window around it, so that every picture has the full sharpness
+    const c=document.getElementById('c'); const K=OUT; K.width=2*P; K.height=P; const g2=K.getContext('2d'); g2.clearRect(0,0,2*P,P); g2.imageSmoothingEnabled=true; g2.imageSmoothingQuality='high'; const W=c.width; const k=PM.slice(); const sx=1/side, ox=-(2*cx-1)*sx, oy=(2*cy-1)*sx; const N=PM.slice(); for(let col=0;col<4;col++){ N[col*4]=PM[col*4]*sx+PM[col*4+3]*ox; N[col*4+1]=PM[col*4+1]*sx+PM[col*4+3]*oy; } cam.setCustomProjection(N,.05,60);
+    for(const [i,t] of th.entries()){ setS(t); await ground({floor:[0,0,0,0],dark:.9}); await draw(2); g2.drawImage(c,0,0,W,W,i*P,0,P,P); }
+    return K.toDataURL('image/webp',.86); },id,g,cols[id]||cols['*'],P);
+  const b=Buffer.from(d.split(',')[1],'base64'); fs.writeFileSync(`${out}/${id}_${g[0]}.webp`,b); n++; kb+=b.length/1e3; } }
+console.log('part',part,n,'pictures',Math.round(kb),'kB',Date.now()-t0,'ms'); await s.close();

@@ -66,58 +66,262 @@ enum ActivityKind {
 }
 
 /// Optional measurements; duration, date and notes are always available.
-enum ActivityField { distance, pace, speed, steps, calories, heartRate }
+enum ActivityField {
+  distance, poolLength, laps, elevation, steps, cadence, heartRate, maxHeartRate, calories,
+}
 
+/// The usual ways to say how fast an activity was. None of them is stored: they
+/// follow from distance and duration.
+enum ActivityRate {
+  /// Time per kilometre or mile.
+  pace,
+
+  /// Kilometres or miles per hour.
+  speed,
+
+  /// Time per 100 m (or 100 yd), as swimmers count.
+  per100,
+
+  /// Time per 500 m, as rowers count.
+  per500,
+}
+
+/// Activities that belong together in the picker, the filters and the records.
+enum ActivityGroup {
+  running('Running'),
+  walking('Walking & Hiking'),
+  cycling('Cycling'),
+  swimming('Swimming'),
+  machines('Cardio Machines'),
+  other('More Cardio'),
+  sport('Sports');
+
+  const ActivityGroup(this.label);
+  final String label;
+
+  /// Whether distance and pace of its activities can be compared with each other:
+  /// a run with a treadmill run, but not rowing with stair climbing.
+  bool get isComparable => switch (this) {
+    running || walking || cycling || swimming => true,
+    machines || other || sport => false,
+  };
+}
+
+/// What makes sense to record for an activity.
+@immutable
+class ActivityProfile {
+  const ActivityProfile({
+    this.essential = const [],
+    this.more = _body,
+    this.rates = const [],
+    this.maxKmh = 100,
+    this.paceDistances = const [1000],
+    this.cadenceUnit = '',
+  });
+
+  static const _body = [ActivityField.heartRate, ActivityField.maxHeartRate, ActivityField.calories];
+
+  /// Always on the form.
+  final List<ActivityField> essential;
+
+  /// Offered under "More details".
+  final List<ActivityField> more;
+
+  /// Pace or speed, the most common one first. Empty: distance says nothing here.
+  final List<ActivityRate> rates;
+
+  /// Nobody averages more than this: a higher value is a typing mistake.
+  final double maxKmh;
+
+  /// "Fastest average pace" is kept for entries of at least these distances (m).
+  final List<int> paceDistances;
+  final String cadenceUnit;
+
+  static const run = ActivityProfile(
+    essential: [ActivityField.distance],
+    more: [ActivityField.elevation, ..._body, ActivityField.cadence],
+    rates: [ActivityRate.pace, ActivityRate.speed],
+    maxKmh: 45,
+    paceDistances: [1000, 5000, 10000, 21000, 42000],
+    cadenceUnit: 'steps/min',
+  );
+  static const trailRun = ActivityProfile(
+    essential: [ActivityField.distance, ActivityField.elevation],
+    more: [..._body, ActivityField.cadence],
+    rates: [ActivityRate.pace, ActivityRate.speed],
+    maxKmh: 45,
+    paceDistances: [1000, 5000, 10000, 21000, 42000],
+    cadenceUnit: 'steps/min',
+  );
+  static const treadmillRun = ActivityProfile(
+    essential: [ActivityField.distance],
+    more: [..._body, ActivityField.cadence],
+    rates: [ActivityRate.speed, ActivityRate.pace],
+    maxKmh: 45,
+    paceDistances: [1000, 5000, 10000, 21000, 42000],
+    cadenceUnit: 'steps/min',
+  );
+  static const walk = ActivityProfile(
+    essential: [ActivityField.distance],
+    more: [ActivityField.steps, ActivityField.elevation, ..._body],
+    rates: [ActivityRate.pace, ActivityRate.speed],
+    maxKmh: 20,
+    paceDistances: [1000, 5000, 10000],
+  );
+  static const treadmillWalk = ActivityProfile(
+    essential: [ActivityField.distance],
+    more: [ActivityField.steps, ..._body],
+    rates: [ActivityRate.speed, ActivityRate.pace],
+    maxKmh: 20,
+    paceDistances: [1000, 5000, 10000],
+  );
+  static const hike = ActivityProfile(
+    essential: [ActivityField.distance, ActivityField.elevation],
+    more: [ActivityField.steps, ..._body],
+    rates: [ActivityRate.pace, ActivityRate.speed],
+    maxKmh: 20,
+    paceDistances: [1000, 5000, 10000],
+  );
+  static const ride = ActivityProfile(
+    essential: [ActivityField.distance],
+    more: [ActivityField.elevation, ..._body, ActivityField.cadence],
+    rates: [ActivityRate.speed],
+    paceDistances: [5000, 20000, 50000, 100000],
+    cadenceUnit: 'rpm',
+  );
+  static const mountainRide = ActivityProfile(
+    essential: [ActivityField.distance, ActivityField.elevation],
+    more: [..._body, ActivityField.cadence],
+    rates: [ActivityRate.speed],
+    paceDistances: [5000, 20000, 50000, 100000],
+    cadenceUnit: 'rpm',
+  );
+  static const indoorRide = ActivityProfile(
+    essential: [ActivityField.distance],
+    more: [ActivityField.cadence, ..._body],
+    rates: [ActivityRate.speed],
+    paceDistances: [5000, 20000, 50000, 100000],
+    cadenceUnit: 'rpm',
+  );
+  static const poolSwim = ActivityProfile(
+    essential: [ActivityField.distance, ActivityField.poolLength, ActivityField.laps],
+    rates: [ActivityRate.per100],
+    maxKmh: 12,
+    paceDistances: [100, 400, 1000],
+  );
+  static const openSwim = ActivityProfile(
+    essential: [ActivityField.distance],
+    rates: [ActivityRate.per100],
+    maxKmh: 12,
+    paceDistances: [100, 400, 1000],
+  );
+  static const row = ActivityProfile(
+    essential: [ActivityField.distance],
+    more: [ActivityField.cadence, ..._body],
+    rates: [ActivityRate.per500, ActivityRate.speed],
+    maxKmh: 30,
+    paceDistances: [500, 2000, 5000],
+    cadenceUnit: 'strokes/min',
+  );
+  static const ellipse = ActivityProfile(
+    essential: [ActivityField.distance],
+    more: [ActivityField.cadence, ..._body],
+    rates: [ActivityRate.speed, ActivityRate.pace],
+    maxKmh: 60,
+    cadenceUnit: 'strides/min',
+  );
+  static const stairs = ActivityProfile(
+    essential: [ActivityField.steps],
+    more: [ActivityField.elevation, ..._body],
+  );
+  static const skate = ActivityProfile(
+    essential: [ActivityField.distance],
+    rates: [ActivityRate.speed],
+    maxKmh: 60,
+  );
+  static const anyCardio = ActivityProfile(
+    essential: [ActivityField.distance],
+    more: [ActivityField.elevation, ActivityField.steps, ..._body],
+    rates: [ActivityRate.speed, ActivityRate.pace],
+    maxKmh: 200,
+  );
+  static const timed = ActivityProfile();
+  static const fieldGame = ActivityProfile(more: [ActivityField.distance, ..._body], maxKmh: 45);
+  static const anySport = ActivityProfile(more: [ActivityField.distance, ..._body], maxKmh: 200);
+}
+
+/// The ids are stored and synced: they never change, new ones are only added.
 enum ActivityType {
-  running('running', 'Running', ActivityKind.cardio, _run),
-  jogging('jogging', 'Jogging', ActivityKind.cardio, _run),
-  walking('walking', 'Walking', ActivityKind.cardio, _walk),
-  treadmillRunning('treadmill_running', 'Treadmill Running', ActivityKind.cardio, _run),
-  treadmillWalking('treadmill_walking', 'Treadmill Walking', ActivityKind.cardio, _walk),
-  cycling('cycling', 'Cycling', ActivityKind.cardio,
-      {ActivityField.distance, ActivityField.speed, ActivityField.calories, ActivityField.heartRate}),
-  swimming('swimming', 'Swimming', ActivityKind.cardio, {ActivityField.distance, ActivityField.calories}),
-  rowing('rowing', 'Rowing', ActivityKind.cardio,
-      {ActivityField.distance, ActivityField.speed, ActivityField.calories, ActivityField.heartRate}),
-  elliptical('elliptical', 'Elliptical', ActivityKind.cardio,
-      {ActivityField.distance, ActivityField.calories, ActivityField.heartRate}),
-  stairClimbing('stair_climbing', 'Stair Climbing', ActivityKind.cardio,
-      {ActivityField.steps, ActivityField.calories, ActivityField.heartRate}),
-  jumpRope('jump_rope', 'Jump Rope', ActivityKind.cardio, {ActivityField.calories, ActivityField.heartRate}),
-  hiking('hiking', 'Hiking', ActivityKind.cardio, _walk),
-  otherCardio('other_cardio', 'Other Cardio', ActivityKind.cardio, {
-    ActivityField.distance, ActivityField.speed, ActivityField.steps, ActivityField.calories, ActivityField.heartRate,
-  }),
-  badminton('badminton', 'Badminton', ActivityKind.sport, _game),
-  football('football', 'Football', ActivityKind.sport, _fieldGame),
-  basketball('basketball', 'Basketball', ActivityKind.sport, _game),
-  tennis('tennis', 'Tennis', ActivityKind.sport, _game),
-  cricket('cricket', 'Cricket', ActivityKind.sport, _game),
-  volleyball('volleyball', 'Volleyball', ActivityKind.sport, _game),
-  tableTennis('table_tennis', 'Table Tennis', ActivityKind.sport, _game),
-  otherSport('other_sport', 'Other Sport', ActivityKind.sport, _fieldGame);
+  running('running', 'Running', ActivityGroup.running, ActivityProfile.run, 'run'),
+  outdoorRunning('outdoor_running', 'Outdoor Running', ActivityGroup.running, ActivityProfile.run, 'run road street park'),
+  treadmillRunning('treadmill_running', 'Treadmill Running', ActivityGroup.running, ActivityProfile.treadmillRun,
+      'run indoor machine'),
+  trailRunning('trail_running', 'Trail Running', ActivityGroup.running, ActivityProfile.trailRun, 'run mountain hill'),
+  jogging('jogging', 'Jogging', ActivityGroup.running, ActivityProfile.run, 'run jog'),
+  walking('walking', 'Walking', ActivityGroup.walking, ActivityProfile.walk, 'walk stroll'),
+  outdoorWalking('outdoor_walking', 'Outdoor Walking', ActivityGroup.walking, ActivityProfile.walk, 'walk stroll park'),
+  treadmillWalking('treadmill_walking', 'Treadmill Walking', ActivityGroup.walking, ActivityProfile.treadmillWalk,
+      'walk indoor machine'),
+  hiking('hiking', 'Hiking', ActivityGroup.walking, ActivityProfile.hike, 'hike trek trekking mountain'),
+  cycling('cycling', 'Cycling', ActivityGroup.cycling, ActivityProfile.ride, 'bike bicycle ride cycle'),
+  outdoorCycling('outdoor_cycling', 'Outdoor Cycling', ActivityGroup.cycling, ActivityProfile.ride,
+      'bike bicycle ride cycle road'),
+  indoorCycling('indoor_cycling', 'Indoor Cycling', ActivityGroup.cycling, ActivityProfile.indoorRide,
+      'bike bicycle spinning spin cycle stationary exercise machine'),
+  mountainBiking('mountain_biking', 'Mountain Biking', ActivityGroup.cycling, ActivityProfile.mountainRide,
+      'bike bicycle ride mtb trail cycle'),
+  swimming('swimming', 'Swimming', ActivityGroup.swimming, ActivityProfile.poolSwim, 'swim'),
+  poolSwimming('pool_swimming', 'Pool Swimming', ActivityGroup.swimming, ActivityProfile.poolSwim, 'swim laps lengths'),
+  openWaterSwimming('open_water_swimming', 'Open Water Swimming', ActivityGroup.swimming, ActivityProfile.openSwim,
+      'swim sea lake river ocean'),
+  elliptical('elliptical', 'Elliptical', ActivityGroup.machines, ActivityProfile.ellipse, 'cross trainer machine'),
+  stairClimbing('stair_climbing', 'Stair Climbing', ActivityGroup.machines, ActivityProfile.stairs,
+      'stairs stepper stairmaster climber machine'),
+  rowing('rowing', 'Rowing', ActivityGroup.machines, ActivityProfile.row, 'row rower erg machine boat'),
+  jumpRope('jump_rope', 'Jump Rope', ActivityGroup.other, ActivityProfile.timed, 'skipping skip'),
+  hiit('hiit', 'HIIT', ActivityGroup.other, ActivityProfile.timed, 'interval training circuit tabata'),
+  aerobics('aerobics', 'Aerobics', ActivityGroup.other, ActivityProfile.timed, 'step class zumba'),
+  dancing('dancing', 'Dancing', ActivityGroup.other, ActivityProfile.timed, 'dance zumba'),
+  skating('skating', 'Skating', ActivityGroup.other, ActivityProfile.skate, 'skate inline ice roller'),
+  otherCardio('other_cardio', 'Other Cardio', ActivityGroup.other, ActivityProfile.anyCardio, 'custom'),
+  badminton('badminton', 'Badminton', ActivityGroup.sport, ActivityProfile.timed, 'racket shuttle'),
+  football('football', 'Football', ActivityGroup.sport, ActivityProfile.fieldGame, 'soccer'),
+  basketball('basketball', 'Basketball', ActivityGroup.sport, ActivityProfile.timed, ''),
+  tennis('tennis', 'Tennis', ActivityGroup.sport, ActivityProfile.timed, 'racket'),
+  cricket('cricket', 'Cricket', ActivityGroup.sport, ActivityProfile.timed, ''),
+  volleyball('volleyball', 'Volleyball', ActivityGroup.sport, ActivityProfile.timed, 'beach'),
+  tableTennis('table_tennis', 'Table Tennis', ActivityGroup.sport, ActivityProfile.timed, 'ping pong racket'),
+  otherSport('other_sport', 'Other Sport', ActivityGroup.sport, ActivityProfile.anySport, 'custom');
 
-  const ActivityType(this.dbValue, this.label, this.kind, this.fields);
-
-  static const _run = {ActivityField.distance, ActivityField.pace, ActivityField.calories, ActivityField.heartRate};
-  static const _walk = {ActivityField.distance, ActivityField.steps, ActivityField.calories};
-  static const _game = {ActivityField.calories, ActivityField.heartRate};
-  static const _fieldGame = {ActivityField.distance, ActivityField.calories, ActivityField.heartRate};
+  const ActivityType(this.dbValue, this.label, this.group, this.profile, this.keywords);
 
   final String dbValue;
   final String label;
-  final ActivityKind kind;
-  final Set<ActivityField> fields;
+  final ActivityGroup group;
+  final ActivityProfile profile;
+
+  /// Other words people search for.
+  final String keywords;
+
+  ActivityKind get kind => group == ActivityGroup.sport ? ActivityKind.sport : ActivityKind.cardio;
 
   /// "Other" entries are named by the user.
   bool get isCustom => this == otherCardio || this == otherSport;
 
-  static List<ActivityType> ofKind(ActivityKind kind) => values.where((t) => t.kind == kind).toList();
+  bool has(ActivityField field) => profile.essential.contains(field) || profile.more.contains(field);
 
-  static ActivityType fromDb(String value, ActivityKind kind) => values.firstWhere(
-    (t) => t.dbValue == value,
-    orElse: () => kind == ActivityKind.sport ? otherSport : otherCardio,
-  );
+  static List<ActivityType> ofKind(ActivityKind kind) => values.where((t) => t.kind == kind).toList();
+  static List<ActivityType> ofGroup(ActivityGroup group) => values.where((t) => t.group == group).toList();
+
+  static ActivityType? byId(String value) {
+    for (final t in values) {
+      if (t.dbValue == value) return t;
+    }
+    return null;
+  }
+
+  static ActivityType fromDb(String value, ActivityKind kind) =>
+      byId(value) ?? (kind == ActivityKind.sport ? otherSport : otherCardio);
 }
 
 @immutable
@@ -128,32 +332,91 @@ class ActivityLogEntity {
     required this.name,
     required this.startedAtMs,
     required this.durationSeconds,
+    this.hasStartTime = true,
+    this.dateKey = '',
     this.distanceMeters,
+    this.elevationGainMm,
+    this.poolLengthMm,
+    this.laps,
+    this.steps,
+    this.cadencePerMinute,
     this.caloriesKcal,
     this.avgHeartRateBpm,
-    this.steps,
+    this.maxHeartRateBpm,
     this.notes = '',
+    this.createdAtMs = 0,
   });
 
   /// Empty until it is saved for the first time.
   final String id;
   final ActivityType type;
   final String name;
+
+  /// Without a start time only the day counts; this is then a moment on that day,
+  /// used for sorting and never shown.
   final int startedAtMs;
+  final bool hasStartTime;
+
+  /// The day it was done, as `YYYY-MM-DD`. Required without a start time.
+  final String dateKey;
   final int durationSeconds;
   final int? distanceMeters;
+  final int? elevationGainMm;
+  final int? poolLengthMm;
+
+  /// Pool lengths swum.
+  final int? laps;
+  final int? steps;
+  final int? cadencePerMinute;
   final int? caloriesKcal;
   final int? avgHeartRateBpm;
-  final int? steps;
+  final int? maxHeartRateBpm;
   final String notes;
+  final int createdAtMs;
 
   ActivityKind get kind => type.kind;
-  DateTime get startedLocal => DateTime.fromMillisecondsSinceEpoch(startedAtMs, isUtc: true).toLocal();
 
-  int? get paceSecondsPerKm => (distanceMeters ?? 0) > 0 && durationSeconds > 0
-      ? (durationSeconds * 1000 / distanceMeters!).round()
-      : null;
-  double? get speedKmh => (distanceMeters ?? 0) > 0 && durationSeconds > 0
-      ? distanceMeters! * 3.6 / durationSeconds
-      : null;
+  /// Without a start time this is noon of the chosen day, whatever the time zone
+  /// the phone is in now.
+  DateTime get startedLocal {
+    final day = hasStartTime ? null : DateTime.tryParse(dateKey);
+    if (day != null) return DateTime(day.year, day.month, day.day, 12);
+    return DateTime.fromMillisecondsSinceEpoch(startedAtMs, isUtc: true).toLocal();
+  }
+
+  DateTime get day {
+    final at = startedLocal;
+    return DateTime(at.year, at.month, at.day);
+  }
+
+  /// The entry as it is stored: a value that does not belong to the activity (after
+  /// changing its type) is not kept.
+  ActivityLogEntity get fitted {
+    T? only<T>(ActivityField field, T? value) => type.has(field) ? value : null;
+    return ActivityLogEntity(
+      id: id,
+      type: type,
+      name: name.trim().isEmpty && !type.isCustom ? type.label : name.trim(),
+      startedAtMs: startedAtMs,
+      hasStartTime: hasStartTime,
+      dateKey: dateKey,
+      durationSeconds: durationSeconds,
+      distanceMeters: only(ActivityField.distance, distanceMeters),
+      elevationGainMm: only(ActivityField.elevation, elevationGainMm),
+      poolLengthMm: only(ActivityField.poolLength, poolLengthMm),
+      laps: only(ActivityField.laps, laps),
+      steps: only(ActivityField.steps, steps),
+      cadencePerMinute: only(ActivityField.cadence, cadencePerMinute),
+      caloriesKcal: only(ActivityField.calories, caloriesKcal),
+      avgHeartRateBpm: only(ActivityField.heartRate, avgHeartRateBpm),
+      maxHeartRateBpm: only(ActivityField.maxHeartRate, maxHeartRateBpm),
+      notes: notes.trim(),
+      createdAtMs: createdAtMs,
+    );
+  }
+
+  double? get metersPerSecond =>
+      (distanceMeters ?? 0) > 0 && durationSeconds > 0 ? distanceMeters! / durationSeconds : null;
+  int? get paceSecondsPerKm => metersPerSecond == null ? null : (1000 / metersPerSecond!).round();
+  double? get speedKmh => metersPerSecond == null ? null : metersPerSecond! * 3.6;
 }

@@ -10,9 +10,9 @@
    "label": "Upper Chest (Clavicular Pectoralis)",
    "side": "left",
    "focusTarget": [
-    0.112,
+    0.124,
     1.599,
-    0.06
+    0.044
    ],
    "focusDir": [
     0.0,
@@ -29,9 +29,9 @@
    "label": "Upper Chest (Clavicular Pectoralis)",
    "side": "right",
    "focusTarget": [
-    -0.109,
-    1.6,
-    0.059
+    -0.122,
+    1.599,
+    0.044
    ],
    "focusDir": [
     0.0,
@@ -48,9 +48,9 @@
    "label": "Mid Chest (Sternocostal Pectoralis)",
    "side": "left",
    "focusTarget": [
-    0.082,
-    1.538,
-    0.12
+    0.089,
+    1.55,
+    0.092
    ],
    "focusDir": [
     0.0,
@@ -67,9 +67,9 @@
    "label": "Mid Chest (Sternocostal Pectoralis)",
    "side": "right",
    "focusTarget": [
-    -0.081,
-    1.535,
-    0.118
+    -0.089,
+    1.548,
+    0.09
    ],
    "focusDir": [
     0.0,
@@ -86,9 +86,9 @@
    "label": "Lower Chest (Abdominal Pectoralis)",
    "side": "left",
    "focusTarget": [
-    0.12,
-    1.471,
-    0.109
+    0.115,
+    1.452,
+    0.108
    ],
    "focusDir": [
     0.0,
@@ -105,9 +105,9 @@
    "label": "Lower Chest (Abdominal Pectoralis)",
    "side": "right",
    "focusTarget": [
-    -0.125,
-    1.472,
-    0.101
+    -0.118,
+    1.453,
+    0.104
    ],
    "focusDir": [
     0.0,
@@ -124,9 +124,9 @@
    "label": "Anterior Deltoid",
    "side": "left",
    "focusTarget": [
-    0.197,
-    1.581,
-    0.019
+    0.199,
+    1.584,
+    0.007
    ],
    "focusDir": [
     0.5,
@@ -143,9 +143,9 @@
    "label": "Anterior Deltoid",
    "side": "right",
    "focusTarget": [
-    -0.194,
-    1.582,
-    0.019
+    -0.198,
+    1.585,
+    0.007
    ],
    "focusDir": [
     -0.5,
@@ -162,9 +162,9 @@
    "label": "Lateral Deltoid",
    "side": "left",
    "focusTarget": [
-    0.238,
+    0.249,
     1.56,
-    -0.038
+    -0.047
    ],
    "focusDir": [
     1.0,
@@ -181,9 +181,9 @@
    "label": "Lateral Deltoid",
    "side": "right",
    "focusTarget": [
-    -0.238,
+    -0.249,
     1.56,
-    -0.035
+    -0.045
    ],
    "focusDir": [
     -1.0,
@@ -200,9 +200,9 @@
    "label": "Posterior Deltoid",
    "side": "left",
    "focusTarget": [
-    0.201,
-    1.581,
-    -0.098
+    0.216,
+    1.556,
+    -0.1
    ],
    "focusDir": [
     0.5,
@@ -219,9 +219,9 @@
    "label": "Posterior Deltoid",
    "side": "right",
    "focusTarget": [
-    -0.204,
-    1.582,
-    -0.098
+    -0.217,
+    1.557,
+    -0.1
    ],
    "focusDir": [
     -0.5,
@@ -238,9 +238,9 @@
    "label": "Biceps Brachii",
    "side": "left",
    "focusTarget": [
-    0.227,
-    1.421,
-    0.007
+    0.249,
+    1.408,
+    0.0
    ],
    "focusDir": [
     0.15,
@@ -257,9 +257,9 @@
    "label": "Biceps Brachii",
    "side": "right",
    "focusTarget": [
-    -0.227,
-    1.42,
-    0.008
+    -0.248,
+    1.408,
+    0.0
    ],
    "focusDir": [
     -0.15,
@@ -276,9 +276,9 @@
    "label": "Brachialis",
    "side": "left",
    "focusTarget": [
-    0.274,
-    1.425,
-    -0.023
+    0.288,
+    1.385,
+    -0.03
    ],
    "focusDir": [
     0.93,
@@ -295,9 +295,9 @@
    "label": "Brachialis",
    "side": "right",
    "focusTarget": [
-    -0.27,
-    1.415,
-    -0.022
+    -0.285,
+    1.381,
+    -0.029
    ],
    "focusDir": [
     -0.93,
@@ -314,9 +314,9 @@
    "label": "Triceps Brachii",
    "side": "left",
    "focusTarget": [
-    0.225,
-    1.411,
-    -0.075
+    0.242,
+    1.393,
+    -0.079
    ],
    "focusDir": [
     0.25,
@@ -333,9 +333,9 @@
    "label": "Triceps Brachii",
    "side": "right",
    "focusTarget": [
-    -0.228,
-    1.409,
-    -0.076
+    -0.242,
+    1.393,
+    -0.08
    ],
    "focusDir": [
     -0.25,
@@ -352,9 +352,9 @@
    "label": "Forearm Flexors",
    "side": "left",
    "focusTarget": [
-    0.312,
-    1.175,
-    -0.01
+    0.313,
+    1.182,
+    -0.02
    ],
    "focusDir": [
     0.1,
@@ -371,9 +371,9 @@
    "label": "Forearm Flexors",
    "side": "right",
    "focusTarget": [
-    -0.31,
-    1.18,
-    -0.012
+    -0.312,
+    1.184,
+    -0.021
    ],
    "focusDir": [
     -0.1,
@@ -390,9 +390,9 @@
    "label": "Forearm Extensors & Brachioradialis",
    "side": "left",
    "focusTarget": [
-    0.34,
-    1.24,
-    -0.024
+    0.354,
+    1.226,
+    -0.031
    ],
    "focusDir": [
     0.75,
@@ -409,9 +409,9 @@
    "label": "Forearm Extensors & Brachioradialis",
    "side": "right",
    "focusTarget": [
-    -0.339,
-    1.239,
-    -0.024
+    -0.353,
+    1.226,
+    -0.032
    ],
    "focusDir": [
     -0.75,
@@ -428,9 +428,9 @@
    "label": "Upper Trapezius",
    "side": "left",
    "focusTarget": [
-    0.085,
-    1.686,
-    -0.057
+    0.07,
+    1.718,
+    -0.052
    ],
    "focusDir": [
     0.0,
@@ -447,9 +447,9 @@
    "label": "Upper Trapezius",
    "side": "right",
    "focusTarget": [
-    -0.087,
-    1.685,
-    -0.056
+    -0.071,
+    1.717,
+    -0.051
    ],
    "focusDir": [
     0.0,
@@ -466,9 +466,9 @@
    "label": "Mid & Lower Trapezius / Rhomboids",
    "side": "left",
    "focusTarget": [
-    0.056,
-    1.542,
-    -0.124
+    0.058,
+    1.576,
+    -0.118
    ],
    "focusDir": [
     0.0,
@@ -485,9 +485,9 @@
    "label": "Mid & Lower Trapezius / Rhomboids",
    "side": "right",
    "focusTarget": [
-    -0.057,
-    1.541,
-    -0.126
+    -0.058,
+    1.575,
+    -0.12
    ],
    "focusDir": [
     0.0,
@@ -504,14 +504,14 @@
    "label": "Rotator Cuff & Teres Major/Minor",
    "side": "left",
    "focusTarget": [
-    0.138,
-    1.517,
-    -0.121
+    0.151,
+    1.536,
+    -0.12
    ],
    "focusDir": [
-    0.19,
+    0.14,
     0.03,
-    -0.98
+    -0.99
    ]
   },
   {
@@ -523,14 +523,14 @@
    "label": "Rotator Cuff & Teres Major/Minor",
    "side": "right",
    "focusTarget": [
-    -0.14,
-    1.519,
+    -0.152,
+    1.537,
     -0.121
    ],
    "focusDir": [
-    -0.19,
+    -0.14,
     0.03,
-    -0.98
+    -0.99
    ]
   },
   {
@@ -542,9 +542,9 @@
    "label": "Latissimus Dorsi",
    "side": "left",
    "focusTarget": [
-    0.114,
-    1.358,
-    -0.058
+    0.111,
+    1.385,
+    -0.082
    ],
    "focusDir": [
     0.0,
@@ -561,9 +561,9 @@
    "label": "Latissimus Dorsi",
    "side": "right",
    "focusTarget": [
-    -0.118,
-    1.365,
-    -0.061
+    -0.111,
+    1.385,
+    -0.085
    ],
    "focusDir": [
     0.0,
@@ -580,9 +580,9 @@
    "label": "Lower Back (Erector Spinae)",
    "side": "left",
    "focusTarget": [
-    0.034,
-    1.242,
-    -0.073
+    0.027,
+    1.262,
+    -0.084
    ],
    "focusDir": [
     0.0,
@@ -599,9 +599,9 @@
    "label": "Lower Back (Erector Spinae)",
    "side": "right",
    "focusTarget": [
-    -0.035,
-    1.242,
-    -0.074
+    -0.028,
+    1.262,
+    -0.084
    ],
    "focusDir": [
     0.0,
@@ -618,9 +618,9 @@
    "label": "Rectus Abdominis (Abs)",
    "side": "left",
    "focusTarget": [
-    0.04,
-    1.289,
-    0.101
+    0.042,
+    1.273,
+    0.104
    ],
    "focusDir": [
     0.0,
@@ -637,9 +637,9 @@
    "label": "Rectus Abdominis (Abs)",
    "side": "right",
    "focusTarget": [
-    -0.039,
-    1.289,
-    0.101
+    -0.041,
+    1.273,
+    0.104
    ],
    "focusDir": [
     0.0,
@@ -656,9 +656,9 @@
    "label": "External Obliques",
    "side": "left",
    "focusTarget": [
-    0.12,
-    1.279,
-    0.045
+    0.132,
+    1.298,
+    0.033
    ],
    "focusDir": [
     0.72,
@@ -675,9 +675,9 @@
    "label": "External Obliques",
    "side": "right",
    "focusTarget": [
-    -0.12,
-    1.281,
-    0.045
+    -0.132,
+    1.3,
+    0.033
    ],
    "focusDir": [
     -0.72,
@@ -694,9 +694,9 @@
    "label": "Gluteus Maximus",
    "side": "left",
    "focusTarget": [
-    0.07,
-    1.001,
-    -0.111
+    0.091,
+    1.015,
+    -0.113
    ],
    "focusDir": [
     0.0,
@@ -713,9 +713,9 @@
    "label": "Gluteus Maximus",
    "side": "right",
    "focusTarget": [
-    -0.072,
-    1.002,
-    -0.111
+    -0.092,
+    1.015,
+    -0.113
    ],
    "focusDir": [
     0.0,
@@ -732,9 +732,9 @@
    "label": "Gluteus Medius & TFL",
    "side": "left",
    "focusTarget": [
-    0.149,
-    1.1,
-    -0.056
+    0.153,
+    1.126,
+    -0.04
    ],
    "focusDir": [
     0.79,
@@ -751,9 +751,9 @@
    "label": "Gluteus Medius & TFL",
    "side": "right",
    "focusTarget": [
-    -0.149,
-    1.1,
-    -0.054
+    -0.153,
+    1.126,
+    -0.039
    ],
    "focusDir": [
     -0.79,
@@ -770,9 +770,9 @@
    "label": "Quadriceps Femoris",
    "side": "left",
    "focusTarget": [
-    0.161,
-    0.857,
-    0.025
+    0.166,
+    0.806,
+    0.038
    ],
    "focusDir": [
     0.0,
@@ -789,9 +789,9 @@
    "label": "Quadriceps Femoris",
    "side": "right",
    "focusTarget": [
-    -0.16,
-    0.857,
-    0.026
+    -0.166,
+    0.806,
+    0.039
    ],
    "focusDir": [
     0.0,
@@ -809,8 +809,8 @@
    "side": "left",
    "focusTarget": [
     0.043,
-    0.821,
-    -0.011
+    0.809,
+    0.003
    ],
    "focusDir": [
     0.0,
@@ -828,8 +828,8 @@
    "side": "right",
    "focusTarget": [
     -0.043,
-    0.82,
-    -0.014
+    0.808,
+    0.002
    ],
    "focusDir": [
     0.0,
@@ -846,9 +846,9 @@
    "label": "Hamstrings",
    "side": "left",
    "focusTarget": [
-    0.122,
-    0.736,
-    -0.065
+    0.117,
+    0.735,
+    -0.063
    ],
    "focusDir": [
     0.0,
@@ -865,9 +865,9 @@
    "label": "Hamstrings",
    "side": "right",
    "focusTarget": [
-    -0.124,
+    -0.118,
     0.735,
-    -0.066
+    -0.063
    ],
    "focusDir": [
     0.0,
@@ -884,9 +884,9 @@
    "label": "Gastrocnemius (Upper Calf)",
    "side": "left",
    "focusTarget": [
-    0.114,
-    0.45,
-    -0.088
+    0.132,
+    0.445,
+    -0.078
    ],
    "focusDir": [
     0.0,
@@ -903,9 +903,9 @@
    "label": "Gastrocnemius (Upper Calf)",
    "side": "right",
    "focusTarget": [
-    -0.114,
-    0.449,
-    -0.089
+    -0.132,
+    0.444,
+    -0.078
    ],
    "focusDir": [
     0.0,
@@ -922,9 +922,9 @@
    "label": "Soleus & Achilles",
    "side": "left",
    "focusTarget": [
-    0.164,
-    0.353,
-    -0.081
+    0.155,
+    0.323,
+    -0.061
    ],
    "focusDir": [
     0.0,
@@ -941,9 +941,9 @@
    "label": "Soleus & Achilles",
    "side": "right",
    "focusTarget": [
-    -0.162,
-    0.351,
-    -0.08
+    -0.154,
+    0.322,
+    -0.06
    ],
    "focusDir": [
     0.0,
@@ -960,9 +960,9 @@
    "label": "Tibialis Anterior",
    "side": "left",
    "focusTarget": [
-    0.169,
-    0.408,
-    -0.022
+    0.172,
+    0.386,
+    -0.007
    ],
    "focusDir": [
     0.0,
@@ -979,9 +979,9 @@
    "label": "Tibialis Anterior",
    "side": "right",
    "focusTarget": [
-    -0.168,
-    0.412,
-    -0.021
+    -0.172,
+    0.388,
+    -0.007
    ],
    "focusDir": [
     0.0,

@@ -56,7 +56,7 @@ class AppDatabase extends _$AppDatabase {
   static const String globalSyncMetadataId = 'global';
 
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 16;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -74,6 +74,7 @@ class AppDatabase extends _$AppDatabase {
         await _ensureV13Schema();
         await _ensureV14Schema();
         await _ensureV15Schema(m);
+        await _ensureV16Schema(m);
         await seedInitialData();
       },
       onUpgrade: (Migrator m, int from, int to) async {
@@ -119,6 +120,14 @@ class AppDatabase extends _$AppDatabase {
         if (from < 15) {
           await _ensureV15Schema(m);
         }
+        if (from < 16) {
+          await _ensureV16Schema(m);
+        }
+        if (from == 15) {
+          // The next sync reads everything once: what version 15 had no place for,
+          // logged on a phone with this version, comes in then.
+          await customStatement('UPDATE sync_metadata SET pull_cursor_ms = 0;');
+        }
       },
       beforeOpen: (OpeningDetails details) async {
         await customStatement('PRAGMA foreign_keys = ON;');
@@ -129,6 +138,7 @@ class AppDatabase extends _$AppDatabase {
         await _ensureV13Schema();
         await _ensureV14Schema();
         await _ensureV15Schema(createMigrator());
+        await _ensureV16Schema(createMigrator());
         if (!details.wasCreated) {
           if (details.hadUpgrade) {
             await _ensureSeedIntegrity();
@@ -555,6 +565,23 @@ class AppDatabase extends _$AppDatabase {
       await m.createTable(workoutPhaseActivities);
       await m.createIndex(idxWorkoutPhaseActivitiesWorkout);
       await convertLegacyPhaseMinutes();
+    }
+  }
+
+  /// More details for cardio and sports. Only adds empty columns: no row is changed.
+  Future<void> _ensureV16Schema(Migrator m) async {
+    final existing = (await customSelect('PRAGMA table_info(activity_logs);').get())
+        .map((r) => r.read<String>('name'))
+        .toSet();
+    for (final column in [
+      activityLogs.dateOnly,
+      activityLogs.elevationGainMm,
+      activityLogs.poolLengthMm,
+      activityLogs.laps,
+      activityLogs.cadencePerMinute,
+      activityLogs.maxHeartRateBpm,
+    ]) {
+      if (!existing.contains(column.name)) await m.addColumn(activityLogs, column);
     }
   }
 

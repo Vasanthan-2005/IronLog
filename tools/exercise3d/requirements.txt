@@ -1,0 +1,9 @@
+numpy
+numba
+opencv-python-headless
+
+# only for body/
+scipy
+scikit-image
+pillow
+xatlas
