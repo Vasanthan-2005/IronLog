@@ -42,6 +42,25 @@ flutter {
     source = "../.."
 }
 
+// `flutter test` writes the test-only plugin integration_test into the generated plugin list.
+// `flutter build --no-pub` does not write that list again, so a release build would fail.
+val removeTestPlugins by tasks.registering {
+    val registrant = file("src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java")
+    doLast {
+        if (!registrant.exists()) return@doLast
+        val source = registrant.readText()
+        val entry = Regex(
+            """[ \t]*try \{\s*flutterEngine\.getPlugins\(\)\.add\(new dev\.flutter\.plugins\.integration_test\.[^}]*\} catch \(Exception e\) \{[^}]*\}\r?\n""",
+        )
+        val cleaned = source.replace(entry, "")
+        if (cleaned != source) registrant.writeText(cleaned)
+    }
+}
+
+tasks.matching { it.name == "compileReleaseKotlin" || it.name == "compileReleaseJavaWithJavac" }.configureEach {
+    dependsOn(removeTestPlugins)
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("com.google.android.filament:filament-android:1.81.0")
