@@ -180,7 +180,6 @@ void main() {
                     'back': 0.7,
                     'quadriceps': 0.5,
                   },
-                  muscleSetCounts: {'chest': 12, 'back': 8, 'quadriceps': 6},
                 ),
               ),
             ),
@@ -209,7 +208,7 @@ void main() {
           find.text('Mid Chest (Sternocostal Pectoralis)'),
           findsOneWidget,
         );
-        expect(find.text('Group: Chest · Primary'), findsOneWidget);
+        expect(find.text('Very high'), findsWidgets);
         expect(find.byTooltip('Clear selection'), findsOneWidget);
 
         await tester.tap(find.byTooltip('Close'));
@@ -225,7 +224,6 @@ void main() {
                 child: AnatomicalBodyMap(
                   bodyModel: 'female',
                   muscleIntensity: {'glutes': 1.0},
-                  muscleSetCounts: {'glutes': 8},
                 ),
               ),
             ),

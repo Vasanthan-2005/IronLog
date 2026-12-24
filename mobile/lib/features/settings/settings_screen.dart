@@ -7,9 +7,9 @@ import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/features/auth/safe_logout_helper.dart';
+import 'package:ironlog/features/profile/profile_picture.dart';
 import 'package:ironlog/features/settings/backup_screen.dart';
 import 'package:ironlog/features/settings/settings_category_screen.dart';
-import 'package:ironlog/features/settings/settings_widgets.dart';
 
 /// What a page of the settings is about.
 enum SettingsCategory {
@@ -78,7 +78,7 @@ class SettingsScreen extends ConsumerWidget {
                     row(
                       SettingsCategory.account,
                       session?.email ?? 'Not signed in',
-                      leading: NameAvatar(name: name ?? ''),
+                      leading: ProfileAvatar(name: name ?? ''),
                     ),
                   ],
                 );

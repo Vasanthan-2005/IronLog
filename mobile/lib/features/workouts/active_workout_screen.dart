@@ -367,25 +367,18 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
     }
   }
 
-  Widget _phaseSection(WorkoutDetailEntity detail, WorkoutPhase phase) {
-    final repo = ref.read(workoutRepositoryProvider);
-    Future<void> run(Future<void> change) async {
+  Widget _phaseSection(WorkoutDetailEntity detail, WorkoutPhase phase) => WorkoutPhaseMinutes(
+    phase: phase,
+    activities: detail.phase(phase),
+    onChanged: (minutes) async {
+      final messenger = ScaffoldMessenger.of(context);
       try {
-        await change;
-      } catch (e) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This could not be saved. Please try again.')));
+        await ref.read(workoutRepositoryProvider).setPhaseMinutes(detail.workout.id, phase, minutes);
+      } catch (_) {
+        messenger.showSnackBar(const SnackBar(content: Text('This could not be saved. Please try again.')));
       }
-    }
-
-    return WorkoutPhaseSection(
-      phase: phase,
-      activities: detail.phase(phase),
-      onSave: (a) => unawaited(run(repo.savePhaseActivity(a.copyWith(workoutId: detail.workout.id)))),
-      onDelete: (a) => unawaited(run(repo.deletePhaseActivity(a.id))),
-      onDeleteSection: () => unawaited(run(repo.clearPhase(detail.workout.id, phase))),
-    );
-  }
+    },
+  );
 
   @override
   Widget build(BuildContext context) {

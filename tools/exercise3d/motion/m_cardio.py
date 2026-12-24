@@ -1014,7 +1014,7 @@ def _(b, s):
     hz = mix(z(128 if b.g == "male" else 126), z(7), L)
     leg["pole"] = (0.10 + (0.35 if b.g == "male" else 0.10) * (1 - L) ** 0.6, 1, 0.25)
     p = dict(
-        hip=(0, hy, hz), pel=(mix(7, -15, B),), spine=(mix(23, 3, B) + 4 * A,), legs=leg, gaze=(0, -0.03, 1), gazek=0.85
+        hip=(0, hy, hz), pel=(mix(7, -20, B),), spine=(mix(23, 3, B) + 4 * A,), legs=leg, gaze=(0, -0.03, 1), gazek=0.85
     )
     x = 0.170 * k
     S, _o = shoulders(b, p, dir=(0, 0, 1), fore=(0, 1, 0))
@@ -1024,6 +1024,9 @@ def _(b, s):
     )
     r = (b.L1 + b.L2 + b.hl * 0.82) * 0.985
     g0 = S[2] + np.sqrt(r * r - (x - S[0]) ** 2 - (y - S[1]) ** 2)
+    if A < 1:
+        hold = dict(thumb=(-1, 0, 0.154), r=0.0165, pole=(0.45, -1, -0.1))
+        g0 += taut(b, lambda q: dict(p, arms=dict(hold, at=(x, y, g0 + q))), 10)
     R = RX(p["pel"][0] + p["spine"][0] * 0.6)
     body = hz + (R @ V3(0, 0.262 * k, b.front_chest))[2] + 0.030
     gz = mix(g0, body, A)

@@ -7,6 +7,11 @@ NE = (0, 0, 1)
 piece("dumbbell_mid", dumbbell(0.076, 0.078, 0.126))
 
 
+def lockout(b, p, top, flex=10, **arm):  # raises the top of a press until the arms are straight (soft elbows)
+    q = bare(p)
+    return top + V3(0, taut(b, lambda h: dict(q, arms=dict(arm, at=top + V3(0, h, 0))), flex), 0)
+
+
 # ---------------------------------------------------------------- presses and flys on a bench
 def dbpress(b, s, inc=0.0, arch=6.0, feet=(0.30, 0.46), tuck=52.0, elev=0.10, thumb=OV, top_x=0.62, floor=None, **k):
     """dumbbells beside the chest, forearms upright -> pressed together over the shoulders"""
@@ -17,6 +22,7 @@ def dbpress(b, s, inc=0.0, arch=6.0, feet=(0.30, 0.46), tuck=52.0, elev=0.10, th
     r = reach(b, 0.955)
     x = max(S[0] * top_x, 0.142)
     top = V3(x, S[1] + np.sqrt(r * r - (x - S[0]) ** 2), S[2] + 0.01 * b.k)
+    top = lockout(b, p, top, thumb=thumb, pole=(1, -0.3, 0))
     S1, _ = shoulders(b, p, dir=nrm(V3(1, 0, 0) * np.sin(tuck * D2R) + foot * np.cos(tuck * D2R)), reach=-6)
     E = S1 + b.L1 * nrm(V3(1, 0, 0) * np.sin(tuck * D2R) + foot * np.cos(tuck * D2R) - elev * chest)
     if floor is not None:
@@ -130,14 +136,16 @@ def _(b, s):
     r = b.L1 + b.L2
     w = 0.036
     c = V3(0, S[1], S[2]) + u * (np.sqrt((r * mix(0.955, 0.965, s)) ** 2 - (S[0] - w) ** 2) + 0.020 * k)
-    p["arms"] = dict(
-        at=c + [w, 0, 0],
+    a = dict(
         palm=u,
         fing=nrm(V3(-0.35, 0, 0) - np.cross(V3(1, 0, 0), u)),
         hand="cup",
         pole=nrm(V3(0.8, 0, 0) + np.cross(V3(1, 0, 0), u) * 0.9),
         shrug=mix(8, 0, s),
     )
+    p0 = bare(p)
+    c = c + u * taut(b, lambda q: dict(p0, arms=dict(a, at=c + u * q + [w, 0, 0])), mix(34, 24, s), n=9)
+    p["arms"] = dict(a, at=c + [w, 0, 0])
     p["pony"] = (0, -1, -0.45)
     R = align((0, 1, 0), (1, 0, 0), u, (1, 0, 0))
     return p, {**bench(), "dumbbell_mid": (c - u * 0.063, R @ RZ(90))}
@@ -162,6 +170,7 @@ def seatedpress(b, s, thumb=OV):
     r = reach(b, 0.96)
     x = max(0.135, T[0] * 0.72)
     top = V3(x, T[1] + np.sqrt(r * r - (x - T[0]) ** 2), T[2] + 0.02 * b.k)
+    top = lockout(b, p, top, thumb=OV, pole=(1, -0.5, 0.25))
     c = mix(low, top, s)
     c[0] += 0.045 * b.k * np.sin(np.pi * s)
     p["arms"] = dict(at=c, thumb=thumb, pole=(1, -0.6, 0.3))
@@ -185,6 +194,7 @@ def _(b, s):
     r = reach(b, 0.96)
     x = max(0.135, T[0] * 0.72)
     top = V3(x, T[1] + np.sqrt(r * r - (x - T[0]) ** 2), T[2] + 0.02 * b.k)
+    top = lockout(b, p, top, thumb=OV, pole=(1, -0.5, 0.25))
     a = S + [-0.015 * b.k, 0.045 * b.k, 0.235 * b.k]
     m = S + [0.20 * b.k, 0.20 * b.k, 0.10 * b.k]
     c = mix(mix(a, m, s), mix(m, top, s), s)
@@ -263,8 +273,8 @@ def _(b, s):
     p = stand(b)
     x = max(0.145, 0.17 * k)
     z = (MID + 0.115) * k
-    y0 = hang(b, p, x, z, 0.975)
-    c = mix((x, y0, z), (max(0.155, 0.19 * k), b.sh - 0.115 * k, b.front_chest + 0.075), s)
+    y0 = hang(b, p, x, z, 12, pole=(1, 0.55, -0.1))
+    c = mix((x, y0, z), (max(0.155, 0.19 * k), b.sh - 0.165 * k, b.front_chest + 0.075), s)
     p["arms"] = dict(at=c, thumb=OV, pole=(1, 0.55, -0.1), free=False, dev=0)
     return p, dict(DB)
 
@@ -297,23 +307,27 @@ def _(b, s):
     bx = -0.145 * k
     kn = BENCH + 0.052 * k
     hy = kn + b.T1 * 0.985
-    th = np.degrees(np.arcsin(np.clip((BENCH + 0.020 * k + (b.L1 + b.L2 + 0.02 * k) * 0.985 - hy) / b.trunk, -1, 1)))
-    th = 90 - th
     hip = V3(0, hy, -0.05)
-    p = dict(hip=hip, pel=(th, 0, 0), spine=(0, 0, mix(-3, 5, s)), gaze=(0, -0.75, 1))
+
+    def body(h):  # h raises the shoulders until the supporting arm is straight
+        t = np.arcsin(np.clip((BENCH + 0.020 * k + (b.L1 + b.L2 + 0.02 * k) * 0.985 + h - hy) / b.trunk, -1, 1))
+        p = dict(hip=hip, pel=(90 - np.degrees(t), 0, 0), spine=(0, 0, mix(-3, 5, s)), gaze=(0, -0.75, 1))
+        o = b.solve(dict(p, arms=dict(dir=(0, -1, 0), flex=2)))
+        p["R"] = dict(
+            at=(o["shoulderR"][0] - 0.01, BENCH + 0.002, o["shoulderR"][2] + 0.03 * k),
+            palm=(0, -1, 0),
+            fing=(0.12, 0, 1),
+            hand="flat",
+            pole=(-0.6, 0.3, -1),
+        )
+        p["L"] = dict(dir=(0, -1, 0), flex=8)
+        return p, o["shoulderL"]
+
+    p, S = body(taut(b, lambda h: body(h)[0], 9, side="R"))
     p["LL"] = dict(at=(0.20 * k, hip[2] - 0.12 * k), yaw=8)
     p["RL"] = dict(ank=(-b.hw, BENCH + 0.055 * k, hip[2] - b.T2 * 0.96 - 0.05 * k), Rf=RX(168), pole=(0, -1, 1))
-    o = b.solve(dict(p, arms=dict(dir=(0, -1, 0), flex=2)))
-    S = o["shoulderL"]
-    p["R"] = dict(
-        at=(o["shoulderR"][0] - 0.01, BENCH + 0.002, S[2] + 0.02 * k),
-        palm=(0, -1, 0),
-        fing=(0.12, 0, 1),
-        hand="flat",
-        pole=(-0.6, 0.3, -1),
-    )
-    r = reach(b, 0.985)
-    a = V3(S[0] + 0.02, S[1] - r, S[2] + 0.03 * k)
+    a = V3(S[0] + 0.02, 0, S[2] + 0.03 * k)
+    a[1] = hang(b, p, a[0], a[2], 8, thumb=NE, reach=6, pole=(0.12, 1, -0.9))
     e = tp(p, 0.12 * k, -0.015 * k, 0.265 * k)
     p["L"] = dict(at=mix(a, e, s), thumb=NE, pole=(0.12, 1, -0.9), reach=mix(6, -6, s))
     q = bench(at=(bx, 0, 0))
@@ -546,7 +560,7 @@ def _(b, s):
     q = 1 - s
     u = nrm(V3(-0.10, 1, mix(0.05, 0.10, q)))
     E = S + b.L1 * u
-    a = mix(8, 103, q) * D2R
+    a = mix(3, 103, q) * D2R
     d = V3(0, np.cos(a), -np.sin(a))
     L = np.sqrt(max(0.01, (b.L2 + 0.010 * k) ** 2 - (E[0] - w) ** 2))
     ax = nrm(mix((0, 1, 0), (0, 0.95, -0.30), q))
@@ -611,7 +625,7 @@ def _(b, s):
         gaze=(0, mix(0, -0.7, s), 1),
     )
     z = (MID + mix(0.105, 0.05, s)) * k
-    y = hang(b, p, x, z, 0.98)
+    y = hang(b, p, x, z, thumb=(-1, 0, 0.35))
     p["arms"] = dict(at=(x, y, z), thumb=(-1, 0, 0.35), pole=(0.8, 0, -0.7))
     return p, dict(DB)
 
@@ -666,9 +680,11 @@ def instep(b, x, y, z):
 )
 def _(b, s):
     k = b.k
-    hy = mix(0.835 * k, 0.50 * k, s)
+    leg = np.sqrt(b.T1**2 + b.T2**2 + 2 * b.T1 * b.T2 * np.cos(16 * D2R))  # front leg almost straight at the top
+    z0 = 0.075 * k
+    hy = mix(b.ank + np.sqrt(leg**2 - (0.17 * k - z0) ** 2), 0.50 * k, s)
     p = dict(
-        hip=(0, hy, mix(0.02, -0.10, s) * k),
+        hip=(0, hy, mix(z0, -0.10 * k, s)),
         pel=(mix(6, 18, s),),
         gaze=(0, -0.05, 1),
         arms=sides(b),
@@ -824,7 +840,7 @@ def _(b, s):
     k = b.k
     q = phase(s, (0, 0), (0.08, 0), (0.40, 1), (0.45, 1), (0.64, 0), (1, 0))
     u = phase(s, (0, 0), (0.52, 0), (0.72, 1), (0.80, 1), (1, 0))
-    p = squat(b, float(q), V3(0, b.v_sh[1], 0.02 * k), deep=0.50, lean=(0, 20), w=1.55, yaw=20)
+    p = squat(b, float(q), V3(0, b.v_sh[1], 0.02 * k), deep=0.455, lean=(0, 23), w=1.55, yaw=22)
     th = p["pel"][0]
     S, _o = shoulders(b, p, dir=nrm(RX(th) @ V3(0.25, -0.5, 0.85)))
     a = S + RX(th * 0.5) @ V3(0.045 * k, 0.060 * k, 0.085 * k)
@@ -833,6 +849,8 @@ def _(b, s):
     r = reach(b, 0.96)
     x = max(0.14, T[0] * 0.85)
     top = V3(x, T[1] + np.sqrt(r * r - (x - T[0]) ** 2), T[2] + 0.02 * k)
+    if u > 0:
+        top = lockout(b, p, top, thumb=OV, pole=(1, -0.4, 0.3))
     c = mix(a, top, float(u))
     c[2] += 0.05 * k * np.sin(np.pi * float(u))
     t = np.pi / 2 * float(u)
@@ -905,6 +923,8 @@ def _(b, s):
     a = f * D2R
     d = V3(0, -np.cos(a), np.sin(a))
     c = V3(0, S[1], S[2]) + d * np.sqrt(r * r - (S[0] - w) ** 2)
+    p0 = bare(p)
+    c = c + d * taut(b, lambda q: dict(p0, arms=dict(at=c + d * q + [w, 0, 0], thumb=OV, pole=(0.6, -0.4, -1), r=0.016)), 11)
     lag = mix(10, -14, s)
     q = f + lag
     R = align((0, -1, 0), (1, 0, 0), V3(0, -np.cos(q * D2R), np.sin(q * D2R)), (1, 0, 0))

@@ -10,8 +10,11 @@ These tools make the files in `mobile/assets/exercise3d`: the movements, the gym
    python sheet.py ../out/sheet.png m_free 1 2     # small pictures of both athletes
    python big.py ../out/big.png m_free 1:m:1:35    # large picture: exercise, m or f, phase, camera angle
    python check.py m_free 1 2                      # reach, joint limits, collisions, jumps
+   python technique.py m_free 1 2                  # is it good technique? angles against the ranges of coaching guides
    ```
 3. `bash build.sh` builds everything and copies it into the app. Then run `flutter test test/exercise_motion_test.dart` in `mobile`.
+
+A new exercise needs its ranges in `SPEC` of `motion/technique.py`. `python technique.py --md ../TECHNIQUE.md` writes the result for all exercises to `TECHNIQUE.md`.
 
 For a new catalogue exercise also add it to `motion/data/catalogue.json` (name, muscles, equipment).
 
@@ -25,8 +28,8 @@ For a new catalogue exercise also add it to `motion/data/catalogue.json` (name, 
 ## Folders
 
 - `motion/`: skeleton and pose solver (`human.py`), equipment (`prim.py`, `gym*.py`), movements (`moves.py`, `m_*.py`), checks, preview, export (`bakem.py`)
-- `js/`: writes the GLB files
-- `web/`: draws the pictures with the same engine as the app
+- `js/`: writes the GLB files; `belly.mjs` adds the map that lets the colour of a trained muscle glow in its middle and fade towards its edges
+- `web/`: draws the pictures with the same engine as the app; `figures.mjs` draws the 2D body map (picture, muscles, shading) from the 3D bodies
 - `body/`: how the two athletes, the still female body, her 2D pictures and the muscle maps were made. This is a record of the method. It does not run on its own: it needs the MakeHuman and Z-Anatomy sources and intermediate files that are too large for this repository.
 
 Sources and licences are in `mobile/assets/anatomy/NOTICE.txt` and `mobile/assets/exercise3d/NOTICE.txt`.

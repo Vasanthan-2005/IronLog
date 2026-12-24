@@ -24,7 +24,6 @@ import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
-import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
 import 'package:ironlog/domain/services/training_statistics.dart';
 
@@ -205,34 +204,9 @@ final personalRecordsProvider = FutureProvider<List<RecentPersonalRecord>>((ref)
   return analytics.loadPersonalRecords();
 });
 
-/// Which workouts [trainingDashboardProvider] looks at.
-typedef DashboardQuery = ({
-  TimeFilterRange range,
-  int? startMs,
-  int? endMs,
-  String? muscleGroupId,
-  EquipmentType? equipment,
-});
-
 /// The first day of the week, once it is known.
 Future<int> _weekStartDay(Ref ref) =>
     ref.watch(userSettingsProvider.selectAsync((settings) => settings.weekStartDay));
-
-/// The statistics with a body map. Kept while a screen shows them, so building the screen
-/// again does not calculate them again.
-final trainingDashboardProvider = FutureProvider.autoDispose
-    .family<TrainingDashboardStats, DashboardQuery>((ref, query) async {
-      final analytics = ref.watch(analyticsServiceProvider);
-      final (_, weekStartDay) = await (ref.watch(trainingRevisionProvider.future), _weekStartDay(ref)).wait;
-      return analytics.getDashboardStats(
-        range: query.range,
-        customStartMs: query.startMs,
-        customEndMs: query.endMs,
-        muscleGroupId: query.muscleGroupId,
-        equipment: query.equipment,
-        weekStartDay: weekStartDay,
-      );
-    });
 
 final monthlyReportProvider = FutureProvider.autoDispose
     .family<MonthlyReportSummary, ({int year, int month})>((ref, at) async {

@@ -2,6 +2,37 @@
 
 All notable changes to IRONLOG will be documented in this file.
 
+## [Unreleased] - 2026-12-25
+
+### Added
+- Statistics is one dashboard for today, this week (at first) or this month: muscle activation, numbers, charts and what they mean for the training.
+- A tap on a muscle of the 3D body shows how much it was trained, with which exercises and why it has its colour.
+- Meals are numbered, and a day can have any number of them.
+- Many more foods, most of them from Tamil Nadu: 356 in all, each with its source. Recipes show a range.
+- The photo analysis reads a plate food by food, takes the calories from the food list, shows how sure it is and offers dishes that look alike.
+- A profile picture. It stays on the phone.
+- `tools/exercise3d/motion/technique.py` measures every demonstration against ranges for good technique; the result is in `TECHNIQUE.md`.
+
+### Changed
+- Exercise demonstrations: positions, joint angles and range of motion corrected where the check found them outside the ranges.
+- The 3D and 2D body have shading that follows the shape of each muscle, with the same borders and colours in both.
+- Gym is green everywhere, cardio blue, sports orange.
+- Warm-up and warm-down are only minutes. Activities logged earlier count towards the minutes, and their names stay in the notes.
+- The profile has the personal details on top, then the calendar, then the links. Settings open with the icon.
+
+### Performance
+- Sync no longer holds the database: with 420 workouts and 5,000 foods a set waited 113 ms for a scan, now 5 ms. Restoring them locked the app for 16 s, now for at most 0.35 s, and takes 3 s in total (measured on a PC).
+- Android no longer starts a second engine for the upload while the app is open.
+
+### Fixed
+- Changing the unit of a food found on a photo from pieces to grams multiplied its calories. It now stays the same food with the same weight.
+- The food list and its search show cooked rice, dal and meat before the raw ones, which have up to three times the calories.
+- Without a connection the app tried again every second. It now waits longer each time and sends as soon as the connection is back.
+- An upload that failed while the app was closed was not repeated before the app was opened.
+
+### Removed
+- The warm-up calculator.
+
 ## [Unreleased] - 2026-12-24
 
 ### Performance

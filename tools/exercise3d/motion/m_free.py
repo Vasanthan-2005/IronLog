@@ -11,11 +11,11 @@ def pressing(
     b,
     s,
     inc=0.0,
-    w=0.42,
+    w=0.40,
     arch=7.0,
-    touch=0.40,
+    touch=0.345,
     feet=(0.30, 0.46),
-    pole=(0.75, -1, 0.15),
+    pole=(0.62, -1, 0.42),
     thumb=OV,
     back=0.02,
     arc=0.0,
@@ -30,8 +30,10 @@ def pressing(
     top = V3(0, S[1] + np.sqrt(r * r - (x - S[0]) ** 2), S[2] + back * k)
     R = RX(-90 + inc)
     low = np.asarray(p["hip"]) + R @ V3(0, touch * k, b.front_chest + out)
+    hold = dict(thumb=thumb, pole=pole)
+    top[1] += taut(b, lambda h: dict(p, arms=dict(hold, at=top + [x, h, 0])), 9)
     c = mix(top, low, s)
-    p["arms"] = dict(at=c + [x, 0, 0], thumb=thumb, pole=pole)
+    p["arms"] = dict(hold, at=c + [x, 0, 0])
     return p, c
 
 
@@ -87,7 +89,7 @@ piece(
     labels=("Start: arms extended", "Lower to the lower chest", "Pause", "Press up"),
 )
 def _(b, s):
-    p, c = pressing(b, s, inc=-15, touch=0.36, arch=4)
+    p, c = pressing(b, s, inc=-15, touch=0.305, arch=4)
     q = rollers(b, p, -15)
     return p, {**bench(-15), **q, "barbell": (c, I3)}
 
@@ -101,7 +103,7 @@ def _(b, s):
     labels=("Start: hands shoulder-width", "Elbows close to the body", "Pause", "Press up"),
 )
 def _(b, s):
-    p, c = pressing(b, s, w=0.205, touch=0.35, out=0.034, pole=(0.28, -1, 0.45))
+    p, c = pressing(b, s, w=0.215, touch=0.290, out=0.034, pole=(0.30, -1, 0.60))
     return p, {**bench(up=True), "barbell": (c, I3)}
 
 
@@ -146,6 +148,22 @@ def backsquat(b, s):
     return p, {"barbell": (c, I3)}
 
 
+def front_rack(b, p, c, x=0.335, up=1.0, **k):
+    """the bar lies on the front of the shoulders, the fingers hold it from below; the upper arms point forward (up = 1) or down (up = 0)"""
+    G = RX(p["pel"][0])
+    return dict(
+        dict(
+            at=np.asarray(c, float) + G @ V3(x * b.k, 0.010 * b.k, 0.004 * b.k),
+            thumb=(-1, 0.1, 0),
+            pole=G @ mix((0.10, -1, 0.10), (-0.10, -0.24, 0.70), up),
+            hand="hook",
+            shrug=8,
+            reach=10,
+        ),
+        **k,
+    )
+
+
 @move(
     82,
     "Barbell Front Squat",
@@ -156,21 +174,10 @@ def backsquat(b, s):
 )
 def _(b, s):
     k = b.k
-    v = V3(0, b.v_sh[1] + 0.055 * k, b.v_sh[2] + 0.120 * k)
+    v = V3(0, b.v_sh[1] + 0.060 * k, b.v_sh[2] + 0.108 * k)
     p = squat(b, s, v, deep=0.47, lean=(0, 20), yaw=24)
     c = tp(p, v[1], v[2])
-    p.update(
-        gaze=(0, 0.02, 1),
-        spine=(-3,),
-        arms=dict(
-            at=c + [0.285 * k, 0.012, 0],
-            thumb=(-1, 0.1, 0),
-            pole=RX(p["pel"][0]) @ V3(0.25, -1, 0.25),
-            hand="hook",
-            shrug=8,
-            reach=8,
-        ),
-    )
+    p.update(gaze=(0, 0.02, 1), spine=(-3,), arms=front_rack(b, p, c))
     return p, {"barbell": (c, I3)}
 
 
@@ -252,7 +259,7 @@ def _(b, s):
 
     pf.b = b
     e = dict(hip=(0, b.hip - 0.075 * k, z + 0.01 * k - (RX(1) @ b.v_sh)[2] * 0.4), pel=(1,))
-    y = mix(0.225, hang(b, e, x, z, 0.985), s)
+    y = mix(0.225, hang(b, e, x, z), s)
     p = fit(pf, y, x, z)
     p["arms"] = dict(at=(x, y, z), thumb=OV, pole=(0.8, 0, -0.7))
     return p, {"barbell": ((0, y, z), I3)}
@@ -271,9 +278,19 @@ def _(b, s):
     x = 0.30
     z = mix(0.055, 0.03, s) * k
     p0 = stand(b)
-    yt = hang(b, p0, x, z)
+    side = dict(thumb=(0, 0, 1), r=0.0155)
+    yt = hang(b, p0, x, z, **side)
     y = mix(0.225, yt, s)
-    p = pull(b, y, phase(s, (0, 88), (0.5, 48), (1, 6)), x, z, over=mix(0.02, -0.06, s), gaze=(0, mix(-0.3, 0, s), 1))
+    p = pull(
+        b,
+        y,
+        phase(s, (0, 88), (0.5, 48), (1, 6)),
+        x,
+        z,
+        thumb=side["thumb"],
+        over=mix(0.02, -0.06, s),
+        gaze=(0, mix(-0.3, 0, s), 1),
+    )
     p["arms"] = dict(at=(x, y, z), thumb=(0, 0, 1), pole=(0.8, 0, -0.7), r=0.0155)
     return p, {"trap_bar": ((0, y, z), I3)}
 
@@ -335,9 +352,7 @@ def _(b, s):
     z = (MID + 0.085) * k
     p = stand(b)
     sh = mix(-3, 17, s)
-    S, _o = shoulders(b, p, shrug=sh)
-    r = reach(b, 0.988)
-    y = S[1] - np.sqrt(r * r - (x - S[0]) ** 2 - (z - S[2]) ** 2)
+    y = hang(b, p, x, z, shrug=sh)
     p["arms"] = dict(at=(x, y, z), thumb=OV, pole=(0.8, 0, -0.7), shrug=sh)
     return p, {"barbell": ((0, y, z), I3)}
 
@@ -346,7 +361,7 @@ def _(b, s):
 def row(b, s, x, th, knee, low, high, thumb=OV, pole=(0.5, 0.6, -1), z=MID, over=0.02, **k):
     """bent-over row: arms long -> handle at the trunk. low/high = depth of the bar in front of the ankle, or trunk point (up, out)"""
     p = hinge(b, th, knee, z=z, over=over, gaze=(0, -0.55, 1), **k)
-    y = hang(b, p, x, low * b.k)
+    y = hang(b, p, x, low * b.k, 9, thumb=thumb, reach=6)
     a = V3(x, y, low * b.k)
     e = tp(p, high[0] * b.k, b.front_chest * high[2] + high[1], x)
     c = mix(a, e, s)
@@ -367,11 +382,14 @@ def _(b, s):
 def _(b, s):
     k = b.k
     pv = V3(0, 0.050, -1.33)
-    p = hinge(b, 52, 32, z=0.06, over=0.01, w=1.7, yaw=16, gaze=(0, -0.45, 1))
+    p = hinge(b, 60, 32, z=0.06, over=0.01, w=1.7, yaw=16, gaze=(0, -0.45, 1))
     L = 1.40
     S, _o = shoulders(b, p)
     y0 = S[1] - np.sqrt(reach(b, 0.985) ** 2 - (S[0] - 0.075) ** 2)
-    a0 = np.degrees(np.arcsin((y0 + 0.045 - pv[1]) / L))
+    top = lambda y: np.degrees(np.arcsin((y + 0.045 - pv[1]) / L))
+    grip = lambda y: dict(at=pv + RX(-top(y)) @ V3(0, -0.045, L) + [0.075, 0, 0], thumb=RX(-top(y)) @ V3(0, 0, 1))
+    y0 -= taut(b, lambda h: dict(p, arms=dict(grip(y0 - h), pole=(0.35, 0.7, -1), reach=6)), 9, n=9)
+    a0 = top(y0)
     e = tp(p, 0.20 * k, b.front_chest + 0.055)
     a1 = np.degrees(np.arctan2(e[1] + 0.03 - pv[1], e[2] - pv[2]))
     a = mix(a0, a1, s)
@@ -382,7 +400,7 @@ def _(b, s):
 
 
 # ---------------------------------------------------------------- shoulder press
-def rack(b, out=0.165, up=-0.005):
+def rack(b, out=0.165, up=0.012):
     return V3(0, b.sh + up * b.k, b.v_sh[2] + out * b.k)
 
 
@@ -401,13 +419,13 @@ def overhead(b, p, x, z=0.0):
 )
 def _(b, s):
     k = b.k
-    x = 0.275 * k
+    x = 0.265 * k
     p = stand(b)
     c = mix(rack(b), overhead(b, p, x), s) + V3(0, 0, 0.05 * k * np.sin(np.pi * s))
     p.update(
         pel=(-3 * (1 - s),),
         head=(-10 * np.sin(np.pi * clamp(s * 1.4)), 0),
-        arms=dict(at=c + [x, 0, 0], thumb=OV, pole=mix((0.35, -1, 0.35), (1, -0.2, 0.15), s)),
+        arms=dict(at=c + [x, 0, 0], thumb=OV, pole=mix((0.45, -1, 0.80), (1, -0.2, 0.15), s)),
     )
     return p, {"barbell_light": (c, I3)}
 
@@ -428,15 +446,15 @@ def _(b, s):
 )
 def _(b, s):
     k = b.k
-    x = 0.275 * k
-    dip = phase(s, (0, 0), (0.28, 0.115), (0.50, -0.0), (1, 0))
+    x = 0.265 * k
+    dip = phase(s, (0, 0), (0.28, 0.100), (0.50, -0.0), (1, 0))
     hl = phase(s, (0, 0), (0.36, 0), (0.50, 16), (0.72, 0), (1, 0))
     h = phase(s, (0, 0), (0.40, 0), (1, 1))
     p = stand(b)
     q = np.array(p["hip"], float)
     q[1] -= dip * k
     q[1] += 0.040 * k * hl / 16
-    q[2] -= 0.025 * k * dip / 0.115
+    q[2] -= 0.025 * k * dip / 0.100
     p["hip"] = q
     p["legs"].update(heel=hl)
     r = rack(b)
@@ -445,7 +463,7 @@ def _(b, s):
     c = mix(r, t, h) + V3(0, 0, 0.05 * k * np.sin(np.pi * h))
     p.update(
         head=(-10 * np.sin(np.pi * h), 0),
-        arms=dict(at=c + [x, 0, 0], thumb=OV, pole=mix((0.35, -1, 0.35), (1, -0.2, 0.15), h)),
+        arms=dict(at=c + [x, 0, 0], thumb=OV, pole=mix((0.45, -1, 0.80), (1, -0.2, 0.15), h)),
     )
     return p, {"barbell_light": (c, I3)}
 
@@ -471,9 +489,15 @@ def _(b, s):
     a = V3(b.sw * 0.95, q[1] + b.v_sh[1] - 0.03 * k, 0.19 * k)
     pv = V3(0.05, 0.05, 0)
     pv[2] = a[2] + np.sqrt(L * L - (a[1] - pv[1]) ** 2 - (a[0] - pv[0]) ** 2)
-    e = V3(b.sw * 0.45, 0, 0)
-    e[1] = q[1] + b.v_sh[1] + 0.30 * k
-    e[2] = pv[2] - np.sqrt(L * L - (e[1] - pv[1]) ** 2 - (e[0] - pv[0]) ** 2)
+    grip = dict(thumb=(-0.75, 0.75, 0.3), pole=(0.35, -1, -0.1), hand="clasp", r=0.025)
+
+    def end(h):
+        e = V3(b.sw * 0.55, q[1] + b.v_sh[1] + 0.42 * k + h, 0)
+        e[2] = pv[2] - np.sqrt(L * L - (e[1] - pv[1]) ** 2 - (e[0] - pv[0]) ** 2)
+        return e
+
+    p1 = dict(bare(p), pel=(13, 0, -12))
+    e = end(taut(b, lambda h: dict(p1, L=dict(grip, at=end(h))), 10, n=20))
     c = mix(a, e, s)
     d = nrm(c - pv)
     c = pv + d * L
@@ -499,6 +523,11 @@ def barcurl(b, s, x, thumb, phi=(10, 134), drift=0.14, **k):
     c, E = elbow_arc(b, p, u, mix(*phi, s), x)
     c[2] = max(c[2], b.front_hip + 0.010)
     p["arms"] = dict(at=c, thumb=thumb, pole=(0.12, -1, -0.55))
+    for _ in range(4):  # in front of the hips the bar hangs a little higher than the arm is long
+        e = b.solve(p)["err"]
+        if e < 0.001:
+            break
+        c[1] += e * 1.05
     return p, c * [0, 1, 1]
 
 
@@ -659,7 +688,7 @@ def bridge(b, s, sup, L, a, bar=True, foot=0.93, elbow=(1, -0.4, -0.6)):
 def _(b, s):
     k = b.k
     piv = V3(0, BENCH, 0)
-    a = mix(-50, -90, s)
+    a = mix(-50, -95, s)
     L = b.trunk * 0.80
     hip = piv + RX(a) @ V3(0, -L, b.back_chest * 0.80)
     c = hip + RX(a) @ V3(0, 0.03 * k, b.front_hip + 0.052)
@@ -684,7 +713,7 @@ def _(b, s):
 )
 def _(b, s):
     k = b.k
-    a = mix(-90, -118, s)
+    a = mix(-90, -123, s)
     L = b.trunk * 0.96
     piv = V3(0, 0.018, -L)
     hip = piv + RX(a) @ V3(0, -L, 0) * [0, -1 if False else 1, 1]
@@ -721,7 +750,7 @@ def _(b, s):
     k = b.k
     x = 0.262 * k
     yt = hang(b, stand(b), x, (MID + 0.075) * k)
-    fr = V3(0, b.v_sh[1] + 0.055 * k, b.v_sh[2] + 0.120 * k)
+    fr = V3(0, b.v_sh[1] + 0.060 * k, b.v_sh[2] + 0.108 * k)
     if s <= 0.42:
         q = s / 0.42
         z = shin(b, q, 0.030, 0.085)
@@ -761,13 +790,14 @@ def _(b, s):
     z = phase(q, (0, c0[2]), (0.22, (MID + 0.09) * k), (0.45, 0.24 * k), (0.62, c2[2])) if q < 0.62 else c2[2]
     r = clamp((q - 0.34) / 0.32)
     c = V3(0, float(y), float(z))
-    pole = phase(r, (0, (0.9, 0.5, -0.35)), (0.45, (1, -0.55, 0.15)), (1, (0.25, -1, 0.25)))
+    rk = front_rack(b, p, c)
+    pole = phase(r, (0, (0.9, 0.5, -0.35)), (0.45, (1, -0.45, 0.25)), (0.75, (0.45, -1, 0.55)), (1, rk["pole"]))
     p["arms"] = dict(
-        at=c + [x, 0, 0],
-        thumb=OV,
+        at=mix(c + [x, 0, 0], rk["at"], smooth(r)),
+        thumb=mix(OV, rk["thumb"], r),
         pole=pole,
         hand=lerp_hand("bar", "hook", smooth(r)),
         shrug=phase(q, (0, 0), (0.25, 12), (0.6, 8), (1, 8)),
-        reach=8 * r,
+        reach=10 * r,
     )
     return p, {"barbell": (c, I3)}

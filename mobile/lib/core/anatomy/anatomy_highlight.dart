@@ -5,22 +5,18 @@ import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 /// Decides which muscles are coloured and how strongly.
 ///
 /// The 2D map, the 3D body and the moving athletes of the exercises all use
-/// this class, so a muscle has the same colour everywhere. The hardest working
-/// part of a group gets the full colour of the group, and the other parts of
-/// that group are lighter according to their own share.
+/// this class, so a muscle has the same colour everywhere. With a [profile] every
+/// muscle gets the colour of what was done for it. Without one, only muscle
+/// groups are known, and each group is coloured evenly.
 @immutable
 class AnatomyHighlight {
-  const AnatomyHighlight._({
-    required this.groupScores,
-    required this.subScores,
-    required this.supportingGroups,
-  });
+  const AnatomyHighlight._({required this.groupScores, required this.subScores});
 
-  /// Strength of a supporting muscle group when a single exercise is shown.
-  static const double supportingScore = 0.45;
+  /// Strength of a supporting muscle group when only the groups are known.
+  static const double supportingScore = 0.4;
 
   /// Below this a muscle counts as not trained.
-  static const double inactiveBelow = 0.01;
+  static const double inactiveBelow = 0.02;
 
   factory AnatomyHighlight.resolve({
     String? primaryMuscleSlug,
@@ -30,95 +26,48 @@ class AnatomyHighlight {
     Map<String, double> subMuscleIntensities = const {},
   }) {
     final groups = <String, double>{};
-    void raise(String slug, double value) {
+    final subs = <String, double>{};
+    void raise(Map<String, double> scores, String key, double value) {
       final score = value.clamp(0.0, 1.0);
-      if (score > (groups[slug] ?? 0.0)) groups[slug] = score;
+      if (score > inactiveBelow && score > (scores[key] ?? 0)) scores[key] = score;
     }
 
-    // What is known about the single parts of each group.
-    final parts = <String, double>{
-      ...?profile?.subMuscleScores,
-      ...subMuscleIntensities,
-    };
-
-    for (final e in muscleIntensity.entries) {
-      raise(AnatomyCatalog.normalizeParentSlug(e.key), e.value);
-    }
-    for (final e in (profile?.parentScores ?? const {}).entries) {
-      raise(AnatomyCatalog.normalizeParentSlug(e.key), e.value);
-    }
-    for (final scores in [
-      profile?.subMuscleScores ?? const <String, double>{},
-      subMuscleIntensities,
-    ]) {
+    for (final scores in [profile?.subMuscleScores ?? const <String, double>{}, subMuscleIntensities]) {
       for (final e in scores.entries) {
         final spec = AnatomyCatalog.subMuscleByKey[e.key];
-        if (spec != null) raise(spec.parentSlug, e.value);
+        if (spec == null) continue;
+        raise(subs, e.key, e.value);
+        raise(groups, spec.parentSlug, e.value);
       }
     }
-
-    final supporting = <String>{};
-    if (primaryMuscleSlug != null && primaryMuscleSlug.trim().isNotEmpty) {
-      final primary = AnatomyCatalog.normalizeParentSlug(primaryMuscleSlug);
-      groups[primary] = 1.0;
-      for (final slug in secondaryMuscleSlugs) {
-        final group = AnatomyCatalog.normalizeParentSlug(slug);
-        if (group == primary) continue;
-        groups[group] = supportingScore;
-        supporting.add(group);
+    if (subs.isEmpty) {
+      muscleIntensity.forEach((slug, value) => raise(groups, AnatomyCatalog.normalizeParentSlug(slug), value));
+      if (primaryMuscleSlug != null && primaryMuscleSlug.trim().isNotEmpty) {
+        raise(groups, AnatomyCatalog.normalizeParentSlug(primaryMuscleSlug), AnatomyCatalog.previewScore);
+        for (final slug in secondaryMuscleSlugs) {
+          raise(groups, AnatomyCatalog.normalizeParentSlug(slug), supportingScore);
+        }
+      }
+      for (final e in groups.entries) {
+        for (final spec in AnatomyCatalog.subMusclesForParent(e.key)) {
+          raise(subs, spec.subKey, e.value);
+        }
       }
     }
-
-    final subs = <String, double>{};
-    for (final entry in groups.entries) {
-      if (entry.value <= inactiveBelow) continue;
-      final specs = AnatomyCatalog.subMusclesForParent(entry.key);
-      var strongest = 0.0;
-      for (final spec in specs) {
-        final own = parts[spec.subKey] ?? 0.0;
-        if (own > strongest) strongest = own;
-      }
-      for (final spec in specs) {
-        // Without details about the parts, the whole group is coloured evenly.
-        final share = strongest > inactiveBelow
-            ? (parts[spec.subKey] ?? 0.0) / strongest
-            : 1.0;
-        final score = entry.value * share;
-        if (score > inactiveBelow) subs[spec.subKey] = score;
-      }
-    }
-
-    return AnatomyHighlight._(
-      groupScores: Map.unmodifiable(groups),
-      subScores: Map.unmodifiable(subs),
-      supportingGroups: Set.unmodifiable(supporting),
-    );
+    return AnatomyHighlight._(groupScores: Map.unmodifiable(groups), subScores: Map.unmodifiable(subs));
   }
 
-  /// Strength per muscle group (0..1), as painted in the 2D map.
+  /// Strength per muscle group (0..1): that of its hardest working part.
   final Map<String, double> groupScores;
 
-  /// Strength per single muscle (0..1), as painted on the 3D body.
+  /// Strength per single muscle (0..1), as painted on the bodies.
   final Map<String, double> subScores;
 
-  /// Groups that only support the shown exercise; they get a lighter colour.
-  final Set<String> supportingGroups;
-
   /// Translucent colour of a muscle group, or null when it is not trained.
-  Color? groupColor(String slug, AnatomyThemePalette palette) {
-    return palette.overlayColorForScore(
-      groupScores[slug] ?? 0.0,
-      isSecondary: supportingGroups.contains(slug),
-    );
-  }
+  Color? groupColor(String slug, AnatomyThemePalette palette) =>
+      palette.overlayColorForScore(groupScores[slug] ?? 0);
 
   /// Translucent colour of a single muscle, or null when it is not trained.
-  Color? subColor(String subKey, AnatomyThemePalette palette) {
-    return palette.overlayColorForScore(
-      subScores[subKey] ?? 0.0,
-      isSecondary: supportingGroups.contains(
-        AnatomyCatalog.subMuscleByKey[subKey]?.parentSlug,
-      ),
-    );
-  }
+  Color? subColor(String subKey, AnatomyThemePalette palette) =>
+      palette.overlayColorForScore(subScores[subKey] ?? 0);
 }

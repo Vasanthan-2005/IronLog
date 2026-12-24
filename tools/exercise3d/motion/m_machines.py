@@ -953,7 +953,7 @@ def _(b, s):
         arms=dict(at=APD, thumb=(0, 0, 1), pole=(0.30, 0.1, -1), r=0.0200),
     )
     y0 = reach_to("341a", b, lambda y: pose(y, 0), 0.80, 1.40, 7.0)
-    y1 = reach_to("341b", b, lambda y: pose(y, 1), 0.40, y0 - 0.03, 93.0)
+    y1 = reach_to("341b", b, lambda y: pose(y, 1), 0.40, y0 - 0.03, 97.0)
     y = mix(y0, y1, s)
     return pose(y, s), assist(y, True)
 
@@ -1577,7 +1577,7 @@ def smithbench(b, s, inc, w, arch, touch, feet_, pole, seat=0.0, out=0.022, yaw=
 )
 def _(b, s):
     return smithbench(
-        b, s, 0.0, 0.42, 7.0, 0.415, (0.30, 0.46), (0.75, -1, 0.15), out=0.032 if b.g == "male" else 0.020
+        b, s, 0.0, 0.40, 7.0, 0.350, (0.30, 0.46), (0.62, -1, 0.42), out=0.032 if b.g == "male" else 0.020
     )
 
 
@@ -1592,7 +1592,7 @@ def _(b, s):
 )
 def _(b, s):
     return smithbench(
-        b, s, 32.0, 0.42, 5.0, 0.455, (0.30, 0.40), (0.80, -1, 0.10), seat=-8, out=0.016 if b.g == "male" else -0.007
+        b, s, 32.0, 0.42, 5.0, 0.455, (0.30, 0.40), (0.72, -1, 0.26), seat=-8, out=0.016 if b.g == "male" else -0.007
     )
 
 
@@ -1616,6 +1616,8 @@ def _(b, s):
     x = 0.305 * k
     r = (b.L1 + b.L2 + b.hl * 0.82) * 0.972
     y1 = S[1] + np.sqrt(r * r - (x - S[0]) ** 2 - (zb - S[2]) ** 2)
+    hold = dict(thumb=OVER, pole=(1, -0.4, 0.2))
+    y1 += taut(b, lambda h: dict(q, arms=dict(hold, at=(x, y1 + h, zb))), 11)
     y0 = S0[1] + 0.060 * k
     y = float(mix(y0, y1, s))
     q["hip"] = q["hip"] - V3(0, 0, zb)

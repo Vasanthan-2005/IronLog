@@ -2,6 +2,8 @@ package com.ironlog.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -10,6 +12,34 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+  private var syncChannel: MethodChannel? = null
+
+  private val connection = object : ConnectivityManager.NetworkCallback() {
+    override fun onAvailable(network: Network) {
+      runOnUiThread { syncChannel?.invokeMethod("online", null) }
+    }
+  }
+
+  override fun onStart() {
+    super.onStart()
+    DailySyncSchedulerNative.isAppOpen = true
+    try {
+      getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(connection)
+    } catch (_: RuntimeException) {
+      // Too many listeners on this phone: the app then asks from time to time.
+    }
+  }
+
+  override fun onStop() {
+    DailySyncSchedulerNative.isAppOpen = false
+    try {
+      getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(connection)
+    } catch (_: RuntimeException) {
+      // It was not registered.
+    }
+    super.onStop()
+  }
+
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
     FilamentStudio.trim()
@@ -173,10 +203,9 @@ class MainActivity : FlutterActivity() {
       }
     }
 
-    MethodChannel(
-      flutterEngine.dartExecutor.binaryMessenger,
-      "com.ironlog.app/daily_sync",
-    ).setMethodCallHandler { call, result ->
+    val sync = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.ironlog.app/daily_sync")
+    syncChannel = sync
+    sync.setMethodCallHandler { call, result ->
       when (call.method) {
         "scheduleEventSync" -> {
           val enabled = call.argument<Boolean>("enabled") ?: true

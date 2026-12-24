@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/anatomy/anatomy_highlight.dart';
 import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 import 'package:ironlog/core/anatomy/anatomy_tint.dart';
@@ -39,6 +40,7 @@ class ExerciseMotionPlayer extends StatefulWidget {
     required this.catalog,
     required this.motion,
     this.exact = true,
+    this.exerciseId,
     this.exerciseName,
     this.primaryMuscleSlug,
     this.secondaryMuscleSlugs,
@@ -59,6 +61,7 @@ class ExerciseMotionPlayer extends StatefulWidget {
   final bool exact;
 
   /// Name used to weigh the parts of a muscle; the name of the movement by default.
+  final String? exerciseId;
   final String? exerciseName;
   final String? primaryMuscleSlug;
   final List<String>? secondaryMuscleSlugs;
@@ -165,6 +168,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
   MotionMuscles? _musclesOrNull;
   MotionMuscles get _muscles => _musclesOrNull ??= MotionMuscles.of(
     _motion,
+    exerciseId: widget.exerciseId,
     exerciseName: widget.exerciseName,
     primaryMuscle: widget.primaryMuscleSlug,
     secondaryMuscles: widget.secondaryMuscleSlugs,
@@ -1087,11 +1091,11 @@ class MotionMuscleLegend extends StatelessWidget {
       spacing: AppSpacing.md,
       runSpacing: 4,
       children: [
-        entry(palette.colorForScore(1), 'Primary', MotionMuscles.nameOf(muscles.primary)),
+        entry(palette.colorForScore(AnatomyCatalog.previewScore), 'Main', MotionMuscles.nameOf(muscles.primary)),
         if (muscles.secondary.isNotEmpty)
           entry(
-            palette.colorForScore(AnatomyHighlight.supportingScore, isSecondary: true),
-            'Secondary',
+            palette.colorForScore(AnatomyHighlight.supportingScore),
+            'Supporting',
             muscles.secondary.map(MotionMuscles.nameOf).join(', '),
           ),
       ],

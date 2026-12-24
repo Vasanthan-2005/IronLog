@@ -1,10 +1,11 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show mapEquals, visibleForTesting;
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
@@ -14,6 +15,7 @@ import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 import 'package:ironlog/domain/services/training_calculators.dart';
+import 'package:ironlog/domain/services/training_statistics.dart';
 import 'package:uuid/uuid.dart';
 
 class WorkoutRepositoryImpl implements WorkoutRepository {
@@ -472,43 +474,25 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
   }
 
   @override
-  Future<void> savePhaseActivity(WorkoutPhaseActivityEntity activity) async {
-    if (activity.name.trim().isEmpty) {
-      throw const ValidationFailure('Give the activity a name.');
-    }
-    await _db.transaction(() async {
-      final existing = await (_db.select(_db.workoutPhaseActivities)
-            ..where((t) => t.id.equals(activity.id)))
-          .getSingleOrNull();
-      var order = existing?.sortOrder;
-      if (order == null) {
-        final last = await (_db.select(_db.workoutPhaseActivities)
-              ..where((t) => t.workoutId.equals(activity.workoutId) & t.phase.equals(activity.phase.dbValue))
-              ..orderBy([(t) => OrderingTerm.desc(t.sortOrder)])
-              ..limit(1))
-            .getSingleOrNull();
-        order = (last?.sortOrder ?? -1) + 1;
-      }
-      final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-      await _writePhaseActivity(activity, sortOrder: order, now: now, createdAtMs: existing?.createdAtMs);
-      await _afterPhaseChange(activity.workoutId, now);
-    });
-  }
-
-  @override
-  Future<void> deletePhaseActivity(String activityId) => _db.transaction(() async {
-    final row = await (_db.select(_db.workoutPhaseActivities)..where((t) => t.id.equals(activityId))).getSingleOrNull();
-    if (row == null) return;
-    await (_db.delete(_db.workoutPhaseActivities)..where((t) => t.id.equals(activityId))).go();
-    await _afterPhaseChange(row.workoutId, DateTime.now().toUtc().millisecondsSinceEpoch);
-  });
-
-  @override
-  Future<void> clearPhase(String workoutId, WorkoutPhase phase) => _db.transaction(() async {
+  Future<void> setPhaseMinutes(String workoutId, WorkoutPhase phase, int minutes) => _db.transaction(() async {
+    final before = (await getWorkoutDetail(workoutId)).phase(phase);
+    final entry = WorkoutPhaseActivityEntity.ofMinutes(phase, minutes, workoutId: workoutId, before: before);
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await (_db.delete(_db.workoutPhaseActivities)
           ..where((t) => t.workoutId.equals(workoutId) & t.phase.equals(phase.dbValue)))
         .go();
-    await _afterPhaseChange(workoutId, DateTime.now().toUtc().millisecondsSinceEpoch);
+    if (entry != null) await _writePhaseActivity(entry, sortOrder: 0, now: now);
+    await _afterPhaseChange(workoutId, now);
+  });
+
+  /// Adds a named activity, as earlier versions logged them and their phones still send them.
+  @visibleForTesting
+  Future<void> savePhaseActivity(WorkoutPhaseActivityEntity activity) => _db.transaction(() async {
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final others = (await getWorkoutDetail(activity.workoutId)).phase(activity.phase);
+    final same = others.indexWhere((a) => a.id == activity.id);
+    await _writePhaseActivity(activity, sortOrder: same < 0 ? others.length : others[same].sortOrder, now: now);
+    await _afterPhaseChange(activity.workoutId, now);
   });
 
   Future<void> _writePhaseActivity(
@@ -1489,11 +1473,8 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     }
 
     final calcSummary = detail.calculateSummary(excludeWarmupsFromWorking: true);
-    final rawMuscleLoad = <String, double>{};
-    final muscleSetCounts = <String, int>{};
     var totalReps = 0;
     final summaryExercises = <ExerciseSummaryLine>[];
-    final anatomyInputs = <AnatomyExerciseInput>[];
     for (final ex in detail.exercises) {
       final exCalc = calcSummary.exerciseSummaries[ex.id];
       final compSets = ex.sets.where((s) => s.isCompleted).toList();
@@ -1525,36 +1506,6 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
           primarySlugByEx[ex.exerciseId] ?? ex.primaryMuscleSlug ?? '';
       final primName = primaryNameByEx[ex.exerciseId] ?? '';
       final secSlugs = secondarySlugsByEx[ex.exerciseId] ?? const <String>[];
-      if (compSets.isNotEmpty) {
-        final effectiveCreditSets =
-            (exCalc?.totalWorkingSetCredit ?? compSets.length.toDouble());
-        if (primSlug.isNotEmpty) {
-          rawMuscleLoad[primSlug] =
-              (rawMuscleLoad[primSlug] ?? 0.0) + effectiveCreditSets * 1.0;
-          muscleSetCounts[primSlug] =
-              (muscleSetCounts[primSlug] ?? 0) +
-              (exCalc?.workingSetCount ?? compSets.length);
-        }
-        for (final secSlug in secSlugs) {
-          rawMuscleLoad[secSlug] =
-              (rawMuscleLoad[secSlug] ?? 0.0) + effectiveCreditSets * 0.5;
-        }
-        final anatomyVol =
-            (exCalc?.estimatedEffectiveVolumeGramReps ?? 0) > 0
-                ? exCalc!.estimatedEffectiveVolumeGramReps
-                : exVol;
-        anatomyInputs.add(
-          AnatomyExerciseInput(
-            exerciseId: ex.exerciseId,
-            exerciseName: ex.exerciseName,
-            equipment: ex.equipment,
-            primaryMuscleSlug: primSlug,
-            secondaryMuscleSlugs: secSlugs,
-            completedSets: compSets.length,
-            totalVolumeGramReps: anatomyVol,
-          ),
-        );
-      }
       summaryExercises.add(
         ExerciseSummaryLine(
           exerciseId: ex.exerciseId,
@@ -1592,16 +1543,13 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       );
     }
 
-    final maxLoad = rawMuscleLoad.values.isEmpty
-        ? 1.0
-        : rawMuscleLoad.values.reduce((a, b) => a > b ? a : b);
-    final muscleIntensity = <String, double>{
-      for (final entry in rawMuscleLoad.entries)
-        entry.key: (entry.value / (maxLoad <= 0 ? 1.0 : maxLoad)).clamp(
-          0.25,
-          1.0,
-        ),
-    };
+    // Read together with everything that was done before, because how hard a set was depends on
+    // what someone could lift at that time.
+    final own = exerciseIds.isEmpty
+        ? null
+        : (await AnalyticsService(_db).loadTrainingSessions(exerciseIds: exerciseIds.toSet()))
+              .where((s) => s.id == workoutId)
+              .firstOrNull;
 
     return WorkoutSummaryResult(
       workout: detail.workout,
@@ -1617,9 +1565,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       exerciseCount: detail.exercises.length,
       exercises: summaryExercises,
       previousSameRoutine: routineComparison,
-      muscleIntensity: muscleIntensity,
-      muscleSetCounts: muscleSetCounts,
-      anatomyProfile: AnatomyCatalog.buildWorkoutProfile(anatomyInputs),
+      anatomyProfile: own == null ? WorkoutAnatomyProfile.empty : muscleActivation([own]),
       externalWorkingVolumeGramReps: calcSummary.externalVolumeGramReps,
       estimatedEffectiveVolumeGramReps:
           calcSummary.estimatedEffectiveVolumeGramReps,

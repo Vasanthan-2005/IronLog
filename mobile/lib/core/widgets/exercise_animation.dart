@@ -83,6 +83,7 @@ class ExerciseAnimation extends StatelessWidget {
         catalog: catalog,
         motion: match.motion,
         exact: match.exact,
+        exerciseId: exercise?.id,
         exerciseName: exercise?.name,
         primaryMuscleSlug: exercise?.primaryMuscleSlug,
         secondaryMuscleSlugs: secondaryMuscleSlugs ?? (match.exact ? null : const []),
@@ -121,6 +122,7 @@ class ExerciseMuscleLegend extends StatelessWidget {
       if (match == null) return const SizedBox.shrink();
       final muscles = MotionMuscles.of(
         match.motion,
+        exerciseId: exercise.id,
         exerciseName: exercise.name,
         primaryMuscle: exercise.primaryMuscleSlug,
         secondaryMuscles: secondaryMuscleSlugs,

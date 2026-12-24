@@ -18,7 +18,6 @@ abstract interface class NutritionVisionClient {
   Future<VisionAnalysisResult> analyzeFoodImage({
     required List<int> imageBytes,
     required String mimeType,
-    required MealCategory mealHint,
     required String requestId,
     String? customBackendBaseUrl,
     String contextNote = '',
@@ -163,7 +162,6 @@ class HttpNutritionVisionService implements NutritionVisionClient {
   Future<VisionAnalysisResult> analyzeFoodImage({
     required List<int> imageBytes,
     required String mimeType,
-    required MealCategory mealHint,
     required String requestId,
     String? customBackendBaseUrl,
     String contextNote = '',
@@ -223,7 +221,6 @@ class HttpNutritionVisionService implements NutritionVisionClient {
           'requestId': requestId,
           'imageBase64': base64Encode(imageBytes),
           'mimeType': mimeType,
-          'mealHint': mealHint.dbValue,
           'contextNote': contextNote.trim(),
         }),
       );

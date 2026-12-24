@@ -89,7 +89,10 @@ void main() {
       (await tester.runAsync(() => workouts.getWorkoutDetail(workoutId)))!;
 
   /// Fields in screen order: the first two are weight and reps of the first set.
-  Finder field(int i) => find.byType(TextField).at(i);
+  /// The fields of the sets, without the minutes of the warm-up above them.
+  Finder field(int i) => find
+      .byWidgetPredicate((w) => w is TextField && w.key != const ValueKey('minutes-warmup'))
+      .at(i);
 
   testWidgets('renaming a workout does not freeze its duration', (tester) async {
     await open(tester);

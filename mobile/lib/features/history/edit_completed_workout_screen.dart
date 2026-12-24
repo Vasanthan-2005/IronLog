@@ -11,7 +11,6 @@ import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 import 'package:ironlog/core/utils/decimal_input.dart';
-import 'package:uuid/uuid.dart';
 
 class EditCompletedWorkoutScreen extends ConsumerStatefulWidget {
   const EditCompletedWorkoutScreen({super.key, required this.workoutId});
@@ -177,17 +176,26 @@ class _EditCompletedWorkoutScreenState
   }
 
   /// Changes here are part of the edit: they are stored with Save.
-  Widget _phaseSection(WorkoutPhase phase) => WorkoutPhaseSection(
-    phase: phase,
-    activities: _phases.where((a) => a.phase == phase).toList(),
-    onSave: (a) => setState(() {
-      final i = a.id.isEmpty ? -1 : _phases.indexWhere((p) => p.id == a.id);
-      // A new one gets its id now, so it can be edited again before saving.
-      i < 0 ? _phases.add(a.copyWith(id: const Uuid().v4())) : _phases[i] = a;
-    }),
-    onDelete: (a) => setState(() => _phases.removeWhere((p) => p.id == a.id)),
-    onDeleteSection: () => setState(() => _phases.removeWhere((p) => p.phase == phase)),
-  );
+  Widget _phaseSection(WorkoutPhase phase) {
+    final before = _phases.where((a) => a.phase == phase).toList();
+    return WorkoutPhaseMinutes(
+      phase: phase,
+      activities: before,
+      onChanged: (minutes) => setState(() {
+        final entry = WorkoutPhaseActivityEntity.ofMinutes(
+          phase,
+          minutes,
+          workoutId: widget.workoutId,
+          before: before,
+        );
+        _phases = [
+          for (final a in _phases)
+            if (a.phase != phase) a,
+          ?entry,
+        ];
+      }),
+    );
+  }
 
   /// "W" for a warm-up, otherwise the number among the working sets, as everywhere else.
   static String _setMark(List<WorkoutSetEntity> sets, int index) => sets[index].setType.isWorkingSet

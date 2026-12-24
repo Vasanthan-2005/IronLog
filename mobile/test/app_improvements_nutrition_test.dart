@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
@@ -52,7 +53,6 @@ class _FakeNutritionVisionClient implements NutritionVisionClient {
   Future<VisionAnalysisResult> analyzeFoodImage({
     required List<int> imageBytes,
     required String mimeType,
-    required MealCategory mealHint,
     required String requestId,
     String? customBackendBaseUrl,
     String contextNote = '',
@@ -707,7 +707,7 @@ void main() {
             id: '',
             loggedDateKey: todayKey,
             loggedAtMs: nowMs,
-            mealCategory: MealCategory.breakfast,
+            mealSlot: MealSlot.first,
             foodId: idli.id,
             foodName: idli.name,
             quantity: 3,
@@ -740,7 +740,7 @@ void main() {
               id: '',
               loggedDateKey: todayKey,
               loggedAtMs: nowMs + 1000,
-              mealCategory: MealCategory.lunch,
+              mealSlot: const MealSlot(2),
               foodName: 'Steamed White Rice',
               quantity: 1,
               unit: FoodMeasurementUnit.katori,
@@ -765,7 +765,7 @@ void main() {
               id: '',
               loggedDateKey: todayKey,
               loggedAtMs: nowMs + 1000,
-              mealCategory: MealCategory.lunch,
+              mealSlot: const MealSlot(2),
               foodName: 'Steamed White Rice',
               quantity: 1,
               unit: FoodMeasurementUnit.katori,
@@ -786,8 +786,8 @@ void main() {
 
         final summary = await nutRepo.getDailySummary(todayKey);
         expect(summary.entries.length, 2);
-        expect(summary.entriesByMeal[MealCategory.breakfast]!.length, 1);
-        expect(summary.entriesByMeal[MealCategory.lunch]!.length, 1);
+        expect(summary.entriesByMeal[MealSlot.first]!.length, 1);
+        expect(summary.entriesByMeal[const MealSlot(2)]!.length, 1);
         expect(summary.totalCaloriesKcal, 392);
         expect(summary.estimatedEntryCount, 1);
 
@@ -847,7 +847,7 @@ void main() {
         expect(nextBtn.onPressed, isNull);
 
         final dashScroll = find.byType(Scrollable).first;
-        for (final meal in ['Breakfast', 'Lunch', 'Snacks', 'Dinner']) {
+        for (final meal in ['Meal 1', 'Meal 2', 'Meal 3', 'Meal 4', 'Add Meal']) {
           await tester.scrollUntilVisible(find.text(meal), 120, scrollable: dashScroll);
           expect(find.text(meal), findsOneWidget);
         }
@@ -861,7 +861,7 @@ void main() {
         await tester.tap(
           find.descendant(
             of: find.byType(EnterFoodScreen),
-            matching: find.text('Breakfast'),
+            matching: find.text('Meal 1'),
           ),
         );
         await tester.pump();
@@ -937,7 +937,7 @@ void main() {
             child: MaterialApp(
               home: FoodPhotoAnalysisScreen(
                 dateKey: dateKey,
-                initialMeal: MealCategory.lunch,
+                initialMeal: const MealSlot(2),
                 initialImageBytes: pngBytes,
               ),
             ),
@@ -977,6 +977,10 @@ void main() {
             VisionAnalyzedFoodItem(
               tempId: 'i1',
               name: 'Whole Wheat Chapati',
+              foodId: 'food-chapati-phulka',
+              caloriesLow: 160,
+              caloriesHigh: 230,
+              alternatives: ['food-poori'],
               quantity: 2,
               unit: FoodMeasurementUnit.piece,
               estimatedGrams: 70,
@@ -1018,7 +1022,7 @@ void main() {
             child: MaterialApp(
               home: FoodPhotoAnalysisScreen(
                 dateKey: dateKey,
-                initialMeal: MealCategory.lunch,
+                initialMeal: const MealSlot(2),
                 initialImageBytes: pngBytes,
               ),
             ),
@@ -1044,12 +1048,16 @@ void main() {
         );
         expect(find.text('These Are Estimates'), findsOneWidget);
         expect(find.text('Whole Wheat Chapati'), findsOneWidget);
+        expect(find.text('Probably 160 to 230 kcal'), findsOneWidget);
+        expect(find.textContaining('Clearly seen'), findsOneWidget);
+        expect(find.text('Poori / Puri (Deep-Fried)'), findsOneWidget, reason: 'the look-alike');
         await tester.scrollUntilVisible(
           find.text('Toor Dal'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
         expect(find.text('Toor Dal'), findsOneWidget);
+        expect(find.textContaining('not in the food list'), findsOneWidget);
 
         // User edits Chapati portion from 2 -> 4 before saving (scales macros proportionally)
         final editFirstFinder = find.byTooltip('Edit').first;
@@ -1058,13 +1066,29 @@ void main() {
         await tester.tap(editFirstFinder);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
-        await tester.enterText(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.byType(TextFormField),
-          ).at(1),
-          '4',
-        );
+        final fields = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextFormField));
+        String text(int i) => tester.widget<TextFormField>(fields.at(i)).controller!.text;
+        Future<void> choose(String unit) async {
+          await tester.tap(find.byType(DropdownButtonFormField<FoodMeasurementUnit>));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(unit).last);
+          await tester.pumpAndSettle();
+        }
+
+        // Another unit is the same food: 2 pieces are 70 g, and twice as much has twice the calories.
+        final kcal = [for (var i = 0; i < fields.evaluate().length; i++) i].firstWhere((i) => text(i) == '192');
+        await choose('g');
+        expect((text(1), text(kcal)), ('70', '192'));
+        await tester.enterText(fields.at(1), '140');
+        await tester.pump();
+        expect(text(kcal), '384');
+        await choose('pc');
+        expect((text(1), text(kcal)), ('4', '384'));
+        await tester.enterText(fields.at(1), '2');
+        await tester.pump();
+        expect(text(kcal), '192');
+
+        await tester.enterText(fields.at(1), '4');
         await tester.pump();
         await tester.tap(find.text('Apply'));
         await tester.pump();
@@ -1088,6 +1112,8 @@ void main() {
         );
         expect(checkRows!.length, 2);
         expect(checkRows.every((r) => r.isEstimated), isTrue);
+        expect(checkRows.map((r) => r.foodId).toSet(), {'food-chapati-phulka', null});
+        expect(checkRows.every((r) => r.mealType == 'meal_2'), isTrue);
         expect(
           checkRows.fold<double>(0, (s, r) => s + r.caloriesKcal),
           closeTo(552, 1),
@@ -1200,7 +1226,6 @@ void main() {
         final res = await service.analyzeFoodImage(
           imageBytes: [1, 2, 3, 4],
           mimeType: 'image/jpeg',
-          mealHint: MealCategory.breakfast,
           requestId: 'r-307',
           customBackendBaseUrl: 'http://127.0.0.1:${redirectServer.port}',
         );
@@ -1294,7 +1319,7 @@ void main() {
       'every food item passes schema, source metadata, macro consistency, search & separation rules',
       () {
         final items = NutritionFoodCatalog.items;
-        expect(items.length, 151);
+        expect(items.length, greaterThan(350));
 
         final ids = <String>{};
         final names = <String>{};
@@ -1309,11 +1334,8 @@ void main() {
           expect(item.proteinPer100.isFinite && item.proteinPer100 >= 0, isTrue);
           expect(item.carbsPer100.isFinite && item.carbsPer100 >= 0, isTrue);
           expect(item.fatPer100.isFinite && item.fatPer100 >= 0, isTrue);
-          expect(
-            item.fiberPer100 != null && item.fiberPer100! >= 0,
-            isTrue,
-            reason: 'Missing/negative fiber on ${item.id}',
-          );
+          // Fibre stays empty where the source has none, instead of a guess.
+          expect(item.fiberPer100 ?? 0, greaterThanOrEqualTo(0), reason: item.id);
           expect(
             item.proteinPer100 + item.carbsPer100 + item.fatPer100,
             lessThanOrEqualTo(100.5),
@@ -1326,26 +1348,23 @@ void main() {
           expect(item.sourceName.isNotEmpty, isTrue, reason: 'Missing sourceName on ${item.id}');
           expect(item.sourceReference.isNotEmpty, isTrue, reason: 'Missing sourceReference on ${item.id}');
           expect(item.preparationState.isNotEmpty, isTrue, reason: 'Missing preparationState on ${item.id}');
-          expect(item.lastVerifiedDate, '2026-12-08');
+          expect(item.lastVerifiedDate, startsWith('2026-12-'));
 
           final atwater = (item.proteinPer100 * 4) +
               (item.carbsPer100 * 4) +
               (item.fatPer100 * 9);
-          final diff = item.caloriesPer100 - atwater;
-          if (item.dataType == FoodNutritionDataType.estimatedRecipe) {
-            expect(
-              diff,
-              inInclusiveRange(-3.0, 8.0),
-              reason: 'Recipe calorie consistency failed on ${item.id}',
-            );
-          } else {
-            // Accounts for USDA total carbs (including fiber), oil 8.84 factor & poultry 4.27 protein factor.
-            expect(
-              diff,
-              inInclusiveRange(-45.0, 12.0),
-              reason: 'Reference calorie consistency failed on ${item.id}',
-            );
-          }
+          // Tables count fibre in different ways, and alcohol has calories of its own.
+          final fibre = 2 * (item.fiberPer100 ?? 0);
+          final alcohol = item.id == 'food-beer' ? 3.9 * 7 : 0.0;
+          final allowed = math.max(12.0, atwater * 0.14);
+          expect(
+            [
+              (item.caloriesPer100 - atwater - alcohol).abs(),
+              (item.caloriesPer100 - atwater - alcohol - fibre).abs(),
+            ].reduce(math.min),
+            lessThanOrEqualTo(allowed),
+            reason: '${item.id}: ${item.caloriesPer100} kcal do not fit its protein, carbs and fat',
+          );
         }
 
         // Verify required preparation state & species separations
@@ -1483,7 +1502,7 @@ void main() {
               id: '',
               loggedDateKey: todayKey,
               loggedAtMs: nowMs,
-              mealCategory: MealCategory.lunch,
+              mealSlot: const MealSlot(2),
               foodId: 'food-grilled-fish',
               foodName: 'Fish (Legacy Log)',
               quantity: 1,
@@ -1534,7 +1553,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 150));
 
         // Provenance badge + editable serving weight per pc shown
-        expect(find.text('Verified reference'), findsOneWidget);
+        expect(find.textContaining('Verified reference'), findsOneWidget);
+        await tester.tap(find.text('Where the values come from'));
+        await tester.pump();
         expect(find.textContaining('IFCT 2017'), findsOneWidget);
 
         final entryScroll = find
@@ -1622,7 +1643,7 @@ void main() {
               id: '',
               loggedDateKey: todayKey,
               loggedAtMs: nowMs + 5000,
-              mealCategory: MealCategory.eveningSnacks,
+              mealSlot: const MealSlot(3),
               foodId: savedCustom.id,
               foodName: savedCustom.name,
               quantity: 50,

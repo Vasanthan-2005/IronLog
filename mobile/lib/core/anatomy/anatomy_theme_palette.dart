@@ -12,6 +12,7 @@ class AnatomyThemePalette {
     required this.heatLowColor,
     required this.heatMidColor,
     required this.heatHighColor,
+    required this.heatPeakColor,
     required this.inactiveColor,
     required this.studioBackground,
   });
@@ -20,6 +21,7 @@ class AnatomyThemePalette {
   final Color heatLowColor;
   final Color heatMidColor;
   final Color heatHighColor;
+  final Color heatPeakColor;
   final Color inactiveColor;
   final Color studioBackground;
 
@@ -44,10 +46,11 @@ class AnatomyThemePalette {
     if (isDark) {
       return AnatomyThemePalette(
         isDark: true,
-        // Requirement #11: Light Yellow/Orange (Low) -> Orange (Moderate) -> Red (High)
+        // One scale from little to much: yellow, orange, red, deep red
         heatLowColor: const Color(0xFFFCD34D),
         heatMidColor: const Color(0xFFFB923C),
         heatHighColor: const Color(0xFFEF4444),
+        heatPeakColor: const Color(0xFFB4122F),
         inactiveColor: const Color(0xFFE6E2DB),
         studioBackground: Color.lerp(
           scheme.surface,
@@ -62,32 +65,32 @@ class AnatomyThemePalette {
       heatLowColor: Color(0xFFF59E0B),
       heatMidColor: Color(0xFFEA580C),
       heatHighColor: Color(0xFFDC2626),
+      heatPeakColor: Color(0xFF9F1239),
       inactiveColor: Color(0xFFCDC7BE),
       studioBackground: Color(0xFFDFD8D2), // as behind the 2D map
     );
   }
 
   /// The colour as it appears on the body, for legends and dots.
-  Color colorForScore(double score, {bool isSecondary = false}) {
-    final overlay = overlayColorForScore(score, isSecondary: isSecondary);
+  Color colorForScore(double score) {
+    final overlay = overlayColorForScore(score);
     return overlay == null ? inactiveColor : AnatomyTint.swatch(overlay);
   }
 
+  /// Where the colours of the scale lie: in the middle of low, moderate and high, and at the end.
+  static const _stops = [0.12, 0.45, 0.74, 1.0];
+
   /// Translucent highlight, so that the muscle fibres underneath stay visible.
   /// Used for the 2D map and the 3D body alike.
-  Color? overlayColorForScore(double score, {bool isSecondary = false}) {
-    if (score <= 0.01) return null;
-    final effective = isSecondary
-        ? (score * 0.72).clamp(0.12, 0.70)
-        : score.clamp(0.14, 1.0);
-    final pure = effective < 0.42
-        ? Color.lerp(heatLowColor, heatMidColor, effective / 0.42)!
-        : Color.lerp(
-            heatMidColor,
-            heatHighColor,
-            ((effective - 0.42) / 0.58).clamp(0.0, 1.0),
-          )!;
-    final alpha = (0.34 + effective * 0.34).clamp(0.34, 0.68);
-    return pure.withValues(alpha: alpha);
+  Color? overlayColorForScore(double score) {
+    if (score <= 0.02) return null;
+    final value = score.clamp(_stops.first, 1.0);
+    final colours = [heatLowColor, heatMidColor, heatHighColor, heatPeakColor];
+    var i = 1;
+    while (i < _stops.length - 1 && value > _stops[i]) {
+      i++;
+    }
+    final part = (value - _stops[i - 1]) / (_stops[i] - _stops[i - 1]);
+    return Color.lerp(colours[i - 1], colours[i], part)!.withValues(alpha: 0.42 + value * 0.30);
   }
 }

@@ -44,24 +44,19 @@ def pushup(
     hy=0.0,
     elbow=(0.62, 0.25, -1),
     deep=0.095,
-    thumbs=(0, 0, 1),
     fing=(0.10, 0, 1),
     z=0.0,
-    chest=None,
-    top=0.985,
     **k
 ):
     """hands on a surface at height hy; s = 0 arms straight, 1 = chest close to the surface"""
-    up = hy + 0.020 * b.k * 0 + (b.L1 + b.L2 + 0.02 * b.k) * top
     S0, _ = shoulders(b, dict(hip=(0, 1, 0), pel=(80,)), dir=(0, -1, 0))
     dx = S0[0] - x * b.k
     hi = hy + np.sqrt(((b.L1 + b.L2) * 0.985) ** 2 - dx * dx) + 0.022 * b.k
     lo = hy + b.front_chest * 0.86 + deep * b.k * 0.35
-    y = mix(hi, lo, s)
-    p = plankline(b, y, mix(0.0, 0.045 * b.k, s) + z, **k)
-    p["arms"] = dict(
-        at=(x * b.k, hy + 0.002, z), palm=(0, -1, 0), fing=fing, hand="flat", pole=elbow, reach=mix(8, -4, s)
-    )
+    arm = dict(at=(x * b.k, hy + 0.002, z), palm=(0, -1, 0), fing=fing, hand="flat", pole=elbow)
+    hi += taut(b, lambda q: dict(plankline(b, hi + q, z, **k), arms=dict(arm, reach=8)), 6)
+    p = plankline(b, mix(hi, lo, s), mix(0.0, 0.045 * b.k, s) + z, **k)
+    p["arms"] = dict(arm, reach=mix(8, -4, s))
     return p
 
 
@@ -108,39 +103,44 @@ def _(b, s):
 def _(b, s):
     k = b.k
     x = 0.27 * k
-    zf = -0.62 * k
-    hl = float(mix(38, 56, s))
+    zf = -0.80 * k
+    hl = float(mix(34, 50, s))
     A, F = b.foot((b.hw, zf), 4, hl)
-    S0, _o = shoulders(b, dict(hip=(0, 1, 0), pel=(150,)), dir=(0, -1, 0.2))
-    r = (b.L1 + b.L2) * 0.985
     zh = 0.13 * k
-    y0 = np.sqrt(r * r - (S0[0] - x) ** 2 - (0.10 * k) ** 2) + 0.022 * k
-    S = V3(0, mix(y0, 0.385 * k, s), mix(0.03, 0.135, s) * k)
     L = b.leg * 0.995
     T = float(np.hypot(b.v_sh[1], b.v_sh[2]))
     d0 = np.degrees(np.arctan2(b.v_sh[2], b.v_sh[1]))
-    v = S[1:] - A[1:]
-    D = np.hypot(*v)
-    q = (L * L - T * T + D * D) / (2 * D)
-    h = np.sqrt(max(0, L * L - q * q))
-    e = v / D
-    n = V3(0, e[1], -e[0])[1:] * np.sign(e[1] + 1e-9)
-    n = np.array([abs(e[1]), -e[0] * np.sign(e[1])])
-    H = A[1:] + e * q + n * h
-    H = V3(0, H[0], H[1])
-    u = nrm(S - H)
-    th = float(np.degrees(np.arctan2(u[2], u[1]))) - d0
-    p = dict(
-        hip=H,
-        pel=(th % 360,),
-        gaze=(0, -1, -0.35),
-        gazek=0.5,
-        legs=dict(at=(b.hw, zf), yaw=4, heel=hl, pole=(0, -0.2, 1)),
-        arms=dict(
-            at=(x, 0.002, zh), palm=(0, -1, 0), fing=(0.1, 0, 1), hand="flat", pole=(0.75, 0.2, -1), shrug=mix(10, 2, s)
-        ),
-    )
-    return p, {}
+
+    def body(y, s):  # shoulders at height y; the hips are where legs and trunk meet
+        S = V3(0, y, mix(-0.01, 0.135, s) * k)
+        v = S[1:] - A[1:]
+        D = np.hypot(*v)
+        q = (L * L - T * T + D * D) / (2 * D)
+        e = v / D
+        n = np.array([abs(e[1]), -e[0] * np.sign(e[1])])
+        H = A[1:] + e * q + n * np.sqrt(max(0, L * L - q * q))
+        H = V3(0, H[0], H[1])
+        u = nrm(S - H)
+        th = float(np.degrees(np.arctan2(u[2], u[1]))) - d0
+        return dict(
+            hip=H,
+            pel=(th % 360,),
+            gaze=(0, -1, -0.35),
+            gazek=0.5,
+            legs=dict(at=(b.hw, zf), yaw=4, heel=hl, pole=(0, -0.2, 1)),
+            arms=dict(
+                at=(x, 0.002, zh),
+                palm=(0, -1, 0),
+                fing=(0.1, 0, 1),
+                hand="flat",
+                pole=(0.75, 0.2, -1),
+                shrug=mix(10, 2, s),
+            ),
+        )
+
+    y0 = (b.L1 + b.L2) * 0.985
+    y0 += taut(b, lambda q: body(y0 + q, 0.0), 7, n=9)
+    return body(mix(y0, 0.385 * k, s), s), {}
 
 
 @move(
@@ -263,32 +263,34 @@ def _(b, s):
     labels=("Arms straight, lean forward", "Lower with the elbows out", "Elbows at 90 degrees", "Press up"),
 )
 def _(b, s):
-    return dip(b, s, th=(20, 34), pole=(0.55, 0.2, -1), kn=(75, 82)), {"dip_bars": (V3(0, 0, 0), I3)}
+    return dip(b, s, th=(16, 32), pole=(0.55, 0.2, -1), kn=(75, 82), low=0.245, fw=0.165), {"dip_bars": (V3(0, 0, 0), I3)}
 
 
-def dip(b, s, th=(3, 8), pole=(0.12, 0.2, -1), kn=(62, 88)):
+def dip(b, s, th=(3, 9), pole=(0.12, 0.2, -1), kn=(62, 88), low=0.258, fw=0.150):
+    """parallel bars: arms straight (s = 0) -> upper arms level (s = 1), forearms close to upright; low, fw = shoulders above and in front of the hands"""
     k = b.k
-    t = mix(*th, s)
     bar = 1.25
-    S0, _ = shoulders(b, dict(hip=(0, 1, 0), pel=(float(t),)), dir=(0.1, -1, -0.2))
-    dS = S0 - V3(0, 1, 0)
-    r = reach(b, 0.975)
-    dx = S0[0] - 0.30
-    top = bar + np.sqrt(r * r - dx * dx - (0.02 * k) ** 2)
-    low = bar + b.L1 * 0.20 + b.hl * 0.4
-    y = mix(top, low, s)
-    z = mix(0.02, 0.11, s) * k * (1 if th[1] > 15 else 0.62)
-    H = V3(0, y, z) - dS * [0, 1, 1]
-    f = mix(*kn, s)
-    a = RX(t) @ V3(0, -1, 0)
-    p = dict(
-        hip=H,
-        pel=(float(t),),
-        gaze=(0, -0.25, 1),
-        legs=dict(thigh=nrm(V3(0.10, -1, -0.02 if th[1] > 15 else 0.06)), flex=float(f), pole=(0.05, 0, 1), point=32),
-        arms=dict(at=(0.30, bar, 0), thumb=NE, pole=pole, r=0.018, reach=mix(-2, 6, s), shrug=mix(-4, 5, s)),
-    )
-    return p
+
+    def body(s, q=0.0):
+        t = float(mix(*th, s))
+        S0, _ = shoulders(b, dict(hip=(0, 1, 0), pel=(t,)), dir=(0.1, -1, -0.2))
+        r = reach(b, 0.975)
+        top = bar + np.sqrt(r * r - (S0[0] - 0.30) ** 2) + q
+        S = V3(0, mix(top, bar + low * k, s), mix(0.02, fw, s) * k)
+        return dict(
+            hip=S - (S0 - V3(0, 1, 0)) * [0, 1, 1],
+            pel=(t,),
+            gaze=(0, -0.25, 1),
+            legs=dict(
+                thigh=nrm(V3(0.10, -1, -0.02 if th[1] > 15 else 0.06)),
+                flex=float(mix(*kn, s)),
+                pole=(0.05, 0, 1),
+                point=32,
+            ),
+            arms=dict(at=(0.30, bar, 0), thumb=NE, pole=pole, r=0.018, reach=mix(-2, 6, s), shrug=mix(-4, 3, s)),
+        )
+
+    return body(s, taut(b, lambda q: body(0.0, q)))
 
 
 @move(
@@ -315,15 +317,15 @@ def _(b, s):
     k = b.k
     zb = -0.15
     x = 0.215 * k
-    r = (b.L1 + b.L2) * 0.985
+    r = (b.L1 + b.L2) * 0.977
     Ay = b.ank + 0.012 * k
 
     def hipat(s):
         t = float(mix(-2, 4, s))
         S0, _ = shoulders(b, dict(hip=(0, 1, 0), pel=(t,)), dir=(0.02, -1, -0.2))
         dS = S0 - V3(0, 1, 0)
-        top = BENCH + 0.030 * k + np.sqrt((r * 0.975) ** 2 - (S0[0] - x) ** 2 - (0.09 * k) ** 2)
-        low = BENCH + b.L1 * 0.17 + 0.10 * k
+        top = BENCH + 0.030 * k + np.sqrt((r * 0.995) ** 2 - (S0[0] - x) ** 2 - (0.09 * k) ** 2)
+        low = BENCH + 0.262 * k  # upper arms level, not deeper
         H = V3(0, mix(top, low, s), zb + 0.02 + mix(0.10, 0.16, s) * k) - dS * [0, 1, 1]
         H[2] = max(H[2], b.back_hip * 0.98 + 0.0)
         return H, t
@@ -351,13 +353,17 @@ def _(b, s):
 BAR = V3(0, 2.50, 0)
 
 
-def hanging(b, s, x, thumb, up=0.0, lean=0.0, pole=(0.6, -1, -0.1), flex=(18, 0), lz=0.0, **k):
-    """up: 0 dead hang â€¦ 1 chin above the bar"""
+def hanging(b, s, x, thumb, up=0.0, lean=0.0, pole=(0.6, -1, -0.1), flex=8.0, lz=0.0, drop=None, **k):
+    """up: 0 dead hang ... 1 chin above the bar"""
+    if up < 1 and drop is None:
+        drop = taut(
+            b, lambda q: hanging(b, s, x, thumb, 0.0, 0.0 if up else lean, pole, lz=lz, drop=q, **k), flex, n=8
+        )
     k_ = b.k
     S0, _ = shoulders(b, dict(hip=(0, 1, 0), pel=(0,)), dir=(0.1, 1, 0), shrug=8)
     r = reach(b, 0.968)
     dx = x * k_ - S0[0]
-    low = BAR[1] - np.sqrt(r * r - dx * dx - (lz * k_) ** 2)
+    low = BAR[1] - np.sqrt(r * r - dx * dx - (lz * k_) ** 2) - (drop or 0.0)
     top = BAR[1] - 0.165 * k_
     y = mix(low, top, up)
     t = lean
@@ -516,29 +522,28 @@ def _(b, s):
     k = b.k
     bx = 0.29 * k
     bar = V3(0, 1.0, 0.055)
-    r = reach(b, 0.975)
     L = b.leg * 0.998
     T = np.hypot(b.v_sh[1], b.v_sh[2])
     d0 = np.degrees(np.arctan2(b.v_sh[2], b.v_sh[1]))
-    y0 = bar[1] - np.sqrt(r * r - (b.sw * 1.02 - bx) ** 2)
-    y1 = bar[1] - b.front_chest * 0.82 - 0.06 * k
-    y = mix(y0, y1, s)
-    zS = bar[2] + mix(-0.03 * k, -0.138 * k, s)
     A = V3(0, 0.092 * k, 0)
-    al = np.arcsin(np.clip((y - A[1]) / (L + T), -1, 1))
-    # head towards -z, face up: the trunk direction runs from the heels (at +z) to the shoulders
-    zA0 = bar[2] - 0.03 * k + np.cos(np.arcsin((y0 - A[1]) / (L + T))) * (L + T)
-    H = V3(0, A[1] + L * np.sin(al), zA0 - L * np.cos(al))
-    th = -(90 - np.degrees(al)) - d0
-    p = dict(
-        hip=H,
-        pel=(th,),
-        pony=(0, -1, -0.15),
-        head=(6, 0),
-        legs=dict(ank=(b.hw * 1.0, A[1], zA0), Rf=RX(-62), pole=(0, 1, 0.1)),
-        arms=dict(at=(bx, bar[1], bar[2]), thumb=OV, pole=(0.8, -1, 0.35), r=0.0155, reach=mix(8, -8, s)),
-    )
-    return p, {"low_bar": (V3(0, 0, 0), I3)}
+    rise = lambda y: np.arcsin(np.clip((y - A[1]) / (L + T), -1, 1))
+    y1 = bar[1] - b.front_chest * 0.84 - 0.040 * k
+    zA = bar[2] - 0.115 * k + np.cos(rise(y1)) * (L + T)  # the heels stay; at the top the bar is over the lower chest
+
+    def body(y, s):  # head towards -z, face up: the trunk direction runs from the heels (at +z) to the shoulders
+        al = rise(y)
+        return dict(
+            hip=V3(0, A[1] + L * np.sin(al), zA - L * np.cos(al)),
+            pel=(-(90 - np.degrees(al)) - d0,),
+            pony=(0, -1, -0.15),
+            head=(6, 0),
+            legs=dict(ank=(b.hw * 1.0, A[1], zA), Rf=RX(-62), pole=(0, 1, 0.1)),
+            arms=dict(at=(bx, bar[1], bar[2]), thumb=OV, pole=(0.8, -1, 0.35), r=0.0155, reach=mix(8, -8, s)),
+        )
+
+    y0 = bar[1] - (b.L1 + b.L2)
+    y0 -= taut(b, lambda q: body(y0 - q, 0.0), 6, n=10)
+    return body(mix(y0, y1, s), s), {"low_bar": (V3(0, 0, 0), I3)}
 
 
 # ---------------------------------------------------------------- legs
@@ -703,9 +708,9 @@ def ears(b, p, w=0.0, lift=0.0):  # fingertips beside the ears, elbows wide
     G, P = o["head"]
     q = lambda x, y, z: P + G @ V3(x, y, z)
     return dict(
-        at=q(0.098 * k, 0.072 * k, -0.005 * k),
-        palm=G @ V3(-1, -0.05, 0.25),
-        fing=G @ V3(-0.15, 0.75, -0.62),
+        at=q(0.150 * k, 0.050 * k, -0.030 * k),
+        palm=G @ V3(-0.30, 0.10, 0.95),
+        fing=G @ V3(-0.92, 0.30, -0.28),
         hand="relaxed",
         pole=o["chest"][0] @ V3(1, 0.35, -0.05 + w),
     )
@@ -897,9 +902,9 @@ def _(b, s):
     C = o["chest"][0]
     for sd, sg in (("L", 1), ("R", -1)):
         p[sd] = dict(
-            at=P + G @ V3(sg * 0.098 * k, 0.072 * k, -0.005 * k),
-            palm=G @ V3(-sg, -0.05, 0.25),
-            fing=G @ V3(-sg * 0.15, 0.75, -0.62),
+            at=P + G @ V3(sg * 0.150 * k, 0.050 * k, -0.030 * k),
+            palm=G @ V3(-sg * 0.30, 0.10, 0.95),
+            fing=G @ V3(-sg * 0.92, 0.30, -0.28),
             hand="relaxed",
             pole=C @ V3(sg, 0.35, 0.22),
         )
@@ -1068,6 +1073,7 @@ def _(b, s):
     k = b.k
     p = stand(b)
     c = V3(0, b.sh - 0.055 * k, b.v_sh[2] + reach(b, 0.945))
+    c[2] += taut(b, lambda q: dict(p, arms=dict(at=c + [0.20 * k, 0, q], thumb=OV, pole=(0.45, -1, 0), r=0.017)), 25, n=9)
     w = s * 4 * 2 * np.pi
     a = lambda f: 26 * np.sin(w + f)
     p["L"] = dict(

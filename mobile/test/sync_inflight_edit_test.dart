@@ -24,7 +24,7 @@ FoodEntryEntity _food(String id, double calories, int updatedAtMs) => FoodEntryE
       id: id,
       loggedDateKey: '2026-12-19',
       loggedAtMs: 1796780000000,
-      mealCategory: MealCategory.values.first,
+      mealSlot: MealSlot.first,
       foodName: 'Oats',
       quantity: 1,
       unit: FoodMeasurementUnit.values.first,

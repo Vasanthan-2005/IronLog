@@ -134,6 +134,8 @@ void main() {
     await openBench(tester);
     expect(tester.takeException(), isNull);
     expect(find.byType(Texture), findsNothing);
+    await tester.dragFrom(const Offset(200, 820), const Offset(0, -500));
+    await app.settle(tester);
     expect(find.text('Recommended Target'), findsOneWidget);
     await app.close(tester);
   });

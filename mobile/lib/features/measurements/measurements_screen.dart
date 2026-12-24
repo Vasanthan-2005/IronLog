@@ -215,7 +215,7 @@ class _MetricChartState extends State<_MetricChart> {
       ].join(' · '),
       chart: TrendChart(
         points: [for (final point in list) (date: point.date, value: units.toShown(metric, point.value))],
-        color: AppColors.gym,
+        color: AppColors.body,
         selected: _point,
         onSelected: (i) => setState(() => _point = i),
         semantics: [

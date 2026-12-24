@@ -61,7 +61,11 @@ class AppDatabase extends _$AppDatabase {
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
       name: 'ironlog_db',
-      native: const DriftNativeOptions(shareAcrossIsolates: false),
+      native: DriftNativeOptions(
+        shareAcrossIsolates: false,
+        // The background upload has a connection of its own: wait for it, do not fail.
+        setup: (db) => db.execute('PRAGMA busy_timeout = 5000;'),
+      ),
     );
   }
 

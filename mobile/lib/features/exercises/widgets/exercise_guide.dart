@@ -117,18 +117,12 @@ class ExerciseGuide extends ConsumerWidget {
                       ref.watch(userProfileProvider.select((p) => p.value?.gender.dbValue)) ??
                       ref.watch(userSettingsProvider.select((s) => s.value?.bodyModel.dbValue)) ??
                       'male',
-                  profile: AnatomyCatalog.buildWorkoutProfile([
-                    AnatomyExerciseInput(
-                      exerciseId: ex.id,
-                      exerciseName: ex.name,
-                      equipment: ex.equipment,
-                      primaryMuscleSlug: ex.primaryMuscleSlug!,
-                      secondaryMuscleSlugs: secondarySlugs,
-                      completedSets: 1,
-                    ),
-                  ]),
-                  primaryMuscleSlug: ex.primaryMuscleSlug,
-                  secondaryMuscleSlugs: secondarySlugs,
+                  profile: AnatomyCatalog.exerciseProfile(
+                    exerciseId: ex.id,
+                    exerciseName: ex.name,
+                    primaryMuscleSlug: ex.primaryMuscleSlug!,
+                    secondaryMuscleSlugs: secondarySlugs,
+                  ),
                   height: 300,
                   compact: true,
                 ),

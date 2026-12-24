@@ -121,8 +121,13 @@ String formatDays(DateTime first, DateTime last, {DateTime? now}) {
   return '${DateFormat.MMMd().format(first)} – $end$year';
 }
 
-/// The name of a period: "This week", "December 2026", "Sep 27 – Dec 26", "2026".
+/// The name of a period: "Today", "This week", "December 2026", "Sep 27 – Dec 26", "2026".
 String periodTitle(StatsPeriod period, DateTime now) => switch (period.range) {
+  StatsRange.today => switch (daysBetween(period.start, now)) {
+    0 => 'Today',
+    1 => 'Yesterday',
+    _ => '${DateFormat.EEEE().format(period.start)}, ${formatDay(period.start, now: now)}',
+  },
   StatsRange.week => period.contains(dayOf(now)) ? 'This week' : formatDays(period.start, period.lastDay, now: now),
   StatsRange.month => DateFormat.yMMMM().format(period.start),
   StatsRange.year => '${period.start.year}',

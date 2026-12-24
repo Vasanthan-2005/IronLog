@@ -13,6 +13,7 @@ import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/services/cloud_record_sync.dart';
 import 'package:ironlog/data/services/sync_outbox_writer.dart';
+import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:path/path.dart' as p;
@@ -48,6 +49,9 @@ class CloudAuthSyncService {
   Timer? _pullTimer;
   Completer<void>? _runInFlight;
   int _quietRetries = 0;
+  int _offlineTries = 0;
+  Future<void>? _platformPlan;
+  bool _planAgain = false;
 
   static const _uuid = Uuid();
   static const MethodChannel _dailySyncChannel = MethodChannel(
@@ -174,6 +178,11 @@ class CloudAuthSyncService {
   void startEventDrivenSync() {
     if (_disposed || _mutationSub != null) return;
     unawaited(ensureSessionStatusLoaded());
+    if (_isAndroid) {
+      _dailySyncChannel.setMethodCallHandler((call) async {
+        if (call.method == 'online') onConnectionBack();
+      });
+    }
     _mutationSub = SyncOutboxWriter.mutationStream.listen((_) {
       scheduleEventDrivenSync();
     });
@@ -218,6 +227,13 @@ class CloudAuthSyncService {
     }
   }
 
+  /// The phone has a connection again: what waited is sent now, not at the next retry.
+  void onConnectionBack() {
+    if (_disposed || _lastKnownOnline) return;
+    _offlineTries = 0;
+    scheduleEventDrivenSync(delay: const Duration(seconds: 1));
+  }
+
   void scheduleEventDrivenSync({
     Duration delay = const Duration(milliseconds: 900),
   }) {
@@ -227,7 +243,22 @@ class CloudAuthSyncService {
       if (_disposed) return;
       unawaited(runDueSyncIfNeeded(triggerSource: 'event_driven'));
     });
-    unawaited(configureEventDrivenPlatformSync());
+    _planPlatformSync();
+  }
+
+  /// Asked for with every queued record, and there can be thousands: one at a time,
+  /// and once more when something was queued meanwhile.
+  void _planPlatformSync() {
+    if (_platformPlan != null) {
+      _planAgain = true;
+      return;
+    }
+    _platformPlan = configureEventDrivenPlatformSync().whenComplete(() {
+      _platformPlan = null;
+      if (!_planAgain || _disposed) return;
+      _planAgain = false;
+      _planPlatformSync();
+    });
   }
 
   void _scheduleRetryTimerIfPending(SyncStatusSnapshot status) {
@@ -248,14 +279,18 @@ class CloudAuthSyncService {
   Future<void> _startRetryTimer() async {
     final session = await getCurrentSession();
     if (session == null) return;
-    final due = (await _db.select(_db.syncQueue).get())
-        .where((q) => _belongsTo(q, session.userId))
-        .map((q) => q.nextRetryAtMs);
+    final due = (await _db.customSelect(
+      'SELECT MIN(next_retry_at_ms) AS due FROM sync_queue WHERE $_belongsToUser;',
+      variables: _userVariables(session.userId),
+    ).getSingle()).read<int?>('due');
     if (_disposed) return;
-    // Nothing queued but still work left: images, or data not restored yet.
-    final waitMs = due.isEmpty
+    final waitMs = !_lastKnownOnline
+        // Without a connection every try is for nothing; [onConnectionBack] is faster.
+        ? 5000 * (1 << min(_offlineTries++, 6))
+        // Nothing queued but still work left: images, or data not restored yet.
+        : due == null
         ? 15000 * (1 << min(_quietRetries++, 5))
-        : due.reduce(min) - DateTime.now().toUtc().millisecondsSinceEpoch;
+        : due - DateTime.now().toUtc().millisecondsSinceEpoch;
     _retryBackoffTimer?.cancel();
     _retryBackoffTimer = Timer(Duration(milliseconds: waitMs.clamp(1000, 5 * 60 * 1000)), () {
       if (_disposed) return;
@@ -265,13 +300,13 @@ class CloudAuthSyncService {
 
   /// Rows another account left on this phone wait for that account to sign in:
   /// they are neither sent, counted nor retried for the current one.
-  static bool _belongsTo(SyncQueueData row, String userId) {
-    const field = '"mappedUserId":"';
-    final payload = row.payloadJson;
-    return !payload.contains(field) ||
-        payload.contains('$field$userId"') ||
-        payload.contains('$field"');
-  }
+  static const _belongsToUser = '(instr(payload_json, ?) > 0 OR instr(payload_json, ?) > 0 OR instr(payload_json, ?) = 0)';
+
+  static List<Variable> _userVariables(String userId) => [
+    Variable.withString('"mappedUserId":"$userId"'),
+    Variable.withString('"mappedUserId":""'),
+    Variable.withString('"mappedUserId":"'),
+  ];
 
   void _dropClient() {
     _sharedClient?.close(force: true);
@@ -398,17 +433,12 @@ class CloudAuthSyncService {
         isAuthenticated: false,
       );
     }
-    final queueRows = await _db.select(_db.syncQueue).get();
-    var pending = 0;
-    var failed = 0;
-    for (final q in queueRows) {
-      if (!_belongsTo(q, session.userId)) continue;
-      if (q.status == 'failed') {
-        failed++;
-      } else {
-        pending++;
-      }
-    }
+    final counts = await _db.customSelect(
+      "SELECT COUNT(*) AS waiting, COALESCE(SUM(status = 'failed'), 0) AS failed FROM sync_queue WHERE $_belongsToUser;",
+      variables: _userVariables(session.userId),
+    ).getSingle();
+    final failed = counts.read<int>('failed');
+    var pending = counts.read<int>('waiting') - failed;
     pending += (await _records.unsettledFiles()).length;
     return SyncStatusSnapshot(
       restorePending: (await _db.getPullState()).restorePending,
@@ -430,12 +460,23 @@ class CloudAuthSyncService {
     StreamSubscription<dynamic>? subDb;
     StreamSubscription<bool>? subSync;
 
+    // Asked for with every change of the queue: while one answer is on its way, one more is enough.
+    var isAsking = false, askAgain = false;
     Future<void> emitLatest() async {
       if (_disposed || controller.isClosed) return;
-      try {
-        final snap = await getSyncStatus();
-        if (!_disposed && !controller.isClosed) controller.add(snap);
-      } catch (_) {}
+      if (isAsking) {
+        askAgain = true;
+        return;
+      }
+      isAsking = true;
+      do {
+        askAgain = false;
+        try {
+          final snap = await getSyncStatus();
+          if (!_disposed && !controller.isClosed) controller.add(snap);
+        } catch (_) {}
+      } while (askAgain && !_disposed && !controller.isClosed);
+      isAsking = false;
     }
 
     subDb = _db
@@ -503,10 +544,11 @@ class CloudAuthSyncService {
         final fName = (payload['foodName'] as String?)?.trim() ?? '';
         final kcal = (payload['caloriesKcal'] as num?)?.round();
         final meal = (payload['mealCategory'] as String?) ?? '';
+        final mealLabel = meal.isEmpty ? '' : ' · ${MealSlot.fromDb(meal).label}';
         title = fName.isNotEmpty ? fName : 'Food Log (${payload['loggedDateKey'] ?? ''})';
         subtitle = isDel
             ? 'Pending deletion'
-            : '${kcal != null ? '$kcal kcal' : 'Calories'}${meal.isNotEmpty ? ' · $meal' : ''}';
+            : '${kcal != null ? '$kcal kcal' : 'Calories'}$mealLabel';
       case 'body_measurement':
         typeLabel = 'Body Measurement';
         final bwG = (payload['bodyWeightGrams'] as num?)?.toInt();
@@ -1400,6 +1442,7 @@ class CloudAuthSyncService {
       );
     }
 
+    _offlineTries = 0;
     // A second caller may have started while the checks above were running.
     if (_runInFlight != null) {
       return SyncRunResult(
@@ -1544,52 +1587,39 @@ class CloudAuthSyncService {
       } catch (_) {}
 
       final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
-      final eligible = (await (_db.select(_db.syncQueue)
-            ..where((t) {
-              if (onlyQueueIds != null && onlyQueueIds.isNotEmpty) {
-                return t.id.isIn(onlyQueueIds);
-              }
-              return ignoreBackoff
-                  ? t.id.isNotNull()
-                  : t.nextRetryAtMs.isSmallerOrEqualValue(nowMs);
-            })
-            ..orderBy([(t) => OrderingTerm.asc(t.createdAtMs)]))
-          .get())
-          .where((row) => _belongsTo(row, session.userId))
-          .toList();
-
+      final eligible = [
+        for (final r in await _db.customSelect(
+          'SELECT id FROM sync_queue WHERE $_belongsToUser'
+          '${onlyQueueIds != null && onlyQueueIds.isNotEmpty
+              ? ' AND id IN (SELECT value FROM json_each(?))'
+              : ignoreBackoff ? '' : ' AND next_retry_at_ms <= ?'} ORDER BY created_at_ms;',
+          variables: [
+            ..._userVariables(session.userId),
+            if (onlyQueueIds != null && onlyQueueIds.isNotEmpty)
+              Variable.withString(jsonEncode(onlyQueueIds))
+            else if (!ignoreBackoff)
+              Variable.withInt(nowMs),
+          ],
+        ).get())
+          r.read<String>('id'),
+      ];
       var syncedTotal = 0;
       var anyUnacked = false;
       const chunkSize = 80;
       for (var i = 0; i < eligible.length; i += chunkSize) {
-        final chunk = eligible.sublist(
-          i,
-          min(i + chunkSize, eligible.length),
-        );
+        final ids = eligible.sublist(i, min(i + chunkSize, eligible.length));
+        final chunk = await (_db.select(_db.syncQueue)
+              ..where((t) => t.id.isIn(ids))
+              ..orderBy([(t) => OrderingTerm.asc(t.createdAtMs)]))
+            .get();
         final batchId = _uuid.v4();
-        final recordsPayload = <Map<String, dynamic>>[];
-        for (final row in chunk) {
-          Map<String, dynamic> decoded = const {};
-          try {
-            final parsed = jsonDecode(row.payloadJson);
-            if (parsed is Map<String, dynamic>) decoded = parsed;
-          } catch (_) {}
-          // Scope protection: ignore any orphaned row belonging to a different user.
-          final mappedUid = decoded['mappedUserId'] as String?;
-          if (mappedUid != null &&
-              mappedUid.isNotEmpty &&
-              mappedUid != session.userId) {
-            continue;
-          }
-          recordsPayload.add({
-            'queueId': row.id,
-            'entityType': row.entityType,
-            'entityId': row.entityId,
-            'operation': row.operation,
-            'updatedAtMs': row.recordUpdatedAtMs,
-            'payload': decoded,
-          });
-        }
+        // The payload is JSON already: reading it only to write it again would keep the screen waiting.
+        final recordsPayload = [
+          for (final row in chunk)
+            '{"queueId":${jsonEncode(row.id)},"entityType":${jsonEncode(row.entityType)},'
+                '"entityId":${jsonEncode(row.entityId)},"operation":${jsonEncode(row.operation)},'
+                '"updatedAtMs":${row.recordUpdatedAtMs},"payload":${row.payloadJson.isEmpty ? '{}' : row.payloadJson}}',
+        ];
 
         if (recordsPayload.isEmpty) continue;
 
@@ -1603,12 +1633,8 @@ class CloudAuthSyncService {
             uri: Uri.parse('$baseUrl/api/v1/sync/push'),
             bearerToken: token,
             maxWakeRetries: wakeRetries,
-            body: {
-              'syncBatchId': batchId,
-              'timezone': tzName,
-              'triggerSource': triggerSource,
-              'records': recordsPayload,
-            },
+            json: '{"syncBatchId":${jsonEncode(batchId)},"timezone":${jsonEncode(tzName)},'
+                '"triggerSource":${jsonEncode(triggerSource)},"records":[${recordsPayload.join(',')}]}',
           ));
           final acked = (res['ackedIds'] as List<dynamic>? ?? const [])
               .map((e) => '$e')
@@ -1733,16 +1759,18 @@ class CloudAuthSyncService {
     );
   }
 
+  /// Sends [body], or [json] that is written already.
   Future<Map<String, dynamic>> _postJson({
     required Uri uri,
-    required Map<String, dynamic> body,
+    Map<String, dynamic> body = const {},
+    String? json,
     String? bearerToken,
     int maxWakeRetries = 1,
   }) {
     return _requestJson(
       method: 'POST',
       uri: uri,
-      body: body,
+      json: json ?? jsonEncode(body),
       bearerToken: bearerToken,
       maxWakeRetries: maxWakeRetries,
     );
@@ -1751,7 +1779,7 @@ class CloudAuthSyncService {
   Future<Map<String, dynamic>> _requestJson({
     required String method,
     required Uri uri,
-    Map<String, dynamic>? body,
+    String json = '{}',
     String? bearerToken,
     int maxWakeRetries = 1,
   }) async {
@@ -1781,7 +1809,7 @@ class CloudAuthSyncService {
           }
           if (method == 'POST') {
             req.headers.set('Content-Type', 'application/json; charset=utf-8');
-            req.add(utf8.encode(jsonEncode(body ?? const {})));
+            req.add(utf8.encode(json));
           }
           final res = await req.close().timeout(reqTimeout);
           final raw = await utf8.decodeStream(res).timeout(reqTimeout);
@@ -1808,7 +1836,8 @@ class CloudAuthSyncService {
         Map<String, dynamic> decoded = const {};
         if (resp.body.trim().isNotEmpty) {
           try {
-            final parsed = jsonDecode(resp.body);
+            // Years of training are several megabytes: read away from the screen.
+            final parsed = resp.body.length > 200000 ? await compute(jsonDecode, resp.body) : jsonDecode(resp.body);
             if (parsed is Map<String, dynamic>) decoded = parsed;
           } catch (_) {}
         }

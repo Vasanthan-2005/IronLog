@@ -168,7 +168,7 @@ class _Phone {
       fatPer100: 3, isCustom: true,
     ));
     await nutrition.addFoodEntry(FoodEntryEntity(
-      id: '', loggedDateKey: nutritionDateKey(DateTime.now()), loggedAtMs: now, mealCategory: MealCategory.values.first,
+      id: '', loggedDateKey: nutritionDateKey(DateTime.now()), loggedAtMs: now, mealSlot: MealSlot.first,
       foodName: 'Family dal', quantity: 1, unit: FoodMeasurementUnit.grams, caloriesKcal: 120, proteinGrams: 7,
       carbsGrams: 18, fatGrams: 3, createdAtMs: now, updatedAtMs: now,
     ));
@@ -302,7 +302,7 @@ void main() {
         id: detail.warmupActivities.first.id, workoutId: workoutId, phase: WorkoutPhase.warmup,
         name: 'Cycling', durationSeconds: 600,
       ));
-      await a.workouts.clearPhase(workoutId, WorkoutPhase.cooldown);
+      await a.workouts.setPhaseMinutes(workoutId, WorkoutPhase.cooldown, 0);
       await a.syncOk();
 
       final db = await a.stored();

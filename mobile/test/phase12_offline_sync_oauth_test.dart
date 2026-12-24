@@ -274,7 +274,7 @@ void main() {
           id: '',
           loggedDateKey: '2026-12-09',
           loggedAtMs: 1796780000000,
-          mealCategory: MealCategory.lunch,
+          mealSlot: const MealSlot(2),
           foodName: 'Steamed White Rice',
           quantity: 150,
           unit: FoodMeasurementUnit.grams,

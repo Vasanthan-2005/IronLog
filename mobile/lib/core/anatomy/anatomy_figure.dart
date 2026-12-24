@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/anatomy/anatomy_tint.dart';
 
 /// One picture of the 2D body map together with the muscles that are seen on it.
@@ -11,7 +10,9 @@ import 'package:ironlog/core/anatomy/anatomy_tint.dart';
 /// The muscle map has the size of the picture. Every pixel holds the muscle that
 /// lies there, a second muscle that shares the pixel, and the share of that second
 /// one, which keeps the borders smooth. It has the same muscles as the 3D body, so
-/// colours and taps mean the same in both views.
+/// colours and taps mean the same in both views. The belly map says how strongly a
+/// colour glows at a spot: fully in the middle of a muscle, less towards its edges
+/// and tendons. All three are drawn from the 3D body, which has the same belly map.
 class AnatomyFigure {
   AnatomyFigure._({
     required this.plain,
@@ -19,6 +20,7 @@ class AnatomyFigure {
     required this.height,
     required this._pixels,
     required this._map,
+    required this._shade,
   });
 
   /// The numbers 1 to 26 of the muscle map.
@@ -66,6 +68,7 @@ class AnatomyFigure {
 
   final Uint8List _pixels; // red, green, blue, opacity
   final Uint8List _map; // muscle, second muscle, share of the second, unused
+  final Uint8List _shade; // strength of the colour, four bytes per pixel
   final Map<String, ui.Image> _coloured = {};
 
   static String _name(String bodyModel, bool front) =>
@@ -82,8 +85,11 @@ class AnatomyFigure {
       try {
         final picture = await _decode('assets/anatomy/$name.png');
         final map = await _decode('assets/anatomy/${name}_map.png');
-        if (picture.width != map.width || picture.height != map.height) {
-          throw FormatException('The muscle map of $name has another size');
+        final shade = await _decode('assets/anatomy/${name}_shade.png');
+        for (final other in [map, shade]) {
+          if (picture.width != other.width || picture.height != other.height) {
+            throw FormatException('A map of $name has another size');
+          }
         }
         final figure = AnatomyFigure._(
           plain: picture,
@@ -91,8 +97,10 @@ class AnatomyFigure {
           height: picture.height,
           pixels: await _bytes(picture),
           map: await _bytes(map),
+          shade: await _bytes(shade),
         );
         map.dispose();
+        shade.dispose();
         return _ready[name] = figure;
       } catch (error) {
         debugPrint('Body map $name could not be loaded: $error');
@@ -170,7 +178,8 @@ class AnatomyFigure {
     if (ready != null) return ready;
     final done = Completer<ui.Image>();
     ui.decodeImageFromPixels(
-      _mix(colours),
+      // Half a million pixels, away from the thread that draws the screen.
+      await compute(_mix, (pixels: _pixels, map: _map, shade: _shade, looks: _looksOf(colours))),
       width,
       height,
       ui.PixelFormat.rgba8888,
@@ -183,44 +192,60 @@ class AnatomyFigure {
     return _coloured[_key(colours)] = image;
   }
 
-  Uint8List _mix(Map<String, ui.Color> colours) {
-    // What every brightness of the picture becomes, per muscle.
-    final tables = List<Uint8List?>.filled(_fabric * 2, null);
+  /// Linear brightness of the 256 values of a picture.
+  static final Float64List _linear = Float64List.fromList([
+    for (var v = 0; v < 256; v++) AnatomyTint.toLinear(v / 255),
+  ]);
+
+  static const int _steps = 4095;
+
+  /// The way back: value of the picture for a linear brightness in [_steps] steps.
+  static final Uint8List _display = Uint8List.fromList([
+    for (var i = 0; i <= _steps; i++) (AnatomyTint.toSrgb(i / _steps) * 255).round(),
+  ]);
+
+  /// What becomes of every number of the muscle map: a factor for the surface and a glow.
+  static List<Float64List?> _looksOf(Map<String, ui.Color> colours) {
+    final materials = AnatomyTint.bodyMaterials(colorOf: (key) => colours[key]);
+    final looks = List<Float64List?>.filled(_fabric * 2, null);
     for (var i = 0; i < muscles.length; i++) {
-      final colour = colours[muscles[i]];
-      if (colour == null) continue;
-      final group = AnatomyCatalog.subMuscleByKey[muscles[i]]!.parentSlug;
-      for (final fabric in [false, true]) {
-        final table = Uint8List(256 * 3);
-        for (var grey = 0; grey < 256; grey++) {
-          final c = AnatomyTint.onPicture(
-            colour,
-            grey / 255,
-            group: group,
-            fabric: fabric,
-          );
-          for (var k = 0; k < 3; k++) {
-            table[grey * 3 + k] = (c[k] * 255).round();
-          }
+      if (colours[muscles[i]] == null) continue;
+      for (final (offset, prefix) in const [(0, 'muscle_mat_'), (_fabric, 'cloth_mat_')]) {
+        final look = Float64List.fromList(materials['$prefix${muscles[i]}']!);
+        for (var k = 0; k < 3; k++) {
+          // The picture already shows the natural white of the surface.
+          look[k] /= AnatomyTint.textureRange * AnatomyTint.naturalWhite[k];
         }
-        tables[i + 1 + (fabric ? _fabric : 0)] = table;
+        looks[i + 1 + offset] = look;
       }
     }
+    return looks;
+  }
 
-    final out = Uint8List(_pixels.length);
-    for (var i = 0; i < _pixels.length; i += 4) {
-      final opacity = _pixels[i + 3];
+  /// Does what the 3D engine does: surface times factor, plus the glow of the muscle.
+  static Uint8List _mix(_Mix job) {
+    final (:pixels, :map, :shade, :looks) = job;
+    final out = Uint8List(pixels.length);
+    for (var i = 0; i < pixels.length; i += 4) {
+      final opacity = pixels[i + 3];
       if (opacity == 0) continue;
-      final share = _map[i + 2];
-      final first = tables[_map[i]];
-      final second = share == 0 ? null : tables[_map[i + 1]];
-      // The body is grey or a warm white whose red has the full brightness.
-      final grey = _pixels[i] * 3;
+      final share = map[i + 2];
+      final first = looks[map[i]];
+      final second = share == 0 ? null : looks[map[i + 1]];
+      final strength = _linear[shade[i]];
       for (var k = 0; k < 3; k++) {
-        final own = _pixels[i + k];
-        var value = first == null ? own : first[grey + k];
+        final own = pixels[i + k];
+        var value = own;
+        if (first != null) {
+          final light = _linear[own] * first[k] + first[k + 3] * strength;
+          value = light >= 1 ? 255 : _display[(light * _steps).round()];
+        }
         if (share > 0) {
-          final other = second == null ? own : second[grey + k];
+          var other = own;
+          if (second != null) {
+            final light = _linear[own] * second[k] + second[k + 3] * strength;
+            other = light >= 1 ? 255 : _display[(light * _steps).round()];
+          }
           value += ((other - value) * share / 255).round();
         }
         // The engine expects colours that are already multiplied by the opacity.
@@ -231,3 +256,5 @@ class AnatomyFigure {
     return out;
   }
 }
+
+typedef _Mix = ({Uint8List pixels, Uint8List map, Uint8List shade, List<Float64List?> looks});

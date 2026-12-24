@@ -13,27 +13,29 @@ import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
-/// Background isolate entrypoint invoked on Android by JobScheduler around or after
-/// the daily 12:00 PM schedule when internet connectivity is present.
+/// Started by Android's JobScheduler when changes are waiting, the phone has a connection
+/// and the app is not open.
 @pragma('vm:entry-point')
 Future<void> dailySyncBackgroundMain() async {
   WidgetsFlutterBinding.ensureInitialized();
   const bgChannel = MethodChannel('com.ironlog.app/daily_sync_bg');
   final db = AppDatabase();
   var ok = false;
+  var tryAgain = false;
   try {
     final service = CloudAuthSyncService(db);
     final res = await service.runDueSyncIfNeeded(
       triggerSource: 'event_connectivity_bg',
     );
     ok = res.success;
+    tryAgain = !ok && !res.skippedUnauthenticated && res.remainingPendingCount > 0;
   } catch (_) {
-    ok = false;
+    tryAgain = true;
   } finally {
     await db.close();
   }
   try {
-    await bgChannel.invokeMethod<void>('bgSyncDone', {'ok': ok});
+    await bgChannel.invokeMethod<void>('bgSyncDone', {'ok': ok, 'tryAgain': tryAgain});
   } catch (_) {}
 }
 

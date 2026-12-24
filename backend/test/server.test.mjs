@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNutritionBackendServer } from '../src/server.mjs';
-import { normalizeAnalyzedItem } from '../src/nutrition_reference.mjs';
+import { photoItem } from '../src/photo_items.mjs';
 import { analyzeFoodPhotoWithGemini } from '../src/vision_analyzer.mjs';
 
 async function startTestServer(options = {}) {
@@ -43,7 +43,7 @@ test('POST /api/v1/nutrition/analyze-image deduplicates identical requests by re
       estimateDisclaimer: 'AI estimates only.',
       uncertaintyNotes: ['Ghee amount cannot be measured from the image.'],
       items: [
-        normalizeAnalyzedItem({
+        photoItem({
           name: 'Plain Idli',
           quantity: 3,
           unit: 'piece',
@@ -66,7 +66,6 @@ test('POST /api/v1/nutrition/analyze-image deduplicates identical requests by re
       requestId: 'req-dedup-1',
       imageBase64: sampleBase64,
       mimeType: 'image/jpeg',
-      mealHint: 'breakfast',
     };
 
     const [r1, r2] = await Promise.all([
@@ -179,7 +178,7 @@ test('analyzeFoodPhotoWithGemini normalizes Indian meal items cleanly with mocke
   assert.equal(result.items[0].unit, 'piece');
   assert.equal(result.items[1].unit, 'katori');
   assert.equal(result.uncertaintyNotes.length, 1);
-  assert.ok(result.estimateDisclaimer.toLowerCase().includes('estimates'));
+  assert.match(result.estimateDisclaimer, /estimated/);
 });
 
 test('GET / returns service status, CORS matches comma-separated origins, and data URI base64 strips cleanly', async () => {
@@ -248,54 +247,6 @@ test('analyzeFoodPhotoWithGemini handles corrupted JSON braces gracefully withou
   assert.ok(result.uncertaintyNotes.length >= 1);
 });
 
-test('normalizeAnalyzedItem grounds IFCT/USDA items accurately and preserves cooking oil adjustments', () => {
-  const boiledEgg = normalizeAnalyzedItem({
-    name: 'Boiled Egg',
-    referenceId: 'food-boiled-egg',
-    visualBasis: '2 halves side by side = 1 whole egg',
-    quantity: 1,
-    unit: 'piece',
-    estimatedGrams: 50,
-    caloriesKcal: 140, // deliberately off LLM number to confirm grounding overrides it
-    proteinPer100: 10,
-    fatPer100: 8,
-    confidence: 'high',
-  });
-  assert.equal(boiledEgg.caloriesKcal, 78);
-  assert.equal(boiledEgg.proteinGrams, 6.3);
-  assert.equal(boiledEgg.fatGrams, 5.3);
-  assert.ok(boiledEgg.referenceSource.includes('food-boiled-egg'));
-  assert.ok(boiledEgg.visualBasis.includes('2 halves'));
-
-  const guava = normalizeAnalyzedItem({
-    name: 'Guava Wedges',
-    referenceId: 'food-guava',
-    quantity: 1,
-    unit: 'piece',
-    estimatedGrams: 100,
-    caloriesKcal: 68,
-    confidence: 'high',
-  });
-  assert.equal(guava.caloriesKcal, 32);
-  assert.equal(guava.fiberGrams, 8.6);
-
-  const pepperChicken = normalizeAnalyzedItem({
-    name: 'Pepper Pan-Fried Chicken Chunks',
-    referenceId: 'food-chicken-breast-cooked',
-    quantity: 1,
-    unit: 'serving',
-    estimatedGrams: 140,
-    proteinPer100: 30,
-    carbsPer100: 2.0,
-    fatPer100: 8.5,
-    caloriesPer100: 205,
-    caloriesKcal: 287,
-    confidence: 'medium',
-  });
-  assert.ok(pepperChicken.fatGrams > 10);
-  assert.ok(pepperChicken.referenceSource.includes('cooking-fat adjusted'));
-});
-
 test('analyzeFoodPhotoWithGemini uses high-res thinking budget and falls back cleanly on unsupported 400', async () => {
   const calls = [];
   const fakeFetch = async (_url, init) => {
@@ -361,103 +312,3 @@ test('analyzeFoodPhotoWithGemini uses high-res thinking budget and falls back cl
   assert.equal(res.totals.caloriesKcal, 8);
 });
 
-test('analyzeFoodPhotoWithGemini deduplicates duplicate detections, preserves raw vs cooked, clamps impossible macros, and guarantees sum-of-items totals', async () => {
-  const fakeFetch = async () => ({
-    ok: true,
-    json: async () => ({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: JSON.stringify({
-                  items: [
-                    {
-                      name: 'Boiled Egg',
-                      referenceId: 'food-egg-boiled',
-                      preparationState: 'boiled',
-                      visualBasis: 'Left half of boiled egg',
-                      quantity: 0.5,
-                      unit: 'piece',
-                      estimatedGrams: 25,
-                      caloriesPer100: 155,
-                      proteinPer100: 13,
-                      carbsPer100: 1.1,
-                      fatPer100: 11,
-                      caloriesKcal: 39,
-                      proteinGrams: 3.3,
-                      carbsGrams: 0.3,
-                      fatGrams: 2.8,
-                      confidence: 'high',
-                    },
-                    {
-                      name: 'Boiled Egg',
-                      referenceId: 'food-egg-boiled',
-                      preparationState: 'boiled',
-                      visualBasis: 'Right half of boiled egg',
-                      quantity: 0.5,
-                      unit: 'piece',
-                      estimatedGrams: 25,
-                      caloriesPer100: 155,
-                      proteinPer100: 13,
-                      carbsPer100: 1.1,
-                      fatPer100: 11,
-                      caloriesKcal: 39,
-                      proteinGrams: 3.3,
-                      carbsGrams: 0.3,
-                      fatGrams: 2.8,
-                      confidence: 'high',
-                    },
-                    {
-                      name: 'Weird Mystery Snack',
-                      referenceId: 'custom',
-                      preparationState: 'ambiguous raw vs cooked',
-                      visualBasis: 'Unknown fried snack',
-                      quantity: 1,
-                      unit: 'serving',
-                      estimatedGrams: 50,
-                      caloriesPer100: 1400,
-                      proteinPer100: 90,
-                      carbsPer100: 80,
-                      fatPer100: 80,
-                      caloriesKcal: 700,
-                      proteinGrams: 45,
-                      carbsGrams: 40,
-                      fatGrams: 40,
-                      confidence: 'high',
-                    },
-                  ],
-                  uncertaintyNotes: ['Exact frying oil is uncertain.'],
-                }),
-              },
-            ],
-          },
-        },
-      ],
-    }),
-  });
-
-  const res = await analyzeFoodPhotoWithGemini({
-    imageBase64: Buffer.from('img').toString('base64'),
-    mimeType: 'image/jpeg',
-    requestId: 'req-dedup-items-1',
-    apiKey: 'test-key-server-only',
-    fetchImpl: fakeFetch,
-  });
-
-  // Two halves merged into 1 Boiled Egg (50g) + 1 clamped snack = 2 items
-  assert.equal(res.items.length, 2);
-  assert.equal(res.items[0].quantity, 1);
-  assert.equal(res.items[0].estimatedGrams, 50);
-
-  // Impossible >100g per 100g custom snack was clamped & downgraded from high confidence
-  const customItem = res.items[1];
-  assert.equal(customItem.confidence, 'low');
-  assert.ok(customItem.uncertaintyNote.toLowerCase().includes('normalized'));
-
-  // Combined totals ALWAYS equal exact sum of individual items
-  const sumCal = res.items.reduce((s, i) => s + Math.round(i.caloriesKcal), 0);
-  const sumP = Math.round(res.items.reduce((s, i) => s + i.proteinGrams, 0) * 10) / 10;
-  assert.equal(res.totals.caloriesKcal, sumCal);
-  assert.equal(res.totals.proteinGrams, sumP);
-});

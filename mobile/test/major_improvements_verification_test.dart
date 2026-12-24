@@ -422,7 +422,7 @@ void main() {
     test(
       'Anatomy outlier normalization keeps moderate/isometric muscles visible, adapts to themes, and resets each calendar week',
       () async {
-        // 1. Outlier-resistant normalization
+        // 1. An extreme leg workout does not make other muscles look untrained
         final profile = AnatomyCatalog.buildWorkoutProfile([
           const AnatomyExerciseInput(
             exerciseId: 'leg_press',
@@ -450,9 +450,9 @@ void main() {
             totalVolumeGramReps: 0, // Isometric timed exercise (0 kg)
           ),
         ]);
-        expect(profile.parentScores['quadriceps'], 1.0);
-        expect(profile.parentScores['biceps']!, greaterThan(0.20));
-        expect(profile.parentScores['core']!, greaterThan(0.14));
+        final legs = profile.parentScores['quadriceps']!;
+        expect(profile.parentScores['biceps']!, inExclusiveRange(0.30, legs));
+        expect(profile.parentScores['core'], profile.parentScores['biceps']);
         expect(profile.parentScores.containsKey('chest'), isFalse);
 
         // 2. Theme adaptation check
@@ -520,7 +520,8 @@ void main() {
           nowOverride: mondayWeek2,
         );
         expect(prevWeekStats.totalWorkouts, 1);
-        expect(prevWeekStats.anatomyProfile.parentScores['chest'], greaterThan(0.5));
+        // One set in a week is little training, but it is seen.
+        expect(prevWeekStats.anatomyProfile.parentScores['chest'], greaterThan(0.1));
       },
     );
 

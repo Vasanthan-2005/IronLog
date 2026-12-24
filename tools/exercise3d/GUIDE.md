@@ -44,4 +44,5 @@ Run everything from the folder `motion`.
 ## Workflow
 - `python sheet.py out.png m_<yours> [ids…]` contact sheet (male start/half/end, female start/end, other angle); `python big.py out.png m_<yours> 10:m:1:35 10:f:0:90` large pictures (id:m|f:s:yaw[:pitch]). LOOK at the pictures (Read tool) for every exercise, in several angles, and fix what is wrong. Red number = target out of reach in mm.
 - `python check.py m_<yours> [ids…]` automatic checks (reach, joint limits, floor, body inside equipment, flips, loop closure). Get rid of every note, or explain why it is harmless (e.g. 12–15 mm of soft tissue at a pad).
+- `python technique.py m_<yours> [ids…]` measures the joint angles and names everything outside the ranges in `SPEC`. Fix the movement, not the range, unless a coaching guide gives another range.
 - Name output pictures with your own prefix.

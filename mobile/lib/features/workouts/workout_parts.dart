@@ -4,7 +4,6 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/utils/training_text.dart';
@@ -130,30 +129,6 @@ class WorkoutMuscles extends ConsumerWidget {
 
   final WorkoutSummaryResult summary;
 
-  AnatomyMuscleStats? _statsOf(String subKey, String parentSlug) {
-    final contributions = summary.anatomyProfile.contributionsBySubKey[subKey];
-    if (contributions == null || contributions.isEmpty) return null;
-    var primarySets = 0, secondarySets = 0, volume = 0;
-    for (final c in contributions) {
-      if (c.role == MuscleInvolvementRole.primary) {
-        primarySets += c.sets;
-        volume += c.volumeGramReps;
-      } else {
-        secondarySets += c.sets;
-        volume += c.volumeGramReps ~/ 2;
-      }
-    }
-    return AnatomyMuscleStats(
-      exerciseCount: {for (final c in contributions) c.exerciseId}.length,
-      totalSets: primarySets + secondarySets,
-      totalVolumeGramReps: volume,
-      sessionFrequency: 1,
-      primarySets: primarySets,
-      secondarySets: secondarySets,
-      lastTrainedMs: summary.workout.startedAtMs,
-    );
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final weightUnit = ref.watch(trainingUnitsProvider).weight;
@@ -161,17 +136,15 @@ class WorkoutMuscles extends ConsumerWidget {
         ref.watch(userProfileProvider.select((p) => p.value?.gender.dbValue)) ??
         ref.watch(userSettingsProvider.select((s) => s.value?.bodyModel.dbValue)) ??
         'male';
-    void openIn3D([String? slug, String view = 'front']) => showRotatable3DMuscleModal(
+    final day = formatDay(DateTime.fromMillisecondsSinceEpoch(summary.workout.startedAtMs));
+    void openIn3D([String? muscle, String view = 'front']) => showRotatable3DMuscleModal(
       context,
-      muscleIntensity: summary.muscleIntensity,
-      muscleSetCounts: summary.muscleSetCounts,
-      exercises: summary.exercises,
       weightUnit: weightUnit,
       bodyModel: bodyModel,
       anatomyProfile: summary.anatomyProfile,
-      initialSelectedSlug: slug,
+      initialSelected: muscle,
       initialViewPreset: view,
-      statsLookup: _statsOf,
+      periodLabel: day,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -182,10 +155,8 @@ class WorkoutMuscles extends ConsumerWidget {
           child: AnatomicalBodyMap(
             bodyModel: bodyModel,
             profile: summary.anatomyProfile,
-            muscleIntensity: summary.muscleIntensity,
-            muscleSetCounts: summary.muscleSetCounts,
             weightUnit: weightUnit,
-            statsLookup: _statsOf,
+            periodLabel: day,
             height: 340,
             onOpen3DViewModal: openIn3D,
           ),

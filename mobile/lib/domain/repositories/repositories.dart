@@ -137,12 +137,8 @@ abstract interface class WorkoutRepository {
     int? durationSeconds,
   });
 
-  /// Adds the activity, or updates it when it already has an id.
-  Future<void> savePhaseActivity(WorkoutPhaseActivityEntity activity);
-  Future<void> deletePhaseActivity(String activityId);
-
-  /// Removes the whole warm-up or cool-down section.
-  Future<void> clearPhase(String workoutId, WorkoutPhase phase);
+  /// How long the warm-up or the warm-down took; 0 for none.
+  Future<void> setPhaseMinutes(String workoutId, WorkoutPhase phase, int minutes);
   Future<void> togglePauseWorkout(String workoutId);
   Future<void> setRestTimer({
     required String workoutId,
