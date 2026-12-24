@@ -2,18 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
-import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/core/utils/decimal_input.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/data/seed/nutrition_food_catalog.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
+import 'package:ironlog/features/nutrition/food_parts.dart';
 import 'package:ironlog/features/nutrition/food_photo_analysis_screen.dart';
 import 'package:uuid/uuid.dart';
 
-enum _EnterFoodMode { searchAndManual, aiPhotoScan }
+enum _Mode { search, byHand, photo }
 
-/// Step 2 of the Macros workflow: Search foods, log manually, or scan a meal
-/// photo with AI, select meal category (Breakfast/Lunch/Snacks/Dinner), review
-/// calculated macros, and confirm saving into local SQLite storage.
+/// Adds a food to a day: from the list, typed in, or read from a photo. Also changes one.
 class EnterFoodScreen extends ConsumerStatefulWidget {
   const EnterFoodScreen({
     super.key,
@@ -46,12 +45,11 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
   final _servingWeightCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
 
-  late _EnterFoodMode _mode;
+  late _Mode _mode;
   late MealCategory _meal;
   late FoodMeasurementUnit _unit;
   late String _idempotencyKey;
   String _selectedCategory = 'All';
-  bool _manualMode = false;
   bool _saveToCustomFoods = false;
   bool _saving = false;
   String? _errorText;
@@ -63,9 +61,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
   void initState() {
     super.initState();
     _meal = widget.existingEntry?.mealCategory ?? widget.initialMeal;
-    _mode = (_isEditing || !widget.initialAiMode)
-        ? _EnterFoodMode.searchAndManual
-        : _EnterFoodMode.aiPhotoScan;
+    _mode = !_isEditing && widget.initialAiMode ? _Mode.photo : _Mode.search;
     _idempotencyKey = 'manual-${_uuid.v4()}';
 
     final existing = widget.existingEntry;
@@ -84,7 +80,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
       _selectedCatalogItem = existing.foodId != null
           ? NutritionFoodCatalog.findById(existing.foodId)
           : null;
-      _manualMode = _selectedCatalogItem == null;
+      if (_selectedCatalogItem == null) _mode = _Mode.byHand;
       if (_selectedCatalogItem != null &&
           existing.estimatedGrams != null &&
           existing.quantity > 0 &&
@@ -138,7 +134,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
         _unit == FoodMeasurementUnit.ml) {
       return null;
     }
-    final parsed = double.tryParse(_servingWeightCtrl.text.trim());
+    final parsed = parseDecimalInput(_servingWeightCtrl.text);
     if (parsed == null || parsed <= 0) return null;
     return parsed;
   }
@@ -146,7 +142,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
   void _selectCatalogFood(FoodCatalogItem item) {
     setState(() {
       _selectedCatalogItem = item;
-      _manualMode = false;
+      _mode = _Mode.search;
       _nameCtrl.text = item.name;
       _unit = item.defaultUnit;
       _qtyCtrl.text =
@@ -161,7 +157,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
   }
 
   void _recalculateMacros() {
-    final qty = double.tryParse(_qtyCtrl.text.trim()) ?? 0;
+    final qty = parseDecimalInput(_qtyCtrl.text) ?? 0;
     final item = _selectedCatalogItem;
     if (item == null) {
       if (_isEditing &&
@@ -199,20 +195,20 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
     if (_saving) return;
 
     final foodName = _nameCtrl.text.trim();
-    final qty = double.tryParse(_qtyCtrl.text.trim());
-    final cal = double.tryParse(_calCtrl.text.trim());
-    final prot = double.tryParse(_proteinCtrl.text.trim());
-    final carbs = double.tryParse(_carbsCtrl.text.trim());
-    final fat = double.tryParse(_fatCtrl.text.trim());
+    final qty = parseDecimalInput(_qtyCtrl.text);
+    final cal = parseDecimalInput(_calCtrl.text);
+    final prot = parseDecimalInput(_proteinCtrl.text);
+    final carbs = parseDecimalInput(_carbsCtrl.text);
+    final fat = parseDecimalInput(_fatCtrl.text);
     final fiberRaw = _fiberCtrl.text.trim();
-    final fiber = fiberRaw.isEmpty ? null : double.tryParse(fiberRaw);
+    final fiber = fiberRaw.isEmpty ? null : parseDecimalInput(fiberRaw);
 
     if (foodName.isEmpty) {
-      setState(() => _errorText = 'Please search and pick a food, or enter a name.');
+      setState(() => _errorText = 'Enter a name for the food.');
       return;
     }
     if (qty == null || qty <= 0) {
-      setState(() => _errorText = 'Quantity must be greater than zero.');
+      setState(() => _errorText = 'Enter an amount above zero.');
       return;
     }
     if (cal == null ||
@@ -224,7 +220,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
         fat == null ||
         fat < 0 ||
         (fiberRaw.isNotEmpty && (fiber == null || fiber < 0))) {
-      setState(() => _errorText = 'Calories and macros must be 0 or higher.');
+      setState(() => _errorText = 'Check the numbers: calories, protein, carbs and fat cannot be empty or below zero.');
       return;
     }
 
@@ -245,7 +241,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
       double r1(double v) => (v * 10).roundToDouble() / 10.0;
 
       String? foodId = selectedItem?.id ?? widget.existingEntry?.foodId;
-      if (_manualMode && _saveToCustomFoods && !_isEditing) {
+      if (_mode == _Mode.byHand && _saveToCustomFoods && !_isEditing) {
         final savedCustom = await repo.saveCustomFood(
           FoodCatalogItem(
             id: '',
@@ -322,626 +318,111 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
 
       if (!mounted) return;
       Navigator.of(context).pop(true);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _errorText = e.toString();
+        _errorText = 'This food could not be saved. Please try again.';
         _saving = false;
       });
     }
   }
 
+  bool get _weighed => _unit == FoodMeasurementUnit.grams || _unit == FoodMeasurementUnit.ml;
+
+  void _changeAmount(int direction) {
+    final amount = parseDecimalInput(_qtyCtrl.text) ?? 0;
+    final next = (amount + direction * (_weighed ? 25.0 : 0.5)).clamp(_weighed ? 1.0 : 0.5, 10000.0);
+    setState(() {
+      _qtyCtrl.text = _fmtQty(next);
+      _recalculateMacros();
+    });
+  }
+
+  void _chooseUnit(FoodMeasurementUnit unit) => setState(() {
+    _unit = unit;
+    if (_selectedCatalogItem == null) return;
+    // "1 serving" is not "1 g", so a number that makes no sense for the new unit starts over.
+    final amount = parseDecimalInput(_qtyCtrl.text) ?? 0;
+    if (_weighed && amount <= 5) _qtyCtrl.text = '100';
+    if (!_weighed && amount >= 20) _qtyCtrl.text = '1';
+    _syncServingWeightField();
+    _recalculateMacros();
+  });
+
+  void _chooseMode(_Mode mode) => setState(() {
+    _mode = mode;
+    _errorText = null;
+    if (mode == _Mode.byHand) _selectedCatalogItem = null;
+  });
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final customFoods =
-        ref.watch(customFoodsProvider).asData?.value ?? const <FoodCatalogItem>[];
-    final catalogMatches = NutritionFoodCatalog.search(
-      _searchCtrl.text,
-      category: _selectedCategory,
-      customFoods: customFoods,
-    );
-
-    final availableUnits = _selectedCatalogItem != null
-        ? _selectedCatalogItem!.supportedUnits
-        : FoodMeasurementUnit.values;
-    if (!availableUnits.contains(_unit)) {
-      _unit = availableUnits.first;
-    }
-
-    final previewCal = double.tryParse(_calCtrl.text.trim()) ?? 0;
-    final previewP = double.tryParse(_proteinCtrl.text.trim()) ?? 0;
-    final previewC = double.tryParse(_carbsCtrl.text.trim()) ?? 0;
-    final previewF = double.tryParse(_fatCtrl.text.trim()) ?? 0;
-    final hasSelectionOrManual =
-        _manualMode || _isEditing || _selectedCatalogItem != null;
+    final units = _selectedCatalogItem?.supportedUnits ?? FoodMeasurementUnit.values;
+    if (!units.contains(_unit)) _unit = units.first;
+    final showsForm = _isEditing || _mode == _Mode.byHand || _selectedCatalogItem != null;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEditing ? 'Edit Food Entry' : 'Enter Food'),
-      ),
+      appBar: AppBar(title: Text(_isEditing ? 'Edit Food' : 'Add Food')),
+      bottomNavigationBar: showsForm && _mode != _Mode.photo
+          ? SafeArea(
+              minimum: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.md),
+              child: AppButton(
+                label: _saving ? 'Saving…' : 'Save',
+                icon: Icons.check_rounded,
+                onPressed: _saving ? null : _saveManualOrCatalog,
+              ),
+            )
+          : null,
       body: SafeArea(
         child: Column(
           children: [
             if (!_isEditing)
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                  AppSpacing.md,
-                  AppSpacing.xs,
-                ),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<_EnterFoodMode>(
-                    segments: const [
-                      ButtonSegment(
-                        value: _EnterFoodMode.searchAndManual,
-                        icon: Icon(Icons.search_rounded, size: 18),
-                        label: Text('Search & Manual'),
-                      ),
-                      ButtonSegment(
-                        value: _EnterFoodMode.aiPhotoScan,
-                        icon: Icon(Icons.camera_alt_outlined, size: 18),
-                        label: Text('AI Photo Scan'),
-                      ),
-                    ],
-                    selected: {_mode},
-                    onSelectionChanged: (sel) =>
-                        setState(() => _mode = sel.first),
-                  ),
+                padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, 0),
+                child: AppSegments<_Mode>(
+                  options: const [
+                    (_Mode.search, 'Search'),
+                    (_Mode.byHand, 'By Hand'),
+                    (_Mode.photo, 'Photo'),
+                  ],
+                  selected: _mode,
+                  onChanged: _chooseMode,
                 ),
               ),
             Expanded(
-              child: _mode == _EnterFoodMode.aiPhotoScan && !_isEditing
+              child: _mode == _Mode.photo
                   ? FoodPhotoAnalysisBody(
                       dateKey: widget.dateKey,
                       initialMeal: _meal,
                       onMealChanged: (m) => _meal = m,
-                      onSwitchToManual: (m) => setState(() {
+                      onSwitchToManual: (m) {
                         _meal = m;
-                        _mode = _EnterFoodMode.searchAndManual;
-                        _manualMode = true;
-                      }),
+                        _chooseMode(_Mode.byHand);
+                      },
                       onSaved: () {
                         if (mounted) Navigator.of(context).pop(true);
                       },
                     )
-                  : ListView(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      children: [
-                        Text('Meal Category', style: theme.textTheme.labelLarge),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: AppSpacing.xs,
-                          runSpacing: AppSpacing.xs,
-                          children: MealCategory.values.map((m) {
-                            return AppChip(
-                              label: m.label,
-                              selected: _meal == m,
-                              onTap: () => setState(() => _meal = m),
-                            );
-                          }).toList(),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-
-                        if (!_isEditing) ...[
-                          Row(
-                            children: [
-                              Expanded(
-                                child: AppChip(
-                                  label:
-                                      'Food Database (${catalogMatches.length})',
-                                  selected: !_manualMode,
-                                  onTap: () =>
-                                      setState(() => _manualMode = false),
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.xs),
-                              Expanded(
-                                child: AppChip(
-                                  label: 'Enter Manually',
-                                  selected: _manualMode,
-                                  onTap: () => setState(() {
-                                    _manualMode = true;
-                                    _selectedCatalogItem = null;
-                                  }),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                        ],
-
-                        if (!_manualMode && !_isEditing) ...[
-                          AppTextField(
-                            controller: _searchCtrl,
-                            hint:
-                                'Search idli, dosa, rice, chicken, paneer, vegetables...',
-                            prefixIcon: Icons.search,
-                            onChanged: (_) => setState(() {}),
-                            suffixIcon: _searchCtrl.text.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(Icons.clear),
-                                    onPressed: () {
-                                      _searchCtrl.clear();
-                                      setState(() {});
-                                    },
-                                  )
-                                : null,
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          SizedBox(
-                            height: 36,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: NutritionFoodCatalog.categories.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(width: AppSpacing.xs),
-                              itemBuilder: (_, idx) {
-                                final cat =
-                                    NutritionFoodCatalog.categories[idx];
-                                return AppChip(
-                                  label: cat,
-                                  selected: _selectedCategory == cat,
-                                  onTap: () =>
-                                      setState(() => _selectedCategory = cat),
-                                );
-                              },
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          if (_selectedCatalogItem == null)
-                            Container(
-                              constraints: const BoxConstraints(maxHeight: 260),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(AppRadius.md),
-                                border: Border.all(
-                                  color: theme.colorScheme.outline,
-                                ),
-                              ),
-                              child: catalogMatches.isEmpty
-                                  ? Padding(
-                                      padding: const EdgeInsets.all(AppSpacing.md),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            'No matching food found for "${_searchCtrl.text.trim()}".',
-                                            style: theme.textTheme.bodySmall,
-                                          ),
-                                          const SizedBox(height: AppSpacing.xs),
-                                          AppButton(
-                                            label: 'Enter Food Manually',
-                                            compact: true,
-                                            variant: AppButtonVariant.tonal,
-                                            onPressed: () => setState(() {
-                                              _manualMode = true;
-                                              _nameCtrl.text =
-                                                  _searchCtrl.text.trim();
-                                            }),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  : ListView.separated(
-                                      shrinkWrap: true,
-                                      itemCount: catalogMatches.take(40).length,
-                                      separatorBuilder: (_, _) =>
-                                          const Divider(height: 1),
-                                      itemBuilder: (context, idx) {
-                                        final item = catalogMatches[idx];
-                                        final def = item.calculateMacros(
-                                          (item.defaultUnit ==
-                                                      FoodMeasurementUnit
-                                                          .grams ||
-                                                  item.defaultUnit ==
-                                                      FoodMeasurementUnit.ml)
-                                              ? 100
-                                              : 1,
-                                          item.defaultUnit,
-                                        );
-                                        final refUnit =
-                                            (item.defaultUnit ==
-                                                        FoodMeasurementUnit
-                                                            .grams ||
-                                                    item.defaultUnit ==
-                                                        FoodMeasurementUnit.ml)
-                                                ? '100 ${item.defaultUnit.shortLabel}'
-                                                : '1 ${item.defaultUnit.shortLabel}';
-                                        return ListTile(
-                                          dense: true,
-                                          title: Text(
-                                            item.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                          subtitle: Text(
-                                            '$refUnit · ${def.caloriesKcal.round()} kcal · P ${def.proteinGrams}g · C ${def.carbsGrams}g · F ${def.fatGrams}g',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.bodySmall,
-                                          ),
-                                          trailing: item.isCustom
-                                              ? const Icon(
-                                                  Icons.star_rounded,
-                                                  size: 16,
-                                                )
-                                              : const Icon(
-                                                  Icons.add_circle_outline,
-                                                  size: 18,
-                                                ),
-                                          onTap: () => _selectCatalogFood(item),
-                                        );
-                                      },
-                                    ),
-                            )
-                          else
-                            AppCard(
-                              borderColor: theme.colorScheme.primary.withValues(
-                                alpha: 0.45,
-                              ),
-                              padding: const EdgeInsets.all(AppSpacing.sm),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              _selectedCatalogItem!.name,
-                                              style: theme.textTheme.titleSmall,
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Wrap(
-                                              spacing: 6,
-                                              runSpacing: 4,
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              children: [
-                                                _SourceBadge(
-                                                  dataType:
-                                                      _selectedCatalogItem!
-                                                          .effectiveDataType,
-                                                ),
-                                                if (_selectedCatalogItem!
-                                                    .preparationState
-                                                    .isNotEmpty)
-                                                  Text(
-                                                    _selectedCatalogItem!
-                                                        .preparationState,
-                                                    style: theme
-                                                        .textTheme
-                                                        .labelSmall
-                                                        ?.copyWith(
-                                                      color: theme
-                                                          .colorScheme
-                                                          .onSurfaceVariant,
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      TextButton(
-                                        onPressed: () => setState(
-                                          () => _selectedCatalogItem = null,
-                                        ),
-                                        child: const Text('Change'),
-                                      ),
-                                    ],
-                                  ),
-                                  if (_selectedCatalogItem!
-                                          .sourceName
-                                          .isNotEmpty ||
-                                      _selectedCatalogItem!
-                                          .sourceReference
-                                          .isNotEmpty) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      [
-                                        if (_selectedCatalogItem!
-                                            .sourceName
-                                            .isNotEmpty)
-                                          _selectedCatalogItem!.sourceName,
-                                        if (_selectedCatalogItem!
-                                            .sourceReference
-                                            .isNotEmpty)
-                                          _selectedCatalogItem!.sourceReference,
-                                        if (_selectedCatalogItem!
-                                            .lastVerifiedDate
-                                            .isNotEmpty)
-                                          'Verified ${_selectedCatalogItem!.lastVerifiedDate}',
-                                      ].join(' · '),
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: theme
-                                            .colorScheme
-                                            .onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          const SizedBox(height: AppSpacing.md),
-                        ],
-
-                        if (hasSelectionOrManual) ...[
-                          AppTextField(
-                            controller: _nameCtrl,
-                            label: 'Food Item Name',
-                            hint: 'e.g. Steamed White Rice / Paneer Bhurji',
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                flex: 2,
-                                child: AppTextField(
-                                  controller: _qtyCtrl,
-                                  label: 'Quantity',
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                                  onChanged: (_) =>
-                                      setState(_recalculateMacros),
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.xs),
-                              IconButton(
-                                tooltip: 'Decrease quantity',
-                                icon: const Icon(Icons.remove_circle_outline),
-                                onPressed: () {
-                                  final cur =
-                                      double.tryParse(_qtyCtrl.text.trim()) ??
-                                          1;
-                                  final step =
-                                      (_unit == FoodMeasurementUnit.grams ||
-                                              _unit == FoodMeasurementUnit.ml)
-                                          ? 25.0
-                                          : 0.5;
-                                  final next =
-                                      (cur - step).clamp(0.1, 10000.0);
-                                  setState(() {
-                                    _qtyCtrl.text = _fmtQty(next);
-                                    _recalculateMacros();
-                                  });
-                                },
-                              ),
-                              IconButton(
-                                tooltip: 'Increase quantity',
-                                icon: const Icon(Icons.add_circle_outline),
-                                onPressed: () {
-                                  final cur =
-                                      double.tryParse(_qtyCtrl.text.trim()) ??
-                                          0;
-                                  final step =
-                                      (_unit == FoodMeasurementUnit.grams ||
-                                              _unit == FoodMeasurementUnit.ml)
-                                          ? 25.0
-                                          : 0.5;
-                                  final next = cur + step;
-                                  setState(() {
-                                    _qtyCtrl.text = _fmtQty(next);
-                                    _recalculateMacros();
-                                  });
-                                },
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            'Serving Unit',
-                            style: theme.textTheme.labelMedium,
-                          ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: AppSpacing.xs,
-                            runSpacing: AppSpacing.xs,
-                            children: availableUnits.map((u) {
-                              return AppChip(
-                                label: u.displayLabel,
-                                selected: _unit == u,
-                                onTap: () => setState(() {
-                                  _unit = u;
-                                  if (_selectedCatalogItem != null) {
-                                    if ((u == FoodMeasurementUnit.grams ||
-                                            u == FoodMeasurementUnit.ml) &&
-                                        (double.tryParse(
-                                                  _qtyCtrl.text.trim(),
-                                                ) ??
-                                                0) <=
-                                            5) {
-                                      _qtyCtrl.text = '100';
-                                    } else if (u != FoodMeasurementUnit.grams &&
-                                        u != FoodMeasurementUnit.ml &&
-                                        (double.tryParse(
-                                                  _qtyCtrl.text.trim(),
-                                                ) ??
-                                                0) >=
-                                            20) {
-                                      _qtyCtrl.text = '1';
-                                    }
-                                    _syncServingWeightField();
-                                    _recalculateMacros();
-                                  }
-                                }),
-                              );
-                            }).toList(),
-                          ),
-                          if (_selectedCatalogItem != null &&
-                              _unit != FoodMeasurementUnit.grams &&
-                              _unit != FoodMeasurementUnit.ml) ...[
-                            const SizedBox(height: AppSpacing.sm),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Expanded(
-                                  child: AppTextField(
-                                    controller: _servingWeightCtrl,
-                                    label:
-                                        'Weight per ${_unit.shortLabel} (${_selectedCatalogItem!.isLiquid ? 'ml' : 'g'})',
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                    ),
-                                    onChanged: (_) =>
-                                        setState(_recalculateMacros),
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                Text(
-                                  'Total: ${_selectedCatalogItem!.gramsFor(double.tryParse(_qtyCtrl.text.trim()) ?? 0, _unit, customGramsPerUnit: _customGramsPerUnit()).round()} ${_selectedCatalogItem!.isLiquid ? 'ml' : 'g'}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                          const SizedBox(height: AppSpacing.md),
-                          AppCard(
-                            borderColor: theme.colorScheme.primary.withValues(
-                              alpha: 0.35,
-                            ),
-                            padding: const EdgeInsets.all(AppSpacing.sm),
+                  : CustomScrollView(
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          sliver: SliverToBoxAdapter(
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text(
-                                  'Calculated Meal Summary (${_meal.label})',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: theme.colorScheme.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                MealPicker(
+                                  selected: _meal,
+                                  onChanged: (meal) => setState(() => _meal = meal),
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${previewCal.round()} kcal · P ${_fmtDec(previewP)}g · C ${_fmtDec(previewC)}g · F ${_fmtDec(previewF)}g',
-                                  style: AppTypography.metric(context, size: 14),
-                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                if (showsForm) ..._form(units) else ..._search(),
                               ],
                             ),
                           ),
-                          const SizedBox(height: AppSpacing.md),
-                          Text(
-                            'Nutrition Values (Editable)',
-                            style: theme.textTheme.titleSmall,
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: AppTextField(
-                                  controller: _calCtrl,
-                                  label: 'Calories (kcal)',
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                                  onChanged: (_) => setState(() {}),
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.xs),
-                              Expanded(
-                                child: AppTextField(
-                                  controller: _proteinCtrl,
-                                  label: 'Protein (g)',
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                                  onChanged: (_) => setState(() {}),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: AppTextField(
-                                  controller: _carbsCtrl,
-                                  label: 'Carbs (g)',
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                                  onChanged: (_) => setState(() {}),
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.xs),
-                              Expanded(
-                                child: AppTextField(
-                                  controller: _fatCtrl,
-                                  label: 'Fat (g)',
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                                  onChanged: (_) => setState(() {}),
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.xs),
-                              Expanded(
-                                child: AppTextField(
-                                  controller: _fiberCtrl,
-                                  label: 'Fiber (g)',
-                                  hint: 'opt.',
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (_manualMode && !_isEditing) ...[
-                            const SizedBox(height: AppSpacing.xs),
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text('Save food for offline reuse'),
-                              value: _saveToCustomFoods,
-                              onChanged: (v) =>
-                                  setState(() => _saveToCustomFoods = v),
-                            ),
-                          ],
-                          const SizedBox(height: AppSpacing.xs),
-                          AppTextField(
-                            controller: _notesCtrl,
-                            label: 'Notes (optional)',
-                            hint: 'e.g. Homemade, 1 tsp ghee',
-                          ),
-                          if (_errorText != null) ...[
-                            const SizedBox(height: AppSpacing.sm),
-                            Text(
-                              _errorText!,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: AppColors.danger,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: AppSpacing.lg),
-                          AppButton(
-                            label: _saving
-                                ? 'Saving...'
-                                : (_isEditing
-                                    ? 'Save Changes'
-                                    : 'Confirm & Save Meal'),
-                            icon: Icons.check_rounded,
-                            onPressed: _saving ? null : _saveManualOrCatalog,
-                          ),
-                        ],
+                        ),
+                        if (!showsForm) _results(),
                       ],
                     ),
             ),
@@ -950,35 +431,204 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
       ),
     );
   }
+
+  List<Widget> _search() => [
+    AppTextField(
+      controller: _searchCtrl,
+      hint: 'Search foods',
+      prefixIcon: Icons.search_rounded,
+      onChanged: (_) => setState(() {}),
+      suffixIcon: _searchCtrl.text.isEmpty
+          ? null
+          : IconButton(
+              tooltip: 'Clear',
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () => setState(_searchCtrl.clear),
+            ),
+    ),
+    const SizedBox(height: AppSpacing.sm),
+    SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final category in NutritionFoodCatalog.categories)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xs),
+              child: AppChip(
+                label: category,
+                selected: _selectedCategory == category,
+                onTap: () => setState(() => _selectedCategory = category),
+              ),
+            ),
+        ],
+      ),
+    ),
+  ];
+
+  Widget _results() {
+    final foods = NutritionFoodCatalog.search(
+      _searchCtrl.text,
+      category: _selectedCategory,
+      customFoods: ref.watch(customFoodsProvider).value ?? const [],
+    );
+    if (foods.isEmpty) {
+      return SliverToBoxAdapter(
+        child: AppEmptyState(
+          icon: Icons.search_off_rounded,
+          title: 'Nothing Found',
+          message: 'You can enter this food by hand and save it for next time.',
+          actionLabel: 'Enter by Hand',
+          onAction: () {
+            _nameCtrl.text = _searchCtrl.text.trim();
+            _chooseMode(_Mode.byHand);
+          },
+        ),
+      );
+    }
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.md),
+      sliver: SliverAppGroup(
+        itemCount: foods.length,
+        itemBuilder: (context, i) {
+          final food = foods[i];
+          final unit = food.defaultUnit;
+          final amount = unit == FoodMeasurementUnit.grams || unit == FoodMeasurementUnit.ml ? 100.0 : 1.0;
+          final values = food.calculateMacros(amount, unit);
+          return AppRow(
+            title: food.name,
+            subtitle:
+                '${amountText(amount)} ${unit.shortLabel} · ${values.caloriesKcal.round()} kcal'
+                '${food.isCustom ? ' · your own' : ''}\n'
+                '${macroText(protein: values.proteinGrams, carbs: values.carbsGrams, fat: values.fatGrams)}',
+            onTap: () => _selectCatalogFood(food),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _number(TextEditingController controller, String label, {String? hint, bool recalculates = false}) =>
+      AppTextField(
+        controller: controller,
+        label: label,
+        hint: hint,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        onChanged: (_) => setState(() {
+          if (recalculates) _recalculateMacros();
+        }),
+      );
+
+  List<Widget> _form(List<FoodMeasurementUnit> units) {
+    final theme = Theme.of(context);
+    final food = _selectedCatalogItem;
+    final liquid = food?.isLiquid ?? false;
+    return [
+      if (food != null && !_isEditing) ...[
+        _ChosenFood(food: food, onChange: () => setState(() => _selectedCatalogItem = null)),
+        const SizedBox(height: AppSpacing.md),
+      ] else ...[
+        AppTextField(controller: _nameCtrl, label: 'Name'),
+        const SizedBox(height: AppSpacing.sm),
+      ],
+      Row(
+        children: [
+          IconButton(
+            tooltip: 'Less',
+            icon: const Icon(Icons.remove_rounded),
+            onPressed: () => _changeAmount(-1),
+          ),
+          Expanded(child: _number(_qtyCtrl, 'Amount', recalculates: true)),
+          IconButton(tooltip: 'More', icon: const Icon(Icons.add_rounded), onPressed: () => _changeAmount(1)),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      Wrap(
+        spacing: AppSpacing.xs,
+        runSpacing: AppSpacing.xs,
+        children: [
+          for (final unit in units)
+            AppChip(label: unit.displayLabel, selected: _unit == unit, onTap: () => _chooseUnit(unit)),
+        ],
+      ),
+      if (food != null && !_weighed) ...[
+        const SizedBox(height: AppSpacing.md),
+        _number(
+          _servingWeightCtrl,
+          'Weight of 1 ${_unit.shortLabel} (${liquid ? 'ml' : 'g'})',
+          recalculates: true,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Total: ${food.gramsFor(parseDecimalInput(_qtyCtrl.text) ?? 0, _unit, customGramsPerUnit: _customGramsPerUnit()).round()} ${liquid ? 'ml' : 'g'}',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+      const SizedBox(height: AppSpacing.lg),
+      Text('What It Contains', style: theme.textTheme.titleMedium),
+      const SizedBox(height: AppSpacing.sm),
+      Row(
+        children: [
+          Expanded(child: _number(_calCtrl, 'Calories (kcal)')),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(child: _number(_proteinCtrl, 'Protein (g)')),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      Row(
+        children: [
+          Expanded(child: _number(_carbsCtrl, 'Carbs (g)')),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(child: _number(_fatCtrl, 'Fat (g)')),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      _number(_fiberCtrl, 'Fiber (g)', hint: 'Optional'),
+      if (_mode == _Mode.byHand && !_isEditing)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Keep this food for next time'),
+          value: _saveToCustomFoods,
+          onChanged: (value) => setState(() => _saveToCustomFoods = value),
+        )
+      else
+        const SizedBox(height: AppSpacing.sm),
+      AppTextField(controller: _notesCtrl, label: 'Note'),
+      if (_errorText case final error?) ...[
+        const SizedBox(height: AppSpacing.sm),
+        Text(error, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
+      ],
+    ];
+  }
 }
 
-class _SourceBadge extends StatelessWidget {
-  const _SourceBadge({required this.dataType});
+/// The food taken from the list, and where its values come from.
+class _ChosenFood extends StatelessWidget {
+  const _ChosenFood({required this.food, required this.onChange});
 
-  final FoodNutritionDataType dataType;
+  final FoodCatalogItem food;
+  final VoidCallback onChange;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final Color accent = switch (dataType) {
-      FoodNutritionDataType.verifiedReference => AppColors.success,
-      FoodNutritionDataType.manufacturerLabel => AppColors.cyan,
-      FoodNutritionDataType.estimatedRecipe => AppColors.warning,
-      FoodNutritionDataType.userCustom => theme.colorScheme.primary,
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: accent.withValues(alpha: 0.35)),
-      ),
-      child: Text(
-        dataType.displayLabel,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: accent,
-          fontWeight: FontWeight.w600,
-        ),
+    final source = [food.sourceName, food.sourceReference].where((text) => text.isNotEmpty).join(' · ');
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(food.name, style: theme.textTheme.titleMedium),
+                const SizedBox(height: 2),
+                Text(food.effectiveDataType.displayLabel, style: theme.textTheme.bodySmall),
+                if (source.isNotEmpty) Text(source, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+          TextButton(onPressed: onChange, child: const Text('Change')),
+        ],
       ),
     );
   }

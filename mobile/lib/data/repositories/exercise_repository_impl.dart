@@ -294,7 +294,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       INNER JOIN workouts w ON w.id = we.workout_id
       INNER JOIN workout_sets ws ON ws.workout_exercise_id = we.id
       WHERE we.exercise_id = ? AND w.status = 'completed' AND ws.is_completed = 1
-      ORDER BY w.started_at_ms DESC, ws.sort_order ASC;
+      ORDER BY w.started_at_ms DESC, we.sort_order ASC, ws.sort_order ASC;
       ''',
           variables: [Variable.withString(exerciseId)],
         )
@@ -613,16 +613,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       throw const ValidationFailure('Invalid primary muscle group.');
     }
 
-    final duplicate =
-        await (_db.select(_db.exercises)..where(
-              (t) =>
-                  t.name.lower().equals(trimmed.toLowerCase()) &
-                  t.archivedAtMs.isNull(),
-            ))
-            .getSingleOrNull();
-    if (duplicate != null) {
-      throw ValidationFailure('An exercise named "$trimmed" already exists.');
-    }
+    await _ensureNameIsFree(trimmed);
 
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -755,6 +746,22 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     return created;
   }
 
+  Future<void> _ensureNameIsFree(String name) async {
+    // Sync can bring the same name from two devices, so there may be several.
+    final taken =
+        await (_db.select(_db.exercises)
+              ..where(
+                (t) =>
+                    t.name.lower().equals(name.toLowerCase()) &
+                    t.archivedAtMs.isNull(),
+              )
+              ..limit(1))
+            .get();
+    if (taken.isNotEmpty) {
+      throw ValidationFailure('An exercise named "$name" already exists.');
+    }
+  }
+
   @override
   Future<ExerciseEntity> updateCustomExercise({
     required String exerciseId,
@@ -790,6 +797,9 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       throw const ValidationFailure(
         'Built-in catalog exercises cannot be overwritten; create a custom exercise instead.',
       );
+    }
+    if (trimmed.toLowerCase() != existing.name.toLowerCase()) {
+      await _ensureNameIsFree(trimmed);
     }
 
     final mg = await (_db.select(

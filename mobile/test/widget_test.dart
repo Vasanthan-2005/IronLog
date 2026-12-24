@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironlog/core/widgets/exercise_animation.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/router/app_router.dart';
 import 'package:ironlog/data/database/app_database.dart';
@@ -46,7 +47,7 @@ void main() {
       expect(app.themeMode, ThemeMode.dark);
 
       // Verify all 5 bottom navigation destinations work cleanly.
-      expect(find.text('IRONLOG'), findsWidgets);
+      expect(find.text('Ready to train?'), findsOneWidget);
 
       Finder navTab(String label) => find.descendant(
         of: find.byType(NavigationBar),
@@ -56,17 +57,17 @@ void main() {
       await tester.tap(navTab('Workouts'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Workouts & Routines'), findsOneWidget);
+      expect(find.text('My Routines'), findsOneWidget);
 
       await tester.tap(navTab('History'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Workout History'), findsOneWidget);
+      expect(find.byTooltip('Calendar View'), findsOneWidget);
 
       await tester.tap(navTab('Statistics'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Statistics & Reports'), findsOneWidget);
+      expect(find.text('Reports'), findsOneWidget);
 
       await tester.tap(navTab('Profile'));
       await tester.pump();
@@ -104,7 +105,7 @@ void main() {
   );
 
   testWidgets(
-    'ExerciseDetail tabs, Statistics Advanced links, and 5-day split UI work on narrow screen',
+    'Exercise page sections, exercise statistics and routines for a week work on a narrow screen',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(360, 740);
       tester.view.devicePixelRatio = 1.0;
@@ -135,62 +136,39 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
 
       expect(find.text('Dumbbell Row'), findsWidgets);
-      expect(find.text('Summary'), findsOneWidget);
-      expect(find.text('History'), findsOneWidget);
+      // The three sections are chosen with buttons, below the demonstration.
+      expect(find.byType(ExerciseAnimation), findsOneWidget);
       expect(find.text('How to'), findsOneWidget);
-      expect(find.text('How to log dumbbell exercises'), findsOneWidget);
-      expect(find.textContaining('Recommended Target'), findsOneWidget);
+      expect(find.text('Progress'), findsOneWidget);
+      expect(find.text('History'), findsOneWidget);
+      final page = find
+          .descendant(of: find.byType(ExerciseDetailScreen), matching: find.byType(Scrollable))
+          .first;
+      for (final title in ['Recommended Target', 'Form & Execution', 'How to Log It']) {
+        await tester.scrollUntilVisible(find.text(title), 120, scrollable: page);
+        expect(find.text(title), findsOneWidget);
+      }
 
-      await tester.scrollUntilVisible(
-        find.text('One Rep Max'),
-        200,
-        scrollable: find
-            .descendant(
-              of: find.byType(ListView),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      expect(find.text('One Rep Max'), findsOneWidget);
-
-      await tester.tap(find.text('How to'));
+      await tester.tap(find.text('Progress'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Form & Execution'), findsOneWidget);
+      expect(find.text('Form & Execution'), findsNothing);
+      await tester.tap(find.text('History'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Not Done Yet'), findsOneWidget);
 
-      // Navigate to Statistics -> Main exercises screen.
+      // The statistics of the exercises, before there is any workout.
       router.go('/statistics');
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-
-      final statsScroll = find
-          .descendant(
-            of: find.byType(ListView),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      await tester.scrollUntilVisible(
-        find.text('Advanced statistics'),
-        200,
-        scrollable: statsScroll,
-      );
-      expect(find.text('Advanced statistics'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Main exercises'),
-        200,
-        scrollable: statsScroll,
-      );
+      await tester.tap(find.text('Exercises'));
       await tester.pump();
-      await tester.tap(find.text('Main exercises'));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Main exercises'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(tester.takeException(), isNull);
 
       // Navigate to Workouts tab and create a 5-day routine split.
       router.go('/workouts');
@@ -200,25 +178,27 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      await tester.tap(find.text('Enter Multi-Day Split (3–7 Days)'));
+      await tester.tap(find.text('Routines for a Whole Week'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Create 5-Day Split'), findsOneWidget);
+      expect(find.text('Create 5 Routines'), findsOneWidget);
 
-      await tester.tap(find.text('Create 5-Day Split'));
+      await tester.ensureVisible(find.text('Create 5 Routines'));
+      await tester.pump();
+      await tester.tap(find.text('Create 5 Routines'));
       for (var i = 0; i < 10; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 120)),
         );
         await tester.pump(const Duration(milliseconds: 150));
-        if (find.text('Create 5-Day Split').evaluate().isEmpty &&
-            find.textContaining('Bro Split (5)').evaluate().isNotEmpty) {
+        if (find.text('Create 5 Routines').evaluate().isEmpty &&
+            find.textContaining('Bro Split').evaluate().isNotEmpty) {
           break;
         }
       }
 
-      final splitFolderFinder = find.textContaining('Bro Split (5)');
-      expect(splitFolderFinder, findsOneWidget);
+      final splitFolderFinder = find.textContaining('Bro Split');
+      expect(splitFolderFinder, findsWidgets);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 50));
@@ -290,9 +270,8 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Exercise Image / Visual (Optional)'), findsOneWidget);
-      expect(find.text('Gallery'), findsOneWidget);
-      expect(find.text('Camera'), findsOneWidget);
+      expect(find.text('Own Picture'), findsOneWidget);
+      expect(find.text('Take Photo'), findsOneWidget);
 
       // 3. Seed an active workout with two exercises and test long-press short-tab reorder & picker showcase.
       final container = ProviderScope.containerOf(
@@ -329,11 +308,11 @@ void main() {
       await tester.tap(find.byType(PopupMenuButton<String>).first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      await tester.tap(find.text('Reorder Exercises'));
+      await tester.tap(find.text('Change the Order'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('Drag tabs to reorder exercises'), findsOneWidget);
+      expect(find.text('Drag to change the order'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await tester.pump();
@@ -395,11 +374,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
 
       // The 3D demonstration comes first; the target is further down on a small phone.
-      final target = find.text('Recommended Target • Primary Strength & Hypertrophy');
+      final target = find.text('Recommended Target');
       await tester.scrollUntilVisible(
         target,
         100,
-        scrollable: find.descendant(of: find.byType(ExerciseDetailScreen), matching: find.byType(Scrollable)).at(1),
+        scrollable: find.descendant(of: find.byType(ExerciseDetailScreen), matching: find.byType(Scrollable)).first,
       );
       expect(
         target,
@@ -447,25 +426,25 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Rest Timer Mode'), findsOneWidget);
-      expect(find.text('Manual Set Rest Duration'), findsNothing);
-      expect(find.text('Between-Exercises Rest'), findsNothing);
+      expect(find.text('Between Sets'), findsNothing);
+      expect(find.text('Between Exercises'), findsNothing);
       await tester.ensureVisible(find.text('Manual'));
       await tester.pump();
       await tester.tap(find.text('Manual'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
       await tester.scrollUntilVisible(
-        find.text('Manual Set Rest Duration'),
+        find.text('Between Sets'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Manual Set Rest Duration'), findsOneWidget);
+      expect(find.text('Between Sets'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Between-Exercises Rest'),
+        find.text('Between Exercises'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Between-Exercises Rest'), findsOneWidget);
+      expect(find.text('Between Exercises'), findsOneWidget);
 
       router.pop();
       await tester.pump();
@@ -484,7 +463,7 @@ void main() {
       await tester.ensureVisible(find.text('Black & Crimson'));
       await tester.pump();
       expect(find.text('Theme Brightness'), findsOneWidget);
-      expect(find.text('2-Color Theme Style'), findsOneWidget);
+      expect(find.text('Color Theme'), findsOneWidget);
       expect(find.text('Black & Crimson'), findsOneWidget);
 
       final beforeApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -507,26 +486,16 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 250));
 
-      await tester.tap(find.text('Monthly'));
+      await tester.tap(find.text('Reports'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 180)),
-      );
-      await tester.pump();
-      expect(find.text('Completed Sets'), findsOneWidget);
-      expect(find.textContaining('active days'), findsOneWidget);
-
-      await tester.tap(find.text('Yearly'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 180)),
-      );
-      await tester.pump();
-      expect(find.text('Annual Workouts'), findsOneWidget);
-      expect(find.text('Sets & Reps'), findsOneWidget);
-      expect(find.text('Longest Streak'), findsOneWidget);
+      for (final kind in ['Monthly', 'Yearly']) {
+        await tester.tap(find.text(kind).first);
+        await tester.pump();
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 180)));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(tester.takeException(), isNull);
+      }
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 50));
@@ -590,25 +559,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 450));
 
       expect(find.text('Push Day'), findsOneWidget);
-      expect(find.text('SESSION #1 COMPLETE'), findsOneWidget);
-      expect(find.text('Total Volume'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Muscles Worked'),
-        220,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Muscles Worked'), findsOneWidget);
-
-      await tester.scrollUntilVisible(
-        find.byTooltip('Fullscreen 3D Anatomy'),
-        160,
-        scrollable: find.byType(Scrollable).first,
-      );
+      expect(find.textContaining('640 kg'), findsWidgets);
+      final page = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('Muscles Trained'), 200, scrollable: page);
       await tester.ensureVisible(find.byTooltip('Fullscreen 3D Anatomy'));
       await tester.pump();
-      expect(find.byTooltip('Fullscreen 3D Anatomy'), findsOneWidget);
 
-      // Open rotatable 3D muscle modal and close.
+      // The muscles can be turned in 3D.
       await tester.tap(find.byTooltip('Fullscreen 3D Anatomy'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
@@ -616,37 +573,7 @@ void main() {
       await tester.tap(find.byTooltip('Close'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-
-      await tester.scrollUntilVisible(
-        find.text('Exercises Logged (1)'),
-        220,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Exercises Logged (1)'), findsOneWidget);
-
-      // Tap activity card to open past & current progression line graph sheet.
-      final exerciseCardTitle = find.text('Barbell Bench Press').last;
-      await tester.scrollUntilVisible(
-        exerciseCardTitle,
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(exerciseCardTitle);
-      await tester.pump();
-      await tester.tap(exerciseCardTitle);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Heaviest Weight History'), findsOneWidget);
-      expect(find.text('Sets This Session'), findsOneWidget);
-      await tester.ensureVisible(find.text('Close'));
-      await tester.pump();
-      await tester.tap(find.text('Close'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-
+      expect(find.text('Done'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());

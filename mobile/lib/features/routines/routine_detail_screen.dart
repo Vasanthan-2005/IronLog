@@ -5,16 +5,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
-import 'package:ironlog/core/utils/unit_converter.dart';
+import 'package:ironlog/core/utils/training_text.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/core/widgets/start_workout.dart';
+import 'package:ironlog/core/widgets/superset_mark.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
-import 'package:ironlog/domain/enums/workout_enums.dart';
 
-final routineDetailProvider =
-    StreamProvider.family<RoutineDetailEntity?, String>((ref, id) {
-      return ref.watch(routineRepositoryProvider).watchRoutineDetail(id);
-    });
+final routineDetailProvider = StreamProvider.autoDispose.family<RoutineDetailEntity?, String>(
+  (ref, id) => ref.watch(routineRepositoryProvider).watchRoutineDetail(id),
+);
 
+/// What a routine asks for, and the button that starts it.
 class RoutineDetailScreen extends ConsumerWidget {
   const RoutineDetailScreen({super.key, required this.routineId});
 
@@ -22,188 +23,156 @@ class RoutineDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final detailAsync = ref.watch(routineDetailProvider(routineId));
-    final settings = ref.watch(userSettingsProvider).asData?.value;
-    final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
-    final activeWorkout = ref.watch(activeWorkoutProvider).asData?.value;
-    final theme = Theme.of(context);
+    final detail = ref.watch(routineDetailProvider(routineId));
+    final routine = detail.value;
+    void edit() => unawaited(context.push('/routines/$routineId/edit'));
 
-    return detailAsync.when(
-      loading: () => const Scaffold(body: AppLoadingIndicator()),
-      error: (e, _) => Scaffold(
-        appBar: AppBar(),
-        body: AppErrorView(message: e.toString()),
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(routine?.routine.name ?? 'Routine'),
+        actions: [
+          if (routine != null)
+            IconButton(tooltip: 'Edit Routine', icon: const Icon(Icons.edit_outlined), onPressed: edit),
+        ],
       ),
-      data: (detail) {
-        if (detail == null) {
-          return Scaffold(
-            appBar: AppBar(),
-            body: const AppErrorView(message: 'Routine not found.'),
-          );
-        }
+      bottomNavigationBar: routine == null || routine.exercises.isEmpty ? null : _StartBar(routineId),
+      body: SafeArea(
+        child: routine != null
+            ? routine.exercises.isEmpty
+                  ? AppEmptyState(
+                      icon: Icons.fitness_center_rounded,
+                      title: 'No Exercises Yet',
+                      message: 'Add exercises with their sets and rest times, and start them all with one tap.',
+                      actionLabel: 'Add Exercises',
+                      onAction: edit,
+                    )
+                  : _Exercises(routine)
+            : detail.hasValue
+            ? const AppEmptyState(
+                icon: Icons.search_off_rounded,
+                title: 'This Routine Is Gone',
+                message: 'It was deleted. The workouts you did with it are still in your history.',
+              )
+            : detail.hasError
+            ? AppErrorView(
+                message: 'The routine could not be loaded.',
+                onRetry: () => ref.invalidate(routineDetailProvider(routineId)),
+              )
+            : const AppLoadingIndicator(),
+      ),
+    );
+  }
+}
 
-        // Stable superset color index lookup.
-        final supersetOrder = <String, int>{};
-        for (final ex in detail.exercises) {
-          if (ex.supersetGroupId != null) {
-            supersetOrder.putIfAbsent(
-              ex.supersetGroupId!,
-              () => supersetOrder.length,
-            );
-          }
-        }
+class _StartBar extends ConsumerWidget {
+  const _StartBar(this.routineId);
 
-        return Scaffold(
-          appBar: AppBar(
-            title: Text(detail.routine.name),
-            actions: [
-              IconButton(
-                tooltip: 'Edit Routine',
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: () => context.push('/routines/$routineId/edit'),
-              ),
-            ],
+  final String routineId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasActiveWorkout = ref.watch(activeWorkoutProvider.select((active) => active.value != null));
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.sm),
+        child: AppButton(
+          label: hasActiveWorkout ? 'Continue Workout' : 'Start Workout',
+          icon: Icons.play_arrow_rounded,
+          onPressed: () => startWorkout(context, ref, routineId: routineId),
+        ),
+      ),
+    );
+  }
+}
+
+class _Exercises extends ConsumerWidget {
+  const _Exercises(this.detail);
+
+  final RoutineDetailEntity detail;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final units = ref.watch(trainingUnitsProvider);
+    final supersets = supersetNumbers(detail.exercises.map((e) => e.supersetGroupId));
+    final setCount = detail.exercises.fold(0, (sum, e) => sum + e.sets.length);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.md),
+      children: [
+        Text(
+          '${countOf(detail.exercises.length, 'exercise')} · ${countOf(setCount, 'set')}',
+          style: theme.textTheme.titleSmall,
+        ),
+        if (detail.routine.notes.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            detail.routine.notes,
+            style: theme.textTheme.bodyMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
-          bottomNavigationBar: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: AppButton(
-                label: activeWorkout != null
-                    ? 'Resume Active Workout'
-                    : 'Start Workout',
-                icon: Icons.play_arrow,
-                onPressed: () async {
-                  if (activeWorkout != null) {
-                    unawaited(context.push('/workout/active'));
-                    return;
-                  }
-                  await ref
-                      .read(workoutRepositoryProvider)
-                      .startRoutineWorkout(routineId);
-                  if (!context.mounted) return;
-                  unawaited(context.push('/workout/active'));
-                },
-              ),
+        ],
+        const SizedBox(height: AppSpacing.md),
+        AppGroup(
+          indent: 76,
+          children: [
+            for (final exercise in detail.exercises)
+              _ExerciseRow(exercise, units: units, superset: supersets[exercise.supersetGroupId]),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ExerciseRow extends StatelessWidget {
+  const _ExerciseRow(this.item, {required this.units, required this.superset});
+
+  final RoutineExerciseEntity item;
+  final TrainingUnits units;
+  final int? superset;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final exercise = item.exercise;
+    return InkWell(
+      onTap: () => context.push('/exercises/${item.exerciseId}'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExerciseIllustration(
+              equipment: exercise.equipment,
+              exerciseType: exercise.exerciseType,
+              muscleSlug: exercise.primaryMuscleSlug,
+              exerciseId: item.exerciseId,
+              exerciseName: exercise.name,
             ),
-          ),
-          body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              children: [
-                if (detail.routine.notes.isNotEmpty) ...[
-                  AppCard(
-                    child: Text(
-                      detail.routine.notes,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (superset case final number?) ...[
+                    SupersetMark(number),
+                    const SizedBox(height: 2),
+                  ],
+                  Text(exercise.name, style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 2),
+                  for (final line in targetLines(item.sets, units)) Text(line, style: theme.textTheme.bodyMedium),
+                  if (item.restSeconds > 0)
+                    Text('${formatHold(item.restSeconds)} rest', style: theme.textTheme.bodySmall),
+                  if (item.notes.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.xxs),
+                    Text(item.notes, style: theme.textTheme.bodySmall!.copyWith(fontStyle: FontStyle.italic)),
+                  ],
                 ],
-                if (detail.exercises.isEmpty)
-                  AppEmptyState(
-                    icon: Icons.fitness_center,
-                    title: 'Empty Routine',
-                    message: 'Add exercises, sets, and rest targets to this routine.',
-                    actionLabel: 'Edit Routine',
-                    onAction: () => context.push('/routines/$routineId/edit'),
-                  )
-                else
-                  ...detail.exercises.map((ex) {
-                    final ssIndex = ex.supersetGroupId == null
-                        ? null
-                        : supersetOrder[ex.supersetGroupId!];
-                    final ssColor = ssIndex == null
-                        ? null
-                        : AppColors.supersetColors[ssIndex %
-                              AppColors.supersetColors.length];
-
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                      child: AppCard(
-                        borderColor: ssColor,
-                        onTap: () =>
-                            context.push('/exercises/${ex.exerciseId}'),
-                        onLongPress: () =>
-                            context.push('/exercises/${ex.exerciseId}'),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                ExerciseIllustration(
-                                  equipment: ex.exercise.equipment,
-                                  exerciseType: ex.exercise.exerciseType,
-                                  muscleSlug: ex.exercise.primaryMuscleSlug,
-                                  exerciseId: ex.exerciseId,
-                                  exerciseName: ex.exercise.name,
-                                  size: 52,
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        ex.exercise.name,
-                                        style: theme.textTheme.titleMedium,
-                                      ),
-                                      Text(
-                                        'Rest ${ex.restSeconds}s • ${ex.sets.length} sets',
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (ssColor != null)
-                                  AppChip(
-                                    label: 'Superset ${ssIndex! + 1}',
-                                    selected: true,
-                                    accentColor: ssColor,
-                                  ),
-                              ],
-                            ),
-                            if (ex.notes.isNotEmpty) ...[
-                              const SizedBox(height: AppSpacing.xs),
-                              Text(ex.notes, style: theme.textTheme.bodySmall),
-                            ],
-                            const SizedBox(height: AppSpacing.xs),
-                            ...ex.sets.asMap().entries.map((entry) {
-                              final idx = entry.key + 1;
-                              final s = entry.value;
-                              final repText =
-                                  s.minReps != null && s.maxReps != null
-                                  ? '${s.minReps}-${s.maxReps} reps'
-                                  : s.targetReps != null
-                                  ? '${s.targetReps} reps'
-                                  : s.targetDurationSeconds != null
-                                  ? UnitConverter.formatDuration(
-                                      s.targetDurationSeconds!,
-                                    )
-                                  : '—';
-                              final wtText = s.targetWeightGrams != null
-                                  ? '${UnitConverter.formatWeight(s.targetWeightGrams!, weightUnit)} × '
-                                  : '';
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 2,
-                                ),
-                                child: Text(
-                                  'Set $idx${s.setType.shortBadge.isNotEmpty ? ' (${s.setType.shortBadge})' : ''}: $wtText$repText',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              );
-                            }),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-              ],
+              ),
             ),
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
 }

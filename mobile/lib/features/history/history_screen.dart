@@ -13,11 +13,11 @@ import 'package:ironlog/features/activities/activity_visuals.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/core/utils/training_text.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
-import 'package:ironlog/features/history/make_routine_dialog.dart';
 
 class HistoryFilterNotifier extends Notifier<WorkoutHistoryFilter> {
   @override
@@ -97,6 +97,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   DateTimeRange? _days;
   DateTime _visibleMonth = DateTime(DateTime.now().year, DateTime.now().month);
   final _searchCtrl = TextEditingController();
+  Timer? _searchDelay;
   final _calendar = GlobalKey();
 
   HistoryFilterNotifier get _filter => ref.read(historyFilterProvider.notifier);
@@ -104,8 +105,19 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
   @override
   void dispose() {
+    _searchDelay?.cancel();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  /// Every search reads the workouts and all their sets, so it waits for a pause
+  /// in the typing.
+  void _search(String text) {
+    _searchDelay?.cancel();
+    _searchDelay = Timer(
+      const Duration(milliseconds: 250),
+      () => _filter.setQuery(text),
+    );
   }
 
   void _showDays(_Period period, [DateTimeRange? days]) {
@@ -189,6 +201,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   }
 
   void _clearFilters() {
+    _searchDelay?.cancel();
     _searchCtrl.clear();
     setState(() {
       _kind = null;
@@ -242,7 +255,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Workout History'),
+        title: const Text('History'),
         actions: [
           IconButton(
             tooltip: 'Log cardio or sport',
@@ -299,7 +312,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     hasScrollBody: false,
                     child: error != null
                         ? AppErrorView(
-                            message: 'Your history could not be loaded: $error',
+                            message: 'Your history could not be loaded.',
                             onRetry: () => ref
                               ..invalidate(filteredHistoryWorkoutsProvider)
                               ..invalidate(activityLogsProvider),
@@ -380,13 +393,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             hint: 'Search workouts, cardio, sports',
             prefixIcon: Icons.search,
             textInputAction: TextInputAction.search,
-            onChanged: _filter.setQuery,
+            onChanged: _search,
             suffixIcon: filter.query.isEmpty
                 ? null
                 : IconButton(
                     tooltip: 'Clear search',
                     icon: const Icon(Icons.clear),
                     onPressed: () {
+                      _searchDelay?.cancel();
                       _searchCtrl.clear();
                       _filter.setQuery('');
                     },
@@ -502,7 +516,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   }
 }
 
-class _WorkoutCard extends ConsumerWidget {
+class _WorkoutCard extends StatelessWidget {
   const _WorkoutCard({required this.workout, required this.metrics, required this.weightUnit});
 
   final WorkoutEntity workout;
@@ -510,7 +524,7 @@ class _WorkoutCard extends ConsumerWidget {
   final WeightUnit weightUnit;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final w = workout;
     final metrics = this.metrics;
@@ -525,108 +539,66 @@ class _WorkoutCard extends ConsumerWidget {
       if (large) duration,
       if (metrics != null && metrics.completedSetCount > 0)
         metrics.completedSetCount == 1 ? '1 set' : '${metrics.completedSetCount} sets',
-      if (volume > 0) '$volume ${weightUnit.label}',
+      if (volume > 0) formatVolume(metrics!.totalVolumeGramReps, weightUnit),
       if (metrics != null && metrics.durationExerciseSeconds > 0)
         '${UnitConverter.formatDuration(metrics.durationExerciseSeconds)} hold',
     ];
     return AppCard(
       onTap: () => context.push('/history/${w.id}'),
-      child: Column(
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                decoration: BoxDecoration(
-                  color: AppColors.gym.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
+          Container(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            decoration: BoxDecoration(
+              color: AppColors.gym.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  DateFormat.MMM().format(local).toUpperCase(),
+                  style: theme.textTheme.labelSmall?.copyWith(color: AppColors.gym, fontSize: 10),
                 ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      DateFormat.MMM().format(local).toUpperCase(),
-                      style: theme.textTheme.labelSmall?.copyWith(color: AppColors.gym, fontSize: 10),
-                    ),
-                    Text('${local.day}', style: theme.textTheme.titleSmall),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(w.name, style: theme.textTheme.titleMedium),
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: TrainingKind.gym.label,
-                            style: const TextStyle(color: AppColors.gym, fontWeight: FontWeight.w700),
-                          ),
-                          TextSpan(text: ' · ${parts.join(' · ')}'),
-                        ],
-                      ),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-              if (!large) ...[
-                const SizedBox(width: AppSpacing.xs),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                  ),
-                  child: Text(duration, style: AppTypography.metric(context, size: 13)),
-                ),
+                Text('${local.day}', style: theme.textTheme.titleSmall),
               ],
-              const SizedBox(width: 4),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Divider(height: 1, color: theme.colorScheme.outline.withValues(alpha: 0.45)),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerRight,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              onTap: () => showMakeRoutineFromWorkoutDialog(
-                context,
-                ref,
-                workoutId: w.id,
-                defaultName: w.name,
-                workoutNotes: w.notes,
-              ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  border: Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.35)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.playlist_add_rounded, size: 15, color: theme.colorScheme.primary),
-                    const SizedBox(width: 5),
-                    Text(
-                      'Make Routine',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ),
           ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(w.name, style: theme.textTheme.titleMedium),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: TrainingKind.gym.label,
+                        style: const TextStyle(color: AppColors.gym, fontWeight: FontWeight.w700),
+                      ),
+                      TextSpan(text: ' · ${parts.join(' · ')}'),
+                    ],
+                  ),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          if (!large) ...[
+            const SizedBox(width: AppSpacing.xs),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: 4),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
+              child: Text(duration, style: AppTypography.metric(context, size: 13)),
+            ),
+          ],
+          const SizedBox(width: 4),
+          Icon(Icons.chevron_right_rounded, color: theme.colorScheme.onSurfaceVariant),
         ],
       ),
     );

@@ -328,6 +328,7 @@ class MonthlyReportSummary {
   final List<int> activeDays;
   final List<MuscleDistributionEntry> muscleDistribution;
   final List<TopExerciseStat> topExercises;
+  /// All of the month before are 0 if the records only began in the middle of it.
   final int previousMonthWorkouts;
   final int previousMonthVolumeGramReps;
   final int totalReps;
@@ -381,6 +382,7 @@ class YearlyReportSummary {
   final int prCount;
   final int totalCompletedSets;
   final int activeDaysCount;
+  /// Both of the year before are 0 if the records only began in the middle of it.
   final int previousYearWorkouts;
   final int previousYearVolumeGramReps;
   final List<YearMonthBreakdownPoint> monthlyBreakdown;

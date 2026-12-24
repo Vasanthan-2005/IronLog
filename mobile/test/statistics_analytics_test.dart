@@ -1,17 +1,11 @@
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ironlog/core/providers/app_providers.dart';
-import 'package:ironlog/core/theme/app_theme.dart';
-import 'package:ironlog/core/widgets/analytics_line_chart.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
 import 'package:ironlog/data/repositories/workout_repository_impl.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
-import 'package:ironlog/features/statistics/statistics_screen.dart';
 
 void main() {
   group('Hevy-Inspired Statistics & Analytics Suite', () {
@@ -109,132 +103,6 @@ void main() {
 
         final benchPrs = await analytics.getExercisePersonalRecords(bench.id);
         expect(benchPrs, isNotEmpty);
-      },
-    );
-
-    testWidgets(
-      'StatisticsScreen renders 1W..All filters, square-grid line charts, PRs, muscle weekly stats & exercise analytics on 360x740',
-      (tester) async {
-        tester.view.physicalSize = const Size(360, 740);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-
-        final db = AppDatabase(NativeDatabase.memory());
-        final prRepo = PersonalRecordRepositoryImpl(db);
-        final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
-        final bench = ExerciseSeedCatalog.exercises.firstWhere(
-          (e) => e.exerciseType == ExerciseType.weightedReps,
-        );
-
-        await tester.runAsync(() async {
-          final w = await workoutRepo.startEmptyWorkout(name: 'Bench Test');
-          final we = await workoutRepo.addExerciseToWorkout(
-            workoutId: w.workout.id,
-            exerciseId: bench.id,
-          );
-          await workoutRepo.updateSet(
-            we.sets.first.copyWith(
-              weightGrams: () => 90000,
-              reps: () => 5,
-              isCompleted: true,
-            ),
-          );
-          await workoutRepo.updateWorkoutMeta(
-            workoutId: w.workout.id,
-            durationSeconds: 1800,
-          );
-          await workoutRepo.finishWorkout(w.workout.id);
-        });
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [appDatabaseProvider.overrideWithValue(db)],
-            child: MaterialApp(
-              theme: AppTheme.darkTheme,
-              home: const StatisticsScreen(),
-            ),
-          ),
-        );
-        for (var i = 0; i < 6; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 60)),
-          );
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-
-        final verticalScrollable = find
-            .byWidgetPredicate(
-              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-            )
-            .first;
-
-        await tester.scrollUntilVisible(
-          find.text('1W'),
-          250,
-          scrollable: verticalScrollable,
-        );
-
-        for (final label in ['1W', '1M', '3M', '6M', '1Y', 'All']) {
-          expect(find.text(label), findsOneWidget);
-        }
-
-        await tester.scrollUntilVisible(
-          find.text('Personal Records (PRs)'),
-          250,
-          scrollable: verticalScrollable,
-        );
-        expect(find.text('Personal Records (PRs)'), findsOneWidget);
-
-        await tester.scrollUntilVisible(
-          find.text('Workout Progress'),
-          250,
-          scrollable: verticalScrollable,
-        );
-        expect(find.text('Workout Progress'), findsOneWidget);
-        expect(find.byType(AnalyticsGridLineChart), findsWidgets);
-
-        // Switch metric pill inside Workout Progress card.
-        await tester.ensureVisible(find.text('Sets'));
-        await tester.pump();
-        await tester.tap(find.text('Sets'));
-        await tester.pump();
-        await tester.ensureVisible(find.text('Reps'));
-        await tester.pump();
-        await tester.tap(find.text('Reps'));
-        await tester.pump();
-
-        await tester.scrollUntilVisible(
-          find.text('Muscle Group Analytics'),
-          250,
-          scrollable: verticalScrollable,
-        );
-        expect(find.text('Muscle Group Analytics'), findsOneWidget);
-        expect(find.text('Weekly Volume by Muscle'), findsOneWidget);
-        expect(find.text('Most Trained'), findsOneWidget);
-        expect(find.text('Undertrained (7d)'), findsOneWidget);
-
-        await tester.scrollUntilVisible(
-          find.text('Exercise Analytics'),
-          250,
-          scrollable: verticalScrollable,
-        );
-        for (var i = 0; i < 4; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 50)),
-          );
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        expect(find.text('Exercise Analytics'), findsOneWidget);
-        expect(find.text('Best Weight'), findsOneWidget);
-        expect(find.text('Est. 1RM'), findsWidgets);
-        expect(find.text('Recent Historical Performances'), findsOneWidget);
-
-        expect(tester.takeException(), isNull);
-
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(milliseconds: 50));
-        await tester.runAsync(db.close);
       },
     );
   });

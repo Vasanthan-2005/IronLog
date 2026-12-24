@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,57 +5,36 @@ import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
+import 'package:ironlog/core/widgets/every_second.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
+import 'package:ironlog/features/settings/settings_screen.dart';
 import 'package:ironlog/features/settings/sync_queue_inspector_sheet.dart';
 
-class MainShellScreen extends ConsumerWidget {
+/// The five main pages with the bar that switches between them.
+class MainShellScreen extends StatelessWidget {
   const MainShellScreen({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final activeWorkout = ref.watch(activeWorkoutProvider).asData?.value;
-    final syncStatus = ref.watch(syncStatusProvider).asData?.value;
-    final showSyncStrip = syncStatus != null &&
-        syncStatus.isAuthenticated &&
-        (syncStatus.isSyncing ||
-            syncStatus.totalPendingOrFailed > 0 ||
-            syncStatus.visualState == CloudSyncVisualState.syncFailed);
-
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       body: Column(
         children: [
           Expanded(child: navigationShell),
-          if (showSyncStrip) _SyncStatusStrip(status: syncStatus),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child: activeWorkout != null
-                ? _ActiveWorkoutMiniBanner(detail: activeWorkout)
-                : const SizedBox.shrink(),
-          ),
+          const _SyncProblem(),
+          const _RunningWorkout(),
         ],
       ),
       bottomNavigationBar: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(
-              color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.65),
-              width: 0.8,
-            ),
-          ),
-        ),
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: scheme.outline.withValues(alpha: 0.65)))),
         child: NavigationBar(
           selectedIndex: navigationShell.currentIndex,
-          onDestinationSelected: (index) {
-            navigationShell.goBranch(
-              index,
-              initialLocation: index == navigationShell.currentIndex,
-            );
-          },
+          onDestinationSelected: (index) =>
+              navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex),
           destinations: const [
             NavigationDestination(
               icon: Icon(Icons.home_outlined),
@@ -80,7 +57,7 @@ class MainShellScreen extends ConsumerWidget {
               label: 'Statistics',
             ),
             NavigationDestination(
-              icon: Icon(Icons.person_outline),
+              icon: Icon(Icons.person_outline_rounded),
               selectedIcon: Icon(Icons.person_rounded),
               label: 'Profile',
             ),
@@ -91,81 +68,46 @@ class MainShellScreen extends ConsumerWidget {
   }
 }
 
-class _SyncStatusStrip extends ConsumerWidget {
-  const _SyncStatusStrip({required this.status});
-
-  final SyncStatusSnapshot status;
+/// Shown when changes do not reach the cloud by themselves. While syncing just works there is
+/// nothing to see; the settings say when it last did.
+class _SyncProblem extends ConsumerWidget {
+  const _SyncProblem();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    final visual = status.visualState;
-    final (icon, tint) = switch (visual) {
-      CloudSyncVisualState.syncing => (Icons.sync_rounded, scheme.primary),
-      CloudSyncVisualState.waitingForConnection => (
-        Icons.wifi_off_rounded,
-        Colors.amber.shade600,
-      ),
-      CloudSyncVisualState.syncFailed => (
-        Icons.cloud_off_rounded,
-        scheme.error,
-      ),
-      CloudSyncVisualState.savedLocally => (
-        Icons.cloud_upload_outlined,
-        scheme.primary,
-      ),
-      CloudSyncVisualState.synced => (
-        Icons.cloud_done_outlined,
-        Colors.green.shade600,
-      ),
-    };
-    final detail = status.restorePending
-        ? '${visual.label} • Restoring your data'
-        : status.totalPendingOrFailed > 0
-        ? '${visual.label} • ${status.totalPendingOrFailed} pending · Tap to inspect'
-        : visual.label;
+    final status = ref.watch(syncStatusProvider).value;
+    if (status == null || !status.isAuthenticated) return const SizedBox.shrink();
+    final state = status.visualState;
+    final isStuck = status.totalPendingOrFailed > 0 && !status.autoSyncEnabled && !status.isSyncing;
+    final isOffline = state == CloudSyncVisualState.waitingForConnection;
+    final hasFailed = state == CloudSyncVisualState.syncFailed;
+    if (!isStuck && !isOffline && !hasFailed && !status.restorePending) return const SizedBox.shrink();
 
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Material(
-      color: scheme.surfaceContainerHighest.withValues(alpha: 0.72),
+      color: scheme.surfaceContainerHighest,
       child: InkWell(
         onTap: () => showSyncQueueInspectorSheet(context),
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: 5,
-          ),
+          padding: const EdgeInsets.only(left: AppSpacing.md, right: AppSpacing.xxs),
           child: Row(
             children: [
-              Icon(icon, size: 15, color: tint),
+              Icon(
+                hasFailed ? Icons.cloud_off_rounded : (isOffline ? Icons.wifi_off_rounded : Icons.cloud_queue_rounded),
+                size: 18,
+                color: hasFailed ? scheme.error : scheme.onSurfaceVariant,
+              ),
               const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: Text(
-                  detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  status.restorePending && status.isSyncing ? 'Loading your data from the cloud' : syncText(status),
+                  style: theme.textTheme.bodySmall!.copyWith(color: scheme.onSurface),
                 ),
               ),
-              InkWell(
-                onTap: status.isSyncing
-                    ? null
-                    : () => ref.read(cloudAuthSyncServiceProvider).syncNow(),
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  child: Text(
-                    status.isSyncing ? 'Running' : 'Retry Sync',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: tint,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
+              TextButton(
+                onPressed: status.isSyncing ? null : () => ref.read(cloudAuthSyncServiceProvider).syncNow(),
+                child: Text(status.isSyncing ? 'Syncing…' : 'Try Again'),
               ),
             ],
           ),
@@ -175,106 +117,76 @@ class _SyncStatusStrip extends ConsumerWidget {
   }
 }
 
-class _ActiveWorkoutMiniBanner extends StatefulWidget {
-  const _ActiveWorkoutMiniBanner({required this.detail});
+/// The way back to the workout that is running.
+class _RunningWorkout extends ConsumerWidget {
+  const _RunningWorkout();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final detail = ref.watch(activeWorkoutProvider).value;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: detail == null ? const SizedBox(width: double.infinity) : _RunningWorkoutBar(detail),
+    );
+  }
+}
+
+class _RunningWorkoutBar extends StatelessWidget {
+  const _RunningWorkoutBar(this.detail);
 
   final WorkoutDetailEntity detail;
 
   @override
-  State<_ActiveWorkoutMiniBanner> createState() =>
-      _ActiveWorkoutMiniBannerState();
-}
-
-class _ActiveWorkoutMiniBannerState extends State<_ActiveWorkoutMiniBanner> {
-  Timer? _ticker;
-  int _nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
-
-  @override
-  void initState() {
-    super.initState();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        setState(() {
-          _nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
-        });
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final elapsed = widget.detail.workout.computeElapsedSeconds(_nowMs);
-    final restRem = widget.detail.workout.computeRestRemainingSeconds(_nowMs);
-
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final workout = detail.workout;
+    final sets = detail.completedSetCount;
     return Material(
       color: scheme.surfaceContainerHighest,
       child: InkWell(
         onTap: () => context.push('/workout/active'),
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                scheme.primary.withValues(alpha: 0.16),
-                scheme.surfaceContainerHighest,
-              ],
-            ),
-            border: Border(top: BorderSide(color: scheme.primary, width: 2)),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
           child: Row(
             children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.2),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  widget.detail.workout.isPaused
-                      ? Icons.pause_rounded
-                      : Icons.bolt_rounded,
-                  color: scheme.primary,
-                  size: 18,
-                ),
-              ),
+              Icon(workout.isPaused ? Icons.pause_rounded : Icons.fitness_center_rounded, color: scheme.primary),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      widget.detail.workout.name,
+                      workout.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall,
+                      style: theme.textTheme.titleSmall,
                     ),
-                    Text(
-                      restRem > 0
-                          ? 'Elapsed ${UnitConverter.formatClockDuration(elapsed)} • Rest ${UnitConverter.formatClockDuration(restRem)}'
-                          : '${widget.detail.completedSetCount} sets • ${UnitConverter.formatClockDuration(elapsed)}',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(fontFeatures: AppTypography.tabular),
+                    EverySecond(
+                      builder: (context, nowMs) {
+                        final rest = workout.computeRestRemainingSeconds(nowMs);
+                        return Text(
+                          [
+                            if (workout.isPaused) 'Paused',
+                            UnitConverter.formatClockDuration(workout.computeElapsedSeconds(nowMs)),
+                            if (rest > 0)
+                              'Rest ${UnitConverter.formatClockDuration(rest)}'
+                            else
+                              sets == 1 ? '1 set' : '$sets sets',
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall!.copyWith(fontFeatures: AppTypography.tabular),
+                        );
+                      },
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
-              FilledButton(
-                onPressed: () => context.push('/workout/active'),
-                child: const Text('Resume'),
-              ),
+              FilledButton(onPressed: () => context.push('/workout/active'), child: const Text('Resume')),
             ],
           ),
         ),

@@ -330,6 +330,7 @@ class FoodEntryEntity {
   final int updatedAtMs;
 
   FoodEntryEntity copyWith({
+    String? id,
     String? loggedDateKey,
     int? loggedAtMs,
     MealCategory? mealCategory,
@@ -352,7 +353,7 @@ class FoodEntryEntity {
     int? updatedAtMs,
   }) {
     return FoodEntryEntity(
-      id: id,
+      id: id ?? this.id,
       loggedDateKey: loggedDateKey ?? this.loggedDateKey,
       loggedAtMs: loggedAtMs ?? this.loggedAtMs,
       mealCategory: mealCategory ?? this.mealCategory,

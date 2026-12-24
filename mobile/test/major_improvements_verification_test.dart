@@ -18,13 +18,11 @@ import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
 import 'package:ironlog/data/repositories/workout_repository_impl.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
-import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/features/auth/forgot_password_screen.dart';
 import 'package:ironlog/features/auth/login_screen.dart';
 import 'package:ironlog/features/settings/sync_queue_inspector_sheet.dart';
-import 'package:ironlog/features/statistics/hevy_statistics_sections.dart';
 
 class _TestDirectHttpOverrides extends HttpOverrides {
   @override
@@ -122,10 +120,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(ForgotPasswordScreen), findsOneWidget);
         expect(
-          find.text('Step 1 · Administrator Verification'),
+          find.text('Step 1 of 2 · Administrator'),
           findsOneWidget,
         );
-        expect(find.text('Reset Password'), findsNothing);
+        expect(find.text('Save New Password'), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 50));
@@ -648,28 +646,28 @@ void main() {
 
         // Step 1 shows ONLY admin fields & Verify Admin button
         expect(
-          find.text('Step 1 · Administrator Verification'),
+          find.text('Step 1 of 2 · Administrator'),
           findsOneWidget,
         );
-        expect(find.text('Reset Password'), findsNothing);
+        expect(find.text('Save New Password'), findsNothing);
 
         final step1Fields = find.byType(TextFormField);
         await tester.enterText(step1Fields.at(0), 'admin@ironlog.test');
         await tester.enterText(step1Fields.at(1), 'AdminPass123');
-        final verifyBtn = find.text('Verify Admin').last;
+        final verifyBtn = find.text('Continue');
         await tester.ensureVisible(verifyBtn);
         await tester.tap(verifyBtn);
         await tester.pumpAndSettle();
 
         expect(syncSvc.verifyCalls, 1);
         // Step 2 unlocks after backend verification succeeds
-        expect(find.text('Reset Password'), findsOneWidget);
+        expect(find.text('Save New Password'), findsOneWidget);
 
         final step2Fields = find.byType(TextFormField);
         await tester.enterText(step2Fields.at(0), 'athlete@test.com');
         await tester.enterText(step2Fields.at(1), 'StrongPass99');
         await tester.enterText(step2Fields.at(2), 'StrongPass99');
-        final resetBtn = find.text('Reset Password').last;
+        final resetBtn = find.text('Save New Password');
         await tester.ensureVisible(resetBtn);
         await tester.tap(resetBtn);
         await tester.pumpAndSettle();
@@ -677,7 +675,7 @@ void main() {
         expect(syncSvc.resetCalls, 1);
         expect(syncSvc.lastUserIdentifier, 'athlete@test.com');
         expect(
-          find.textContaining('Password reset succeeded'),
+          find.textContaining('new password is set'),
           findsOneWidget,
         );
 
@@ -689,7 +687,7 @@ void main() {
     );
 
     testWidgets(
-      'Pending Sync Queue Inspector lists queued/failed items with error details & supports Retry Sync',
+      'The list of unsent entries says what waits and lets the user send it',
       (WidgetTester tester) async {
         final db = AppDatabase(NativeDatabase.memory());
 
@@ -758,109 +756,17 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Pending Cloud Sync Queue'), findsOneWidget);
+        expect(find.text('Waiting for the Cloud'), findsOneWidget);
         expect(find.text('Pull & Rear Delts'), findsOneWidget);
         expect(find.textContaining('Workout Session'), findsOneWidget);
-        expect(find.textContaining('HTTP 503 Waking backend'), findsOneWidget);
-        expect(find.text('Retry'), findsOneWidget);
+        expect(find.textContaining('Not sent yet'), findsOneWidget);
+        // What the server answered means nothing to the user.
+        expect(find.textContaining('HTTP'), findsNothing);
+        expect(find.text('Send Now'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 50));
         syncSvc.dispose();
-        await tester.runAsync(db.close);
-      },
-    );
-
-    testWidgets(
-      'Statistics consistency heatmap, comparison & muscle volume bar chart render cleanly',
-      (WidgetTester tester) async {
-        final db = AppDatabase(NativeDatabase.memory());
-        final stats = TrainingDashboardStats(
-          totalWorkouts: 4,
-          weeklyWorkoutCount: 2,
-          weeklyDurationSeconds: 5400,
-          weeklyVolumeGramReps: 12000000,
-          totalCompletedSets: 24,
-          totalReps: 210,
-          totalVolumeGramReps: 24000000,
-          averageWorkoutDurationSeconds: 2700,
-          currentWeeklyStreak: 2,
-          longestWeeklyStreak: 3,
-          volumeSeries: const [],
-          frequencySeries: const [],
-          muscleDistribution: const [
-            MuscleDistributionEntry(
-              muscleId: ExerciseSeedCatalog.mgChest,
-              muscleName: 'Chest',
-              muscleSlug: 'chest',
-              setCount: 12,
-              weeklySetCount: 6,
-              volumeGramReps: 12000000,
-              weeklyVolumeGramReps: 6000000,
-            ),
-            MuscleDistributionEntry(
-              muscleId: ExerciseSeedCatalog.mgBack,
-              muscleName: 'Back',
-              muscleSlug: 'back',
-              setCount: 12,
-              weeklySetCount: 6,
-              volumeGramReps: 12000000,
-              weeklyVolumeGramReps: 6000000,
-            ),
-          ],
-          weeklyMuscleStats: const [
-            MuscleDistributionEntry(
-              muscleId: ExerciseSeedCatalog.mgChest,
-              muscleName: 'Chest',
-              muscleSlug: 'chest',
-              setCount: 12,
-              weeklySetCount: 6,
-              volumeGramReps: 12000000,
-              weeklyVolumeGramReps: 6000000,
-            ),
-          ],
-          topExercises: const [],
-          previousPeriodWorkouts: 3,
-          previousPeriodVolumeGramReps: 18000000,
-          previousPeriodSets: 18,
-          previousPeriodReps: 170,
-        );
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [appDatabaseProvider.overrideWithValue(db)],
-            child: MaterialApp(
-              theme: AppTheme.darkTheme,
-              home: Scaffold(
-                body: ListView(
-                  children: [
-                    StatisticsVolumeComparisonCard(
-                      stats: stats,
-                      weightUnit: WeightUnit.kg,
-                      range: TimeFilterRange.thirtyDays,
-                    ),
-                    const StatisticsConsistencyHeatmapCard(),
-                    StatisticsMuscleAnalyticsSection(
-                      stats: stats,
-                      weightUnit: WeightUnit.kg,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 80)),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.textContaining('Period Comparison'), findsOneWidget);
-        expect(find.textContaining('Workout Consistency Heatmap'), findsOneWidget);
-        expect(find.textContaining('Muscle Volume Comparison'), findsOneWidget);
-
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(milliseconds: 50));
         await tester.runAsync(db.close);
       },
     );

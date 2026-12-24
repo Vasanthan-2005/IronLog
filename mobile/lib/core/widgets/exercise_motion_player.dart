@@ -1,13 +1,9 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:ironlog/core/anatomy/anatomy_highlight.dart';
 import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 import 'package:ironlog/core/anatomy/anatomy_tint.dart';
@@ -16,6 +12,7 @@ import 'package:ironlog/core/exercise3d/exercise_motion_catalog.dart';
 import 'package:ironlog/core/exercise3d/motion_muscles.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/exercise_picture.dart';
+import 'package:ironlog/core/widgets/studio_texture.dart';
 
 /// Directions from which a demonstration can be watched.
 enum MotionView {
@@ -34,7 +31,7 @@ enum MotionView {
 /// the trained muscles in colour. Can be paused, slowed down, replayed, moved to any
 /// moment, turned freely and watched with a male or a female athlete.
 ///
-/// The scene is drawn by the native view `ExerciseMotionPlatformView`. Where that is not
+/// The scene is drawn by the native `ExerciseMotionView` (see [StudioTexture]). Where that is not
 /// available, pictures of the start and the end position follow the same clock.
 class ExerciseMotionPlayer extends StatefulWidget {
   const ExerciseMotionPlayer({
@@ -51,6 +48,8 @@ class ExerciseMotionPlayer extends StatefulWidget {
     this.showLegend = true,
     this.fullscreen = false,
     this.compact = false,
+    this.collapse,
+    this.startAt = 0,
   });
 
   final ExerciseMotionCatalog catalog;
@@ -77,18 +76,30 @@ class ExerciseMotionPlayer extends StatefulWidget {
   /// controls: for screens on which the movement is not the main thing.
   final bool compact;
 
+  /// For a player that stays at the top of a page: how much of it is folded away while the page
+  /// scrolls. Its size is then [pinnedHeight], and every touch on the scene belongs to the scene.
+  final double? collapse;
+
+  /// Moment of the repetition (0 to 1) to begin with.
+  final double startAt;
+
+  /// Height of the controls below a pinned scene.
+  static const double pinnedControlsHeight = 100;
+
+  /// Height of a pinned player for a scene of [stageHeight] that shrinks to [foldedHeight].
+  static double pinnedHeight(double stageHeight, double foldedHeight, double collapse) =>
+      (stageHeight + pinnedControlsHeight) * (1 - collapse) + foldedHeight * collapse;
+
   @override
   State<ExerciseMotionPlayer> createState() => _ExerciseMotionPlayerState();
 }
 
 class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
-    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin {
-  static const _viewType = 'com.ironlog.app/exercise_motion_view';
-
+    with SingleTickerProviderStateMixin {
   /// Seconds to wait for the 3D scene before pictures take its place.
   static const _patience = Duration(seconds: 20);
 
-  final ValueNotifier<double> _position = ValueNotifier(0);
+  late final ValueNotifier<double> _position = ValueNotifier(widget.startAt);
   late final Ticker _pictureClock = createTicker(_advancePictures);
   Duration _lastTick = Duration.zero;
 
@@ -99,34 +110,23 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
   MotionView? _view = MotionView.best;
   bool _resumeAfterDrag = false;
 
-  MethodChannel? _channel;
+  StudioChannel? _channel;
   bool _sceneReady = false;
   bool _sceneFailed = false;
-  bool _visible = true;
   Timer? _sceneTimeout;
 
   bool get _playing => _playingOrNull ?? false;
   String get _bodyModel => _chosenModel ?? widget.bodyModel ?? AthleteScope.of(context);
   ExerciseMotion get _motion => widget.motion;
 
-  static final bool _nativeSupported =
-      !kIsWeb && Platform.isAndroid && !Platform.environment.containsKey('FLUTTER_TEST');
-
-  bool get _useScene => _nativeSupported && !_sceneFailed;
-
-  @override
-  bool get wantKeepAlive => true;
+  bool get _useScene => StudioTexture.supported && !_sceneFailed;
+  bool get _pinned => widget.collapse != null;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // People who switched animations off start it themselves.
     _playingOrNull ??= widget.autoPlay && !MediaQuery.disableAnimationsOf(context);
-    final visible = TickerMode.valuesOf(context).enabled;
-    if (visible != _visible) {
-      _visible = visible;
-      _call('setActive', visible);
-    }
     _sendState(); // the colours depend on the theme
     _runPictureClock();
   }
@@ -134,11 +134,19 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
   @override
   void didUpdateWidget(covariant ExerciseMotionPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.motion.key != _motion.key || oldWidget.bodyModel != widget.bodyModel) {
-      if (oldWidget.motion.key != _motion.key) {
-        _position.value = 0;
-        _view = MotionView.best;
-      }
+    // While a page folds the player it is built again for every frame, with the same muscles.
+    if (oldWidget.motion.key != _motion.key ||
+        oldWidget.exerciseName != widget.exerciseName ||
+        oldWidget.primaryMuscleSlug != widget.primaryMuscleSlug ||
+        !listEquals(oldWidget.secondaryMuscleSlugs, widget.secondaryMuscleSlugs)) {
+      _musclesOrNull = null;
+    }
+    final oldModel = _chosenModel ?? oldWidget.bodyModel ?? AthleteScope.of(context);
+    if (oldWidget.motion.key != _motion.key) {
+      _position.value = 0;
+      _view = MotionView.best;
+      _waitForScene();
+    } else if (oldModel != _bodyModel) {
       _waitForScene();
     }
     _sendState();
@@ -147,7 +155,6 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
   @override
   void dispose() {
     _sceneTimeout?.cancel();
-    _channel?.setMethodCallHandler(null);
     _pictureClock.dispose();
     _position.dispose();
     super.dispose();
@@ -155,7 +162,8 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
 
   // ---- Colours
 
-  MotionMuscles get _muscles => MotionMuscles.of(
+  MotionMuscles? _musclesOrNull;
+  MotionMuscles get _muscles => _musclesOrNull ??= MotionMuscles.of(
     _motion,
     exerciseName: widget.exerciseName,
     primaryMuscle: widget.primaryMuscleSlug,
@@ -163,6 +171,24 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
   );
 
   // ---- The native scene
+
+  /// What the scene was told last; it is told again only when this changes.
+  Object? _sentLook;
+
+  Object _look() {
+    final palette = AnatomyThemePalette.of(context);
+    final muscles = _muscles;
+    return (
+      _motion.key,
+      _bodyModel,
+      _showMuscles,
+      palette.studioBackgroundArgb,
+      palette.studioShadow,
+      muscles.primary,
+      muscles.secondary.join(','),
+      widget.exerciseName,
+    );
+  }
 
   Map<String, Object?> _sceneState() {
     final palette = AnatomyThemePalette.of(context);
@@ -191,16 +217,14 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
     };
   }
 
-  Future<void> _call(String method, [Object? arguments]) async {
-    try {
-      await _channel?.invokeMethod<dynamic>(method, arguments);
-    } catch (_) {
-      // The view may be gone already.
-    }
-  }
+  void _call(String method, [Object? arguments]) => unawaited(_channel?.call(method, arguments));
 
   void _sendState() {
-    if (_channel != null) unawaited(_call('setState', _sceneState()));
+    if (_channel == null) return;
+    final look = _look();
+    if (look == _sentLook) return;
+    _sentLook = look;
+    _call('setState', _sceneState());
   }
 
   void _waitForScene() {
@@ -213,40 +237,37 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
     if (!mounted || _sceneReady) return;
     setState(() {
       _sceneFailed = true;
-      _channel?.setMethodCallHandler(null);
       _channel = null;
     });
     _runPictureClock();
   }
 
-  void _onSceneCreated(int id) {
-    if (!mounted) return;
-    _channel = MethodChannel('com.ironlog.app/exercise_motion_$id')
-      ..setMethodCallHandler(_onSceneCall);
+  void _onSceneCreated(StudioChannel channel) {
+    _channel = channel;
+    _sentLook = null;
     _waitForScene();
     _sendState();
     _call('setPlaying', _playing);
     _call('setSpeed', _speed);
-    _call('setActive', _visible);
   }
 
-  Future<dynamic> _onSceneCall(MethodCall call) async {
-    if (!mounted) return null;
-    switch (call.method) {
+  void _onSceneMessage(String method, Object? arguments) {
+    switch (method) {
       case 'onModelLoaded':
-        final info = call.arguments as Map<dynamic, dynamic>?;
-        if (info?['exercise'] != _motion.key || info?['bodyModel'] != _bodyModel) return null;
+        final info = arguments as Map<dynamic, dynamic>?;
+        if (info?['exercise'] != _motion.key || info?['bodyModel'] != _bodyModel) return;
         _sceneTimeout?.cancel();
-        setState(() => _sceneReady = true);
+        if (!_sceneReady) setState(() => _sceneReady = true);
       case 'onModelError':
         _sceneTimeout?.cancel();
         _sceneMissing();
       case 'onProgress':
-        if (!_dragging) _position.value = (call.arguments as num).toDouble();
-      case 'onCameraMoved':
-        if (_view != null) setState(() => _view = null);
+        if (!_dragging) _position.value = (arguments! as num).toDouble();
     }
-    return null;
+  }
+
+  void _onSceneTouched() {
+    if (_view != null) setState(() => _view = null);
   }
 
   // ---- Pictures as a stand-in
@@ -357,6 +378,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
                   secondaryMuscleSlugs: widget.secondaryMuscleSlugs,
                   bodyModel: _bodyModel,
                   autoPlay: _playing,
+                  startAt: _position.value,
                   fullscreen: true,
                 ),
               ),
@@ -371,7 +393,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
+    if (_pinned) return _buildPinned(context);
     final stage = _buildStage(context);
     if (widget.compact) return SizedBox(height: widget.stageHeight, child: stage);
     final screenHeight = MediaQuery.sizeOf(context).height;
@@ -391,7 +413,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
         _buildControls(context),
         if (widget.showLegend && !muscles.isEmpty) ...[
           const SizedBox(height: AppSpacing.xs),
-          _MuscleLegend(muscles: muscles, palette: AnatomyThemePalette.of(context)),
+          MotionMuscleLegend(muscles: muscles),
         ],
         if (!widget.exact) ...[
           const SizedBox(height: AppSpacing.xs),
@@ -404,10 +426,11 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
     );
   }
 
-  Widget _buildStage(BuildContext context) {
+  Widget _buildStage(BuildContext context, {double folded = 0, double? width}) {
     final theme = Theme.of(context);
     final palette = AnatomyThemePalette.of(context);
     final showPictures = !_useScene;
+    final small = widget.compact || folded > 0.5;
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.lg),
       child: DecoratedBox(
@@ -419,7 +442,18 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (_useScene) _buildScene(context),
+            if (_useScene)
+              _pinned
+                  ? FittedBox(
+                      fit: BoxFit.fitHeight,
+                      clipBehavior: Clip.hardEdge,
+                      child: SizedBox(
+                        width: width,
+                        height: widget.stageHeight,
+                        child: _buildScene(context),
+                      ),
+                    )
+                  : _buildScene(context),
             // Also covers the scene until it is there, so there is always something to see.
             IgnorePointer(
               child: AnimatedOpacity(
@@ -428,7 +462,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
                 child: ColoredBox(
                   color: palette.studioBackground,
                   child: ValueListenableBuilder<double>(
-                    valueListenable: _position,
+                    valueListenable: showPictures ? _position : const AlwaysStoppedAnimation(0),
                     builder: (context, position, _) => ExercisePicture(
                       motion: _motion,
                       bodyModel: _bodyModel,
@@ -443,15 +477,17 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
                 ),
               ),
             ),
-            // A tap anywhere on the scene pauses and plays; turning and zooming go through.
+            // Without the scene a tap still pauses and plays the pictures.
             Semantics(
               image: true,
               label: '3D demonstration of ${widget.exerciseName ?? _motion.name}, '
                   '${_bodyModel == 'female' ? 'female' : 'male'} athlete',
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: () => _setPlaying(!_playing),
-              ),
+              child: _useScene
+                  ? null
+                  : GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () => _setPlaying(!_playing),
+                    ),
             ),
             if (_useScene && !_sceneReady)
               const Align(
@@ -464,7 +500,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
                   ),
                 ),
               ),
-            if (widget.compact)
+            if (small)
               PositionedDirectional(
                 bottom: 10,
                 start: 10,
@@ -494,7 +530,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_useScene && !widget.compact && !_muscles.isEmpty)
+                  if (_useScene && !small && !_muscles.isEmpty)
                     _StageButton(
                       icon: _showMuscles ? Icons.invert_colors_rounded : Icons.invert_colors_off_rounded,
                       tooltip: _showMuscles ? 'Hide muscle colours' : 'Show muscle colours',
@@ -511,18 +547,14 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
                 ],
               ),
             ),
-            if (!widget.compact)
+            if (!small)
               PositionedDirectional(
                 start: 10,
                 end: 10,
                 bottom: 10,
                 child: IgnorePointer(
                   child: Center(
-                    child: ValueListenableBuilder<double>(
-                      valueListenable: _position,
-                      builder: (context, position, _) =>
-                          _CuePill(motion: _motion, index: _motion.cueIndexAt(position)),
-                    ),
+                    child: _CuePill(motion: _motion, position: _position),
                   ),
                 ),
               ),
@@ -540,37 +572,66 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
     );
   }
 
-  Widget _buildScene(BuildContext context) {
-    return PlatformViewLink(
-      viewType: _viewType,
-      surfaceFactory: (context, controller) => AndroidViewSurface(
-        controller: controller as AndroidViewController,
-        gestureRecognizers: widget.fullscreen
-            ? {const Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)}
-            : {
-                // Moving up and down still scrolls the page around the scene.
-                const Factory<OneSequenceGestureRecognizer>(HorizontalDragGestureRecognizer.new),
-                const Factory<OneSequenceGestureRecognizer>(ScaleGestureRecognizer.new),
-              },
-        hitTestBehavior: PlatformViewHitTestBehavior.opaque,
-      ),
-      onCreatePlatformView: (params) => PlatformViewsService.initExpensiveAndroidView(
-        id: params.id,
-        viewType: _viewType,
-        layoutDirection: Directionality.of(context),
-        creationParams: {..._sceneState(), 'playing': _playing, 'speed': _speed},
-        creationParamsCodec: const StandardMessageCodec(),
-        onFocus: () => params.onFocusChanged(true),
-      )
-        ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
-        ..addOnPlatformViewCreatedListener(_onSceneCreated)
-        ..create(),
+  Widget _buildScene(BuildContext context) => StudioTexture(
+    kind: 'motion',
+    params: () => {
+      ..._sceneState(),
+      'playing': _playing,
+      'speed': _speed,
+      'position': _position.value,
+    },
+    onCreated: _onSceneCreated,
+    onMessage: _onSceneMessage,
+    onFailed: _sceneMissing,
+    onTap: (_, _) => _setPlaying(!_playing),
+    onTouched: _onSceneTouched,
+    takesEveryTouch: widget.fullscreen || _pinned,
+  );
+
+  /// The scene keeps its size while the page folds it; only its picture is made smaller. So
+  /// scrolling never makes the 3D view set itself up anew.
+  Widget _buildPinned(BuildContext context) {
+    final folded = widget.collapse!.clamp(0.0, 1.0);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Without the choice of views the scene gets that row.
+        final full = _useScene ? ExerciseMotionPlayer.pinnedControlsHeight : 60.0;
+        final controls = full * (1 - folded);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: _buildStage(context, folded: folded, width: constraints.maxWidth)),
+            if (controls > 0)
+              SizedBox(
+                height: controls,
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: Alignment.topCenter,
+                    minHeight: full,
+                    maxHeight: full,
+                    child: Opacity(
+                      opacity: (1 - folded * 1.6).clamp(0.0, 1.0),
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.2,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.xs),
+                          child: _buildControls(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
   Widget _buildControls(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
@@ -589,6 +650,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
                 onShowMoment: _showMoment,
               ),
             ),
+            _SpeedButton(speed: _speed, onSelected: _setSpeed),
             IconButton(
               tooltip: 'Replay from the start',
               onPressed: _replay,
@@ -597,43 +659,94 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.xxs),
-        Wrap(
-          spacing: AppSpacing.xs,
-          runSpacing: AppSpacing.xs,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            _Segments<double>(
-              options: const [
-                (1, '1×', 'Normal speed'),
-                (0.5, '½×', 'Half speed'),
-                (0.25, '¼×', 'Slow motion, quarter speed'),
-              ],
-              selected: _speed,
-              onSelected: _setSpeed,
-            ),
-            if (_useScene)
-              _Segments<MotionView>(
-                options: [for (final v in MotionView.values) (v, v.label, v.description)],
-                selected: _view,
-                onSelected: _setView,
-              ),
-          ],
-        ),
+        if (_useScene) ...[
+          const SizedBox(height: AppSpacing.xxs),
+          _Segments<MotionView>(
+            options: [for (final v in MotionView.values) (v, v.label, v.description)],
+            selected: _view,
+            onSelected: _setView,
+            wide: true,
+          ),
+        ],
       ],
     );
   }
 }
 
-/// What to do at this moment, with the step it belongs to.
-class _CuePill extends StatelessWidget {
-  const _CuePill({required this.motion, required this.index});
+/// Goes from normal to half to quarter speed and back.
+class _SpeedButton extends StatelessWidget {
+  const _SpeedButton({required this.speed, required this.onSelected});
 
-  final ExerciseMotion motion;
-  final int index;
+  final double speed;
+  final ValueChanged<double> onSelected;
+
+  static const _speeds = [
+    (1.0, '1×', 'Normal speed'),
+    (0.5, '½×', 'Half speed'),
+    (0.25, '¼×', 'Quarter speed'),
+  ];
 
   @override
   Widget build(BuildContext context) {
+    final index = _speeds.indexWhere((s) => s.$1 == speed);
+    final (_, label, description) = _speeds[index < 0 ? 0 : index];
+    final next = _speeds[(index + 1) % _speeds.length];
+    return Tooltip(
+      message: '$description, tap for ${next.$3.toLowerCase()}',
+      child: TextButton(
+        onPressed: () => onSelected(next.$1),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(44, 44),
+          padding: EdgeInsets.zero,
+        ),
+        child: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+      ),
+    );
+  }
+}
+
+/// What to do at this moment, with the step it belongs to.
+class _CuePill extends StatefulWidget {
+  const _CuePill({required this.motion, required this.position});
+
+  final ExerciseMotion motion;
+  final ValueListenable<double> position;
+
+  @override
+  State<_CuePill> createState() => _CuePillState();
+}
+
+class _CuePillState extends State<_CuePill> {
+  late int _index = widget.motion.cueIndexAt(widget.position.value);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.position.addListener(_follow);
+  }
+
+  @override
+  void didUpdateWidget(covariant _CuePill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _index = widget.motion.cueIndexAt(widget.position.value);
+  }
+
+  @override
+  void dispose() {
+    widget.position.removeListener(_follow);
+    super.dispose();
+  }
+
+  /// The position changes many times a second, the hint four times in a repetition.
+  void _follow() {
+    final next = widget.motion.cueIndexAt(widget.position.value);
+    if (next != _index) setState(() => _index = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = widget.motion;
+    final index = _index;
     final step = motion.isLoop ? null : const ['Start', 'Move', 'End', 'Return'].elementAtOrNull(index);
     final marked = step == 'Start' || step == 'End';
     return Container(
@@ -700,28 +813,28 @@ class _MovementTimeline extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ValueListenableBuilder<double>(
-              valueListenable: position,
-              builder: (context, value, _) => Semantics(
-                slider: true,
-                label: 'Moment of the movement',
-                value: motion.cues[motion.cueIndexAt(value)].text,
-                increasedValue: 'Later',
-                decreasedValue: 'Earlier',
-                onIncrease: () => onShowMoment(math.min(1, value + 0.1)),
-                onDecrease: () => onShowMoment(math.max(0, value - 0.1)),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: (d) => onDrag(at(d.localPosition), done: true),
-                  onHorizontalDragStart: (d) => onDrag(at(d.localPosition), done: false),
-                  onHorizontalDragUpdate: (d) => onDrag(at(d.localPosition), done: false),
-                  onHorizontalDragEnd: (_) => onDrag(position.value, done: true),
-                  onHorizontalDragCancel: () => onDrag(position.value, done: true),
+            Semantics(
+              slider: true,
+              label: 'Moment of the movement',
+              value: '${(position.value * 100).round()} %',
+              increasedValue: 'Later',
+              decreasedValue: 'Earlier',
+              onIncrease: () => onShowMoment(math.min(1, position.value + 0.1)),
+              onDecrease: () => onShowMoment(math.max(0, position.value - 0.1)),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) => onDrag(at(d.localPosition), done: true),
+                onHorizontalDragStart: (d) => onDrag(at(d.localPosition), done: false),
+                onHorizontalDragUpdate: (d) => onDrag(at(d.localPosition), done: false),
+                onHorizontalDragEnd: (_) => onDrag(position.value, done: true),
+                onHorizontalDragCancel: () => onDrag(position.value, done: true),
+                // Repaints by itself, nothing around it is built again while it plays.
+                child: RepaintBoundary(
                   child: CustomPaint(
                     size: const Size.fromHeight(26),
                     painter: _TimelinePainter(
                       motion: motion,
-                      position: value,
+                      position: position,
                       inset: _inset,
                       track: scheme.surfaceContainerHighest,
                       played: scheme.primary,
@@ -790,10 +903,10 @@ class _TimelinePainter extends CustomPainter {
     required this.played,
     required this.thumb,
     required this.flag,
-  });
+  }) : super(repaint: position);
 
   final ExerciseMotion motion;
-  final double position;
+  final ValueListenable<double> position;
   final double inset;
   final Color track;
   final Color played;
@@ -810,7 +923,7 @@ class _TimelinePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..color = track;
     canvas.drawLine(Offset(x(0), y), Offset(x(1), y), line);
-    canvas.drawLine(Offset(x(0), y), Offset(x(position), y), line..color = played.withValues(alpha: 0.75));
+    canvas.drawLine(Offset(x(0), y), Offset(x(position.value), y), line..color = played.withValues(alpha: 0.75));
     final marks = motion.isLoop ? [for (final c in motion.cues) c.from] : [0.0, motion.endMark];
     for (final m in marks) {
       canvas.drawRRect(
@@ -822,8 +935,8 @@ class _TimelinePainter extends CustomPainter {
       );
     }
     canvas
-      ..drawCircle(Offset(x(position), y), 8, Paint()..color = thumb)
-      ..drawCircle(Offset(x(position), y), 3.2, Paint()..color = Colors.white);
+      ..drawCircle(Offset(x(position.value), y), 8, Paint()..color = thumb)
+      ..drawCircle(Offset(x(position.value), y), 3.2, Paint()..color = Colors.white);
   }
 
   @override
@@ -842,6 +955,7 @@ class _Segments<T> extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.onStage = false,
+    this.wide = false,
   });
 
   /// Value, short label and description for screen readers.
@@ -852,10 +966,44 @@ class _Segments<T> extends StatelessWidget {
   /// Lies over the scene, which is dark or light independent of the theme's surfaces.
   final bool onStage;
 
+  /// Shares the whole width evenly.
+  final bool wide;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    Widget choice(T value, String label, String description) => Semantics(
+      button: true,
+      selected: value == selected,
+      label: description,
+      excludeSemantics: true,
+      onTap: () => onSelected(value),
+      child: InkWell(
+        onTap: () => onSelected(value),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          constraints: BoxConstraints(minHeight: onStage ? 28 : 32, minWidth: 36),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: value == selected ? scheme.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+          ),
+          child: Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontSize: onStage ? 11 : 12,
+              fontWeight: FontWeight.w700,
+              color: value == selected
+                  ? scheme.onPrimary
+                  : (onStage ? Colors.white : scheme.onSurfaceVariant),
+            ),
+          ),
+        ),
+      ),
+    );
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -866,40 +1014,12 @@ class _Segments<T> extends StatelessWidget {
         ),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
         children: [
           for (final (value, label, description) in options)
-            Semantics(
-              button: true,
-              selected: value == selected,
-              label: description,
-              excludeSemantics: true,
-              onTap: () => onSelected(value),
-              child: InkWell(
-                onTap: () => onSelected(value),
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  constraints: BoxConstraints(minHeight: onStage ? 26 : 32, minWidth: 36),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: value == selected ? scheme.primary : Colors.transparent,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: Text(
-                    label,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontSize: onStage ? 11 : 12,
-                      fontWeight: FontWeight.w700,
-                      color: value == selected
-                          ? scheme.onPrimary
-                          : (onStage ? Colors.white : scheme.onSurfaceVariant),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            wide
+                ? Expanded(child: choice(value, label, description))
+                : choice(value, label, description),
         ],
       ),
     );
@@ -929,14 +1049,14 @@ class _StageButton extends StatelessWidget {
 }
 
 /// Which colour stands for the main and for the supporting muscles.
-class _MuscleLegend extends StatelessWidget {
-  const _MuscleLegend({required this.muscles, required this.palette});
+class MotionMuscleLegend extends StatelessWidget {
+  const MotionMuscleLegend({super.key, required this.muscles});
 
   final MotionMuscles muscles;
-  final AnatomyThemePalette palette;
 
   @override
   Widget build(BuildContext context) {
+    final palette = AnatomyThemePalette.of(context);
     final style = Theme.of(context).textTheme.bodySmall;
     Widget entry(Color color, String role, String names) => Row(
       mainAxisSize: MainAxisSize.min,

@@ -7,6 +7,7 @@ import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
+import 'package:ironlog/core/utils/decimal_input.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
@@ -119,10 +120,10 @@ class _CustomExerciseFormScreenState
         _uploadedImagePath = dest;
         _clearExistingImage = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Could not pick image: $e')));
+          .showSnackBar(SnackBar(content: Text('This picture could not be opened.')));
     }
   }
 
@@ -141,7 +142,7 @@ class _CustomExerciseFormScreenState
     if (!_formKey.currentState!.validate()) return;
     if (_primaryMuscleId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a primary muscle group.')),
+        const SnackBar(content: Text('Choose the main muscle.')),
       );
       return;
     }
@@ -149,7 +150,7 @@ class _CustomExerciseFormScreenState
     setState(() => _saving = true);
     try {
       final settings = await ref.read(settingsRepositoryProvider).getSettings();
-      final incVal = double.tryParse(_incCtrl.text.trim()) ?? 2.5;
+      final incVal = parseDecimalInput(_incCtrl.text) ?? 2.5;
       final incGrams = UnitConverter.weightToGrams(
         incVal <= 0 ? 2.5 : incVal,
         settings.weightUnit,
@@ -221,7 +222,7 @@ class _CustomExerciseFormScreenState
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(isEditing ? 'Edit Custom Exercise' : 'New Custom Exercise'),
+        title: Text(isEditing ? 'Edit Exercise' : 'New Exercise'),
       ),
       body: SafeArea(
         child: Form(
@@ -229,11 +230,6 @@ class _CustomExerciseFormScreenState
           child: ListView(
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
-              Text(
-                'Exercise Image / Visual (Optional)',
-                style: theme.textTheme.titleSmall,
-              ),
-              const SizedBox(height: AppSpacing.xs),
               ExerciseAnimation(
                 exerciseId: widget.exerciseId,
                 assetPath: _uploadedImagePath,
@@ -264,7 +260,7 @@ class _CustomExerciseFormScreenState
                     child: OutlinedButton.icon(
                       onPressed: () => _pickImage(ImageSource.gallery),
                       icon: const Icon(Icons.photo_library_outlined, size: 18),
-                      label: const Text('Gallery'),
+                      label: const Text('Own Picture'),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.xs),
@@ -272,13 +268,13 @@ class _CustomExerciseFormScreenState
                     child: OutlinedButton.icon(
                       onPressed: () => _pickImage(ImageSource.camera),
                       icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                      label: const Text('Camera'),
+                      label: const Text('Take Photo'),
                     ),
                   ),
                   if (_uploadedImagePath != null) ...[
                     const SizedBox(width: AppSpacing.xs),
                     IconButton(
-                      tooltip: 'Remove Uploaded Image',
+                      tooltip: 'Remove picture',
                       onPressed: () => setState(() {
                         _uploadedImagePath = null;
                         _clearExistingImage = true;
@@ -294,17 +290,16 @@ class _CustomExerciseFormScreenState
               const SizedBox(height: AppSpacing.md),
               AppTextField(
                 controller: _nameCtrl,
-                label: 'Exercise Name',
-                hint: 'e.g. Deficit Seal Row',
+                label: 'Name',
                 validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Exercise name is required'
+                    ? 'Enter a name'
                     : null,
               ),
               const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<ExerciseType>(
                 initialValue: _exerciseType,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Exercise Type'),
+                decoration: const InputDecoration(labelText: 'What You Log'),
                 items: ExerciseType.values
                     .map(
                       (t) => DropdownMenuItem(value: t, child: Text(t.label)),
@@ -329,7 +324,7 @@ class _CustomExerciseFormScreenState
                 },
               ),
               const SizedBox(height: AppSpacing.md),
-              Text('Primary Muscle', style: theme.textTheme.titleSmall),
+              Text('Main Muscle', style: theme.textTheme.titleSmall),
               const SizedBox(height: AppSpacing.xs),
               Wrap(
                 spacing: AppSpacing.xs,
@@ -349,7 +344,7 @@ class _CustomExerciseFormScreenState
               ),
               const SizedBox(height: AppSpacing.md),
               Text(
-                'Secondary Muscles (Optional)',
+                'Other Muscles',
                 style: theme.textTheme.titleSmall,
               ),
               const SizedBox(height: AppSpacing.xs),
@@ -380,12 +375,12 @@ class _CustomExerciseFormScreenState
                 initialValue: _resistanceMode,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                  labelText: 'Resistance Formula Mode (Optional)',
+                  labelText: 'How the Weight Is Counted',
                 ),
                 items: [
                   const DropdownMenuItem<ResistanceCalculationMode?>(
                     value: null,
-                    child: Text('Auto-detect from Equipment & Type'),
+                    child: Text('Automatic'),
                   ),
                   ...ResistanceCalculationMode.values.map(
                     (m) => DropdownMenuItem<ResistanceCalculationMode?>(
@@ -401,16 +396,16 @@ class _CustomExerciseFormScreenState
                 const SizedBox(height: AppSpacing.sm),
                 AppTextField(
                   controller: _bwFactorCtrl,
-                  label: 'Bodyweight Percentage % (e.g. 65 for Push-Up, 100 for Pull-Up)',
-                  hint: 'Auto-estimated if blank',
+                  label: 'Share of your body weight (%)',
+                  hint: 'Push-up about 65, pull-up 100',
                   keyboardType: TextInputType.number,
                 ),
               ],
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Unilateral Movement (Single-Arm / Single-Leg)'),
+                title: const Text('One Side at a Time'),
                 subtitle: const Text(
-                  'Prevents automatic double-counting when logging per-side weight.',
+                  'For exercises with one arm or one leg',
                 ),
                 value: _isUnilateral,
                 onChanged: (v) => setState(() => _isUnilateral = v),
@@ -418,7 +413,7 @@ class _CustomExerciseFormScreenState
               const SizedBox(height: AppSpacing.md),
               AppTextField(
                 controller: _incCtrl,
-                label: 'Default Progression Increment (${weightUnit.label})',
+                label: 'Add when it gets easy (${weightUnit.label})',
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -426,20 +421,20 @@ class _CustomExerciseFormScreenState
               const SizedBox(height: AppSpacing.md),
               AppTextField(
                 controller: _descCtrl,
-                label: 'Short Description',
+                label: 'Description',
                 maxLines: 2,
               ),
               const SizedBox(height: AppSpacing.md),
               AppTextField(
                 controller: _instCtrl,
-                label: 'Execution Instructions',
+                label: 'How to do it',
                 maxLines: 3,
               ),
               if (!isEditing) ...[
                 const SizedBox(height: AppSpacing.md),
                 AppTextField(
                   controller: _noteCtrl,
-                  label: 'Pinned Personal Note (Optional)',
+                  label: 'Your note',
                   maxLines: 2,
                 ),
               ],

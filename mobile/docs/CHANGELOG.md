@@ -2,6 +2,28 @@
 
 All notable changes to IRONLOG will be documented in this file.
 
+## [Unreleased] - 2026-12-24
+
+### Performance
+- The exercise animation and the 3D muscle map draw into Flutter textures on their own thread (`StudioView.kt`, `ExerciseMotionView.kt`, `AnatomyView.kt`, `studio_texture.dart`). The former platform views, which slowed scrolling, are gone. The engine and the figures are kept between openings.
+- Nothing is drawn while a figure is hidden, still or in the background.
+- Statistics are calculated once for each change of the records (`training_statistics.dart`, `exercise_progress.dart`), not inside `build`.
+- The live workout reads its exercises with 17 instead of 51 queries, and only the running clock is rebuilt each second.
+
+### Changed
+- The exercise page has a fixed stage for the animation, which folds away while scrolling. Its sections open with a tap, a swipe no longer jumps to the history.
+- Statistics has the tabs Overview, Exercises, Cardio and Reports, with time ranges from one week to a custom range. The graphs follow the chosen range.
+- All other screens share the surfaces, charts, empty states and messages in `lib/core/widgets`.
+- `advanced_statistics_screens.dart`, `hevy_statistics_sections.dart` and `activity_progress_sheet.dart` were replaced and removed.
+
+### Fixed
+- Two workouts after a double tap, a wrong end time after finishing twice, and sets that moved to another exercise after a replacement.
+- Weights, targets and notes that were lost when a split was saved or activated, or a routine was updated.
+- Weights with a comma, the date after midnight, streaks across clock changes, and warm-up sets in the weight suggestion.
+- Older backups can be restored again.
+- A period is compared only with one in which records had already begun, so no more changes of several hundred percent.
+- Numbers that were cut off in the routine editor and the live workout with large text.
+
 ## [1.4.0] - 2026-12-01
 
 ### Added

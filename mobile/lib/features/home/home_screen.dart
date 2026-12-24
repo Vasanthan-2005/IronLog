@@ -1,96 +1,45 @@
 import 'dart:async';
+import 'dart:math';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/core/providers/today_provider.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/core/utils/training_text.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/core/widgets/start_workout.dart';
+import 'package:ironlog/core/widgets/training_consistency_view.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
-import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
-import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/activity_analytics.dart';
+import 'package:ironlog/domain/services/training_statistics.dart';
 import 'package:ironlog/features/activities/activity_demo.dart';
 import 'package:ironlog/features/activities/activity_picker_screen.dart';
 import 'package:ironlog/features/activities/activity_visuals.dart';
+import 'package:ironlog/features/statistics/statistics_widgets.dart';
 
-final homeDashboardStatsProvider = FutureProvider<TrainingDashboardStats>((
-  ref,
-) async {
-  // Re-compute whenever active workout finishes or settings change.
-  ref.watch(activeWorkoutProvider);
-  final settings = await ref.watch(userSettingsProvider.future);
-  return ref
-      .watch(analyticsServiceProvider)
-      .getDashboardStats(
-        range: TimeFilterRange.thirtyDays,
-        weekStartDay: settings.weekStartDay,
-      );
-});
+const _gap = SizedBox(height: AppSpacing.xl);
 
-final homeRecentWorkoutsProvider = StreamProvider<List<WorkoutEntity>>((ref) {
-  return ref
-      .watch(workoutRepositoryProvider)
-      .watchCompletedWorkouts(const WorkoutHistoryFilter());
-});
-
-class HomeScreen extends ConsumerWidget {
+/// Where the day starts: train, see how the week goes, and what happened last. Every section
+/// listens only to its own data.
+class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
-  Future<void> _startQuickWorkout(BuildContext context, WidgetRef ref) async {
-    final active = ref.read(activeWorkoutProvider).asData?.value;
-    if (active != null) {
-      unawaited(context.push('/workout/active'));
-      return;
-    }
-    await ref.read(workoutRepositoryProvider).startEmptyWorkout();
-    if (!context.mounted) return;
-    unawaited(context.push('/workout/active'));
-  }
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final profile = ref.watch(userProfileProvider).asData?.value;
-    final settings = ref.watch(userSettingsProvider).asData?.value;
-    final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
-    final statsAsync = ref.watch(homeDashboardStatsProvider);
-    final routinesAsync = ref.watch(routinesProvider);
-    final recentWorkoutsAsync = ref.watch(homeRecentWorkoutsProvider);
-    final recentPrsAsync = ref.watch(recentPersonalRecordsProvider);
-    final todayNutritionAsync = ref.watch(
-      dailyNutritionSummaryProvider(nutritionDateKey(DateTime.now())),
-    );
-    final activeWorkout = ref.watch(activeWorkoutProvider).asData?.value;
-    final activities = ref.watch(activityLogsProvider).asData?.value ?? const <ActivityLogEntity>[];
-
-    final theme = Theme.of(context);
-    final weeklyGoal = profile?.weeklyWorkoutGoal ?? 4;
-
+  Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'IRONLOG',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.primary,
-                letterSpacing: 1.4,
-              ),
-            ),
-            Text(
-              'Welcome, ${profile?.displayName ?? 'Athlete'}',
-              style: theme.textTheme.titleLarge,
-            ),
-          ],
-        ),
+        toolbarHeight: 64,
+        title: const _Greeting(),
         actions: [
           IconButton(
             tooltip: 'Gym Calendar',
@@ -98,819 +47,473 @@ class HomeScreen extends ConsumerWidget {
             onPressed: () => openGymCalendarPage(context),
           ),
           IconButton(
-            tooltip: 'Nutrition & Macros',
+            tooltip: 'Nutrition',
             icon: const Icon(Icons.restaurant_menu_rounded),
             onPressed: () => context.push('/nutrition'),
           ),
+          const SizedBox(width: AppSpacing.xxs),
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          children: [
-            if (activeWorkout != null) ...[
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  gradient: LinearGradient(
-                    colors: [
-                      theme.colorScheme.primary.withValues(alpha: 0.20),
-                      theme.colorScheme.surface,
-                    ],
-                  ),
-                  border: Border.all(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.55),
-                  ),
-                ),
-                child: InkWell(
-                  onTap: () => context.push('/workout/active'),
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.20,
-                            ),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.play_arrow_rounded,
-                            color: theme.colorScheme.primary,
-                            size: 28,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'LIVE WORKOUT IN PROGRESS',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.primary,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.8,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                activeWorkout.workout.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleMedium,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          size: 16,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-            ] else ...[
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      theme.colorScheme.primary.withValues(alpha: 0.14),
-                      theme.colorScheme.surface,
-                    ],
-                  ),
-                  border: Border.all(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.38),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.16,
-                            ),
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                          ),
-                          child: Icon(
-                            Icons.bolt_rounded,
-                            color: theme.colorScheme.primary,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Ready to train?',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                'Track weighted, bodyweight & timed exercises',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    AppButton(
-                      label: 'Start Empty Workout',
-                      icon: Icons.bolt_rounded,
-                      onPressed: () => _startQuickWorkout(context, ref),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    AppButton(
-                      label: 'Log Cardio or Sport',
-                      icon: Icons.directions_run_rounded,
-                      variant: AppButtonVariant.secondary,
-                      onPressed: () => context.push('/activities/log'),
-                    ),
-                    const RecentActivityChips(),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-            ],
-
-            statsAsync.when(
-              loading: () => const AppLoadingIndicator(),
-              error: (err, _) => AppErrorView(message: err.toString()),
-              data: (stats) {
-                final weekProgress = (stats.weeklyWorkoutCount / weeklyGoal)
-                    .clamp(0.0, 1.0);
-                final weeklyVolKg = UnitConverter.gramsToWeight(
-                  stats.weeklyVolumeGramReps,
-                  weightUnit,
-                ).round();
-
-                return Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(AppRadius.lg),
-                        color: theme.colorScheme.surface,
-                        border: Border.all(color: theme.colorScheme.outline),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              SizedBox(
-                                width: 50,
-                                height: 50,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    CircularProgressIndicator(
-                                      value: weekProgress,
-                                      strokeWidth: 5.5,
-                                      backgroundColor: theme
-                                          .colorScheme
-                                          .surfaceContainerHighest,
-                                      strokeCap: StrokeCap.round,
-                                    ),
-                                    Text(
-                                      '${stats.weeklyWorkoutCount}/$weeklyGoal',
-                                      style: AppTypography.metric(
-                                        context,
-                                        size: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'This Week',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.titleMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                    ),
-                                    Text(
-                                      stats.weeklyWorkoutCount >= weeklyGoal
-                                          ? 'Weekly goal achieved!'
-                                          : '${weeklyGoal - stats.weeklyWorkoutCount} more workout(s) to hit goal',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.xs),
-                              AppChip(
-                                label: '${stats.currentWeeklyStreak}w streak',
-                                selected: stats.currentWeeklyStreak > 0,
-                                icon: Icons.local_fire_department,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          const Divider(),
-                          const SizedBox(height: AppSpacing.sm),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _MetricTile(
-                                  label: 'Workouts',
-                                  value:
-                                      '${stats.weeklyWorkoutCount} / $weeklyGoal',
-                                ),
-                              ),
-                              Expanded(
-                                child: _MetricTile(
-                                  label: 'Duration',
-                                  value: UnitConverter.formatDuration(
-                                    stats.weeklyDurationSeconds,
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: _MetricTile(
-                                  label: 'Volume',
-                                  value: '$weeklyVolKg ${weightUnit.label}',
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (activities.isNotEmpty)
-                            _WeekActivities(activities: activities, settings: settings),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                  ],
-                );
-              },
-            ),
-
-            AppSectionHeader(
-              title: 'Workout Splits',
-              actionLabel: 'Manage Splits',
-              onAction: () => context.push('/splits'),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Builder(
-              builder: (context) {
-                final settings = ref.watch(userSettingsProvider).asData?.value;
-                final splits =
-                    ref.watch(workoutSplitsProvider).asData?.value ?? const [];
-                WorkoutSplitEntity? activeSplit;
-                if (settings?.activeSplitId != null) {
-                  for (final s in splits) {
-                    if (s.id == settings!.activeSplitId) {
-                      activeSplit = s;
-                      break;
-                    }
-                  }
-                }
-                return AppCard(
-                  onTap: () => context.push('/splits'),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary.withValues(
-                            alpha: 0.14,
-                          ),
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                        ),
-                        child: Icon(
-                          Icons.calendar_view_week_rounded,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              activeSplit != null
-                                  ? 'Active: ${activeSplit.name}'
-                                  : 'Choose a Workout Split',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              activeSplit != null
-                                  ? '${activeSplit.trainingDayCount} training days · ${activeSplit.goal}'
-                                  : 'Choose a structured multi-day workout split',
-                              style: theme.textTheme.bodySmall,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      const Icon(Icons.chevron_right_rounded),
-                    ],
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            AppSectionHeader(
-              title: 'Quick Start Routines',
-              actionLabel: 'All Routines',
-              onAction: () => context.go('/workouts'),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            routinesAsync.when(
-              loading: () => const AppLoadingIndicator(),
-              error: (e, _) => AppErrorView(message: e.toString()),
-              data: (routines) {
-                if (routines.isEmpty) {
-                  return AppCard(
-                    child: Column(
-                      children: [
-                        Text(
-                          'No routines created yet. Build a reusable template to start workouts in one tap.',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        AppButton(
-                          label: 'Create Routine',
-                          variant: AppButtonVariant.secondary,
-                          compact: true,
-                          onPressed: () => context.push('/routines/create'),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-                return Column(
-                  children: routines.take(3).map((r) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                      child: AppCard(
-                        onTap: () => context.push('/routines/${r.id}'),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.sm,
-                                ),
-                              ),
-                              child: Icon(
-                                Icons.fitness_center_rounded,
-                                color: theme.colorScheme.primary,
-                                size: 20,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    r.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleMedium,
-                                  ),
-                                  Text(
-                                    '${r.exerciseCount} exercises • ${r.setCount} sets',
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                            FilledButton(
-                              onPressed: () async {
-                                if (activeWorkout != null) {
-                                  unawaited(context.push('/workout/active'));
-                                  return;
-                                }
-                                await ref
-                                    .read(workoutRepositoryProvider)
-                                    .startRoutineWorkout(r.id);
-                                if (!context.mounted) return;
-                                unawaited(context.push('/workout/active'));
-                              },
-                              child: const Text('Start'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                );
-              },
-            ),
-
-            const SizedBox(height: AppSpacing.lg),
-            AppSectionHeader(
-              title: 'Daily Nutrition & Macros',
-              actionLabel: 'Open Tracker',
-              onAction: () => context.push('/nutrition'),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Builder(
-              builder: (context) {
-                final nut = todayNutritionAsync.asData?.value;
-                final kcal = nut?.totalCaloriesKcal.round() ?? 0;
-                final targetKcal = nut?.targets.caloriesKcal ?? 2200;
-                final prot = nut?.totalProteinGrams.round() ?? 0;
-                final carbs = nut?.totalCarbsGrams.round() ?? 0;
-                final fat = nut?.totalFatGrams.round() ?? 0;
-                final pct = targetKcal <= 0
-                    ? 0.0
-                    : (kcal / targetKcal).clamp(0.0, 1.0);
-                return AppCard(
-                  onTap: () => context.push('/nutrition'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primary.withValues(
-                                alpha: 0.14,
-                              ),
-                              borderRadius: BorderRadius.circular(AppRadius.sm),
-                            ),
-                            child: Icon(
-                              Icons.restaurant_menu_rounded,
-                              color: theme.colorScheme.primary,
-                              size: 20,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '$kcal / $targetKcal kcal today',
-                                  style: AppTypography.metric(
-                                    context,
-                                    size: 16,
-                                  ),
-                                ),
-                                Text(
-                                  'P ${prot}g · C ${carbs}g · F ${fat}g · Indian & custom DB',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right_rounded),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                        child: LinearProgressIndicator(
-                          value: pct,
-                          minHeight: 5,
-                          backgroundColor:
-                              theme.colorScheme.surfaceContainerHighest,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-
-            const SizedBox(height: AppSpacing.lg),
-            AppSectionHeader(
-              title: 'Recent Personal Records',
-              actionLabel: 'Statistics',
-              onAction: () => context.go('/statistics'),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            recentPrsAsync.when(
-              loading: () => const SizedBox.shrink(),
-              error: (e, _) => AppErrorView(message: e.toString()),
-              data: (prs) {
-                if (prs.isEmpty) {
-                  return AppCard(
-                    child: Text(
-                      'Complete weighted sets to automatically track your 1RM, heaviest weight, and volume records.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  );
-                }
-                return Column(
-                  children: prs.take(3).map((pr) {
-                    final formattedVal = switch (pr.recordType) {
-                      PersonalRecordType.heaviestWeight ||
-                      PersonalRecordType.estimated1Rm =>
-                        UnitConverter.formatWeight(pr.valuePrimary, weightUnit),
-                      PersonalRecordType.bestReps => '${pr.valuePrimary} reps',
-                      PersonalRecordType.bestSetVolume ||
-                      PersonalRecordType.bestWorkoutVolume =>
-                        '${UnitConverter.gramsToWeight(pr.valuePrimary, weightUnit).round()} ${weightUnit.label} vol',
-                      PersonalRecordType.longestDuration =>
-                        UnitConverter.formatDuration(pr.valuePrimary),
-                      PersonalRecordType.greatestDistance =>
-                        UnitConverter.formatDistance(
-                          pr.valuePrimary,
-                          settings?.distanceUnit ?? DistanceUnit.km,
-                        ),
-                    };
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                      child: AppCard(
-                        onTap: () =>
-                            context.push('/exercises/${pr.exerciseId}'),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: AppColors.gold.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.sm,
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.emoji_events,
-                                color: AppColors.gold,
-                                size: 20,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    pr.exerciseName ?? 'Exercise',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleSmall,
-                                  ),
-                                  Text(
-                                    pr.recordType.label,
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Text(
-                              formattedVal,
-                              style: AppTypography.metric(
-                                context,
-                                size: 15,
-                              ).copyWith(color: AppColors.gold),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                );
-              },
-            ),
-
-            const SizedBox(height: AppSpacing.lg),
-            AppSectionHeader(
-              title: 'Recent Activity',
-              actionLabel: 'History',
-              onAction: () => context.go('/history'),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            recentWorkoutsAsync.when(
-              loading: () => const SizedBox.shrink(),
-              error: (e, _) => AppErrorView(message: e.toString()),
-              data: (workouts) {
-                if (workouts.isEmpty && activities.isEmpty) {
-                  return AppCard(
-                    child: Text(
-                      'Your completed sessions will appear here.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  );
-                }
-                return Column(
-                  children: [
-                    for (final entry in latestFirst(workouts, activities).take(4))
-                      if (entry is ActivityLogEntity)
-                        _RecentTile.activity(entry, settings?.distanceUnit)
-                      else
-                        _RecentTile.workout(entry as WorkoutEntity),
-                  ],
-                );
-              },
-            ),
-          ],
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final side = max(AppSpacing.md, (box.maxWidth - 760) / 2);
+            return ListView(
+              padding: EdgeInsets.fromLTRB(side, AppSpacing.xs, side, AppSpacing.xl),
+              children: const [
+                _StartCard(),
+                SizedBox(height: AppSpacing.md),
+                _WeekCard(),
+                _gap,
+                _RoutinesSection(),
+                _gap,
+                _NutritionSection(),
+                _RecordsSection(),
+                _RecentSection(),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
-/// Cardio and sports of this week, below the gym numbers.
-class _WeekActivities extends StatelessWidget {
-  const _WeekActivities({required this.activities, required this.settings});
-
-  final List<ActivityLogEntity> activities;
-  final UserSettingsEntity? settings;
+class _Greeting extends ConsumerWidget {
+  const _Greeting();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final start = startOfPeriod(
-      TrainingPeriod.week,
-      DateTime.now(),
-      weekStartDay: settings?.weekStartDay ?? DateTime.sunday,
-    );
-    final week = activities.where((a) => !a.day.isBefore(start));
+    final name = ref.watch(userProfileProvider.select((p) => p.value?.displayName.trim())) ?? '';
+    final greeting = switch (DateTime.now().hour) {
+      >= 4 && < 12 => 'Good morning',
+      >= 12 && < 18 => 'Good afternoon',
+      _ => 'Good evening',
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: AppSpacing.sm),
-        const Divider(),
-        const SizedBox(height: 4),
-        if (week.isEmpty) Text('No cardio or sports yet this week', style: theme.textTheme.bodySmall),
-        for (final kind in ActivityKind.values)
-          if (ActivityTotals.of(week.where((a) => a.kind == kind)) case final totals when totals.count > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.xs),
-              child: Row(
-                children: [
-                  Icon(TrainingKind.of(kind).icon, size: 18, color: TrainingKind.of(kind).color),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(kind.label, style: theme.textTheme.titleSmall),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      factLine([
-                        totals.count == 1 ? '1 time' : '${totals.count} times',
-                        formatTrainingTime(totals.durationSeconds),
-                        if (totals.distanceMeters > 0)
-                          formatActivityDistance(totals.distanceMeters, settings?.distanceUnit),
-                      ]),
-                      textAlign: TextAlign.end,
-                      style: theme.textTheme.bodyMedium?.copyWith(fontFeatures: AppTypography.tabular),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-      ],
-    );
-  }
-}
-
-/// A finished workout or activity.
-class _RecentTile extends StatelessWidget {
-  _RecentTile.workout(WorkoutEntity w)
-    : path = '/history/${w.id}',
-      type = null,
-      name = w.name,
-      details = factLine([DateFormat.yMMMd().add_jm().format(DateTime.fromMillisecondsSinceEpoch(w.startedAtMs))]),
-      seconds = w.durationSeconds;
-
-  _RecentTile.activity(ActivityLogEntity a, DistanceUnit? distanceUnit)
-    : path = '/activities/${a.id}',
-      type = a.type,
-      name = a.name,
-      details = factLine([a.whenText, ?a.distanceText(distanceUnit)]),
-      seconds = a.durationSeconds;
-
-  final String path;
-
-  /// Null for a gym workout.
-  final ActivityType? type;
-  final String name;
-  final String details;
-  final int seconds;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final kind = type == null ? TrainingKind.gym : TrainingKind.of(type!.kind);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-      child: AppCard(
-        onTap: () => context.push(path),
-        child: Row(
-          children: [
-            if (type != null)
-              ActivityPicture(type!, size: 38)
-            else
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: kind.color.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                ),
-                child: Icon(kind.icon, color: kind.color, size: 20),
-              ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: kind.label,
-                          style: TextStyle(color: kind.color, fontWeight: FontWeight.w700),
-                        ),
-                        TextSpan(text: ' · $details'),
-                      ],
-                    ),
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: 4),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-              ),
-              child: Text(
-                UnitConverter.formatDuration(seconds),
-                style: theme.textTheme.labelMedium?.copyWith(fontFeatures: AppTypography.tabular),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MetricTile extends StatelessWidget {
-  const _MetricTile({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: Theme.of(context).textTheme.bodySmall),
+        Text(DateFormat.MMMMEEEEd().format(ref.watch(todayProvider)), style: theme.textTheme.bodySmall),
         const SizedBox(height: 2),
-        Text(value, style: AppTypography.metric(context, size: 16)),
+        Text(name.isEmpty ? greeting : '$greeting, $name', style: theme.textTheme.titleLarge),
       ],
     );
   }
+}
+
+/// The next workout with the button that starts it.
+class _StartCard extends ConsumerWidget {
+  const _StartCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final active = ref.watch(activeWorkoutProvider.select((a) => a.value?.workout.name));
+    final next = ref.watch(splitRoutinesProvider).firstOrNull;
+    final last = ref.watch(completedWorkoutsProvider.select((w) => w.value?.firstOrNull));
+    final today = ref.watch(todayProvider);
+    final lastText = last == null
+        ? 'Log your first workout and watch your progress from here.'
+        : 'Last workout: ${last.name}, ${_ago(dayOf(DateTime.fromMillisecondsSinceEpoch(last.startedAtMs)), today)}';
+    final (title, details, button) = active != null
+        ? (active, 'This workout is still in progress.', 'Continue Workout')
+        : next != null
+        ? (next.name, 'Next in your split. $lastText', 'Start Workout')
+        : ('Ready to train?', lastText, 'Start Empty Workout');
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 2),
+          Text(details, style: theme.textTheme.bodySmall),
+          const SizedBox(height: AppSpacing.md),
+          AppButton(
+            label: button,
+            icon: Icons.play_arrow_rounded,
+            onPressed: () => startWorkout(context, ref, routineId: active == null ? next?.id : null),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          AppButton(
+            label: 'Log Cardio or Sport',
+            icon: Icons.directions_run_rounded,
+            variant: AppButtonVariant.secondary,
+            onPressed: () => context.push('/activities/log'),
+          ),
+          if (active == null && next != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xxs),
+              child: TextButton(
+                onPressed: () => startWorkout(context, ref),
+                child: const Text('Start Empty Workout'),
+              ),
+            ),
+          const RecentActivityChips(),
+        ],
+      ),
+    );
+  }
+
+  static String _ago(DateTime day, DateTime today) => switch (daysBetween(day, today)) {
+    <= 0 => 'today',
+    1 => 'yesterday',
+    final days when days < 7 => '$days days ago',
+    _ => formatDay(day, now: today),
+  };
+}
+
+/// The days of this week and how far the goal is.
+class _WeekCard extends ConsumerWidget {
+  const _WeekCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final today = ref.watch(todayProvider);
+    final weekStartDay = ref.watch(userSettingsProvider.select((s) => s.value?.weekStartDay)) ?? DateTime.sunday;
+    final unit = ref.watch(userSettingsProvider.select((s) => s.value?.weightUnit)) ?? WeightUnit.kg;
+    final goal = ref.watch(userProfileProvider.select((p) => p.value?.weeklyWorkoutGoal)) ?? 4;
+    final sessions = ref.watch(trainingSessionsProvider).value;
+    final activities = ref.watch(activityLogsProvider).value ?? const <ActivityLogEntity>[];
+    final days = trainingDays(sessions ?? const [], activities);
+    final consistency = TrainingConsistency.of(days, now: today, weeklyGoal: goal, weekStartDay: weekStartDay);
+    final first = startOfPeriod(TrainingPeriod.week, today, weekStartDay: weekStartDay);
+    final week = [for (var i = 0; i < 7; i++) DateTime(first.year, first.month, first.day + i)];
+    final trained = [for (final day in week) ?days[day]];
+    final missing = consistency.weeklyGoal - consistency.sessionsThisWeek;
+    int sum(int Function(TrainingDay) of) => trained.fold(0, (total, day) => total + of(day));
+    return AppCard(
+      onTap: () => context.go('/statistics'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('This Week', style: theme.textTheme.titleMedium)),
+              if (consistency.currentStreak > 0) ...[
+                Icon(Icons.local_fire_department_rounded, size: 18, color: theme.colorScheme.primary),
+                const SizedBox(width: 4),
+                Text('${countOf(consistency.currentStreak, 'week')} in a row', style: theme.textTheme.labelMedium),
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              for (final day in week)
+                Expanded(
+                  child: Semantics(
+                    label: [
+                      DateFormat.MMMMEEEEd().format(day),
+                      if (kindsOf(days[day]) case final kinds when kinds.isNotEmpty)
+                        kinds.map((k) => k.label).join(', ')
+                      else if (day.isBefore(today))
+                        'Rest day',
+                    ].join(', '),
+                    child: ExcludeSemantics(
+                      child: Column(
+                        children: [
+                          Text(
+                            DateFormat.E().format(day).substring(0, 1),
+                            style: theme.textTheme.labelSmall,
+                          ),
+                          const SizedBox(height: 6),
+                          SizedBox.square(
+                            dimension: 34,
+                            child: TrainingDayCircle(date: day, kinds: kindsOf(days[day]), today: today),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          MeterBar(
+            value: consistency.week,
+            color: missing <= 0 ? AppColors.success : null,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            missing <= 0
+                ? '${consistency.sessionsThisWeek} of ${consistency.weeklyGoal} sessions. Weekly goal reached.'
+                : '${consistency.sessionsThisWeek} of ${consistency.weeklyGoal} sessions, $missing to go',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          const Divider(),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (label, value) in [
+                ('Time', formatTrainingTime(sum((d) => d.seconds))),
+                ('Volume', formatVolume(sum((d) => d.volumeGramReps), unit)),
+                (
+                  'Sets',
+                  formatCount([
+                    for (final s in sessions ?? const <TrainingSession>[])
+                      if (!s.day.isBefore(first)) ...s.exercises,
+                  ].fold(0, (total, e) => total + e.completedSets)),
+                ),
+              ])
+                Expanded(
+                  child: MergeSemantics(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label, style: theme.textTheme.bodySmall),
+                        const SizedBox(height: 2),
+                        Text(value, style: AppTypography.metric(context, size: 16)),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoutinesSection extends ConsumerWidget {
+  const _RoutinesSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final split = ref.watch(activeSplitProvider);
+    final ofSplit = ref.watch(splitRoutinesProvider);
+    final loaded = ref.watch(routinesProvider);
+    final all = loaded.value ?? const <RoutineEntity>[];
+    final shown = [...ofSplit, ...all.where((r) => !ofSplit.contains(r) && !r.isArchived)].take(3);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppSectionHeader(
+          title: 'Quick Start Routines',
+          actionLabel: 'All Routines',
+          onAction: () => context.go('/workouts'),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        AppGroup(
+          children: [
+            for (final r in shown)
+              AppRow(
+                title: r.name,
+                subtitle: '${countOf(r.exerciseCount, 'exercise')} · ${countOf(r.setCount, 'set')}',
+                onTap: () => context.push('/routines/${r.id}'),
+                trailing: FilledButton.tonal(
+                  onPressed: () => startWorkout(context, ref, routineId: r.id),
+                  child: const Text('Start'),
+                ),
+              ),
+            if (shown.isEmpty && loaded.hasValue)
+              AppRow(
+                icon: Icons.add_rounded,
+                iconColor: scheme.primary,
+                title: 'Create a Routine',
+                subtitle: 'Save exercises and sets, and start them with one tap.',
+                onTap: () => context.push('/routines/create'),
+              ),
+            AppRow(
+              icon: Icons.calendar_view_week_rounded,
+              title: split?.name ?? 'Choose a Workout Split',
+              subtitle: split == null
+                  ? 'A plan for the training days of your week.'
+                  : 'Your split · ${countOf(split.trainingDayCount, 'training day')}',
+              onTap: () => context.push('/splits'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _NutritionSection extends ConsumerWidget {
+  const _NutritionSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final day = ref.watch(dailyNutritionSummaryProvider(nutritionDateKey(ref.watch(todayProvider)))).value;
+    final targets = day?.targets;
+    final calories = day?.totalCaloriesKcal.round() ?? 0;
+    final goal = targets?.caloriesKcal ?? 0;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppSectionHeader(
+            title: 'Nutrition Today',
+            actionLabel: 'Open',
+            onAction: () => context.push('/nutrition'),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          AppCard(
+            onTap: () => context.push('/nutrition'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    text: formatCount(calories),
+                    style: AppTypography.metric(context, size: 20),
+                    children: [
+                      TextSpan(
+                        text: goal > 0 ? ' of ${formatCount(goal)} kcal' : ' kcal',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                MeterBar(value: goal > 0 ? min(1, calories / goal) : 0),
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  children: [
+                    for (final (i, (label, grams, target)) in [
+                      ('Protein', day?.totalProteinGrams, targets?.proteinGrams),
+                      ('Carbs', day?.totalCarbsGrams, targets?.carbsGrams),
+                      ('Fat', day?.totalFatGrams, targets?.fatGrams),
+                    ].indexed) ...[
+                      if (i > 0) const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: MergeSemantics(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(label, style: theme.textTheme.bodySmall),
+                              const SizedBox(height: 2),
+                              Text.rich(
+                                TextSpan(
+                                  text: '${(grams ?? 0).round()}',
+                                  style: AppTypography.metric(context, size: 15),
+                                  children: [
+                                    TextSpan(text: ' / ${(target ?? 0).round()} g', style: theme.textTheme.bodySmall),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecordsSection extends ConsumerWidget {
+  const _RecordsSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final records = ref.watch(personalRecordsProvider).value ?? const [];
+    if (records.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppSectionHeader(
+            title: 'Recent Personal Records',
+            actionLabel: 'Statistics',
+            onAction: () => context.go('/statistics'),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xxs),
+            child: RecordRows(
+              records: records.take(3).toList(),
+              units: ref.watch(trainingUnitsProvider),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecentSection extends ConsumerWidget {
+  const _RecentSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workouts = ref.watch(completedWorkoutsProvider);
+    final activities = ref.watch(activityLogsProvider).value ?? const <ActivityLogEntity>[];
+    final distance = ref.watch(userSettingsProvider.select((s) => s.value?.distanceUnit));
+    if (workouts.hasError && !workouts.hasValue) {
+      return AppErrorView(
+        message: 'Your workouts could not be read.',
+        onRetry: () => ref.invalidate(completedWorkoutsProvider),
+      );
+    }
+    final entries = latestFirst(workouts.value ?? const [], activities).take(4).toList();
+    if (entries.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppSectionHeader(
+          title: 'Recent Activity',
+          actionLabel: 'History',
+          onAction: () => context.go('/history'),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        AppGroup(
+          children: [
+            for (final entry in entries)
+              switch (entry) {
+                final WorkoutEntity w => AppRow(
+                  leading: const _KindTile(TrainingKind.gym),
+                  title: w.name,
+                  subtitle: factLine([
+                    'Gym',
+                    DateFormat.MMMd().add_jm().format(DateTime.fromMillisecondsSinceEpoch(w.startedAtMs)),
+                  ]),
+                  value: UnitConverter.formatDuration(w.durationSeconds),
+                  onTap: () => unawaited(context.push('/history/${w.id}')),
+                ),
+                final ActivityLogEntity a => AppRow(
+                  leading: ActivityPicture(a.type, size: 40),
+                  title: a.name,
+                  subtitle: factLine([a.kind.label, a.whenText, ?a.distanceText(distance)]),
+                  value: UnitConverter.formatDuration(a.durationSeconds),
+                  onTap: () => unawaited(context.push('/activities/${a.id}')),
+                ),
+                _ => const SizedBox.shrink(),
+              },
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _KindTile extends StatelessWidget {
+  const _KindTile(this.kind);
+
+  final TrainingKind kind;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 40,
+    height: 40,
+    decoration: BoxDecoration(
+      color: kind.color.withValues(alpha: 0.16),
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+    ),
+    child: Icon(kind.icon, color: kind.color, size: 20),
+  );
 }

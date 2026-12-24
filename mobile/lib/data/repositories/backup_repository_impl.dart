@@ -16,14 +16,21 @@ import 'package:ironlog/domain/repositories/repositories.dart';
 import 'package:ironlog/domain/services/activity_analytics.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 class BackupRepositoryImpl implements BackupRepository {
-  BackupRepositoryImpl(this._db, this._prRepository, this._analyticsService);
+  BackupRepositoryImpl(
+    this._db,
+    this._prRepository,
+    this._analyticsService, {
+    this._documentsPath,
+  });
 
   final AppDatabase _db;
   final PersonalRecordRepository _prRepository;
   final AnalyticsService _analyticsService;
+  final Future<String> Function()? _documentsPath;
   static const int currentBackupVersion = 1;
   static const _uuid = Uuid();
 
@@ -303,6 +310,14 @@ class BackupRepositoryImpl implements BackupRepository {
     }
 
     try {
+      final photosPath = progressPhotos.isEmpty
+          ? ''
+          : p.join(
+              _documentsPath != null
+                  ? await _documentsPath()
+                  : (await getApplicationDocumentsDirectory()).path,
+              'progress_photos',
+            );
       await _db.transaction(() async {
         // Delete in dependency-safe child-to-parent order.
         await _db.delete(_db.workoutTagLinks).go();
@@ -352,6 +367,9 @@ class BackupRepositoryImpl implements BackupRepository {
             'bodyModel': 'male',
             'restCompletionNotification': true,
             'vibrationPattern': 'pulse',
+            'prSoundKey': 'champion',
+            'prSoundEnabled': true,
+            'prSoundVolume': 85,
             ...row,
           };
           await _db
@@ -433,6 +451,8 @@ class BackupRepositoryImpl implements BackupRepository {
         for (final row in workouts) {
           final normalizedWorkout = <String, dynamic>{
             'bodyweightGramsSnapshot': null,
+            'warmupMinutes': 0,
+            'cooldownMinutes': 0,
             ...row,
           };
           await _db
@@ -480,8 +500,9 @@ class BackupRepositoryImpl implements BackupRepository {
             'measurementId': mid != null && measurementIds.contains(mid)
                 ? mid
                 : null,
-            // Never restore untrusted paths from backups directly into storage.
-            'filePath': 'progress_photos/$safeName',
+            // Never restore untrusted paths from backups directly into storage:
+            // the name is looked up where this phone keeps its photos.
+            'filePath': p.join(photosPath, safeName),
           };
           await _db
               .into(_db.progressPhotos)

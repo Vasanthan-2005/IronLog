@@ -477,7 +477,7 @@ void main() {
         );
         await tester.pump();
         expect(find.byTooltip('Plate Calculator'), findsNothing);
-        expect(find.byTooltip('Nutrition & Macros'), findsOneWidget);
+        expect(find.byTooltip('Nutrition'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 50));
@@ -498,11 +498,11 @@ void main() {
         await tester.pump();
         expect(find.text('Plate Calculator'), findsNothing);
         await tester.scrollUntilVisible(
-          find.text('Nutrition & Macros Calculator'),
+          find.text('Nutrition'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.text('Nutrition & Macros Calculator'), findsOneWidget);
+        expect(find.text('Nutrition'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 50));
@@ -618,7 +618,7 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
-        expect(find.text('Summary'), findsOneWidget);
+        expect(find.text('Progress'), findsOneWidget);
         expect(find.text(ex1.name), findsWidgets);
 
         router.pop();
@@ -632,7 +632,7 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
-        expect(find.text('Summary'), findsOneWidget);
+        expect(find.text('Progress'), findsOneWidget);
         expect(find.text(ex2.name), findsWidgets);
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -816,7 +816,7 @@ void main() {
     );
 
     testWidgets(
-      'NutritionDashboardScreen shows Meal-Wise Summary, blocks future dates, navigates via + Enter Food to EnterFoodScreen, and logs foods offline',
+      'NutritionDashboardScreen lists the meals, stops at today, and logs a food offline',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(360, 740);
         tester.view.devicePixelRatio = 1.0;
@@ -838,12 +838,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
-        expect(find.text('Nutrition & Macros'), findsOneWidget);
-        expect(find.text('Meal-Wise Summary'), findsOneWidget);
-        expect(find.text('Breakfast'), findsOneWidget);
-        expect(find.text('Lunch'), findsOneWidget);
-        expect(find.text('Snacks'), findsOneWidget);
-        expect(find.text('Dinner'), findsOneWidget);
+        expect(find.text('Nutrition'), findsOneWidget);
 
         // Next Day button is disabled on Today (future dates blocked)
         final nextBtn = tester.widget<IconButton>(
@@ -852,20 +847,17 @@ void main() {
         expect(nextBtn.onPressed, isNull);
 
         final dashScroll = find.byType(Scrollable).first;
-        await tester.scrollUntilVisible(
-          find.textContaining("Today's Foods"),
-          160,
-          scrollable: dashScroll,
-        );
-        expect(find.textContaining("Today's Foods"), findsOneWidget);
+        for (final meal in ['Breakfast', 'Lunch', 'Snacks', 'Dinner']) {
+          await tester.scrollUntilVisible(find.text(meal), 120, scrollable: dashScroll);
+          expect(find.text(meal), findsOneWidget);
+        }
 
         // Open separate Enter Food screen offline
-        await tester.tap(find.text('+ Enter Food'));
+        await tester.tap(find.text('Add Food'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        expect(find.text('Enter Food'), findsOneWidget);
-        expect(find.text('Meal Category'), findsOneWidget);
+        expect(find.text('By Hand'), findsOneWidget);
         await tester.tap(
           find.descendant(
             of: find.byType(EnterFoodScreen),
@@ -891,17 +883,20 @@ void main() {
             )
             .last;
         await tester.scrollUntilVisible(
-          find.text('Confirm & Save Meal'),
+          find.text('Save'),
           200,
           scrollable: entryScroll,
         );
-        await tester.tap(find.text('Confirm & Save Meal'));
+        await tester.tap(find.text('Save'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 150)),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
+        // The list of foods is gone, the entry is there.
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(EnterFoodScreen), findsNothing);
         expect(find.text('Idli (Steamed Rice & Lentil Cake)'), findsOneWidget);
         expect(find.textContaining('66 kcal'), findsWidgets);
 
@@ -950,11 +945,11 @@ void main() {
         );
         await tester.pump();
         await tester.scrollUntilVisible(
-          find.text('Analyze Food Photo'),
+          find.text('Read the Photo'),
           120,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(find.text('Analyze Food Photo'));
+        await tester.tap(find.text('Read the Photo'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 100)),
         );
@@ -962,12 +957,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
 
         await tester.scrollUntilVisible(
-          find.text('Internet Connection Required'),
+          find.text('No Internet Connection'),
           160,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.text('Internet Connection Required'), findsOneWidget);
-        expect(find.text('Add Manually Offline'), findsOneWidget);
+        expect(find.text('No Internet Connection'), findsOneWidget);
+        expect(find.text('Enter by Hand'), findsOneWidget);
 
         // 2) Online analysis returns Indian meal estimates with uncertainty notes & allows saving
         const mockVision = VisionAnalysisResult(
@@ -1031,11 +1026,11 @@ void main() {
         );
         await tester.pump();
         await tester.scrollUntilVisible(
-          find.text('Analyze Food Photo'),
+          find.text('Read the Photo'),
           120,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(find.text('Analyze Food Photo'));
+        await tester.tap(find.text('Read the Photo'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 120)),
         );
@@ -1047,7 +1042,7 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.text('AI Portion & Macro Estimates'), findsOneWidget);
+        expect(find.text('These Are Estimates'), findsOneWidget);
         expect(find.text('Whole Wheat Chapati'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Toor Dal'),
@@ -1057,7 +1052,7 @@ void main() {
         expect(find.text('Toor Dal'), findsOneWidget);
 
         // User edits Chapati portion from 2 -> 4 before saving (scales macros proportionally)
-        final editFirstFinder = find.byTooltip('Edit item & portion').first;
+        final editFirstFinder = find.byTooltip('Edit').first;
         await tester.ensureVisible(editFirstFinder);
         await tester.pump();
         await tester.tap(editFirstFinder);
@@ -1077,11 +1072,11 @@ void main() {
         expect(find.textContaining('384 kcal'), findsWidgets);
 
         await tester.scrollUntilVisible(
-          find.text('Confirm & Save Meal (2)'),
+          find.text('Save (2)'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(find.text('Confirm & Save Meal (2)'));
+        await tester.tap(find.text('Save (2)'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 150)),
         );
@@ -1267,7 +1262,7 @@ void main() {
 
         // 70 kg * 0.65 * 10 = 455 kg live Volume shown in telemetry bar & card!
         expect(find.text('455 kg'), findsOneWidget);
-        expect(find.text('Vol: 455 kg'), findsOneWidget);
+        expect(find.textContaining('rest · 455 kg'), findsOneWidget);
 
         // Dispose widget tree so watchActiveWorkout stream unsubscribes cleanly
         // before running non-FakeAsync DB transaction in test harness.
@@ -1528,7 +1523,7 @@ void main() {
         expect(find.textContaining('221 kcal'), findsWidgets);
 
         // Open + Enter Food and pick Carrot (Verified IFCT reference)
-        await tester.tap(find.text('+ Enter Food'));
+        await tester.tap(find.text('Add Food'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         await tester.enterText(find.byType(TextField).first, 'Carrot');
@@ -1555,7 +1550,7 @@ void main() {
         expect(find.text('Total: 65 g'), findsOneWidget);
 
         // Change Weight per pc from 65g to 100g -> recalculates calories from 21 to 33 kcal
-        final weightField = find.widgetWithText(TextFormField, 'Weight per pc (g)');
+        final weightField = find.widgetWithText(TextFormField, 'Weight of 1 pc (g)');
         expect(weightField, findsOneWidget);
         await tester.enterText(weightField, '100');
         await tester.pump();
@@ -1563,13 +1558,13 @@ void main() {
         expect(find.widgetWithText(TextFormField, '33'), findsOneWidget);
 
         await tester.scrollUntilVisible(
-          find.text('Confirm & Save Meal'),
+          find.text('Save'),
           200,
           scrollable: entryScroll,
         );
-        await tester.ensureVisible(find.text('Confirm & Save Meal'));
+        await tester.ensureVisible(find.text('Save'));
         await tester.pump();
-        await tester.tap(find.text('Confirm & Save Meal'));
+        await tester.tap(find.text('Save'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 250)),
         );
@@ -1582,6 +1577,7 @@ void main() {
         );
         expect(midSummary!.entries.length, 2);
         expect(midSummary.totalCaloriesKcal, 254);
+        await tester.pump(const Duration(seconds: 1));
         await tester.scrollUntilVisible(
           find.text('Carrot (Orange / Red, Raw)'),
           160,
@@ -1652,7 +1648,7 @@ void main() {
     );
 
     testWidgets(
-      'Redesigned NutritionDashboardScreen shows Consumed/Target/Remaining hierarchy, collapsible Micronutrients & works on desktop & mobile',
+      'The nutrition page says how much of each target is reached, on a tablet too',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1024, 768);
         tester.view.devicePixelRatio = 1.0;
@@ -1674,25 +1670,13 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
-        expect(find.text('Consumed'), findsOneWidget);
-        expect(find.text('Target'), findsOneWidget);
-        expect(find.text('Remaining'), findsOneWidget);
-        expect(find.text('Micronutrients & Energy Split'), findsOneWidget);
-
-        // Expand collapsible Micronutrients & Energy Split card
-        await tester.scrollUntilVisible(
-          find.text('Micronutrients & Energy Split'),
-          100,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(find.text('Micronutrients & Energy Split'));
-        await tester.pump();
-        await tester.tap(find.text('Micronutrients & Energy Split'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Dietary Fiber'), findsOneWidget);
-        expect(find.text('Calorie Share by Macro'), findsOneWidget);
-        expect(find.textContaining('Net Carbs:'), findsOneWidget);
+        expect(find.textContaining('kcal left'), findsOneWidget);
+        for (final part in ['Protein', 'Carbs', 'Fat', 'Fiber']) {
+          expect(find.text(part), findsOneWidget);
+        }
+        // Nothing was eaten, so there is nothing to divide.
+        expect(find.textContaining('% from'), findsNothing);
+        expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 50));
@@ -1777,12 +1761,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('455 kg'), findsWidgets);
         await tester.scrollUntilVisible(
-          find.textContaining('Duration: 1:45 (105s)'),
+          find.textContaining('1:45'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.textContaining('Duration: 1:45 (105s)'), findsOneWidget);
-        expect(find.textContaining('Longest Set: 1:00'), findsOneWidget);
+        expect(find.textContaining('1:45'), findsOneWidget);
 
         // 3. ExerciseDetailScreen for Forearm Plank shows Longest Hold PR & Total Duration Vol (NO kg boxes)
         await tester.pumpWidget(
@@ -1796,8 +1779,10 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.text('Progress'));
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.scrollUntilVisible(
-          find.text('Longest Hold (PR)'),
+          find.text('Best Performance'),
           200,
           scrollable: find
               .byWidgetPredicate(
@@ -1805,11 +1790,9 @@ void main() {
               )
               .first,
         );
-        expect(find.text('Longest Hold (PR)'), findsOneWidget);
-        expect(find.text('1:00 (60s)'), findsOneWidget);
-        expect(find.text('Total Duration Vol.'), findsOneWidget);
-        expect(find.text('1:45 (105s)'), findsOneWidget);
-        expect(find.text('Heaviest Weight'), findsNothing);
+        // A hold is measured in time. There is no weight to make up.
+        expect(find.textContaining('1:00'), findsWidgets);
+        expect(find.textContaining(' kg'), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 50));

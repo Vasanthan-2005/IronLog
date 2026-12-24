@@ -2,190 +2,161 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
-import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/core/utils/decimal_input.dart';
+import 'package:ironlog/core/utils/training_text.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/training_calculators.dart';
 
+/// The lighter sets to do before a heavy one.
 class WarmupCalculatorScreen extends ConsumerStatefulWidget {
   const WarmupCalculatorScreen({super.key});
 
   @override
-  ConsumerState<WarmupCalculatorScreen> createState() =>
-      _WarmupCalculatorScreenState();
+  ConsumerState<WarmupCalculatorScreen> createState() => _WarmupCalculatorScreenState();
 }
 
-class _WarmupCalculatorScreenState
-    extends ConsumerState<WarmupCalculatorScreen> {
-  final _workingCtrl = TextEditingController(text: '100');
-  WeightUnit _unit = WeightUnit.kg;
-  bool _dumbbellRounding = false;
-  final List<WarmupStage> _stages = List.of(
-    TrainingCalculators.defaultWarmupStages,
+class _WarmupCalculatorScreenState extends ConsumerState<WarmupCalculatorScreen> {
+  late final _weight = TextEditingController(
+    text: ref.read(trainingUnitsProvider).weight == WeightUnit.kg ? '100' : '225',
   );
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(() async {
-      final settings = await ref.read(settingsRepositoryProvider).getSettings();
-      if (!mounted) return;
-      setState(() {
-        _unit = settings.weightUnit;
-        _workingCtrl.text = settings.weightUnit == WeightUnit.kg
-            ? '100'
-            : '225';
-      });
-    });
-  }
+  final _stages = List.of(TrainingCalculators.defaultWarmupStages);
+  bool _isDumbbell = false;
 
   @override
   void dispose() {
-    _workingCtrl.dispose();
+    _weight.dispose();
     super.dispose();
   }
 
-  Future<void> _addStageDialog() async {
-    final pctCtrl = TextEditingController(text: '50');
-    final repsCtrl = TextEditingController(text: '5');
-    final ok = await showDialog<bool>(
+  Future<void> _addStage() async {
+    final stage = await AppBottomSheet.show<WarmupStage>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Warm-Up Stage'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppTextField(
-              controller: pctCtrl,
-              label: '% of Working Weight',
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            AppTextField(
-              controller: repsCtrl,
-              label: 'Reps',
-              keyboardType: TextInputType.number,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Add'),
-          ),
-        ],
-      ),
+      title: 'Add Warm-up Set',
+      builder: (_) => const _StageSheet(),
     );
-    if (ok == true) {
-      final pct = int.tryParse(pctCtrl.text.trim()) ?? 50;
-      final reps = int.tryParse(repsCtrl.text.trim()) ?? 5;
-      setState(() {
-        _stages.add(
-          WarmupStage(
-            percentOfWorking: pct.clamp(10, 99),
-            reps: reps.clamp(1, 30),
-          ),
-        );
-      });
-    }
-    pctCtrl.dispose();
-    repsCtrl.dispose();
+    if (stage == null || !mounted) return;
+    setState(
+      () => _stages
+        ..add(stage)
+        ..sort((a, b) => a.percentOfWorking.compareTo(b.percentOfWorking)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final workingVal = double.tryParse(_workingCtrl.text.trim()) ?? 0;
-    final workingGrams = UnitConverter.weightToGrams(workingVal, _unit);
-    final stepGrams = _dumbbellRounding
-        ? (_unit == WeightUnit.kg ? 2000 : 2268)
-        : (_unit == WeightUnit.kg ? 2500 : 2268);
-    final barFloor = _dumbbellRounding
-        ? 0
-        : (_unit == WeightUnit.kg ? 20000 : 20412);
-
-    final plan = TrainingCalculators.calculateWarmupSets(
-      workingWeightGrams: workingGrams,
+    final unit = ref.watch(trainingUnitsProvider).weight;
+    final isKg = unit == WeightUnit.kg;
+    final sets = TrainingCalculators.calculateWarmupSets(
+      workingWeightGrams: UnitConverter.weightToGrams(parseDecimalInput(_weight.text) ?? 0, unit),
       stages: _stages,
-      roundingIncrementGrams: stepGrams,
-      minimumBarWeightGrams: barFloor,
+      roundingIncrementGrams: switch ((_isDumbbell, isKg)) {
+        (true, true) => 2000,
+        (false, true) => 2500,
+        (_, false) => 2268,
+      },
+      minimumBarWeightGrams: _isDumbbell ? 0 : (isKg ? 20000 : 20412),
     );
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Warm-Up Calculator'),
-        actions: [
-          IconButton(
-            tooltip: 'Add Stage',
-            icon: const Icon(Icons.add),
-            onPressed: _addStageDialog,
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Warm-up Calculator')),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.md),
+          padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.xl),
           children: [
             AppTextField(
-              controller: _workingCtrl,
-              label: 'Working Weight (${_unit.label})',
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
+              controller: _weight,
+              label: 'Weight You Work With (${unit.label})',
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: AppSpacing.sm),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Dumbbell Rounding'),
-              subtitle: const Text(
-                'Round to dumbbell steps with no barbell floor',
-              ),
-              value: _dumbbellRounding,
-              onChanged: (v) => setState(() => _dumbbellRounding = v),
+            AppSegments(
+              options: const [(false, 'Barbell'), (true, 'Dumbbell')],
+              selected: _isDumbbell,
+              onChanged: (value) => setState(() => _isDumbbell = value),
             ),
-            const SizedBox(height: AppSpacing.md),
-            AppSectionHeader(
-              title: 'Warm-Up Ramp',
-              actionLabel: 'Add Stage',
-              onAction: _addStageDialog,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            ...plan.asMap().entries.map((entry) {
-              final i = entry.key;
-              final p = entry.value;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                child: AppCard(
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Set ${p.stageIndex} (${p.percentOfWorking}%)',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                      ),
-                      Text(
-                        '${UnitConverter.formatWeight(p.weightGrams, _unit)} × ${p.reps}',
-                        style: AppTypography.metric(context, size: 16),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: () => setState(() => _stages.removeAt(i)),
-                      ),
-                    ],
+            const SizedBox(height: AppSpacing.lg),
+            AppGroup(
+              title: 'Warm-up Sets',
+              children: [
+                if (sets.isEmpty && _stages.isNotEmpty)
+                  const AppRow(title: 'Enter the weight of your heavy sets above.'),
+                for (final (i, set) in sets.indexed)
+                  AppRow(
+                    title: '${UnitConverter.formatWeight(set.weightGrams, unit)} × ${countOf(set.reps, 'rep')}',
+                    subtitle: '${set.percentOfWorking}% of your weight',
+                    trailing: IconButton(
+                      tooltip: 'Remove set ${i + 1}',
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () => setState(() => _stages.removeAt(i)),
+                    ),
                   ),
+                AppRow(
+                  icon: Icons.add_rounded,
+                  iconColor: Theme.of(context).colorScheme.primary,
+                  title: 'Add Set',
+                  showsChevron: false,
+                  onTap: _addStage,
                 ),
-              );
-            }),
+              ],
+            ),
           ],
         ),
       ),
     );
   }
+}
+
+class _StageSheet extends StatefulWidget {
+  const _StageSheet();
+
+  @override
+  State<_StageSheet> createState() => _StageSheetState();
+}
+
+class _StageSheetState extends State<_StageSheet> {
+  int _percent = 50;
+  int _reps = 5;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppRow(
+          title: 'Part of Your Weight',
+          trailing: NumberStepper(
+            label: 'weight',
+            value: _percent,
+            min: 10,
+            max: 95,
+            step: 5,
+            textOf: (value) => '$value%',
+            onChanged: (value) => setState(() => _percent = value),
+          ),
+        ),
+        AppRow(
+          title: 'Reps',
+          trailing: NumberStepper(
+            label: 'reps',
+            value: _reps,
+            min: 1,
+            max: 30,
+            onChanged: (value) => setState(() => _reps = value),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, 0),
+          child: AppButton(
+            label: 'Add',
+            onPressed: () => Navigator.of(context).pop(WarmupStage(percentOfWorking: _percent, reps: _reps)),
+          ),
+        ),
+      ],
+    ),
+  );
 }

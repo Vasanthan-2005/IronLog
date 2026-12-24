@@ -1,13 +1,11 @@
 // Cardio and sports as the user meets them, in the real app with its real router and
 // database: choose, log, find again, change, delete, filter, statistics and layouts.
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -31,7 +29,8 @@ import 'package:ironlog/features/activities/activity_progress_screen.dart';
 import 'package:ironlog/features/activities/activity_tile.dart';
 import 'package:ironlog/features/home/home_screen.dart';
 import 'package:ironlog/main.dart';
-import 'package:path/path.dart' as p;
+
+import 'support/open_app.dart';
 
 /// High enough to have everything on the screen.
 const _phone = Size(400, 2400);
@@ -50,17 +49,6 @@ Finder _text(String text) => find.byWidgetPredicate((w) => w is Text && _plain(w
 Finder _containing(String text) =>
     find.byWidgetPredicate((w) => w is Text && _plain(w).contains(text), description: 'text with "$text"');
 Finder _tile(String label) => find.widgetWithText(InkWell, label);
-
-/// The Roboto that belongs to this Flutter, so that widths are those of a phone.
-Future<void> _loadFonts() async {
-  final dir = p.join(p.dirname(Platform.resolvedExecutable), '..', '..', 'material_fonts');
-  final roboto = FontLoader('Roboto');
-  for (final name in ['roboto-regular.ttf', 'roboto-medium.ttf', 'roboto-bold.ttf', 'roboto-black.ttf']) {
-    final file = File(p.join(dir, name));
-    if (file.existsSync()) roboto.addFont(Future.value(ByteData.sublistView(file.readAsBytesSync())));
-  }
-  await roboto.load();
-}
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -380,7 +368,7 @@ void main() {
       await type(tester, 'activity-distance', '3');
       expect((field(tester, 'activity-pace-minutes'), field(tester, 'activity-pace-seconds')), ('10', '00'));
       await tap(tester, _key('activity-distance-unit'));
-      await tester.tap(find.text('Kilometres (km)').last);
+      await tester.tap(find.text('Kilometers (km)').last);
       await settle(tester);
       expect(field(tester, 'activity-distance'), '3', reason: 'the typed number now means kilometres');
       await tester.tap(find.text('Save Activity'));
@@ -509,14 +497,11 @@ void main() {
           await add(ActivityType.badminton, back: 60, minutes: 90);
         },
       );
-      expect(find.text('All Training'), findsOneWidget);
-      expect(find.text('Strength Training'), findsOneWidget);
-      expect(_text('2h 30m'), findsOneWidget);
-      expect(_text('This week · 3 sessions on 1 day'), findsOneWidget);
-      expect(_text('Gym  1 session'), findsOneWidget);
-      expect(_text('Cardio  2 sessions'), findsOneWidget);
+      // The last 3 months: one workout, two runs, a ride and a match.
+      expect(_text('5 sessions'), findsOneWidget);
+      expect(_containing('and 4 cardio or sports'), findsOneWidget);
 
-      await tap(tester, find.text('Cardio').first);
+      await tap(tester, find.widgetWithText(Tab, 'Cardio'));
       Finder tile(String label, String value) =>
           find
               .ancestor(of: _text(label), matching: find.byWidgetPredicate((w) => w is MergeSemantics))
@@ -547,7 +532,7 @@ void main() {
       expect(tile('Total time', '1h 30m'), findsOneWidget);
       expect(_text('Total distance'), findsNothing);
 
-      await tap(tester, find.text('Monthly'));
+      await tap(tester, find.text('Reports'));
       expect(find.text('Cardio & Sports'), findsOneWidget);
       expect(_text('Cardio, 1 entry'), findsOneWidget);
       await close(tester);
@@ -577,8 +562,7 @@ void main() {
 
     testWidgets('without cardio everything looks as before', (tester) async {
       await open(tester, '/statistics', seed: () => addWorkout('Leg day'));
-      expect(find.text('All Training'), findsNothing);
-      expect(find.text('Strength Training'), findsNothing);
+      expect(_containing('cardio or sports'), findsNothing);
       await tap(tester, find.text('Cardio').first);
       expect(find.text('No Cardio or Sports Yet'), findsOneWidget);
       await tap(tester, find.text('Log Cardio or Sport'));
@@ -610,7 +594,7 @@ void main() {
       ('a tablet', Size(1280, 800), 1.0),
     ]) {
       testWidgets('fits $name', (tester) async {
-        await tester.runAsync(_loadFonts);
+        await tester.runAsync(loadPhoneFonts);
         late ActivityLogEntity hike;
         await open(
           tester,
@@ -667,7 +651,7 @@ void main() {
           router.go(location);
           await look(location);
         }
-        for (final tab in ['Cardio', 'Monthly', 'Yearly']) {
+        for (final tab in ['Exercises', 'Cardio', 'Reports']) {
           await tap(tester, find.widgetWithText(Tab, tab));
           await look('$tab statistics');
         }

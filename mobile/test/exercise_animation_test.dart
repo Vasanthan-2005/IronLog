@@ -191,7 +191,7 @@ void main() {
         // Inline widget shows side-by-side Front & Back figures (not direct 3D).
         expect(find.text('Front'), findsOneWidget);
         expect(find.text('Back'), findsOneWidget);
-        expect(find.text('Male 3D Z-Anatomy Filament View'), findsNothing);
+        expect(find.text('Male 3D Anatomy'), findsNothing);
         expect(find.text('Tap for Male 3D'), findsOneWidget);
 
         // Tapping anatomy opens the full 360-degree 3D modal.
@@ -200,7 +200,7 @@ void main() {
         expect(find.text('3D Muscular Anatomy'), findsOneWidget);
         expect(find.text('Left'), findsOneWidget);
         expect(find.text('Right'), findsOneWidget);
-        expect(find.text('Male 3D Z-Anatomy Filament View'), findsOneWidget);
+        expect(find.text('Male 3D Anatomy'), findsOneWidget);
         expect(find.textContaining('Mid Chest'), findsWidgets);
 
         await tester.tap(find.textContaining('Mid Chest').first);
@@ -237,7 +237,7 @@ void main() {
         await tester.tap(find.text('Front').first);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
-        expect(find.text('Female 3D Z-Anatomy Filament View'), findsOneWidget);
+        expect(find.text('Female 3D Anatomy'), findsOneWidget);
       },
     );
 

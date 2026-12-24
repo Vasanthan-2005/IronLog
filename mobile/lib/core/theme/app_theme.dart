@@ -320,12 +320,15 @@ abstract final class AppTheme {
               cyanSoft: accentSoft,
             );
 
+    final text = AppTypography.buildTextTheme(brightness);
+    final rounded = RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md));
+
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: bg,
-      textTheme: AppTypography.buildTextTheme(brightness),
+      textTheme: text,
       extensions: [ext],
       appBarTheme: AppBarTheme(
         backgroundColor: bg,
@@ -333,12 +336,7 @@ abstract final class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: TextStyle(
-          fontSize: 19,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.3,
-          color: textPrimary,
-        ),
+        titleTextStyle: text.headlineSmall!.copyWith(fontSize: 19, fontWeight: FontWeight.w800),
         systemOverlayStyle: isDark
             ? SystemUiOverlayStyle.light.copyWith(
                 statusBarColor: Colors.transparent,
@@ -361,14 +359,8 @@ abstract final class AppTheme {
         labelColor: accent,
         unselectedLabelColor: textSecondary,
         dividerColor: border.withValues(alpha: 0.7),
-        labelStyle: const TextStyle(
-          fontSize: 13.5,
-          fontWeight: FontWeight.w700,
-        ),
-        unselectedLabelStyle: const TextStyle(
-          fontSize: 13.5,
-          fontWeight: FontWeight.w500,
-        ),
+        labelStyle: text.labelLarge,
+        unselectedLabelStyle: text.labelLarge!.copyWith(fontWeight: FontWeight.w500),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: accent,
@@ -383,10 +375,8 @@ abstract final class AppTheme {
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
-          return TextStyle(
-            fontSize: 11,
+          return text.labelSmall!.copyWith(
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            letterSpacing: 0.1,
             color: selected ? accent : textSecondary,
           );
         }),
@@ -400,21 +390,72 @@ abstract final class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.md),
-          ),
-          textStyle: const TextStyle(
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.2,
-          ),
+          shape: rounded,
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          textStyle: text.labelLarge,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           side: BorderSide(color: border),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.md),
+          shape: rounded,
+          textStyle: text.labelLarge,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(shape: rounded, textStyle: text.labelLarge),
+      ),
+      // Solid, so that nothing below shines through the button.
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: accent,
+        foregroundColor: onAccent,
+        elevation: 3,
+        highlightElevation: 5,
+        shape: rounded,
+        extendedTextStyle: text.labelLarge,
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? accent : elevated,
           ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? onAccent : textSecondary,
+          ),
+          side: WidgetStatePropertyAll(BorderSide(color: border)),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sm)),
+          ),
+          textStyle: WidgetStatePropertyAll(text.labelLarge!.copyWith(fontSize: 13)),
+        ),
+      ),
+      listTileTheme: ListTileThemeData(
+        iconColor: textSecondary,
+        titleTextStyle: text.titleSmall,
+        subtitleTextStyle: text.bodySmall,
+        leadingAndTrailingTextStyle: text.bodySmall,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
+        titleTextStyle: text.titleLarge,
+        contentTextStyle: text.bodyMedium!.copyWith(color: textSecondary),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: elevated,
+        surfaceTintColor: Colors.transparent,
+        textStyle: text.bodyMedium,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          side: BorderSide(color: border),
         ),
       ),
       cardTheme: CardThemeData(
@@ -430,6 +471,8 @@ abstract final class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: elevated,
+        hintStyle: text.bodyMedium!.copyWith(color: textSecondary),
+        labelStyle: text.bodyMedium!.copyWith(color: textSecondary),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
           vertical: AppSpacing.sm,
@@ -450,7 +493,7 @@ abstract final class AppTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: elevated,
-        contentTextStyle: TextStyle(color: textPrimary),
+        contentTextStyle: text.bodyMedium,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.sm),
           side: BorderSide(color: border),

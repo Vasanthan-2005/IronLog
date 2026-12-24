@@ -1,16 +1,25 @@
 package com.ironlog.app
 
 import android.content.Context
+import android.graphics.Color
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.Process
 import com.google.android.filament.ColorGrading
 import com.google.android.filament.Colors
 import com.google.android.filament.Engine
 import com.google.android.filament.Filament
 import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
+import com.google.android.filament.Renderer
+import com.google.android.filament.Skybox
 import com.google.android.filament.ToneMapper
 import com.google.android.filament.View as FilamentView
+import com.google.android.filament.gltfio.AssetLoader
 import com.google.android.filament.gltfio.FilamentInstance
 import com.google.android.filament.gltfio.Gltfio
+import com.google.android.filament.gltfio.UbershaderProvider
 import io.flutter.FlutterInjector
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
@@ -26,8 +35,80 @@ internal object FilamentStudio {
   @Volatile
   private var initialized = false
 
-  /** Reads model files away from the main thread. */
+  /** Reads and parses model files. */
   val ioExecutor = Executors.newSingleThreadExecutor()
+
+  /**
+   * Everything that touches Filament runs on this thread. The app's own drawing and touch handling
+   * live on the main thread and are never held up by a 3D view, not even while a model is loaded.
+   */
+  val handler: Handler by lazy {
+    HandlerThread("ironlog-3d", Process.THREAD_PRIORITY_DISPLAY).apply { start() }.let { Handler(it.looper) }
+  }
+
+  val mainHandler = Handler(Looper.getMainLooper())
+
+  /** How long the engine and its models stay ready after the last 3D view has closed. */
+  private const val KEEP_MS = 90_000L
+
+  private var shared: Shared? = null
+  private var users = 0
+  private val closeShared = Runnable { closeIfUnused() }
+
+  /**
+   * One engine for all 3D views. Starting an engine, building its materials and reading a body take
+   * most of the time until the first picture, so they are kept while the user goes from one
+   * exercise to the next. Only used on [handler].
+   */
+  class Shared {
+    val engine: Engine = Engine.create()
+    val materials = UbershaderProvider(engine)
+    val assets = AssetLoader(engine, materials, engine.entityManager)
+    val grading: ColorGrading = ColorGrading.Builder().toneMapper(ToneMapper.Linear()).build(engine)
+
+    /** Closed together with the engine, before it. */
+    var onClose: (() -> Unit)? = null
+
+    fun close() {
+      onClose?.invoke()
+      onClose = null
+      engine.destroyColorGrading(grading)
+      assets.destroy()
+      materials.destroyMaterials()
+      materials.destroy()
+      engine.flushAndWait()
+      engine.destroy()
+    }
+  }
+
+  fun acquire(): Shared {
+    ensureInit()
+    handler.removeCallbacks(closeShared)
+    val studio = shared ?: Shared().also { shared = it }
+    users++
+    return studio
+  }
+
+  fun release() {
+    users--
+    handler.removeCallbacks(closeShared)
+    if (users <= 0) handler.postDelayed(closeShared, KEEP_MS)
+  }
+
+  private fun closeIfUnused() {
+    if (users > 0) return
+    try {
+      shared?.close()
+    } catch (_: Throwable) {
+      // The memory comes back with the process.
+    }
+    shared = null
+  }
+
+  /** The device is short of memory: gives back what no open view needs. Called on the main thread. */
+  fun trim() {
+    if (initialized) handler.post(closeShared)
+  }
 
   /** Long lens, so the body keeps the proportions of the reference pictures. */
   const val FOV_Y_DEG = 18.0
@@ -68,14 +149,25 @@ internal object FilamentStudio {
   }
 
   /** Picture settings that keep the colours sent from Dart unchanged on screen. */
-  fun configureView(engine: Engine, view: FilamentView): ColorGrading {
+  fun configureView(studio: Shared, view: FilamentView) {
     view.isShadowingEnabled = false
     view.antiAliasing = FilamentView.AntiAliasing.FXAA
     // Disable heavy mobile SSAO so all Android GPUs compile shaders fast without black/blank frames.
     view.ambientOcclusionOptions = view.ambientOcclusionOptions.apply { enabled = false }
-    val grading = ColorGrading.Builder().toneMapper(ToneMapper.Linear()).build(engine)
-    view.colorGrading = grading
-    return grading
+    view.colorGrading = studio.grading
+  }
+
+  /** The same colour everywhere behind the scene. */
+  fun createBackdrop(engine: Engine, renderer: Renderer, argb: Int): Skybox {
+    val r = srgbToLinear(Color.red(argb) / 255f)
+    val g = srgbToLinear(Color.green(argb) / 255f)
+    val b = srgbToLinear(Color.blue(argb) / 255f)
+    renderer.clearOptions = Renderer.ClearOptions().apply {
+      setClearColor(r.toDouble(), g.toDouble(), b.toDouble(), 1.0)
+      clear = true
+      discard = true
+    }
+    return Skybox.Builder().color(r, g, b, 1.0f).build(engine)
   }
 
   fun createAmbientLight(engine: Engine): IndirectLight {

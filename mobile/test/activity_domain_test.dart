@@ -7,7 +7,7 @@ import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/activity_analytics.dart';
 import 'package:ironlog/domain/services/activity_calculator.dart';
 import 'package:ironlog/domain/services/activity_validation.dart';
-import 'package:ironlog/features/activities/activity_charts.dart';
+import 'package:ironlog/core/widgets/charts.dart';
 import 'package:ironlog/features/activities/activity_visuals.dart';
 
 var _id = 0;

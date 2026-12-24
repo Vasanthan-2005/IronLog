@@ -1,11 +1,6 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/anatomy/anatomy_highlight.dart';
@@ -14,12 +9,8 @@ import 'package:ironlog/core/anatomy/anatomy_tint.dart';
 import 'package:ironlog/core/anatomy/anatomy_touch_model.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/core/widgets/studio_texture.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
-
-bool get _isFlutterTestRuntime {
-  if (kIsWeb) return false;
-  return Platform.environment.containsKey('FLUTTER_TEST');
-}
 
 @immutable
 class AnatomyMuscleStats {
@@ -90,8 +81,7 @@ class Anatomical3DViewer extends StatefulWidget {
 }
 
 class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
-  MethodChannel? _channel;
-  int? _platformViewId;
+  StudioChannel? _channel;
   bool _isModelLoaded = false;
   String? _loadError;
   String? _selectedSubKey;
@@ -139,12 +129,6 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     _pushNativeState(); // the colours depend on the theme
   }
 
-  @override
-  void dispose() {
-    _channel?.setMethodCallHandler(null);
-    super.dispose();
-  }
-
   /// The same decision as in the 2D map, so both always show the same colours.
   AnatomyHighlight _highlight() {
     return AnatomyHighlight.resolve(
@@ -187,40 +171,33 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     return out;
   }
 
-  void _onPlatformViewCreated(int viewId) {
-    _platformViewId = viewId;
-    final channel = MethodChannel('com.ironlog.app/anatomy_3d_$viewId');
+  void _onSceneCreated(StudioChannel channel) {
     _channel = channel;
-    channel.setMethodCallHandler(_handleNativeCallback);
     _pushNativeState();
   }
 
-  Future<dynamic> _handleNativeCallback(MethodCall call) async {
-    if (!mounted) return null;
-    switch (call.method) {
+  void _onSceneMessage(String method, Object? arguments) {
+    switch (method) {
       case 'onModelLoaded':
+        if (arguments is Map && arguments['bodyModel'] != widget.bodyModel) return;
         setState(() {
           _isModelLoaded = true;
           _loadError = null;
         });
-        break;
       case 'onModelError':
-        final args = call.arguments as Map<dynamic, dynamic>?;
         setState(() {
           _isModelLoaded = false;
-          _loadError = args?['message'] as String? ?? '3D model error';
+          _loadError = (arguments as Map<dynamic, dynamic>?)?['message'] as String? ?? '3D model error';
         });
-        break;
       case 'onTap':
-        final tap = AnatomyTap.fromMap(
-          call.arguments as Map<dynamic, dynamic>,
-        );
-        final model = await AnatomyTouchModel.load(widget.bodyModel);
-        if (!mounted || model == null) return null;
-        _selectSubKey(model.muscleAt(tap), focusCamera: false);
-        break;
+        unawaited(_onTapped(AnatomyTap.fromMap(arguments! as Map<dynamic, dynamic>)));
     }
-    return null;
+  }
+
+  Future<void> _onTapped(AnatomyTap tap) async {
+    final model = await AnatomyTouchModel.load(widget.bodyModel);
+    if (!mounted || model == null) return;
+    _selectSubKey(model.muscleAt(tap), focusCamera: false);
   }
 
   void _selectSubKey(String? subKey, {bool focusCamera = true}) {
@@ -231,11 +208,11 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
 
     if (focusCamera && _channel != null) {
       if (normalized == null) {
-        _channel!.invokeMethod('focusRegion', <String, dynamic>{});
+        _channel!.call('focusRegion', <String, dynamic>{});
       } else {
         final spec = AnatomyCatalog.subMuscleByKey[normalized];
         if (spec != null) {
-          _channel!.invokeMethod('focusRegion', {
+          _channel!.call('focusRegion', {
             'subKey': normalized,
             'targetX': spec.focusTarget[0],
             'targetY': spec.focusTarget[1],
@@ -251,29 +228,8 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
   }
 
   void _pushNativeState() {
-    unawaited(_sendNativeState());
-  }
-
-  Future<void> _sendNativeState() async {
-    final channel = _channel;
-    if (!mounted || channel == null || _platformViewId == null) return;
-    try {
-      final response = await channel.invokeMethod<dynamic>(
-        'setState',
-        _nativeState(_highlight(), AnatomyThemePalette.of(context)),
-      );
-      if (!mounted || response is! Map) return;
-      final loaded = response['loaded'] == true;
-      final errorMsg = response['error'] as String?;
-      if (loaded != _isModelLoaded || errorMsg != _loadError) {
-        setState(() {
-          if (loaded) _isModelLoaded = true;
-          if (errorMsg != null) _loadError = errorMsg;
-        });
-      }
-    } catch (_) {
-      // Safe guard if widget disposes mid-channel call.
-    }
+    if (!mounted) return;
+    _channel?.call('setState', _nativeState(_highlight(), AnatomyThemePalette.of(context)));
   }
 
   void _setCameraPreset(String preset) {
@@ -287,15 +243,15 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
         widget.onSubMuscleSelected?.call(null);
       }
       _pushNativeState();
-      _channel?.invokeMethod('setCameraPreset', {'preset': 'reset'});
+      _channel?.call('setCameraPreset', {'preset': 'reset'});
       return;
     }
     setState(() => _activePreset = preset);
-    _channel?.invokeMethod('setCameraPreset', {'preset': preset});
+    _channel?.call('setCameraPreset', {'preset': preset});
   }
 
   void _adjustZoom(double delta) {
-    _channel?.invokeMethod('adjustZoom', {'delta': delta});
+    _channel?.call('adjustZoom', {'delta': delta});
   }
 
   @override
@@ -321,10 +277,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
         ? AnatomyCatalog.subMuscleByKey[_selectedSubKey!]
         : null;
 
-    final useNativeFilament =
-        !_isFlutterTestRuntime &&
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android;
+    final useNativeFilament = StudioTexture.supported;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -350,43 +303,22 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
               children: [
                 if (useNativeFilament)
                   Positioned.fill(
-                    child: PlatformViewLink(
-                      key: ValueKey('filament_${widget.bodyModel}'),
-                      viewType: 'com.ironlog.app/anatomy_3d_view',
-                      surfaceFactory: (context, controller) {
-                        return AndroidViewSurface(
-                          controller: controller as AndroidViewController,
-                          gestureRecognizers:
-                              <Factory<OneSequenceGestureRecognizer>>{
-                                Factory<EagerGestureRecognizer>(
-                                  EagerGestureRecognizer.new,
-                                ),
-                              },
-                          hitTestBehavior: PlatformViewHitTestBehavior.opaque,
-                        );
+                    child: StudioTexture(
+                      kind: 'anatomy',
+                      params: () => {
+                        ..._nativeState(_highlight(), AnatomyThemePalette.of(context)),
+                        'initialYaw': _initialYawForPreset(widget.initialViewPreset),
                       },
-                      onCreatePlatformView: (params) {
-                        return PlatformViewsService.initExpensiveAndroidView(
-                            id: params.id,
-                            viewType: 'com.ironlog.app/anatomy_3d_view',
-                            layoutDirection: Directionality.of(context),
-                            creationParams: {
-                              ..._nativeState(highlight, palette),
-                              'initialYaw': _initialYawForPreset(
-                                widget.initialViewPreset,
-                              ),
-                            },
-                            creationParamsCodec: const StandardMessageCodec(),
-                            onFocus: () => params.onFocusChanged(true),
-                          )
-                          ..addOnPlatformViewCreatedListener(
-                            params.onPlatformViewCreated,
-                          )
-                          ..addOnPlatformViewCreatedListener(
-                            _onPlatformViewCreated,
-                          )
-                          ..create();
-                      },
+                      onCreated: _onSceneCreated,
+                      onMessage: _onSceneMessage,
+                      onFailed: () => setState(() => _loadError = 'The 3D view could not be started'),
+                      onTap: (at, size) => _channel?.call('tap', {
+                        'x': at.dx,
+                        'y': at.dy,
+                        'width': size.width,
+                        'height': size.height,
+                        'touchRadius': 12.0,
+                      }),
                     ),
                   )
                 else
@@ -846,7 +778,7 @@ class _HeadlessAnatomyCanvas extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                '${bodyModel == 'female' ? 'Female' : 'Male'} 3D Z-Anatomy Filament View',
+                '${bodyModel == 'female' ? 'Female' : 'Male'} 3D Anatomy',
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                   color: Colors.white70,
                   fontWeight: FontWeight.w700,

@@ -1,10 +1,11 @@
-export 'activity_progress_sheet.dart';
 export 'analytics_line_chart.dart';
 export 'anatomical_3d_viewer.dart';
 export 'anatomy_heatmap.dart';
 export 'app_button.dart';
 export 'app_feedback.dart';
 export 'app_surfaces.dart';
+export 'async_content.dart';
+export 'charts.dart';
 export 'exercise_animation.dart';
 export 'exercise_illustration.dart';
 export 'rotatable_3d_muscle_modal.dart';

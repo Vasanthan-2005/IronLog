@@ -18,7 +18,7 @@ import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
-import 'package:ironlog/features/settings/settings_backup_screen.dart';
+import 'package:ironlog/features/settings/settings_screen.dart';
 import 'package:ironlog/features/workouts/active_workout_screen.dart';
 import 'package:path/path.dart' as p;
 

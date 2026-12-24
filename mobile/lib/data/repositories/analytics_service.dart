@@ -8,7 +8,9 @@ import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/activity_analytics.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
+import 'package:ironlog/domain/services/training_statistics.dart';
 
 /// Repository-level analytics, volume attribution & progression aggregation engine
 /// powered directly by [ExerciseCalculationEngine].
@@ -16,6 +18,195 @@ class AnalyticsService {
   AnalyticsService(this._db);
 
   final AppDatabase _db;
+
+  /// Emits a new value when something changes that statistics are made of: finished workouts,
+  /// records, the exercises or the body weight. The sets of a workout under way do not count, so
+  /// logging a set never starts a calculation over the whole history.
+  Stream<int> watchTrainingRevision() => _db
+      .customSelect(
+        '''
+      SELECT
+        (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at_ms), 0) || ':' ||
+                COALESCE(SUM(started_at_ms / 1000 + duration_seconds), 0) || ':' ||
+                COALESCE(SUM(updated_at_ms / 1000), 0)
+           FROM workouts WHERE status = 'completed') AS workouts,
+        (SELECT COUNT(*) || ':' || COALESCE(MAX(created_at_ms), 0) || ':' ||
+                COALESCE(SUM(value_primary), 0) FROM personal_records) AS records,
+        (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at_ms), 0) FROM exercises) AS exercises,
+        (SELECT COUNT(*) || ':' || COALESCE(SUM(body_weight_grams), 0) || ':' ||
+                COALESCE(SUM(measured_at_ms / 1000), 0) FROM body_measurements) AS measurements,
+        (SELECT COALESCE(MAX(current_weight_grams), 0) FROM user_profiles) AS body_weight;
+      ''',
+        readsFrom: {
+          _db.workouts,
+          _db.personalRecords,
+          _db.exercises,
+          _db.bodyMeasurements,
+          _db.userProfiles,
+        },
+      )
+      .watchSingle()
+      .map((row) => Object.hashAll(row.data.values))
+      .distinct();
+
+  /// Every finished workout with what the statistics add up, the oldest first. Volumes and sets
+  /// come from the same calculation as in the history and on the exercise pages.
+  Future<List<TrainingSession>> loadTrainingSessions() async {
+    final completed = _db.workouts.status.equals(WorkoutStatus.completed.dbValue);
+    final references = await _loadReferences();
+    final workoutRows =
+        await (_db.select(_db.workouts)
+              ..where((t) => t.status.equals(WorkoutStatus.completed.dbValue))
+              ..orderBy([(t) => OrderingTerm.asc(t.startedAtMs)]))
+            .get();
+    if (workoutRows.isEmpty) return const [];
+
+    final exercisesByWorkout = <String, List<WorkoutExercise>>{};
+    final exerciseRows =
+        await (_db.select(_db.workoutExercises).join([
+                innerJoin(
+                  _db.workouts,
+                  _db.workouts.id.equalsExp(_db.workoutExercises.workoutId),
+                  useColumns: false,
+                ),
+              ])
+              ..where(completed)
+              ..orderBy([OrderingTerm.asc(_db.workoutExercises.sortOrder)]))
+            .get();
+    for (final row in exerciseRows) {
+      final we = row.readTable(_db.workoutExercises);
+      exercisesByWorkout.putIfAbsent(we.workoutId, () => []).add(we);
+    }
+
+    final setsByExercise = <String, List<WorkoutSet>>{};
+    final setRows =
+        await (_db.select(_db.workoutSets).join([
+                innerJoin(
+                  _db.workoutExercises,
+                  _db.workoutExercises.id.equalsExp(_db.workoutSets.workoutExerciseId),
+                  useColumns: false,
+                ),
+                innerJoin(
+                  _db.workouts,
+                  _db.workouts.id.equalsExp(_db.workoutExercises.workoutId),
+                  useColumns: false,
+                ),
+              ])
+              ..where(completed & _db.workoutSets.isCompleted.equals(true))
+              ..orderBy([OrderingTerm.asc(_db.workoutSets.sortOrder)]))
+            .get();
+    for (final row in setRows) {
+      final set = row.readTable(_db.workoutSets);
+      setsByExercise.putIfAbsent(set.workoutExerciseId, () => []).add(set);
+    }
+
+    final bodyWeight = await _db.loadBodyweightFallbackContext();
+    return [
+      for (final w in workoutRows)
+        TrainingSession(
+          id: w.id,
+          name: w.name,
+          startedAt: DateTime.fromMillisecondsSinceEpoch(w.startedAtMs),
+          durationSeconds: w.durationSeconds,
+          exercises: [
+            for (final we in exercisesByWorkout[w.id] ?? const <WorkoutExercise>[])
+              if (setsByExercise[we.id] case final sets?)
+                _sessionExercise(
+                  we,
+                  sets,
+                  references.profileOf(we),
+                  AppDatabase.resolveBodyweightForTimestamp(
+                    snapshotGrams: w.bodyweightGramsSnapshot,
+                    startedAtMs: w.startedAtMs,
+                    measurementsAsc: bodyWeight.measurementsAsc,
+                    profileBwGrams: bodyWeight.profileBwGrams,
+                  ),
+                ),
+          ],
+        ),
+    ];
+  }
+
+  SessionExercise _sessionExercise(
+    WorkoutExercise we,
+    List<WorkoutSet> sets,
+    ExerciseCalculationProfile profile,
+    int? bodyweightGrams,
+  ) {
+    final summary = ExerciseCalculationEngine.calculateWorkoutExercise(
+      profile: profile,
+      sets: sets.map(_setEntity).toList(),
+      bodyweightGrams: bodyweightGrams,
+      loadInputMode: LoadInputMode.fromDb(we.loadInputMode),
+      excludeWarmupsFromWorking: true,
+    );
+    return SessionExercise(
+      exerciseId: we.exerciseId,
+      name: we.exerciseNameSnapshot,
+      equipment: EquipmentType.fromDb(we.equipmentSnapshot),
+      primaryMuscleId: profile.primaryMuscleId,
+      completedSets: summary.completedSetCount,
+      workingSets: summary.workingSetCount,
+      reps: summary.totalReps,
+      volumeGramReps: summary.combinedDisplayVolumeGramReps,
+      setsByMuscle: summary.workingSetCount <= 0
+          ? const {}
+          : {
+              for (final c in profile.contributions)
+                if (c.setCredit > 0) c.muscleId: summary.totalWorkingSetCredit * c.setCredit,
+            },
+    );
+  }
+
+  static WorkoutSetEntity _setEntity(WorkoutSet s) => WorkoutSetEntity(
+    id: s.id,
+    workoutExerciseId: s.workoutExerciseId,
+    sortOrder: s.sortOrder,
+    setType: SetType.fromDb(s.setType),
+    weightGrams: s.weightGrams,
+    reps: s.reps,
+    durationSeconds: s.durationSeconds,
+    distanceMm: s.distanceMm,
+    isCompleted: s.isCompleted,
+    completedAtMs: s.completedAtMs,
+    notes: s.notes,
+    assistanceGrams: s.assistanceGrams,
+    manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
+  );
+
+  /// Every personal record that was ever set, the latest first.
+  Future<List<RecentPersonalRecord>> loadPersonalRecords() async {
+    final rows = await _db.customSelect('''
+      SELECT
+        pr.id,
+        pr.exercise_id,
+        COALESCE(e.name, pr.exercise_id) AS exercise_name,
+        pr.record_type,
+        pr.value_primary,
+        pr.value_secondary,
+        pr.achieved_at_ms
+      FROM personal_records pr
+      LEFT JOIN exercises e ON e.id = pr.exercise_id
+      ORDER BY pr.achieved_at_ms DESC, pr.created_at_ms DESC;
+      ''').get();
+    return rows.map(_recordOf).toList();
+  }
+
+  static RecentPersonalRecord _recordOf(QueryRow r) => RecentPersonalRecord(
+    id: r.read<String>('id'),
+    exerciseId: r.read<String>('exercise_id'),
+    exerciseName: r.read<String>('exercise_name'),
+    recordType: PersonalRecordType.fromDb(r.read<String>('record_type')),
+    valuePrimary: r.read<int>('value_primary'),
+    valueSecondary: r.readNullable<int>('value_secondary'),
+    achievedAtMs: r.read<int>('achieved_at_ms'),
+  );
+
+  Future<_References> _loadReferences() async => _References(
+    muscleGroups: await _db.select(_db.muscleGroups).get(),
+    exercises: await _db.select(_db.exercises).get(),
+    links: await _db.select(_db.exerciseMuscles).get(),
+  );
 
   Future<TrainingDashboardStats> getDashboardStatsFiltered(
     AnalyticsFilter filter, {
@@ -51,20 +242,10 @@ class AnalyticsService {
   }) async {
     final now = nowOverride ?? DateTime.now();
     final nowMs = now.toUtc().millisecondsSinceEpoch;
-    final shiftedWeekStart = _startOfWeek(
-      now,
-      weekStartDay,
-    ).add(Duration(days: weekOffset * 7));
-    final weekStartMs = shiftedWeekStart.toUtc().millisecondsSinceEpoch;
-    final weekEndMs = shiftedWeekStart
-        .add(const Duration(days: 7))
-        .subtract(const Duration(milliseconds: 1))
-        .toUtc()
-        .millisecondsSinceEpoch;
-    final prevWeekStartMs = shiftedWeekStart
-        .subtract(const Duration(days: 7))
-        .toUtc()
-        .millisecondsSinceEpoch;
+    final shiftedWeekStart = addPeriods(TrainingPeriod.week, _startOfWeek(now, weekStartDay), weekOffset);
+    final weekStartMs = shiftedWeekStart.millisecondsSinceEpoch;
+    final weekEndMs = addPeriods(TrainingPeriod.week, shiftedWeekStart, 1).millisecondsSinceEpoch - 1;
+    final prevWeekStartMs = addPeriods(TrainingPeriod.week, shiftedWeekStart, -1).millisecondsSinceEpoch;
     final prevWeekEndMs = weekStartMs - 1;
 
     int? startMs;
@@ -93,31 +274,9 @@ class AnalyticsService {
         exerciseId != null || muscleGroupId != null || equipment != null;
 
     // 1. Load reference metadata (muscle groups, exercise calculation configs, links).
-    final mgRows = await _db.select(_db.muscleGroups).get();
-    final mgById = {for (final m in mgRows) m.id: m};
-    final exMetaRows = await _db.select(_db.exercises).get();
-    final exMetaById = {for (final e in exMetaRows) e.id: e};
-    final linkRows = await _db.select(_db.exerciseMuscles).get();
-    final secIdsByEx = <String, List<String>>{};
-    final stabIdsByEx = <String, List<String>>{};
-    for (final e in exMetaRows) {
-      if (e.stabilizerMuscleIdsJson.isNotEmpty) {
-        try {
-          final parsed = jsonDecode(e.stabilizerMuscleIdsJson);
-          if (parsed is List) {
-            stabIdsByEx[e.id] = parsed.whereType<String>().toList();
-          }
-        } catch (_) {}
-      }
-    }
-    for (final link in linkRows) {
-      if (link.role == 'secondary') {
-        secIdsByEx.putIfAbsent(link.exerciseId, () => []).add(link.muscleGroupId);
-      } else if (link.role == 'stabilizer') {
-        final list = stabIdsByEx.putIfAbsent(link.exerciseId, () => []);
-        if (!list.contains(link.muscleGroupId)) list.add(link.muscleGroupId);
-      }
-    }
+    final references = await _loadReferences();
+    final mgRows = references.muscleGroups;
+    final mgById = references.muscleGroupById;
 
     // 2. Fetch all completed workouts and compute exact bounds / 7d / prev-period windows in one pass.
     final workoutRows =
@@ -198,36 +357,6 @@ class AnalyticsService {
       return true;
     }
 
-    ExerciseCalculationProfile resolveProfile(WorkoutExercise we) {
-      final meta = exMetaById[we.exerciseId];
-      return ExerciseCalculationEngine.resolveProfile(
-        exerciseId: we.exerciseId,
-        exerciseName: we.exerciseNameSnapshot,
-        equipment: EquipmentType.fromDb(we.equipmentSnapshot),
-        exerciseType: ExerciseType.fromDb(we.exerciseTypeSnapshot),
-        primaryMuscleId: we.primaryMuscleIdSnapshot,
-        secondaryMuscleIds: secIdsByEx[we.exerciseId] ?? const [],
-        stabilizerMuscleIds: stabIdsByEx[we.exerciseId] ?? const [],
-        resistanceModeOverride:
-            ResistanceCalculationMode.fromDbOrNull(we.resistanceModeSnapshot) ??
-            ResistanceCalculationMode.fromDbOrNull(meta?.resistanceMode),
-        bodyweightFactorOverride: we.bodyweightFactorBpsSnapshot != null
-            ? we.bodyweightFactorBpsSnapshot! / 10000.0
-            : (meta?.bodyweightFactorBps != null
-                  ? meta!.bodyweightFactorBps! / 10000.0
-                  : null),
-        resistanceRatioOverride: we.resistanceRatioBpsSnapshot != null
-            ? we.resistanceRatioBpsSnapshot! / 10000.0
-            : (meta?.resistanceRatioBps != null
-                  ? meta!.resistanceRatioBps! / 10000.0
-                  : null),
-        machineBaseWeightGramsOverride:
-            we.machineBaseWeightGramsSnapshot ?? meta?.machineBaseWeightGrams,
-        isUnilateralOverride: we.isUnilateralSnapshot ?? meta?.isUnilateral,
-        supportsPerHandPairInputOverride: meta?.supportsPerHandPair,
-      );
-    }
-
     // 3. Accumulate selected period, rolling 7d weekly, current calendar week & previous period.
     var matchedWorkoutCount = 0;
     var sumDurationSeconds = 0;
@@ -276,7 +405,7 @@ class AnalyticsService {
       final weList = weByWorkout[w.id] ?? const <WorkoutExercise>[];
       final matchingWe = <({WorkoutExercise we, ExerciseCalculationProfile profile})>[];
       for (final we in weList) {
-        final prof = resolveProfile(we);
+        final prof = references.profileOf(we);
         if (matchesEntityFilter(we, prof)) {
           matchingWe.add((we: we, profile: prof));
         }
@@ -297,10 +426,6 @@ class AnalyticsService {
           prevEndMs != null &&
           w.startedAtMs >= prevStartMs &&
           w.startedAtMs <= prevEndMs;
-      final inPrevWeek =
-          w.startedAtMs >= prevWeekStartMs && w.startedAtMs <= prevWeekEndMs;
-      final inRecent7 = inWeek;
-      final inPrev7 = inPrevWeek;
 
       if (hasEntityFilter && matchingWe.isEmpty) continue;
 
@@ -326,25 +451,7 @@ class AnalyticsService {
         final we = pair.we;
         final prof = pair.profile;
         final rawSets = setsByWe[we.id] ?? const <WorkoutSet>[];
-        final setEntities = rawSets
-            .map(
-              (s) => WorkoutSetEntity(
-                id: s.id,
-                workoutExerciseId: s.workoutExerciseId,
-                sortOrder: s.sortOrder,
-                setType: SetType.fromDb(s.setType),
-                weightGrams: s.weightGrams,
-                reps: s.reps,
-                durationSeconds: s.durationSeconds,
-                distanceMm: s.distanceMm,
-                isCompleted: s.isCompleted,
-                completedAtMs: s.completedAtMs,
-                notes: s.notes,
-                assistanceGrams: s.assistanceGrams,
-                manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
-              ),
-            )
-            .toList();
+        final setEntities = rawSets.map(_setEntity).toList();
 
         final exSummary = ExerciseCalculationEngine.calculateWorkoutExercise(
           profile: prof,
@@ -801,15 +908,7 @@ class AnalyticsService {
       ''', variables: prVars).get();
     final recentRecords = prListRows
         .map(
-          (r) => RecentPersonalRecord(
-            id: r.read<String>('id'),
-            exerciseId: r.read<String>('exercise_id'),
-            exerciseName: r.read<String>('exercise_name'),
-            recordType: PersonalRecordType.fromDb(r.read<String>('record_type')),
-            valuePrimary: r.read<int>('value_primary'),
-            valueSecondary: r.readNullable<int>('value_secondary'),
-            achievedAtMs: r.read<int>('achieved_at_ms'),
-          ),
+          _recordOf,
         )
         .toList();
 
@@ -886,31 +985,40 @@ class AnalyticsService {
 
     return rows
         .map(
-          (r) => RecentPersonalRecord(
-            id: r.read<String>('id'),
-            exerciseId: r.read<String>('exercise_id'),
-            exerciseName: r.read<String>('exercise_name'),
-            recordType: PersonalRecordType.fromDb(r.read<String>('record_type')),
-            valuePrimary: r.read<int>('value_primary'),
-            valueSecondary: r.readNullable<int>('value_secondary'),
-            achievedAtMs: r.read<int>('achieved_at_ms'),
-          ),
+          _recordOf,
         )
         .toList();
   }
 
+  /// Whether the records reach back far enough to compare with the period before.
+  Future<bool> _isComparable(StatsPeriod period, DateTime now) async {
+    final row = await _db
+        .customSelect("SELECT MIN(started_at_ms) AS first FROM workouts WHERE status = 'completed';")
+        .getSingle();
+    final first = row.readNullable<int>('first');
+    return first != null &&
+        period.before(now, since: DateTime.fromMillisecondsSinceEpoch(first)) != null;
+  }
+
+  /// The month and what it is compared with: the month before, and while this one is still
+  /// running only as many days of it as have passed.
   Future<MonthlyReportSummary> getMonthlyReport({
     required int year,
     required int month,
+    DateTime? now,
   }) async {
-    final startLocal = DateTime(year, month, 1);
-    final nextMonthLocal = DateTime(year, month + 1, 1);
-    final prevMonthLocal = DateTime(year, month - 1, 1);
-
-    final startMs = startLocal.toUtc().millisecondsSinceEpoch;
-    final endMs = nextMonthLocal.toUtc().millisecondsSinceEpoch - 1;
-    final prevStartMs = prevMonthLocal.toUtc().millisecondsSinceEpoch;
-    final prevEndMs = startMs - 1;
+    final today = now ?? DateTime.now();
+    final period = StatsPeriod.of(
+      StatsRange.month,
+      now: today,
+      back: (today.year - year) * 12 + today.month - month,
+    );
+    final before = period.before(today)!;
+    final isComparable = await _isComparable(period, today);
+    final startMs = period.start.millisecondsSinceEpoch;
+    final endMs = period.end.millisecondsSinceEpoch - 1;
+    final prevStartMs = before.start.millisecondsSinceEpoch;
+    final prevEndMs = before.end.millisecondsSinceEpoch - 1;
 
     final stats = await getDashboardStats(
       range: TimeFilterRange.custom,
@@ -991,12 +1099,12 @@ class AnalyticsService {
       activeDays: activeDays,
       muscleDistribution: stats.muscleDistribution,
       topExercises: stats.topExercises,
-      previousMonthWorkouts: prevStats.totalWorkouts,
-      previousMonthVolumeGramReps: prevStats.totalVolumeGramReps,
+      previousMonthWorkouts: isComparable ? prevStats.totalWorkouts : 0,
+      previousMonthVolumeGramReps: isComparable ? prevStats.totalVolumeGramReps : 0,
       totalReps: stats.totalReps,
-      previousMonthSets: prevStats.totalCompletedSets,
-      previousMonthReps: prevStats.totalReps,
-      previousMonthPrCount: prevPrRow.read<int>('pr_count'),
+      previousMonthSets: isComparable ? prevStats.totalCompletedSets : 0,
+      previousMonthReps: isComparable ? prevStats.totalReps : 0,
+      previousMonthPrCount: isComparable ? prevPrRow.read<int>('pr_count') : 0,
       volumeSeries: stats.volumeSeries,
       setsSeries: stats.setsSeries,
       repsSeries: stats.repsSeries,
@@ -1008,14 +1116,20 @@ class AnalyticsService {
     );
   }
 
+  /// The year and what it is compared with, by the same rule as for a month.
   Future<YearlyReportSummary> getYearlyReport(
     int year, {
     int weekStartDay = 7,
+    DateTime? now,
   }) async {
-    final startMs = DateTime(year, 1, 1).toUtc().millisecondsSinceEpoch;
-    final endMs = DateTime(year + 1, 1, 1).toUtc().millisecondsSinceEpoch - 1;
-    final prevStartMs = DateTime(year - 1, 1, 1).toUtc().millisecondsSinceEpoch;
-    final prevEndMs = startMs - 1;
+    final today = now ?? DateTime.now();
+    final period = StatsPeriod.of(StatsRange.year, now: today, back: today.year - year);
+    final before = period.before(today)!;
+    final isComparable = await _isComparable(period, today);
+    final startMs = period.start.millisecondsSinceEpoch;
+    final endMs = period.end.millisecondsSinceEpoch - 1;
+    final prevStartMs = before.start.millisecondsSinceEpoch;
+    final prevEndMs = before.end.millisecondsSinceEpoch - 1;
 
     final stats = await getDashboardStats(
       range: TimeFilterRange.custom,
@@ -1132,7 +1246,7 @@ class AnalyticsService {
     final (_, longestStreak) = _computeWeeklyStreaks(
       dateRows.map((r) => r.read<int>('started_at_ms')).toList(),
       weekStartDay: weekStartDay,
-      now: DateTime.now(),
+      now: today,
     );
 
     return YearlyReportSummary(
@@ -1148,8 +1262,8 @@ class AnalyticsService {
       prCount: prRows.length,
       totalCompletedSets: stats.totalCompletedSets,
       activeDaysCount: activeDayKeys.length,
-      previousYearWorkouts: prevYearStats.totalWorkouts,
-      previousYearVolumeGramReps: prevYearStats.totalVolumeGramReps,
+      previousYearWorkouts: isComparable ? prevYearStats.totalWorkouts : 0,
+      previousYearVolumeGramReps: isComparable ? prevYearStats.totalVolumeGramReps : 0,
       monthlyBreakdown: monthlyBreakdown,
       recentRecords: stats.recentRecords,
       anatomyProfile: stats.anatomyProfile,
@@ -1159,58 +1273,81 @@ class AnalyticsService {
     );
   }
 
-  DateTime _startOfWeek(DateTime dt, int weekStartDay) {
-    final localDate = DateTime(dt.year, dt.month, dt.day);
-    final diff = (localDate.weekday - weekStartDay + 7) % 7;
-    return localDate.subtract(Duration(days: diff));
-  }
+  DateTime _startOfWeek(DateTime dt, int weekStartDay) =>
+      startOfPeriod(TrainingPeriod.week, dt, weekStartDay: weekStartDay);
 
   (int current, int longest) _computeWeeklyStreaks(
     List<int> timestampsMs, {
     required int weekStartDay,
     required DateTime now,
   }) {
-    if (timestampsMs.isEmpty) return (0, 0);
-    final weekStarts =
-        timestampsMs
-            .map(
-              (ms) => _startOfWeek(
-                DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal(),
-                weekStartDay,
-              ),
-            )
-            .toSet()
-            .toList()
-          ..sort();
+    final streaks = weekStreaks(
+      timestampsMs.map((ms) => dayOf(DateTime.fromMillisecondsSinceEpoch(ms))),
+      now: now,
+      weekStartDay: weekStartDay,
+    );
+    return (streaks.current, streaks.longest);
+  }
+}
 
-    var longest = 1;
-    var running = 1;
-    for (var i = 1; i < weekStarts.length; i++) {
-      final diffDays = weekStarts[i].difference(weekStarts[i - 1]).inDays;
-      if (diffDays == 7) {
-        running++;
-        if (running > longest) longest = running;
-      } else if (diffDays > 7) {
-        running = 1;
+/// The exercises and muscles as they are now, to complete what a workout has stored of them.
+class _References {
+  _References({
+    required this.muscleGroups,
+    required List<Exercise> exercises,
+    required List<ExerciseMuscle> links,
+  }) : muscleGroupById = {for (final m in muscleGroups) m.id: m},
+       _exercises = {for (final e in exercises) e.id: e} {
+    for (final e in exercises) {
+      if (e.stabilizerMuscleIdsJson.isEmpty) continue;
+      try {
+        final parsed = jsonDecode(e.stabilizerMuscleIdsJson);
+        if (parsed is List) _stabilizers[e.id] = parsed.whereType<String>().toList();
+      } catch (_) {
+        // Without them the exercise only has no stabilizers.
       }
     }
-
-    final thisWeek = _startOfWeek(now, weekStartDay);
-    final lastWeek = thisWeek.subtract(const Duration(days: 7));
-    final weekSet = weekStarts.toSet();
-    DateTime? cursor;
-    if (weekSet.contains(thisWeek)) {
-      cursor = thisWeek;
-    } else if (weekSet.contains(lastWeek)) {
-      cursor = lastWeek;
+    for (final link in links) {
+      if (link.role == 'secondary') {
+        _secondaries.putIfAbsent(link.exerciseId, () => []).add(link.muscleGroupId);
+      } else if (link.role == 'stabilizer') {
+        final list = _stabilizers.putIfAbsent(link.exerciseId, () => []);
+        if (!list.contains(link.muscleGroupId)) list.add(link.muscleGroupId);
+      }
     }
+  }
 
-    var current = 0;
-    while (cursor != null && weekSet.contains(cursor)) {
-      current++;
-      cursor = cursor.subtract(const Duration(days: 7));
-    }
-    return (current, longest);
+  final List<MuscleGroup> muscleGroups;
+  final Map<String, MuscleGroup> muscleGroupById;
+  final Map<String, Exercise> _exercises;
+  final _secondaries = <String, List<String>>{};
+  final _stabilizers = <String, List<String>>{};
+
+  /// How the sets of an exercise are calculated: as stored in the workout, and only where the
+  /// workout has nothing stored as the exercise says today.
+  ExerciseCalculationProfile profileOf(WorkoutExercise we) {
+    final meta = _exercises[we.exerciseId];
+    return ExerciseCalculationEngine.resolveProfile(
+      exerciseId: we.exerciseId,
+      exerciseName: we.exerciseNameSnapshot,
+      equipment: EquipmentType.fromDb(we.equipmentSnapshot),
+      exerciseType: ExerciseType.fromDb(we.exerciseTypeSnapshot),
+      primaryMuscleId: we.primaryMuscleIdSnapshot,
+      secondaryMuscleIds: _secondaries[we.exerciseId] ?? const [],
+      stabilizerMuscleIds: _stabilizers[we.exerciseId] ?? const [],
+      resistanceModeOverride:
+          ResistanceCalculationMode.fromDbOrNull(we.resistanceModeSnapshot) ??
+          ResistanceCalculationMode.fromDbOrNull(meta?.resistanceMode),
+      bodyweightFactorOverride: we.bodyweightFactorBpsSnapshot != null
+          ? we.bodyweightFactorBpsSnapshot! / 10000.0
+          : (meta?.bodyweightFactorBps != null ? meta!.bodyweightFactorBps! / 10000.0 : null),
+      resistanceRatioOverride: we.resistanceRatioBpsSnapshot != null
+          ? we.resistanceRatioBpsSnapshot! / 10000.0
+          : (meta?.resistanceRatioBps != null ? meta!.resistanceRatioBps! / 10000.0 : null),
+      machineBaseWeightGramsOverride: we.machineBaseWeightGramsSnapshot ?? meta?.machineBaseWeightGrams,
+      isUnilateralOverride: we.isUnilateralSnapshot ?? meta?.isUnilateral,
+      supportsPerHandPairInputOverride: meta?.supportsPerHandPair,
+    );
   }
 }
 

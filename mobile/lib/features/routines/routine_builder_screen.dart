@@ -1,752 +1,604 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
+import 'package:ironlog/core/utils/decimal_input.dart';
+import 'package:ironlog/core/utils/training_text.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/core/widgets/superset_mark.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/training_calculators.dart';
 import 'package:ironlog/features/exercises/exercise_library_screen.dart';
 import 'package:uuid/uuid.dart';
 
+/// Makes a routine or changes one.
 class RoutineBuilderScreen extends ConsumerStatefulWidget {
   const RoutineBuilderScreen({super.key, this.routineId});
 
   final String? routineId;
 
   @override
-  ConsumerState<RoutineBuilderScreen> createState() =>
-      _RoutineBuilderScreenState();
+  ConsumerState<RoutineBuilderScreen> createState() => _RoutineBuilderScreenState();
 }
+
+enum _Load { running, done, missing, failed }
 
 class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
   static const _uuid = Uuid();
-  final _nameCtrl = TextEditingController();
-  final _notesCtrl = TextEditingController();
-  final List<RoutineExerciseEntity> _exercises = [];
-  final Set<String> _supersetSelection = {};
-  bool _loaded = false;
-  bool _saving = false;
-  String? _activeRoutineId;
+  static const _defaultName = 'New Routine';
+
+  final _name = TextEditingController();
+  final _notes = TextEditingController();
+  final _exercises = <RoutineExerciseEntity>[];
+  var _load = _Load.running;
+  bool _isChanged = false;
+  bool _isSaving = false;
+  late String? _routineId = widget.routineId;
 
   @override
   void initState() {
     super.initState();
-    _activeRoutineId = widget.routineId;
-    Future.microtask(_load);
-  }
-
-  Future<void> _load() async {
-    if (_activeRoutineId == null) {
-      setState(() {
-        _nameCtrl.text = 'New Routine';
-        _loaded = true;
-      });
-      return;
+    if (_routineId == null) {
+      _load = _Load.done;
+    } else {
+      unawaited(_open());
     }
-
-    final detail = await ref
-        .read(routineRepositoryProvider)
-        .getRoutineDetail(_activeRoutineId!);
-    if (!mounted) return;
-    setState(() {
-      _nameCtrl.text = detail.routine.name;
-      _notesCtrl.text = detail.routine.notes;
-      _exercises
-        ..clear()
-        ..addAll(detail.exercises);
-      _loaded = true;
-    });
   }
 
   @override
   void dispose() {
-    _nameCtrl.dispose();
-    _notesCtrl.dispose();
+    _name.dispose();
+    _notes.dispose();
     super.dispose();
   }
 
-  Future<void> _addExercises() async {
-    final picked = await Navigator.of(context).push<List<String>>(
-      MaterialPageRoute(
-        builder: (_) => const ExerciseLibraryScreen(
-          pickerMode: true,
-          allowMultiSelect: true,
-        ),
-      ),
-    );
-    if (picked == null || picked.isEmpty) return;
-
-    final exRepo = ref.read(exerciseRepositoryProvider);
-    final settings = await ref.read(settingsRepositoryProvider).getSettings();
-
-    final newItems = <RoutineExerciseEntity>[];
-    for (final exId in picked) {
-      final detail = await exRepo.getExerciseDetail(exId);
-      final reId = _uuid.v4();
-      final defaultSpecs = TrainingCalculators.buildDefaultSetSpecs(
-        detail.exercise.exerciseType,
-      );
-      newItems.add(
-        RoutineExerciseEntity(
-          id: reId,
-          routineId: _activeRoutineId ?? '',
-          exerciseId: exId,
-          exercise: detail.exercise,
-          sortOrder: _exercises.length + newItems.length,
-          restSeconds: settings.defaultRestSeconds,
-          sets: [
-            for (var i = 0; i < defaultSpecs.length; i++)
-              RoutineSetEntity(
-                id: _uuid.v4(),
-                routineExerciseId: reId,
-                sortOrder: i,
-                setType: SetType.normal,
-                targetReps: defaultSpecs[i].reps,
-                targetDurationSeconds: defaultSpecs[i].durationSeconds,
-              ),
-          ],
-        ),
-      );
+  Future<void> _open() async {
+    try {
+      final detail = await ref.read(routineRepositoryProvider).getRoutineDetail(_routineId!);
+      if (!mounted) return;
+      setState(() {
+        _name.text = detail.routine.name;
+        _notes.text = detail.routine.notes;
+        _exercises
+          ..clear()
+          ..addAll(detail.exercises);
+        _load = _Load.done;
+      });
+    } on NotFoundFailure {
+      if (mounted) setState(() => _load = _Load.missing);
+    } catch (e, stack) {
+      FlutterError.reportError(FlutterErrorDetails(exception: e, stack: stack, library: 'routines'));
+      if (mounted) setState(() => _load = _Load.failed);
     }
-
-    if (!mounted) return;
-    setState(() => _exercises.addAll(newItems));
   }
 
-  Future<void> _replaceExercise(int index) async {
-    final picked = await Navigator.of(context).push<List<String>>(
-      MaterialPageRoute(
-        builder: (_) => const ExerciseLibraryScreen(
-          pickerMode: true,
-          allowMultiSelect: false,
-        ),
+  /// Applies [change] to the exercise as it is at that moment. Text needs no rebuild: its field
+  /// already shows it.
+  void _edit(
+    int index,
+    RoutineExerciseEntity Function(RoutineExerciseEntity exercise) change, {
+    bool isText = false,
+  }) {
+    final wasChanged = _isChanged;
+    _exercises[index] = change(_exercises[index]);
+    _isChanged = true;
+    if (!isText || !wasChanged) setState(() {});
+  }
+
+  void _change(VoidCallback change) => setState(() {
+    change();
+    _isChanged = true;
+  });
+
+  Future<List<String>?> _pickExercises({required bool several}) => Navigator.of(context).push<List<String>>(
+    MaterialPageRoute(builder: (_) => ExerciseLibraryScreen(pickerMode: true, allowMultiSelect: several)),
+  );
+
+  Future<void> _addExercises() async {
+    final ids = await _pickExercises(several: true);
+    if (ids == null || ids.isEmpty) return;
+    final library = ref.read(exerciseRepositoryProvider);
+    final settings = await ref.read(settingsRepositoryProvider).getSettings();
+    final details = await Future.wait(ids.map(library.getExerciseDetail));
+    if (!mounted) return;
+    _change(() {
+      for (final detail in details) {
+        final id = _uuid.v4();
+        _exercises.add(
+          RoutineExerciseEntity(
+            id: id,
+            routineId: _routineId ?? '',
+            exerciseId: detail.exercise.id,
+            exercise: detail.exercise,
+            sortOrder: _exercises.length,
+            restSeconds: settings.defaultRestSeconds,
+            sets: [
+              for (final (i, spec) in TrainingCalculators.buildDefaultSetSpecs(detail.exercise.exerciseType).indexed)
+                RoutineSetEntity(
+                  id: _uuid.v4(),
+                  routineExerciseId: id,
+                  sortOrder: i,
+                  targetReps: spec.reps,
+                  targetDurationSeconds: spec.durationSeconds,
+                ),
+            ],
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> _replace(int index) async {
+    final ids = await _pickExercises(several: false);
+    if (ids == null || ids.isEmpty) return;
+    final exercise = (await ref.read(exerciseRepositoryProvider).getExerciseDetail(ids.first)).exercise;
+    if (!mounted) return;
+    final type = exercise.exerciseType;
+    _edit(
+      index,
+      (old) => old.copyWith(
+        exerciseId: exercise.id,
+        exercise: exercise,
+        sets: [
+          for (final set in old.sets)
+            RoutineSetEntity(
+              // A new id, so that the fields show the new targets.
+              id: _uuid.v4(),
+              routineExerciseId: old.id,
+              sortOrder: set.sortOrder,
+              setType: set.setType,
+              targetReps: type.tracksReps ? set.targetReps ?? 10 : null,
+              minReps: type.tracksReps ? set.minReps : null,
+              maxReps: type.tracksReps ? set.maxReps : null,
+              targetDurationSeconds: type.tracksDuration ? set.targetDurationSeconds ?? 30 : null,
+              restSeconds: set.restSeconds,
+            ),
+        ],
       ),
     );
-    if (picked == null || picked.isEmpty) return;
-    final detail = await ref
-        .read(exerciseRepositoryProvider)
-        .getExerciseDetail(picked.first);
-    if (!mounted) return;
-    setState(() {
-      _exercises[index] = _exercises[index].copyWith(
-        exerciseId: detail.exercise.id,
-        exercise: detail.exercise,
-      );
-    });
   }
 
-  void _groupSelectedIntoSuperset() {
-    if (_supersetSelection.length < 2) return;
-    final groupId = _uuid.v4();
-    setState(() {
-      var order = 0;
-      for (var i = 0; i < _exercises.length; i++) {
-        if (_supersetSelection.contains(_exercises[i].id)) {
-          _exercises[i] = _exercises[i].copyWith(
-            supersetGroupId: () => groupId,
-            supersetOrder: () => order++,
-          );
-        }
+  /// The exercise at [index] and the one below are done in turns, with those already grouped
+  /// with either of them.
+  void _joinWithNext(int index) => _change(() {
+    final joined = {_exercises[index].supersetGroupId, _exercises[index + 1].supersetGroupId}..remove(null);
+    final group = joined.firstOrNull ?? _uuid.v4();
+    for (var i = 0; i < _exercises.length; i++) {
+      if (i == index || i == index + 1 || joined.contains(_exercises[i].supersetGroupId)) {
+        _exercises[i] = _exercises[i].copyWith(supersetGroupId: () => group);
       }
-      _supersetSelection.clear();
-    });
+    }
+  });
+
+  void _leaveSuperset(int index) => _change(() => _takeOutOfSuperset(index));
+
+  void _takeOutOfSuperset(int index) {
+    final group = _exercises[index].supersetGroupId;
+    if (group == null) return;
+    final members = [
+      for (final (i, e) in _exercises.indexed)
+        if (e.supersetGroupId == group) i,
+    ];
+    // One exercise alone is no superset.
+    for (final i in members.length <= 2 ? members : [index]) {
+      _exercises[i] = _exercises[i].copyWith(supersetGroupId: () => null, supersetOrder: () => null);
+    }
   }
 
-  void _removeFromSuperset(int index) {
-    final targetGroup = _exercises[index].supersetGroupId;
-    if (targetGroup == null) return;
-    setState(() {
-      _exercises[index] = _exercises[index].copyWith(
-        supersetGroupId: () => null,
-        supersetOrder: () => null,
-      );
-      final remaining = _exercises
-          .where((e) => e.supersetGroupId == targetGroup)
-          .toList();
-      if (remaining.length < 2) {
-        for (var i = 0; i < _exercises.length; i++) {
-          if (_exercises[i].supersetGroupId == targetGroup) {
-            _exercises[i] = _exercises[i].copyWith(
-              supersetGroupId: () => null,
-              supersetOrder: () => null,
-            );
-          }
-        }
-      }
-    });
-  }
+  void _remove(int index) => _change(() {
+    _takeOutOfSuperset(index);
+    _exercises.removeAt(index);
+  });
 
-  void _dissolveSuperset(String groupId) {
-    setState(() {
-      for (var i = 0; i < _exercises.length; i++) {
-        if (_exercises[i].supersetGroupId == groupId) {
-          _exercises[i] = _exercises[i].copyWith(
-            supersetGroupId: () => null,
-            supersetOrder: () => null,
-          );
-        }
-      }
-    });
-  }
+  void _addSet(int index, {bool isWarmup = false}) => _edit(index, (exercise) {
+    final type = exercise.exercise.exerciseType;
+    final last = isWarmup ? null : exercise.sets.lastOrNull;
+    final set = RoutineSetEntity(
+      id: _uuid.v4(),
+      routineExerciseId: exercise.id,
+      sortOrder: exercise.sets.length,
+      setType: isWarmup ? SetType.warmup : SetType.normal,
+      targetWeightGrams: last?.targetWeightGrams,
+      targetReps: type.tracksReps ? last?.targetReps ?? (isWarmup ? 10 : 8) : null,
+      minReps: last?.minReps,
+      maxReps: last?.maxReps,
+      targetDurationSeconds: type.tracksDuration ? last?.targetDurationSeconds ?? (isWarmup ? 20 : 30) : null,
+    );
+    return exercise.copyWith(sets: isWarmup ? [set, ...exercise.sets] : [...exercise.sets, set]);
+  });
 
   Future<void> _save() async {
-    final name = _nameCtrl.text.trim();
-    if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Routine name cannot be empty.')),
-      );
-      return;
-    }
-
-    setState(() => _saving = true);
+    final name = _name.text.trim().isEmpty ? _defaultName : _name.text.trim();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isSaving = true);
     try {
-      final repo = ref.read(routineRepositoryProvider);
-      var routineId = _activeRoutineId;
-      if (routineId == null) {
-        final created = await repo.createRoutine(
-          name: name,
-          notes: _notesCtrl.text.trim(),
-        );
-        routineId = created.id;
-      }
-
-      await repo.saveRoutineStructure(
-        routineId: routineId,
+      final routines = ref.read(routineRepositoryProvider);
+      // Saving again after a failure must not make a second routine.
+      final id = _routineId ??= (await routines.createRoutine(name: name, notes: _notes.text.trim())).id;
+      await routines.saveRoutineStructure(
+        routineId: id,
         name: name,
-        notes: _notesCtrl.text.trim(),
+        notes: _notes.text.trim(),
         exercises: _exercises,
       );
-
       if (!mounted) return;
-      Navigator.of(context).pop(routineId);
+      setState(() => _isChanged = false);
+      navigator.pop(id);
+    } catch (e, stack) {
+      FlutterError.reportError(FlutterErrorDetails(exception: e, stack: stack, library: 'routines'));
+      messenger.showSnackBar(const SnackBar(content: Text('The routine could not be saved. Please try again.')));
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (!_loaded) {
-      return const Scaffold(body: AppLoadingIndicator());
-    }
-
-    final settings = ref.watch(userSettingsProvider).asData?.value;
-    final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
-    final theme = Theme.of(context);
-
-    final supersetPaletteIndex = <String, int>{};
-    for (final ex in _exercises) {
-      if (ex.supersetGroupId != null) {
-        supersetPaletteIndex.putIfAbsent(
-          ex.supersetGroupId!,
-          () => supersetPaletteIndex.length,
-        );
-      }
-    }
-
-    return Scaffold(
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_isChanged,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop) return;
+      final navigator = Navigator.of(context);
+      final leaves = await AppDialog.confirm(
+        context: context,
+        title: 'Discard Changes?',
+        message: 'What you changed in this routine is not saved yet.',
+        confirmLabel: 'Discard',
+        destructive: true,
+      );
+      if (leaves) navigator.pop();
+    },
+    child: Scaffold(
       appBar: AppBar(
-        title: Text(
-          _activeRoutineId == null ? 'Create Routine' : 'Edit Routine',
-        ),
+        title: Text(widget.routineId == null ? 'New Routine' : 'Edit Routine'),
         actions: [
-          if (_supersetSelection.length >= 2)
-            TextButton.icon(
-              onPressed: _groupSelectedIntoSuperset,
-              icon: const Icon(Icons.link),
-              label: Text('Superset (${_supersetSelection.length})'),
-            ),
-          TextButton(
-            onPressed: _saving ? null : _save,
-            child: const Text('Save'),
-          ),
+          if (_load == _Load.done)
+            TextButton(onPressed: _isSaving ? null : _save, child: const Text('Save')),
+          const SizedBox(width: AppSpacing.xs),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addExercises,
-        icon: const Icon(Icons.add),
-        label: const Text('Add Exercises'),
-      ),
-      body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
+      bottomNavigationBar: _load != _Load.done || _exercises.isEmpty
+          ? null
+          : SafeArea(
               child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Column(
-                  children: [
-                    AppTextField(
-                      controller: _nameCtrl,
-                      label: 'Routine Name',
-                      hint: 'e.g. Upper Body Power',
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    AppTextField(
-                      controller: _notesCtrl,
-                      label: 'Routine Notes',
-                      maxLines: 2,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Row(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.sm),
+                child: AppButton(
+                  label: 'Add Exercises',
+                  icon: Icons.add_rounded,
+                  variant: AppButtonVariant.secondary,
+                  onPressed: _addExercises,
+                ),
+              ),
+            ),
+      body: SafeArea(
+        child: switch (_load) {
+          _Load.running => const AppLoadingIndicator(),
+          _Load.missing => const AppEmptyState(
+            icon: Icons.search_off_rounded,
+            title: 'This Routine Is Gone',
+            message: 'It was deleted. The workouts you did with it are still in your history.',
+          ),
+          _Load.failed => AppErrorView(
+            message: 'The routine could not be loaded.',
+            onRetry: () {
+              setState(() => _load = _Load.running);
+              unawaited(_open());
+            },
+          ),
+          _Load.done => _form(context),
+        },
+      ),
+    ),
+  );
+
+  Widget _form(BuildContext context) {
+    final supersets = supersetNumbers(_exercises.map((e) => e.supersetGroupId));
+    final unit = ref.watch(trainingUnitsProvider).weight;
+    void onText(String _) {
+      if (!_isChanged) _change(() {});
+    }
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.md),
+          sliver: SliverList.list(
+            children: [
+              AppTextField(controller: _name, label: 'Name', hint: _defaultName, onChanged: onText),
+              const SizedBox(height: AppSpacing.sm),
+              AppTextField(controller: _notes, label: 'Notes', maxLines: 2, onChanged: onText),
+            ],
+          ),
+        ),
+        if (_exercises.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: AppEmptyState(
+              icon: Icons.fitness_center_rounded,
+              title: 'No Exercises Yet',
+              message: 'Choose the exercises, then set the sets, reps and rest times.',
+              actionLabel: 'Add Exercises',
+              onAction: _addExercises,
+            ),
+          )
+        else
+          SliverReorderableList(
+            itemCount: _exercises.length,
+            onReorderItem: (from, to) => _change(() => _exercises.insert(to, _exercises.removeAt(from))),
+            itemBuilder: (context, index) => Padding(
+              key: ValueKey(_exercises[index].id),
+              padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.sm),
+              child: _card(context, index, supersets[_exercises[index].supersetGroupId], unit),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _card(BuildContext context, int index, int? superset, WeightUnit unit) {
+    final theme = Theme.of(context);
+    final exercise = _exercises[index];
+    var number = 0;
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.xs, AppSpacing.xs, AppSpacing.xs, AppSpacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ReorderableDragStartListener(
+                index: index,
+                child: Semantics(
+                  label: 'Hold and drag to move',
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.xs),
+                    child: Icon(Icons.drag_indicator_rounded, color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: InkWell(
+                  onTap: () => context.push('/exercises/${exercise.exerciseId}'),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            'Drag handle to reorder • Tap link icon to group into a Superset / Giant Set.',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
+                        Text(exercise.exercise.name, style: theme.textTheme.titleMedium),
+                        if (superset != null) SupersetMark(superset),
                       ],
+                    ),
+                  ),
+                ),
+              ),
+              PopupMenuButton<VoidCallback>(
+                tooltip: 'Exercise menu',
+                onSelected: (action) => action(),
+                itemBuilder: (_) => [
+                  if (index < _exercises.length - 1 &&
+                      (exercise.supersetGroupId == null ||
+                          exercise.supersetGroupId != _exercises[index + 1].supersetGroupId))
+                    PopupMenuItem(value: () => _joinWithNext(index), child: const Text('Superset with Next')),
+                  if (exercise.supersetGroupId != null)
+                    PopupMenuItem(value: () => _leaveSuperset(index), child: const Text('Remove from Superset')),
+                  PopupMenuItem(value: () => unawaited(_replace(index)), child: const Text('Replace')),
+                  PopupMenuItem(
+                    value: () => _remove(index),
+                    child: Text('Remove', style: TextStyle(color: theme.colorScheme.error)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final set in exercise.sets)
+                  _SetRow(
+                    // Its fields hold text, so they must move with the set.
+                    key: ValueKey(set.id),
+                    label: set.setType.shortBadge.isEmpty ? '${++number}' : set.setType.shortBadge,
+                    set: set,
+                    type: exercise.exercise.exerciseType,
+                    unit: unit,
+                    onChanged: (change, {bool isText = false}) => _edit(
+                      index,
+                      (e) => e.copyWith(sets: [for (final s in e.sets) s.id == set.id ? change(s) : s]),
+                      isText: isText,
+                    ),
+                    onRemove: () => _edit(
+                      index,
+                      (e) => e.copyWith(sets: [for (final s in e.sets) if (s.id != set.id) s]),
+                    ),
+                  ),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => _addSet(index),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Add Set'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _addSet(index, isWarmup: true),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Warm-up'),
                     ),
                   ],
                 ),
-              ),
-            ),
-            if (_exercises.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: AppEmptyState(
-                  icon: Icons.fitness_center,
-                  title: 'No Exercises Added',
-                  message: 'Tap Add Exercises to program sets, reps, and rest times.',
-                  actionLabel: 'Add Exercises',
-                  onAction: _addExercises,
+                Row(
+                  children: [
+                    Expanded(child: Text('Rest', style: theme.textTheme.titleSmall)),
+                    NumberStepper(
+                      label: 'rest',
+                      value: exercise.restSeconds,
+                      min: 0,
+                      max: 600,
+                      step: 15,
+                      textOf: (seconds) => seconds == 0 ? 'None' : formatHold(seconds),
+                      onChanged: (seconds) => _edit(index, (e) => e.copyWith(restSeconds: seconds)),
+                    ),
+                  ],
                 ),
-              )
-            else
-              SliverReorderableList(
-                itemCount: _exercises.length,
-                onReorderItem: (oldIndex, newIndex) {
-                  setState(() {
-                    final item = _exercises.removeAt(oldIndex);
-                    _exercises.insert(newIndex, item);
-                  });
-                },
-                itemBuilder: (context, index) {
-                  final re = _exercises[index];
-                  final isSelectedForSs = _supersetSelection.contains(re.id);
-                  final ssIdx = re.supersetGroupId == null
-                      ? null
-                      : supersetPaletteIndex[re.supersetGroupId!];
-                  final ssColor = ssIdx == null
-                      ? null
-                      : AppColors.supersetColors[ssIdx %
-                            AppColors.supersetColors.length];
-
-                  return Padding(
-                    key: ValueKey(re.id),
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.md,
-                      0,
-                      AppSpacing.md,
-                      AppSpacing.sm,
-                    ),
-                    child: AppCard(
-                      borderColor: isSelectedForSs
-                          ? theme.colorScheme.primary
-                          : ssColor,
-                      onLongPress: () =>
-                          context.push('/exercises/${re.exerciseId}'),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              ReorderableDragStartListener(
-                                index: index,
-                                child: const Padding(
-                                  padding: EdgeInsets.only(
-                                    right: AppSpacing.xs,
-                                  ),
-                                  child: Icon(Icons.drag_handle),
-                                ),
-                              ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      re.exercise.name,
-                                      style: theme.textTheme.titleMedium,
-                                    ),
-                                    if (ssColor != null)
-                                      Text(
-                                        'Superset ${ssIdx! + 1}',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(color: ssColor),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: re.supersetGroupId == null
-                                    ? 'Select for superset'
-                                    : 'Superset options',
-                                icon: Icon(
-                                  isSelectedForSs
-                                      ? Icons.check_circle
-                                      : Icons.link,
-                                  color: isSelectedForSs
-                                      ? theme.colorScheme.primary
-                                      : ssColor,
-                                ),
-                                onPressed: () {
-                                  if (re.supersetGroupId != null) {
-                                    _removeFromSuperset(index);
-                                  } else {
-                                    setState(() {
-                                      if (isSelectedForSs) {
-                                        _supersetSelection.remove(re.id);
-                                      } else {
-                                        _supersetSelection.add(re.id);
-                                      }
-                                    });
-                                  }
-                                },
-                              ),
-                              PopupMenuButton<String>(
-                                onSelected: (action) async {
-                                  if (action == 'replace') {
-                                    await _replaceExercise(index);
-                                  } else if (action == 'dissolve' &&
-                                      re.supersetGroupId != null) {
-                                    _dissolveSuperset(re.supersetGroupId!);
-                                  } else if (action == 'remove') {
-                                    setState(() => _exercises.removeAt(index));
-                                  }
-                                },
-                                itemBuilder: (_) => [
-                                  const PopupMenuItem(
-                                    value: 'replace',
-                                    child: Text('Replace Exercise'),
-                                  ),
-                                  if (re.supersetGroupId != null)
-                                    const PopupMenuItem(
-                                      value: 'dissolve',
-                                      child: Text('Dissolve Superset'),
-                                    ),
-                                  PopupMenuItem(
-                                    value: 'remove',
-                                    child: Text(
-                                      'Remove Exercise',
-                                      style: TextStyle(
-                                        color: theme.colorScheme.error,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Row(
-                            children: [
-                              const Icon(Icons.timer_outlined, size: 16),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Rest: ${re.restSeconds}s',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                              const SizedBox(width: AppSpacing.xs),
-                              ActionChip(
-                                label: const Text('-15s'),
-                                onPressed: () => setState(() {
-                                  _exercises[index] = re.copyWith(
-                                    restSeconds: (re.restSeconds - 15).clamp(
-                                      0,
-                                      600,
-                                    ),
-                                  );
-                                }),
-                              ),
-                              const SizedBox(width: 4),
-                              ActionChip(
-                                label: const Text('+15s'),
-                                onPressed: () => setState(() {
-                                  _exercises[index] = re.copyWith(
-                                    restSeconds: (re.restSeconds + 15).clamp(
-                                      0,
-                                      600,
-                                    ),
-                                  );
-                                }),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          TextFormField(
-                            initialValue: re.notes,
-                            decoration: const InputDecoration(
-                              hintText:
-                                  'Exercise note (e.g. pause 1s at bottom)',
-                              isDense: true,
-                            ),
-                            onChanged: (v) {
-                              _exercises[index] = re.copyWith(notes: v);
-                            },
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          ...re.sets.asMap().entries.map((entry) {
-                            final sIdx = entry.key;
-                            final s = entry.value;
-                            return _RoutineSetEditorRow(
-                              index: sIdx,
-                              set: s,
-                              exerciseType: re.exercise.exerciseType,
-                              weightUnit: weightUnit,
-                              onChanged: (updated) {
-                                final nextSets = List<RoutineSetEntity>.from(
-                                  re.sets,
-                                );
-                                nextSets[sIdx] = updated;
-                                setState(() {
-                                  _exercises[index] = re.copyWith(
-                                    sets: nextSets,
-                                  );
-                                });
-                              },
-                              onRemove: () {
-                                final nextSets = List<RoutineSetEntity>.from(
-                                  re.sets,
-                                )..removeAt(sIdx);
-                                setState(() {
-                                  _exercises[index] = re.copyWith(
-                                    sets: nextSets,
-                                  );
-                                });
-                              },
-                            );
-                          }),
-                          const SizedBox(height: AppSpacing.xs),
-                          Row(
-                            children: [
-                              TextButton.icon(
-                                onPressed: () {
-                                  final last = re.sets.isNotEmpty
-                                      ? re.sets.last
-                                      : null;
-                                  final nextSets =
-                                      List<RoutineSetEntity>.from(re.sets)..add(
-                                        RoutineSetEntity(
-                                          id: _uuid.v4(),
-                                          routineExerciseId: re.id,
-                                          sortOrder: re.sets.length,
-                                          setType: SetType.normal,
-                                          targetWeightGrams:
-                                              last?.targetWeightGrams,
-                                          targetReps:
-                                              re.exercise.exerciseType.tracksReps
-                                                  ? (last?.targetReps ?? 8)
-                                                  : null,
-                                          targetDurationSeconds:
-                                              re.exercise.exerciseType.tracksDuration
-                                                  ? (last?.targetDurationSeconds ??
-                                                      30)
-                                                  : null,
-                                          minReps: last?.minReps,
-                                          maxReps: last?.maxReps,
-                                        ),
-                                      );
-                                  setState(() {
-                                    _exercises[index] = re.copyWith(
-                                      sets: nextSets,
-                                    );
-                                  });
-                                },
-                                icon: const Icon(Icons.add, size: 18),
-                                label: const Text('Add Set'),
-                              ),
-                              TextButton.icon(
-                                onPressed: () {
-                                  final nextSets =
-                                      List<RoutineSetEntity>.from(re.sets)
-                                        ..insert(
-                                          0,
-                                          RoutineSetEntity(
-                                            id: _uuid.v4(),
-                                            routineExerciseId: re.id,
-                                            sortOrder: 0,
-                                            setType: SetType.warmup,
-                                            targetReps: re.exercise.exerciseType
-                                                    .tracksReps
-                                                ? 10
-                                                : null,
-                                            targetDurationSeconds: re.exercise
-                                                    .exerciseType.tracksDuration
-                                                ? 20
-                                                : null,
-                                          ),
-                                        );
-                                  setState(() {
-                                    _exercises[index] = re.copyWith(
-                                      sets: nextSets,
-                                    );
-                                  });
-                                },
-                                icon: const Icon(
-                                  Icons.whatshot_outlined,
-                                  size: 18,
-                                ),
-                                label: const Text('Warm-up'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            const SliverToBoxAdapter(child: SizedBox(height: 96)),
-          ],
-        ),
+                TextFormField(
+                  initialValue: exercise.notes,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(hintText: 'Note, for example "pause at the bottom"', isDense: true),
+                  onChanged: (text) => _edit(index, (e) => e.copyWith(notes: text), isText: true),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _RoutineSetEditorRow extends StatelessWidget {
-  const _RoutineSetEditorRow({
-    required this.index,
+typedef _SetChange = void Function(RoutineSetEntity Function(RoutineSetEntity set) change, {bool isText});
+
+class _SetRow extends StatelessWidget {
+  const _SetRow({
+    super.key,
+    required this.label,
     required this.set,
-    required this.exerciseType,
-    required this.weightUnit,
+    required this.type,
+    required this.unit,
     required this.onChanged,
     required this.onRemove,
   });
 
-  final int index;
+  /// Its number, or a letter for special kinds.
+  final String label;
   final RoutineSetEntity set;
-  final ExerciseType exerciseType;
-  final WeightUnit weightUnit;
-  final ValueChanged<RoutineSetEntity> onChanged;
+  final ExerciseType type;
+  final WeightUnit unit;
+  final _SetChange onChanged;
   final VoidCallback onRemove;
+
+  static final _range = RegExp(r'^(\d+)\s*(?:-|–|to)\s*(\d+)$');
+
+  void _setReps(String text) {
+    final range = _range.firstMatch(text.trim());
+    if (range == null) {
+      final reps = int.tryParse(text.trim().replaceAll(RegExp(r'\s*(?:-|–|to)$'), ''));
+      onChanged(
+        (set) => set.copyWith(targetReps: () => reps, minReps: () => null, maxReps: () => null),
+        isText: true,
+      );
+      return;
+    }
+    final a = int.parse(range[1]!), b = int.parse(range[2]!);
+    final (low, high) = a <= b ? (a, b) : (b, a);
+    onChanged(
+      (set) => set.copyWith(targetReps: () => low, minReps: () => low, maxReps: () => high),
+      isText: true,
+    );
+  }
+
+  Widget _field({
+    required bool isLarge,
+    required String unit,
+    required String text,
+    required ValueChanged<String> onChanged,
+    TextInputType keyboard = TextInputType.number,
+  }) => Expanded(
+    child: Padding(
+      padding: const EdgeInsets.only(left: AppSpacing.xs),
+      child: TextFormField(
+        initialValue: text,
+        keyboardType: keyboard,
+        // Beside large numbers there is no room for the unit, so it moves above them.
+        decoration: isLarge
+            ? InputDecoration(
+                labelText: unit,
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              )
+            : InputDecoration(hintText: unit, suffixText: unit, isDense: true),
+        onChanged: onChanged,
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final badge = set.setType.shortBadge.isEmpty
-        ? '${index + 1}'
-        : set.setType.shortBadge;
-
+    final theme = Theme.of(context);
+    final isLarge = MediaQuery.textScalerOf(context).scale(10) > 11.5;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
       child: Row(
         children: [
           PopupMenuButton<SetType>(
-            onSelected: (t) => onChanged(set.copyWith(setType: t)),
-            itemBuilder: (_) => SetType.values
-                .map((t) => PopupMenuItem(value: t, child: Text(t.label)))
-                .toList(),
+            tooltip: 'Kind of set',
+            initialValue: set.setType,
+            onSelected: (type) => onChanged((set) => set.copyWith(setType: type)),
+            itemBuilder: (_) => [for (final type in SetType.values) PopupMenuItem(value: type, child: Text(type.label))],
             child: Container(
-              width: 34,
-              height: 36,
+              width: 40,
+              height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                color: theme.colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(AppRadius.xs),
               ),
-              child: Text(badge, style: Theme.of(context).textTheme.labelLarge),
+              child: Text(label, style: theme.textTheme.labelLarge),
             ),
           ),
-          const SizedBox(width: 6),
-          if (exerciseType.tracksWeight) ...[
-            Expanded(
-              child: TextFormField(
-                initialValue: set.targetWeightGrams == null
-                    ? ''
-                    : UnitConverter.formatWeight(
-                        set.targetWeightGrams!,
-                        weightUnit,
-                        includeUnit: false,
-                      ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  hintText: weightUnit.label,
-                  isDense: true,
-                ),
-                onChanged: (v) {
-                  final parsed = double.tryParse(v.trim());
-                  onChanged(
-                    set.copyWith(
-                      targetWeightGrams: () => parsed == null
-                          ? null
-                          : UnitConverter.weightToGrams(parsed, weightUnit),
-                    ),
-                  );
-                },
-              ),
+          if (type.tracksWeight)
+            _field(
+              isLarge: isLarge,
+              unit: unit.label,
+              text: switch (set.targetWeightGrams) {
+                final grams? => UnitConverter.formatWeight(grams, unit, includeUnit: false),
+                null => '',
+              },
+              keyboard: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (text) {
+                final weight = parseDecimalInput(text);
+                onChanged(
+                  (set) => set.copyWith(
+                    targetWeightGrams: () => weight == null ? null : UnitConverter.weightToGrams(weight, unit),
+                  ),
+                  isText: true,
+                );
+              },
             ),
-            const SizedBox(width: 6),
-          ],
-          if (exerciseType.tracksReps) ...[
-            Expanded(
-              child: TextFormField(
-                initialValue: set.minReps != null && set.maxReps != null
-                    ? '${set.minReps}-${set.maxReps}'
-                    : set.targetReps?.toString() ?? '',
-                decoration: const InputDecoration(
-                  hintText: 'Reps or 8-12',
-                  isDense: true,
-                ),
-                onChanged: (v) {
-                  final txt = v.trim();
-                  if (txt.contains('-')) {
-                    final parts = txt.split('-');
-                    final minR = int.tryParse(parts[0].trim());
-                    final maxR = parts.length > 1
-                        ? int.tryParse(parts[1].trim())
-                        : null;
-                    onChanged(
-                      set.copyWith(
-                        minReps: () => minR,
-                        maxReps: () => maxR,
-                        targetReps: () => minR,
-                      ),
-                    );
-                  } else {
-                    final r = int.tryParse(txt);
-                    onChanged(
-                      set.copyWith(
-                        targetReps: () => r,
-                        minReps: () => null,
-                        maxReps: () => null,
-                      ),
-                    );
-                  }
-                },
-              ),
+          if (type.tracksReps)
+            _field(
+              isLarge: isLarge,
+              unit: 'reps',
+              text: switch ((set.minReps, set.maxReps)) {
+                (final min?, final max?) => '$min-$max',
+                _ => '${set.targetReps ?? ''}',
+              },
+              // Has the dash for a range such as 8-12.
+              keyboard: const TextInputType.numberWithOptions(signed: true),
+              onChanged: _setReps,
             ),
-          ],
-          if (exerciseType.tracksDuration) ...[
-            Expanded(
-              child: TextFormField(
-                initialValue: set.targetDurationSeconds?.toString() ?? '',
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  hintText: 'Sec',
-                  isDense: true,
-                ),
-                onChanged: (v) {
-                  onChanged(
-                    set.copyWith(
-                      targetDurationSeconds: () => int.tryParse(v.trim()),
-                    ),
-                  );
-                },
-              ),
+          if (type.tracksDuration)
+            _field(
+              isLarge: isLarge,
+              unit: 'sec',
+              text: '${set.targetDurationSeconds ?? ''}',
+              onChanged: (text) {
+                final seconds = int.tryParse(text.trim());
+                onChanged((set) => set.copyWith(targetDurationSeconds: () => seconds), isText: true);
+              },
             ),
-          ],
           IconButton(
-            icon: Icon(
-              Icons.close,
-              size: 18,
-              color: Theme.of(context).colorScheme.error,
-            ),
+            tooltip: 'Remove set',
+            icon: Icon(Icons.close_rounded, size: 18, color: theme.colorScheme.onSurfaceVariant),
             onPressed: onRemove,
           ),
         ],

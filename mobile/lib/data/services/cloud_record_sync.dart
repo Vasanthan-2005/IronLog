@@ -440,7 +440,10 @@ class CloudRecordSync {
         if (local <= at) await _setShadow(key, '', at);
       }
 
+      final countedWarmups = await _countsWarmups();
       await _applySingletons(snapshot, keepsLocal: keepsLocal, restoring: restoring);
+      // Records depend on this setting, also when another phone changed it.
+      if (await _countsWarmups() != countedWarmups) workoutsChanged = true;
 
       // What was stored here is what the cloud is known to hold.
       final local = await _readContentRecords();
@@ -461,6 +464,9 @@ class CloudRecordSync {
     if (workoutsChanged) await _db.backfillHistoricalCalculationData();
     _db.markTablesUpdated(_db.allTables);
   }
+
+  Future<bool> _countsWarmups() async =>
+      (await _rows('SELECT 1 FROM user_settings WHERE include_warmups_in_pr = 1;')).isNotEmpty;
 
   Future<int> _localVersion(String key, int? shadowAt) async {
     final table = switch (_typeOf(key)) {

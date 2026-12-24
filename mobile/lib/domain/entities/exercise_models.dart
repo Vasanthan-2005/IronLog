@@ -247,6 +247,37 @@ class ExerciseFilter {
       favoritesOnly ||
       customOnly;
 
+  /// The exercises of [all] that were asked for. Every word of the query has to be found somewhere,
+  /// in any order: "press machine" finds "Machine Shoulder Press", "raises" finds "Lateral Raise".
+  /// Those with all words in the name come first.
+  List<ExerciseEntity> apply(List<ExerciseEntity> all) {
+    final words = [
+      for (final word in query.toLowerCase().split(RegExp('[^a-z0-9]+')))
+        if (word.isNotEmpty)
+          word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.substring(0, word.length - 1) : word,
+    ];
+    final byName = <ExerciseEntity>[];
+    final others = <ExerciseEntity>[];
+    for (final e in all) {
+      if ((!includeArchived && e.isArchived) ||
+          (muscleGroupId != null && e.primaryMuscleId != muscleGroupId) ||
+          (equipment != null && e.equipment != equipment) ||
+          (exerciseType != null && e.exerciseType != exerciseType) ||
+          (favoritesOnly && !e.isFavorite) ||
+          (customOnly && !e.isCustom)) {
+        continue;
+      }
+      final name = e.name.toLowerCase();
+      if (words.every(name.contains)) {
+        byName.add(e);
+        continue;
+      }
+      final text = '$name\n${e.description}\n${e.equipment.dbValue}\n${e.primaryMuscleName ?? ''}'.toLowerCase();
+      if (words.every(text.contains)) others.add(e);
+    }
+    return [...byName, ...others];
+  }
+
   ExerciseFilter copyWith({
     String? query,
     String? Function()? muscleGroupId,

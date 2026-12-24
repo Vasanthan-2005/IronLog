@@ -95,6 +95,9 @@ abstract interface class RoutineRepository {
   Future<void> reorderRoutines(List<String> orderedRoutineIds);
   Future<RoutineEntity> duplicateRoutine(String routineId);
   Future<void> archiveRoutine(String routineId);
+
+  /// Brings an archived routine back into the list.
+  Future<void> unarchiveRoutine(String routineId);
   Future<void> deleteRoutine(String routineId);
   Future<void> saveRoutineStructure({
     required String routineId,
