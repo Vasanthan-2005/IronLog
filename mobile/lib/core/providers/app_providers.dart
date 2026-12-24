@@ -1,8 +1,11 @@
+import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
+import 'package:ironlog/core/utils/training_text.dart';
 import 'package:ironlog/data/database/app_database.dart';
 import 'package:ironlog/data/repositories/activity_repository_impl.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
+import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/data/repositories/backup_repository_impl.dart';
 import 'package:ironlog/data/repositories/exercise_repository_impl.dart';
@@ -21,7 +24,9 @@ import 'package:ironlog/domain/entities/routine_models.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
+import 'package:ironlog/domain/services/training_statistics.dart';
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
@@ -121,6 +126,18 @@ final userSettingsProvider = StreamProvider<UserSettingsEntity>((ref) {
   return ref.watch(settingsRepositoryProvider).watchSettings();
 });
 
+/// The units chosen in Settings.
+final trainingUnitsProvider = Provider<TrainingUnits>(
+  (ref) => ref.watch(
+    userSettingsProvider.select(
+      (settings) => (
+        weight: settings.value?.weightUnit ?? defaultUnits.weight,
+        distance: settings.value?.distanceUnit ?? defaultUnits.distance,
+      ),
+    ),
+  ),
+);
+
 final userProfileProvider = StreamProvider<UserProfileEntity?>((ref) {
   return ref.watch(settingsRepositoryProvider).watchProfile();
 });
@@ -136,7 +153,98 @@ final activeWorkoutProvider = StreamProvider<WorkoutDetailEntity?>((ref) {
 final completedWorkoutsProvider = StreamProvider<List<WorkoutEntity>>((ref) {
   return ref
       .watch(workoutRepositoryProvider)
-      .watchCompletedWorkouts(const WorkoutHistoryFilter());
+      .watchCompletedWorkouts(const WorkoutHistoryFilter())
+      // The database reports every write to the table, also those to the workout under way.
+      .distinct(_sameWorkouts);
+});
+
+bool _sameWorkouts(List<WorkoutEntity> a, List<WorkoutEntity> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    final x = a[i], y = b[i];
+    if (x.id != y.id ||
+        x.updatedAtMs != y.updatedAtMs ||
+        x.startedAtMs != y.startedAtMs ||
+        x.durationSeconds != y.durationSeconds ||
+        x.name != y.name ||
+        x.notes != y.notes) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// An exercise with its notes and its whole history.
+final exerciseDetailProvider = FutureProvider.family<ExerciseDetailEntity, String>((ref, id) async {
+  final exercises = ref.watch(exerciseRepositoryProvider);
+  // A finished, edited or deleted workout changes the history.
+  await ref.watch(trainingRevisionProvider.future);
+  return exercises.getExerciseDetail(id);
+});
+
+// ---- Statistics
+
+/// Moves on when the statistics have to be worked out again.
+final trainingRevisionProvider = StreamProvider<int>((ref) {
+  ref.watch(currentUserIdProvider);
+  return ref.watch(analyticsServiceProvider).watchTrainingRevision();
+});
+
+/// All finished workouts for the statistics, the oldest first. They are read once and kept:
+/// another period, filter or chart works with the same list and never goes to the database.
+final trainingSessionsProvider = FutureProvider<List<TrainingSession>>((ref) async {
+  final analytics = ref.watch(analyticsServiceProvider);
+  await ref.watch(trainingRevisionProvider.future);
+  return analytics.loadTrainingSessions();
+});
+
+/// Every personal record, the latest first.
+final personalRecordsProvider = FutureProvider<List<RecentPersonalRecord>>((ref) async {
+  final analytics = ref.watch(analyticsServiceProvider);
+  await ref.watch(trainingRevisionProvider.future);
+  return analytics.loadPersonalRecords();
+});
+
+/// Which workouts [trainingDashboardProvider] looks at.
+typedef DashboardQuery = ({
+  TimeFilterRange range,
+  int? startMs,
+  int? endMs,
+  String? muscleGroupId,
+  EquipmentType? equipment,
+});
+
+/// The first day of the week, once it is known.
+Future<int> _weekStartDay(Ref ref) =>
+    ref.watch(userSettingsProvider.selectAsync((settings) => settings.weekStartDay));
+
+/// The statistics with a body map. Kept while a screen shows them, so building the screen
+/// again does not calculate them again.
+final trainingDashboardProvider = FutureProvider.autoDispose
+    .family<TrainingDashboardStats, DashboardQuery>((ref, query) async {
+      final analytics = ref.watch(analyticsServiceProvider);
+      final (_, weekStartDay) = await (ref.watch(trainingRevisionProvider.future), _weekStartDay(ref)).wait;
+      return analytics.getDashboardStats(
+        range: query.range,
+        customStartMs: query.startMs,
+        customEndMs: query.endMs,
+        muscleGroupId: query.muscleGroupId,
+        equipment: query.equipment,
+        weekStartDay: weekStartDay,
+      );
+    });
+
+final monthlyReportProvider = FutureProvider.autoDispose
+    .family<MonthlyReportSummary, ({int year, int month})>((ref, at) async {
+      final analytics = ref.watch(analyticsServiceProvider);
+      await ref.watch(trainingRevisionProvider.future);
+      return analytics.getMonthlyReport(year: at.year, month: at.month);
+    });
+
+final yearlyReportProvider = FutureProvider.autoDispose.family<YearlyReportSummary, int>((ref, year) async {
+  final analytics = ref.watch(analyticsServiceProvider);
+  final (_, weekStartDay) = await (ref.watch(trainingRevisionProvider.future), _weekStartDay(ref)).wait;
+  return analytics.getYearlyReport(year, weekStartDay: weekStartDay);
 });
 
 final routineFoldersProvider = StreamProvider<List<RoutineFolderEntity>>((ref) {
@@ -147,16 +255,42 @@ final routinesProvider = StreamProvider<List<RoutineEntity>>((ref) {
   return ref.watch(routineRepositoryProvider).watchRoutines();
 });
 
+/// Routines that were put away, but can be brought back.
+final archivedRoutinesProvider = StreamProvider.autoDispose<List<RoutineEntity>>((ref) {
+  return ref
+      .watch(routineRepositoryProvider)
+      .watchRoutines(includeArchived: true)
+      .map((routines) => [for (final r in routines) if (r.isArchived) r]);
+});
+
 final workoutSplitsProvider = StreamProvider<List<WorkoutSplitEntity>>((ref) {
   final repo = ref.watch(routineRepositoryProvider);
   repo.ensureDefaultSplitsSeeded();
   return repo.watchSplits();
 });
 
-final recentPersonalRecordsProvider =
-    StreamProvider<List<PersonalRecordEntity>>((ref) {
-      return ref.watch(personalRecordRepositoryProvider).watchRecentRecords();
-    });
+/// The split the user follows.
+final activeSplitProvider = Provider<WorkoutSplitEntity?>((ref) {
+  final id = ref.watch(userSettingsProvider.select((s) => s.value?.activeSplitId));
+  if (id == null) return null;
+  return ref.watch(workoutSplitsProvider).value?.firstWhereOrNull((s) => s.id == id);
+});
+
+/// The routines of that split, the one whose turn it is first: it follows the one trained last.
+final splitRoutinesProvider = Provider<List<RoutineEntity>>((ref) {
+  final folder = ref.watch(activeSplitProvider.select((s) => s?.folderId));
+  if (folder == null) return const [];
+  final days = (ref.watch(routinesProvider).value ?? const <RoutineEntity>[])
+      .where((r) => r.folderId == folder && !r.isArchived)
+      .sorted((a, b) => a.sortOrder.compareTo(b.sortOrder));
+  final last = ref
+      .watch(completedWorkoutsProvider)
+      .value
+      ?.map((w) => days.indexWhere((r) => r.id == w.routineId))
+      .firstWhereOrNull((i) => i >= 0);
+  if (last == null) return days;
+  return [...days.skip(last + 1), ...days.take(last + 1)];
+});
 
 final bodyMeasurementsProvider = StreamProvider<List<BodyMeasurementEntity>>((
   ref,

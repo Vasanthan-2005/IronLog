@@ -837,7 +837,7 @@ class _ActivityFormScreenState extends ConsumerState<ActivityFormScreen> {
           choices: {
             if (_type.group == ActivityGroup.swimming || _type == ActivityType.rowing) LengthUnit.m: 'Metres (m)',
             if (_type.group == ActivityGroup.swimming) LengthUnit.yd: 'Yards (yd)',
-            LengthUnit.km: 'Kilometres (km)',
+            LengthUnit.km: 'Kilometers (km)',
             LengthUnit.mi: 'Miles (mi)',
           },
           selected: _unit,

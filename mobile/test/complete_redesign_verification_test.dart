@@ -23,11 +23,11 @@ import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/features/activities/activity_visuals.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
-import 'package:ironlog/features/history/history_screen.dart';
+import 'package:ironlog/features/history/workout_detail_screen.dart';
 import 'package:ironlog/features/nutrition/nutrition_dashboard_screen.dart';
 import 'package:ironlog/features/profile/profile_screen.dart';
-import 'package:ironlog/features/settings/settings_backup_screen.dart';
-import 'package:ironlog/features/statistics/monthly_yearly_reports_view.dart';
+import 'package:ironlog/features/settings/settings_category_screen.dart';
+import 'package:ironlog/features/settings/settings_screen.dart';
 import 'package:ironlog/features/workouts/active_workout_controller.dart';
 import 'package:ironlog/features/workouts/active_workout_screen.dart';
 
@@ -277,7 +277,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('3D Anatomy Model'), findsNothing);
-      expect(find.textContaining('Female'), findsWidgets);
 
       // Account shows inline details cleanly without extra click
       await tester.pumpWidget(
@@ -293,7 +292,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Kavya S'), findsWidgets);
-      expect(find.text('Local Offline Workspace'), findsOneWidget);
+      expect(find.text('Your data is only on this phone'), findsOneWidget);
       expect(find.text('Female'), findsWidgets);
 
       // Top-level Settings has Log Out action cleanly inside Settings
@@ -322,7 +321,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Kavya S'), findsOneWidget);
-      expect(find.text('Gender / 3D Rig'), findsOneWidget);
+      expect(find.text('Gender'), findsOneWidget);
 
       // PR Celebration Overlay displays and auto-dismisses after duration
       var dismissed = false;
@@ -357,7 +356,7 @@ void main() {
       await tester.runAsync(db.close);
     });
 
-    testWidgets('Redesigned Nutrition Dashboard displays calorie ring, P/C/F cards & red delete icon', (tester) async {
+    testWidgets('The nutrition page adds up the foods of the day', (tester) async {
       final db = AppDatabase(NativeDatabase.memory());
       final nutRepo = NutritionRepositoryImpl(db);
       final authService = CloudAuthSyncService(db, enableBackgroundTimers: false);
@@ -399,7 +398,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('DAILY CALORIES'), findsOneWidget);
+      expect(find.text('620'), findsOneWidget);
+      expect(find.text('42 of 140 g'), findsOneWidget);
       expect(find.text('Protein'), findsOneWidget);
       expect(find.text('Carbs'), findsOneWidget);
       expect(find.text('Fat'), findsOneWidget);
@@ -409,7 +409,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Chicken Rice'), findsOneWidget);
-      expect(find.text('+ Enter Food'), findsOneWidget);
+      expect(find.text('Add Food'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 100));
@@ -564,7 +564,7 @@ void main() {
       expect(updatedDetail.warmupActivities.single.name, 'Rowing');
       expect(updatedDetail.cooldownActivities.single.name, 'Stretching');
 
-      // Finish workout and verify HistoryScreen shows Make Routine button cleanly
+      // A finished workout can be made a routine
       await tester.runAsync(() => workoutRepo.finishWorkout(wId));
 
       await tester.pumpWidget(
@@ -573,7 +573,7 @@ void main() {
             appDatabaseProvider.overrideWithValue(db),
             cloudAuthSyncServiceProvider.overrideWithValue(authService),
           ],
-          child: const MaterialApp(home: HistoryScreen()),
+          child: MaterialApp(home: WorkoutDetailScreen(workoutId: wId)),
         ),
       );
       await tester.runAsync(
@@ -582,8 +582,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('Card Warmup Check'), findsOneWidget);
-      expect(find.text('Make Routine'), findsOneWidget);
+      expect(find.text('Card Warmup Check'), findsWidgets);
+      await tester.tap(find.byWidgetPredicate((w) => w is PopupMenuButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Save as Routine'), findsOneWidget);
 
       // 3. 2D Front & Back Anatomy heatmap renders cleanly
       await tester.pumpWidget(
@@ -623,19 +626,18 @@ void main() {
       await tester.pumpAndSettle();
 
       final beastCard = find.byKey(const ValueKey('pr-sound-card-beast_mode'));
-      await tester.ensureVisible(beastCard);
+      await tester.scrollUntilVisible(beastCard, 200, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
-      expect(find.text('PR & Achievement Sound Studio'), findsOneWidget);
+      expect(find.text('When You Set a Record'), findsOneWidget);
       expect(find.text('Victory'), findsOneWidget);
       expect(find.text('Power Up'), findsOneWidget);
       expect(find.text('Beast Mode'), findsOneWidget);
-      expect(find.text('Champion'), findsOneWidget);
 
       await tester.tap(beastCard);
       await tester.pumpAndSettle();
 
-      final muteTile = find.text('Mute PR & Achievement Sounds');
-      await tester.ensureVisible(muteTile);
+      final muteTile = find.text('Record Sound');
+      await tester.scrollUntilVisible(muteTile, -100, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(muteTile);
       await tester.pumpAndSettle();

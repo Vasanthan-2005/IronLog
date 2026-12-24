@@ -26,7 +26,7 @@ import 'package:ironlog/features/history/workout_detail_screen.dart';
 import 'package:ironlog/features/home/home_screen.dart';
 import 'package:ironlog/features/onboarding/profile_setup_screen.dart';
 import 'package:ironlog/features/profile/profile_screen.dart';
-import 'package:ironlog/features/settings/settings_backup_screen.dart';
+import 'package:ironlog/features/settings/settings_screen.dart';
 import 'package:ironlog/features/splits/workout_splits_screen.dart';
 import 'package:ironlog/features/statistics/statistics_screen.dart';
 import 'package:ironlog/features/workouts/active_workout_controller.dart';
@@ -780,11 +780,11 @@ void main() {
 
         expect(find.text('Production Push History'), findsWidgets);
         await tester.scrollUntilVisible(
-          find.text('Muscles Worked in This Session'),
+          find.text('Muscles Trained'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.text('Muscles Worked in This Session'), findsOneWidget);
+        expect(find.text('Muscles Trained'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Tap for Female 3D'),
           200,
@@ -794,23 +794,19 @@ void main() {
         expect(find.text('Back'), findsOneWidget);
         expect(find.text('Tap for Female 3D'), findsOneWidget);
 
+        await tester.ensureVisible(find.text('Tap for Female 3D'));
+        await tester.pump();
         await tester.tap(find.text('Tap for Female 3D'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text('3D Muscular Anatomy'), findsOneWidget);
-        expect(find.text('Female 3D Z-Anatomy Filament View'), findsOneWidget);
+        expect(find.text('Female 3D Anatomy'), findsOneWidget);
 
         await tester.tap(find.byTooltip('Close'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('3D Muscular Anatomy'), findsNothing);
 
-        await tester.scrollUntilVisible(
-          find.byTooltip('Progress Trend'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.byTooltip('Progress Trend'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // 2. WorkoutSplitsScreen
@@ -868,15 +864,15 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text('Rest Timer Mode'), findsOneWidget);
-        expect(find.text('Manual Set Rest Duration'), findsNothing);
-        expect(find.text('Between-Exercises Rest'), findsNothing);
+        expect(find.text('Between Sets'), findsNothing);
+        expect(find.text('Between Exercises'), findsNothing);
         await tester.ensureVisible(find.text('Manual'));
         await tester.pump();
         await tester.tap(find.text('Manual'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 150));
-        expect(find.text('Manual Set Rest Duration'), findsOneWidget);
-        expect(find.text('Between-Exercises Rest'), findsOneWidget);
+        expect(find.text('Between Sets'), findsOneWidget);
+        expect(find.text('Between Exercises'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -911,7 +907,7 @@ void main() {
         expect(find.text('Date of Birth'), findsOneWidget);
 
         await tester.enterText(
-          find.widgetWithText(TextFormField, 'Full Name / Display Name'),
+          find.widgetWithText(TextFormField, 'Name'),
           'Elena',
         );
         await tester.tap(find.text('Female'));
@@ -1072,8 +1068,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
 
         expect(find.byType(GymCalendarScreen), findsOneWidget);
-        expect(find.text('ATTENDANCE MATRIX'), findsOneWidget);
-        expect(find.text('Training Consistency'), findsOneWidget);
+        expect(find.textContaining('of 4 sessions'), findsWidgets);
         expect(find.text('Back & Pull Attendance Test'), findsWidgets);
 
         await tester.tap(find.byTooltip('Back'));
@@ -1097,6 +1092,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
 
         expect(find.byTooltip('Gym Calendar'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('1 gym day'), 200, scrollable: find.byType(Scrollable).first);
         expect(find.text('Gym Calendar'), findsOneWidget);
         expect(find.text('1 gym day'), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -1127,11 +1123,13 @@ void main() {
             .first;
 
         await tester.scrollUntilVisible(
-          find.text('Back'),
+          find.text('Front'),
           180,
           scrollable: statsVerticalScroll,
         );
-        await tester.tap(find.text('Back'));
+        await tester.ensureVisible(find.text('Front'));
+        await tester.pump();
+        await tester.tap(find.descendant(of: find.byType(AnatomicalBodyMap), matching: find.text('Back')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
 

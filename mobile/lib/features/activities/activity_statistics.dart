@@ -9,7 +9,6 @@ import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
-import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/activity_analytics.dart';
 import 'package:ironlog/features/activities/activity_charts.dart';
@@ -17,33 +16,6 @@ import 'package:ironlog/features/activities/activity_demo.dart';
 import 'package:ironlog/features/activities/activity_progress_screen.dart';
 import 'package:ironlog/features/activities/activity_tile.dart';
 import 'package:ironlog/features/activities/activity_visuals.dart';
-
-/// Above the strength statistics: gym, cardio and sports added up. Without cardio and
-/// sports the strength statistics already say everything, so there is nothing here.
-class AllTrainingSection extends ConsumerWidget {
-  const AllTrainingSection({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final activities = ref.watch(activityLogsProvider).asData?.value ?? const <ActivityLogEntity>[];
-    final workouts = ref.watch(completedWorkoutsProvider).asData?.value ?? const <WorkoutEntity>[];
-    final settings = ref.watch(userSettingsProvider).asData?.value;
-    if (activities.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TrainingVolumeCard(
-          workouts: workouts,
-          activities: activities,
-          weekStartDay: settings?.weekStartDay ?? DateTime.sunday,
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        const AppSectionHeader(title: 'Strength Training'),
-        const SizedBox(height: AppSpacing.xs),
-      ],
-    );
-  }
-}
 
 /// The statistics of cardio or sports: how much, how regularly, and the way to the
 /// progress and records of every activity.
@@ -71,7 +43,7 @@ class _ActivityStatisticsViewState extends ConsumerState<ActivityStatisticsView>
         .when(
           loading: () => const AppLoadingIndicator(),
           error: (e, _) => AppErrorView(
-            message: 'Your activities could not be loaded: $e',
+            message: 'Your activities could not be loaded.',
             onRetry: () => ref.invalidate(activityLogsProvider),
           ),
           data: (all) => all.isEmpty

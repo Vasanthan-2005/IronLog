@@ -10,16 +10,14 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    FilamentStudio.trim()
+  }
+
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
-    flutterEngine.platformViewsController.registry.registerViewFactory(
-      "com.ironlog.app/anatomy_3d_view",
-      AnatomicalFilamentFactory(flutterEngine.dartExecutor.binaryMessenger),
-    )
-    flutterEngine.platformViewsController.registry.registerViewFactory(
-      "com.ironlog.app/exercise_motion_view",
-      ExerciseMotionFactory(flutterEngine.dartExecutor.binaryMessenger),
-    )
+    StudioPlugin(applicationContext, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.renderer)
 
     MethodChannel(
       flutterEngine.dartExecutor.binaryMessenger,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/exercise3d/exercise_motion_catalog.dart';
 import 'package:ironlog/core/exercise3d/exercise_motion_match.dart';
+import 'package:ironlog/core/exercise3d/motion_muscles.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/exercise_motion_player.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
@@ -22,6 +23,7 @@ class ExerciseAnimation extends StatelessWidget {
     this.height = 320,
     this.autoPlay = true,
     this.showMuscleLegend = true,
+    this.collapse,
   }) : assert(
          exerciseId != null || assetPath != null || exercise != null,
          'ExerciseAnimation requires an exerciseId, assetPath, or exercise.',
@@ -44,6 +46,15 @@ class ExerciseAnimation extends StatelessWidget {
   final bool autoPlay;
   final bool showMuscleLegend;
 
+  /// For a page that keeps the demonstration at its top; see [ExerciseMotionPlayer.collapse].
+  /// The page then decides the size.
+  final double? collapse;
+
+  /// Whether the exercise is shown in 3D, and not with a picture or animation of its own.
+  static bool isDemonstrated({required String exerciseId, String? assetPath}) =>
+      ExerciseAnimationRegistry.resolve(exerciseId: exerciseId, assetPath: assetPath).format ==
+      ExerciseMediaFormat.motion3d;
+
   @override
   Widget build(BuildContext context) {
     final media = ExerciseAnimationRegistry.resolve(
@@ -51,7 +62,10 @@ class ExerciseAnimation extends StatelessWidget {
       assetPath: assetPath,
     );
     if (media.format == ExerciseMediaFormat.motion3d) return _demonstration(context);
-    return _OwnMedia(media: media, height: height, fallback: _demonstration);
+    if (collapse == null) return _OwnMedia(media: media, height: height, fallback: _demonstration);
+    return LayoutBuilder(
+      builder: (context, box) => _OwnMedia(media: media, height: box.maxHeight, fallback: _demonstration),
+    );
   }
 
   Widget _demonstration(BuildContext context) => ExerciseMotionLoader(
@@ -75,6 +89,51 @@ class ExerciseAnimation extends StatelessWidget {
         stageHeight: height,
         autoPlay: autoPlay,
         showLegend: showMuscleLegend,
+        collapse: collapse,
+      );
+    },
+  );
+}
+
+/// The trained muscles in the colours of the demonstration, for a page that shows them apart
+/// from it.
+class ExerciseMuscleLegend extends StatelessWidget {
+  const ExerciseMuscleLegend({super.key, required this.exercise, required this.secondaryMuscleSlugs});
+
+  final ExerciseEntity exercise;
+  final List<String> secondaryMuscleSlugs;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<ExerciseMotionCatalog>(
+    initialData: ExerciseMotionCatalog.loaded,
+    future: ExerciseMotionCatalog.load(),
+    builder: (context, snapshot) {
+      final catalog = snapshot.data;
+      final match = catalog == null
+          ? null
+          : ExerciseMotionMatch.find(
+              catalog,
+              exerciseId: exercise.id,
+              name: exercise.name,
+              equipment: exercise.equipment.dbValue,
+              primaryMuscle: exercise.primaryMuscleSlug,
+            );
+      if (match == null) return const SizedBox.shrink();
+      final muscles = MotionMuscles.of(
+        match.motion,
+        exerciseName: exercise.name,
+        primaryMuscle: exercise.primaryMuscleSlug,
+        secondaryMuscles: secondaryMuscleSlugs,
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!muscles.isEmpty) MotionMuscleLegend(muscles: muscles),
+          if (!match.exact) ...[
+            const SizedBox(height: 6),
+            Text('Similar movement shown: ${match.motion.name}', style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ],
       );
     },
   );

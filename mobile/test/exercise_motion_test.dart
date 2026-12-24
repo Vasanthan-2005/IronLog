@@ -267,7 +267,11 @@ void main() {
       expect(find.byTooltip('Pause'), findsOneWidget);
 
       // Quarter speed: after the time of a whole repetition only a quarter is done
-      await tester.tap(find.text('¼×'));
+      for (final (now, next) in const [('1×', '½×'), ('½×', '¼×')]) {
+        await tester.tap(find.text(now));
+        await tester.pump();
+        expect(find.text(next), findsOneWidget);
+      }
       await tester.pump(const Duration(milliseconds: 1));
       final step = Duration(milliseconds: (bench.seconds * 1000).round());
       await tester.pump(step);

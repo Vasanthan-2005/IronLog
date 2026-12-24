@@ -1,18 +1,26 @@
+import 'dart:async';
 import 'dart:math';
 
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/core/utils/training_text.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/domain/services/training_statistics.dart';
 import 'package:ironlog/features/activities/activity_statistics.dart';
+import 'package:ironlog/features/activities/activity_visuals.dart';
+import 'package:ironlog/features/statistics/statistics_widgets.dart';
 
-class MonthlyReportDashboardView extends StatefulWidget {
+const _gap = SizedBox(height: AppSpacing.md);
+
+/// Everything about the workouts of one month, next to the month before.
+class MonthlyReportDashboardView extends StatelessWidget {
   const MonthlyReportDashboardView({
     super.key,
     required this.report,
@@ -21,502 +29,124 @@ class MonthlyReportDashboardView extends StatefulWidget {
     required this.onPrevMonth,
     required this.onNextMonth,
     required this.onJumpToday,
+    this.distanceUnit = DistanceUnit.km,
+    this.weekStartDay = DateTime.sunday,
   });
 
   final MonthlyReportSummary report;
   final WeightUnit weightUnit;
+  final DistanceUnit distanceUnit;
   final String bodyModel;
+  final int weekStartDay;
   final VoidCallback onPrevMonth;
   final VoidCallback onNextMonth;
   final VoidCallback onJumpToday;
 
   @override
-  State<MonthlyReportDashboardView> createState() =>
-      _MonthlyReportDashboardViewState();
-}
-
-enum _MonthChartMetric { volume, sets, reps }
-
-class _MonthlyReportDashboardViewState
-    extends State<MonthlyReportDashboardView> {
-  _MonthChartMetric _metric = _MonthChartMetric.volume;
-
-  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final report = widget.report;
-    final wu = widget.weightUnit;
-    final monthLabel = DateFormat.yMMMM().format(
-      DateTime(report.year, report.month),
-    );
     final now = DateTime.now();
-    final isCurrentMonth = report.year == now.year && report.month == now.month;
-    final daysInMonth = DateUtils.getDaysInMonth(report.year, report.month);
-    final firstWeekdayOffset =
-        DateTime(report.year, report.month, 1).weekday % 7;
-    final activeDaySet = report.activeDays.toSet();
-    final consistencyPct = daysInMonth > 0
-        ? ((activeDaySet.length / daysInMonth) * 100).round()
-        : 0;
+    final month = DateTime(report.year, report.month);
+    final isCurrent = month.year == now.year && month.month == now.month;
+    final days = DateUtils.getDaysInMonth(month.year, month.month);
+    final passed = isCurrent ? now.day : days;
+    final trained = report.activeDays.toSet();
+    double? change(num value, num before) => changeInPercent(value, before);
 
-    final volRounded = UnitConverter.gramsToWeight(
-      report.totalVolumeGramReps,
-      wu,
-    ).round();
-    final prevVolRounded = UnitConverter.gramsToWeight(
-      report.previousMonthVolumeGramReps,
-      wu,
-    ).round();
+    Map<int, int> perDay(List<AnalyticsTimePoint> series) {
+      final result = <int, int>{};
+      for (final p in series) {
+        final day = DateTime.fromMillisecondsSinceEpoch(p.timestampMs, isUtc: true).toLocal().day;
+        result[day] = (result[day] ?? 0) + p.value;
+      }
+      return result;
+    }
 
-    final rawSeries = switch (_metric) {
-      _MonthChartMetric.volume => report.volumeSeries,
-      _MonthChartMetric.sets => report.setsSeries,
-      _MonthChartMetric.reps => report.repsSeries,
-    };
-
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.md),
+    final volume = perDay(report.volumeSeries);
+    final sets = perDay(report.setsSeries);
+    final reps = perDay(report.repsSeries);
+    return _ReportList(
       children: [
-        // Month Switcher Header
-        AppCard(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: AppSpacing.xs,
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                icon: const Icon(Icons.chevron_left_rounded),
-                onPressed: widget.onPrevMonth,
-              ),
-              Expanded(
-                child: Column(
-                  children: [
-                    Text(
-                      monthLabel,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      '${activeDaySet.length}/$daysInMonth active days ($consistencyPct% consistency)',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (!isCurrentMonth)
-                TextButton(
-                  onPressed: widget.onJumpToday,
-                  child: const Text('Today'),
-                ),
-              IconButton(
-                icon: const Icon(Icons.chevron_right_rounded),
-                onPressed: isCurrentMonth ? null : widget.onNextMonth,
-              ),
-            ],
-          ),
+        _ReportHeader(
+          title: DateFormat.yMMMM().format(month),
+          note: 'Workouts on ${trained.length} of ${countOf(passed, 'day')}${isCurrent ? ' so far' : ''}',
+          compared: report.previousMonthWorkouts == 0
+              ? null
+              : StatsPeriod.of(
+                  StatsRange.month,
+                  now: now,
+                  back: (now.year - month.year) * 12 + now.month - month.month,
+                ).before(now),
+          onPrevious: onPrevMonth,
+          onNext: isCurrent ? null : onNextMonth,
+          onToday: isCurrent ? null : onJumpToday,
         ),
-        const SizedBox(height: AppSpacing.md),
-
-        // KPI Grid with Previous Month Comparisons
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: AppSpacing.xs,
-          crossAxisSpacing: AppSpacing.xs,
-          childAspectRatio: _DeltaReportCard.aspectRatio(context),
-          children: [
-            _DeltaReportCard(
-              icon: Icons.fitness_center_rounded,
-              label: 'Workouts Completed',
-              value: '${report.workoutsCompleted}',
-              delta: report.workoutsCompleted - report.previousMonthWorkouts,
-              unitSuffix: 'vs prev',
-              accent: scheme.primary,
+        const SizedBox(height: AppSpacing.xs),
+        _TotalsCard(
+          tiles: [
+            StatTile(
+              label: 'Workouts',
+              value: formatCount(report.workoutsCompleted),
+              change: change(report.workoutsCompleted, report.previousMonthWorkouts),
             ),
-            _DeltaReportCard(
-              icon: Icons.monitor_weight_outlined,
-              label: 'Training Volume',
-              value: '$volRounded ${wu.label}',
-              delta: volRounded - prevVolRounded,
-              unitSuffix: wu.label,
-              accent: AppColors.ember,
+            StatTile(label: 'Total duration', value: formatTrainingTime(report.totalDurationSeconds)),
+            StatTile(
+              label: 'Volume',
+              value: formatVolume(report.totalVolumeGramReps, weightUnit),
+              change: change(report.totalVolumeGramReps, report.previousMonthVolumeGramReps),
             ),
-            _DeltaReportCard(
-              icon: Icons.layers_outlined,
-              label: 'Completed Sets',
-              value: '${report.completedSets}',
-              delta: report.completedSets - report.previousMonthSets,
-              unitSuffix: 'sets',
-              accent: scheme.secondary,
+            StatTile(
+              label: 'Personal records',
+              value: formatCount(report.prCount),
+              change: change(report.prCount, report.previousMonthPrCount),
             ),
-            _DeltaReportCard(
-              icon: Icons.repeat_rounded,
-              label: 'Total Reps',
-              value: '${report.totalReps}',
-              delta: report.totalReps - report.previousMonthReps,
-              unitSuffix: 'reps',
-              accent: AppColors.success,
+            StatTile(
+              label: 'Completed sets',
+              value: formatCount(report.completedSets),
+              change: change(report.completedSets, report.previousMonthSets),
             ),
-            _DeltaReportCard(
-              icon: Icons.emoji_events_outlined,
-              label: 'Personal Records',
-              value: '${report.prCount}',
-              delta: report.prCount - report.previousMonthPrCount,
-              unitSuffix: 'PRs',
-              accent: AppColors.gold,
-            ),
-            _DeltaReportCard(
-              icon: Icons.schedule_rounded,
-              label: 'Training Duration',
-              value: UnitConverter.formatDuration(report.totalDurationSeconds),
-              accent: scheme.tertiary,
+            StatTile(
+              label: 'Repetitions',
+              value: formatCount(report.totalReps),
+              change: change(report.totalReps, report.previousMonthReps),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.md),
+        _gap,
         ActivityPeriodSection.month(report.year, report.month),
-
-        // Interactive Progression Chart
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xs,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'Monthly Progression',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    SegmentedButton<_MonthChartMetric>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: _MonthChartMetric.volume,
-                          label: Text('Vol'),
-                        ),
-                        ButtonSegment(
-                          value: _MonthChartMetric.sets,
-                          label: Text('Sets'),
-                        ),
-                        ButtonSegment(
-                          value: _MonthChartMetric.reps,
-                          label: Text('Reps'),
-                        ),
-                      ],
-                      selected: {_metric},
-                      onSelectionChanged: (sel) =>
-                          setState(() => _metric = sel.first),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              if (rawSeries.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-                  child: Center(
-                    child: Text(
-                      'No workouts logged in $monthLabel yet.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                )
-              else
-                SizedBox(
-                  height: 200,
-                  child: LineChart(
-                    LineChartData(
-                      gridData: FlGridData(
-                        show: true,
-                        drawVerticalLine: false,
-                        getDrawingHorizontalLine: (_) => FlLine(
-                          color: scheme.outline.withValues(alpha: 0.4),
-                          strokeWidth: 1,
-                        ),
-                      ),
-                      titlesData: FlTitlesData(
-                        topTitles: const AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        rightTitles: const AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        leftTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 42,
-                            getTitlesWidget: (v, _) => Text(
-                              v.round().toString(),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontSize: 10,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ),
-                        bottomTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            interval: 1,
-                            getTitlesWidget: (v, _) {
-                              final idx = v.toInt();
-                              if (idx < 0 || idx >= rawSeries.length) {
-                                return const SizedBox.shrink();
-                              }
-                              if (rawSeries.length > 7 &&
-                                  idx != 0 &&
-                                  idx != rawSeries.length - 1 &&
-                                  idx % (rawSeries.length ~/ 4).clamp(1, 9) !=
-                                      0) {
-                                return const SizedBox.shrink();
-                              }
-                              final d = DateTime.fromMillisecondsSinceEpoch(
-                                rawSeries[idx].timestampMs,
-                                isUtc: true,
-                              ).toLocal();
-                              return Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Text(
-                                  DateFormat.Md().format(d),
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      borderData: FlBorderData(show: false),
-                      lineTouchData: LineTouchData(
-                        touchTooltipData: LineTouchTooltipData(
-                          getTooltipColor: (_) => scheme.surfaceContainerHighest,
-                          getTooltipItems: (spots) => spots.map((s) {
-                            final pt = rawSeries[s.x.toInt()];
-                            final d = DateTime.fromMillisecondsSinceEpoch(
-                              pt.timestampMs,
-                              isUtc: true,
-                            ).toLocal();
-                            final valStr = _metric == _MonthChartMetric.volume
-                                ? '${s.y.round()} ${wu.label}'
-                                : '${s.y.round()}';
-                            return LineTooltipItem(
-                              '${DateFormat.MMMd().format(d)}\n$valStr',
-                              TextStyle(
-                                color: scheme.onSurface,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 11,
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                      lineBarsData: [
-                        LineChartBarData(
-                          spots: [
-                            for (var i = 0; i < rawSeries.length; i++)
-                              FlSpot(
-                                i.toDouble(),
-                                _metric == _MonthChartMetric.volume
-                                    ? UnitConverter.gramsToWeight(
-                                        rawSeries[i].value,
-                                        wu,
-                                      )
-                                    : rawSeries[i].value.toDouble(),
-                              ),
-                          ],
-                          isCurved: true,
-                          color: scheme.primary,
-                          barWidth: 3,
-                          dotData: FlDotData(show: rawSeries.length <= 16),
-                          belowBarData: BarAreaData(
-                            show: true,
-                            color: scheme.primary.withValues(alpha: 0.16),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+        if (report.workoutsCompleted > 0) ...[
+          _ReportChart(
+            key: ValueKey((report.year, report.month)),
+            title: 'per day',
+            metrics: {
+              if (report.totalVolumeGramReps > 0) _Metric.volume: [for (var d = 1; d <= days; d++) volume[d] ?? 0],
+              _Metric.sets: [for (var d = 1; d <= days; d++) sets[d] ?? 0],
+              if (report.totalReps > 0) _Metric.reps: [for (var d = 1; d <= days; d++) reps[d] ?? 0],
+            },
+            labels: [for (var d = 1; d <= days; d++) '$d'],
+            names: [
+              for (var d = 1; d <= days; d++) formatDay(DateTime(month.year, month.month, d), now: now),
             ],
+            weightUnit: weightUnit,
           ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-
-        // Consistency Heatmap Grid for Month
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Monthly Consistency',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    '${activeDaySet.length} Workout Days',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: AppColors.success,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: ['S', 'M', 'T', 'W', 'T', 'F', 'S']
-                    .map(
-                      (d) => Expanded(
-                        child: Center(
-                          child: Text(
-                            d,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
-              const SizedBox(height: 6),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 7,
-                  mainAxisSpacing: 6,
-                  crossAxisSpacing: 6,
-                  childAspectRatio: 1.25,
-                ),
-                itemCount: firstWeekdayOffset + daysInMonth,
-                itemBuilder: (_, idx) {
-                  if (idx < firstWeekdayOffset) return const SizedBox.shrink();
-                  final day = idx - firstWeekdayOffset + 1;
-                  final trained = activeDaySet.contains(day);
-                  return Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: trained
-                          ? AppColors.success.withValues(alpha: 0.24)
-                          : scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(AppRadius.xs),
-                      border: Border.all(
-                        color: trained
-                            ? AppColors.success
-                            : scheme.outline.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Text(
-                      '$day',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: trained ? FontWeight.w800 : FontWeight.w500,
-                        color: trained
-                            ? AppColors.success
-                            : scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-
-        // 3D Muscle Heat Map & Muscle Volume Bar Distribution
-        if (report.muscleDistribution.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          const AppSectionHeader(title: 'Muscle Group Training & Activation'),
-          const SizedBox(height: AppSpacing.xs),
-          AppCard(
-            child: Column(
-              children: [
-                AnatomicalBodyMap(
-                  bodyModel: widget.bodyModel,
-                  profile: report.anatomyProfile,
-                  weightUnit: wu,
-                  statsLookup: (subKey, slug) =>
-                      report.subMuscleStats[subKey] ??
-                      report.parentMuscleStats[slug],
-                  height: 290,
-                  onOpen3DViewModal: (slug, preset) => showRotatable3DMuscleModal(
-                    context,
-                    bodyModel: widget.bodyModel,
-                    anatomyProfile: report.anatomyProfile,
-                    muscleIntensity: report.anatomyProfile.parentScores,
-                    muscleSetCounts: {
-                      for (final m in report.muscleDistribution)
-                        m.muscleSlug: m.setCount,
-                    },
-                    exercises: const [],
-                    weightUnit: wu,
-                    initialSelectedSlug: slug,
-                    initialViewPreset: preset,
-                    statsLookup: (subKey, pSlug) =>
-                        report.subMuscleStats[subKey] ??
-                        report.parentMuscleStats[pSlug],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                _MuscleVolumeBarList(
-                  muscles: report.muscleDistribution,
-                  weightUnit: wu,
-                ),
-              ],
-            ),
-          ),
+          _gap,
         ],
-
-        // Personal Records Timeline
-        if (report.recentRecords.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          const AppSectionHeader(title: 'Personal Records Achieved'),
-          const SizedBox(height: AppSpacing.xs),
-          _PrRecordsCard(records: report.recentRecords, weightUnit: wu),
-        ],
-
-        // Exercise Breakdown & Performance Progression
-        const SizedBox(height: AppSpacing.md),
-        const AppSectionHeader(title: 'Exercise Performance Breakdown'),
-        const SizedBox(height: AppSpacing.xs),
-        if (report.topExercises.isEmpty)
-          AppCard(
-            child: Text(
-              'No exercises logged in $monthLabel.',
-              style: theme.textTheme.bodySmall,
-            ),
-          )
-        else
-          _ExerciseBreakdownList(
-            exercises: report.topExercises,
-            weightUnit: wu,
-          ),
+        _CalendarCard(month: month, trained: trained, now: now, weekStartDay: weekStartDay),
+        ..._details(
+          bodyModel: bodyModel,
+          muscles: report.muscleDistribution,
+          anatomy: report.anatomyProfile,
+          stats: (subKey, slug) => report.subMuscleStats[subKey] ?? report.parentMuscleStats[slug],
+          records: report.recentRecords,
+          exercises: report.topExercises,
+          units: (weight: weightUnit, distance: distanceUnit),
+        ),
       ],
     );
   }
 }
 
-class YearlyReportDashboardView extends StatefulWidget {
+/// Everything about the workouts of one year, next to the year before.
+class YearlyReportDashboardView extends StatelessWidget {
   const YearlyReportDashboardView({
     super.key,
     required this.yearly,
@@ -524,629 +154,525 @@ class YearlyReportDashboardView extends StatefulWidget {
     required this.bodyModel,
     required this.onPrevYear,
     required this.onNextYear,
+    this.distanceUnit = DistanceUnit.km,
   });
 
   final YearlyReportSummary yearly;
   final WeightUnit weightUnit;
+  final DistanceUnit distanceUnit;
   final String bodyModel;
   final VoidCallback onPrevYear;
   final VoidCallback onNextYear;
 
   @override
-  State<YearlyReportDashboardView> createState() =>
-      _YearlyReportDashboardViewState();
-}
-
-enum _YearChartMetric { volume, workouts, sets }
-
-class _YearlyReportDashboardViewState
-    extends State<YearlyReportDashboardView> {
-  _YearChartMetric _metric = _YearChartMetric.volume;
-
-  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final yearly = widget.yearly;
-    final wu = widget.weightUnit;
-    final currentYear = DateTime.now().year;
-
-    final topMonthName = yearly.mostProductiveMonth == null
-        ? '—'
-        : DateFormat.MMMM().format(
-            DateTime(yearly.year, yearly.mostProductiveMonth!),
-          );
-    final volRounded = UnitConverter.gramsToWeight(
-      yearly.totalVolumeGramReps,
-      wu,
-    ).round();
-    final prevYearVol = UnitConverter.gramsToWeight(
-      yearly.previousYearVolumeGramReps,
-      wu,
-    ).round();
-
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.md),
+    final now = DateTime.now();
+    final months = yearly.monthlyBreakdown;
+    final best = yearly.mostProductiveMonth;
+    return _ReportList(
       children: [
-        // Year Selector Card
-        AppCard(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: AppSpacing.xs,
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                icon: const Icon(Icons.chevron_left_rounded),
-                onPressed: widget.onPrevYear,
-              ),
-              Expanded(
-                child: Column(
-                  children: [
-                    Text(
-                      '${yearly.year} Annual Report',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      'Peak month: $topMonthName · ${yearly.activeDaysCount} active training days',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.chevron_right_rounded),
-                onPressed: yearly.year >= currentYear ? null : widget.onNextYear,
-              ),
-            ],
-          ),
+        _ReportHeader(
+          title: '${yearly.year}',
+          note: [
+            'Workouts on ${countOf(yearly.activeDaysCount, 'day')}',
+            if (best != null) 'most in ${DateFormat.MMMM().format(DateTime(yearly.year, best))}',
+          ].join(' · '),
+          compared: yearly.previousYearWorkouts == 0
+              ? null
+              : StatsPeriod.of(StatsRange.year, now: now, back: now.year - yearly.year).before(now),
+          onPrevious: onPrevYear,
+          onNext: yearly.year >= now.year ? null : onNextYear,
         ),
-        const SizedBox(height: AppSpacing.md),
-
-        // Annual KPI Summary Cards
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: AppSpacing.xs,
-          crossAxisSpacing: AppSpacing.xs,
-          childAspectRatio: _DeltaReportCard.aspectRatio(context),
-          children: [
-            _DeltaReportCard(
-              icon: Icons.fitness_center_rounded,
-              label: 'Annual Workouts',
-              value: '${yearly.totalWorkouts}',
-              delta: yearly.totalWorkouts - yearly.previousYearWorkouts,
-              unitSuffix: 'vs ${yearly.year - 1}',
-              accent: scheme.primary,
+        const SizedBox(height: AppSpacing.xs),
+        _TotalsCard(
+          tiles: [
+            StatTile(
+              label: 'Workouts',
+              value: formatCount(yearly.totalWorkouts),
+              change: changeInPercent(yearly.totalWorkouts, yearly.previousYearWorkouts),
             ),
-            _DeltaReportCard(
-              icon: Icons.monitor_weight_outlined,
-              label: 'Total Volume',
-              value: '$volRounded ${wu.label}',
-              delta: volRounded - prevYearVol,
-              unitSuffix: wu.label,
-              accent: AppColors.ember,
+            StatTile(label: 'Total duration', value: formatTrainingTime(yearly.totalDurationSeconds)),
+            StatTile(
+              label: 'Volume',
+              value: formatVolume(yearly.totalVolumeGramReps, weightUnit),
+              change: changeInPercent(yearly.totalVolumeGramReps, yearly.previousYearVolumeGramReps),
             ),
-            _DeltaReportCard(
-              icon: Icons.layers_outlined,
-              label: 'Sets & Reps',
-              value: '${yearly.totalCompletedSets}s · ${yearly.totalReps}r',
-              accent: scheme.secondary,
+            StatTile(label: 'Personal records', value: formatCount(yearly.prCount)),
+            StatTile(
+              label: 'Completed sets',
+              value: formatCount(yearly.totalCompletedSets),
+              note: countOf(yearly.totalReps, 'rep'),
             ),
-            _DeltaReportCard(
-              icon: Icons.local_fire_department_rounded,
-              label: 'Longest Streak',
-              value: '${yearly.longestWeeklyStreak} wks',
-              accent: AppColors.warning,
-            ),
-            _DeltaReportCard(
-              icon: Icons.emoji_events_outlined,
-              label: 'PRs Achieved',
-              value: '${yearly.prCount}',
-              accent: AppColors.gold,
-            ),
-            _DeltaReportCard(
-              icon: Icons.timer_outlined,
-              label: 'Total Duration',
-              value: UnitConverter.formatDuration(yearly.totalDurationSeconds),
-              accent: scheme.tertiary,
-            ),
+            StatTile(label: 'Longest streak', value: countOf(yearly.longestWeeklyStreak, 'week')),
           ],
         ),
-        const SizedBox(height: AppSpacing.md),
+        _gap,
         ActivityPeriodSection.year(yearly.year),
-
-        // 12-Month Trend Bar Chart
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xs,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'Monthly Trends (Jan–Dec)',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    SegmentedButton<_YearChartMetric>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: _YearChartMetric.volume,
-                          label: Text('Vol'),
-                        ),
-                        ButtonSegment(
-                          value: _YearChartMetric.workouts,
-                          label: Text('Sessions'),
-                        ),
-                        ButtonSegment(
-                          value: _YearChartMetric.sets,
-                          label: Text('Sets'),
-                        ),
-                      ],
-                      selected: {_metric},
-                      onSelectionChanged: (sel) =>
-                          setState(() => _metric = sel.first),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              if (yearly.totalWorkouts == 0)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-                  child: Center(
-                    child: Text(
-                      'No workouts logged in ${yearly.year}.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                )
-              else
-                SizedBox(
-                  height: 215,
-                  child: BarChart(
-                    BarChartData(
-                      gridData: FlGridData(
-                        show: true,
-                        drawVerticalLine: false,
-                        getDrawingHorizontalLine: (_) => FlLine(
-                          color: scheme.outline.withValues(alpha: 0.35),
-                          strokeWidth: 1,
-                        ),
-                      ),
-                      borderData: FlBorderData(show: false),
-                      titlesData: FlTitlesData(
-                        topTitles: const AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        rightTitles: const AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        leftTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 40,
-                            getTitlesWidget: (v, _) => Text(
-                              v.round().toString(),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontSize: 10,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ),
-                        bottomTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            getTitlesWidget: (v, _) {
-                              final mIdx = v.toInt() + 1;
-                              if (mIdx < 1 || mIdx > 12) {
-                                return const SizedBox.shrink();
-                              }
-                              const letters = [
-                                'J', 'F', 'M', 'A', 'M', 'J',
-                                'J', 'A', 'S', 'O', 'N', 'D',
-                              ];
-                              return Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Text(
-                                  letters[mIdx - 1],
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontWeight: mIdx == yearly.mostProductiveMonth
-                                        ? FontWeight.w800
-                                        : FontWeight.w500,
-                                    color: mIdx == yearly.mostProductiveMonth
-                                        ? scheme.primary
-                                        : scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      barTouchData: BarTouchData(
-                        touchTooltipData: BarTouchTooltipData(
-                          getTooltipColor: (_) => scheme.surfaceContainerHighest,
-                          getTooltipItem: (group, _, rod, _) {
-                            final pt = yearly.monthlyBreakdown[group.x];
-                            final mName = DateFormat.MMM().format(
-                              DateTime(yearly.year, pt.month),
-                            );
-                            return BarTooltipItem(
-                              '$mName: ${rod.toY.round()} (${pt.workouts}w · ${pt.prCount} PR)',
-                              TextStyle(
-                                color: scheme.onSurface,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      barGroups: [
-                        for (var i = 0; i < yearly.monthlyBreakdown.length; i++)
-                          () {
-                            final pt = yearly.monthlyBreakdown[i];
-                            final val = switch (_metric) {
-                              _YearChartMetric.volume => UnitConverter.gramsToWeight(
-                                pt.volumeGramReps,
-                                wu,
-                              ),
-                              _YearChartMetric.workouts => pt.workouts.toDouble(),
-                              _YearChartMetric.sets => pt.completedSets.toDouble(),
-                            };
-                            final isPeak = pt.month == yearly.mostProductiveMonth;
-                            return BarChartGroupData(
-                              x: i,
-                              barRods: [
-                                BarChartRodData(
-                                  toY: val,
-                                  width: 15,
-                                  borderRadius: const BorderRadius.vertical(
-                                    top: Radius.circular(5),
-                                  ),
-                                  color: isPeak
-                                      ? AppColors.ember
-                                      : scheme.primary,
-                                ),
-                              ],
-                            );
-                          }(),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
+        if (yearly.totalWorkouts > 0)
+          _ReportChart(
+            key: ValueKey(yearly.year),
+            title: 'per month',
+            metrics: {
+              if (yearly.totalVolumeGramReps > 0) _Metric.volume: [for (final m in months) m.volumeGramReps],
+              _Metric.workouts: [for (final m in months) m.workouts],
+              _Metric.sets: [for (final m in months) m.completedSets],
+            },
+            labels: [for (final m in months) DateFormat.MMM().format(DateTime(yearly.year, m.month))],
+            names: [for (final m in months) DateFormat.MMMM().format(DateTime(yearly.year, m.month))],
+            weightUnit: weightUnit,
           ),
+        ..._details(
+          bodyModel: bodyModel,
+          muscles: yearly.muscleDistribution,
+          anatomy: yearly.anatomyProfile,
+          stats: (subKey, slug) => yearly.subMuscleStats[subKey] ?? yearly.parentMuscleStats[slug],
+          records: yearly.recentRecords,
+          exercises: yearly.topExercises,
+          units: (weight: weightUnit, distance: distanceUnit),
         ),
-
-        // 3D Muscle Heat Map & Distribution
-        if (yearly.muscleDistribution.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          const AppSectionHeader(title: 'Annual Muscle Activation & Volume'),
-          const SizedBox(height: AppSpacing.xs),
-          AppCard(
-            child: Column(
-              children: [
-                AnatomicalBodyMap(
-                  bodyModel: widget.bodyModel,
-                  profile: yearly.anatomyProfile,
-                  weightUnit: wu,
-                  statsLookup: (subKey, slug) =>
-                      yearly.subMuscleStats[subKey] ??
-                      yearly.parentMuscleStats[slug],
-                  height: 290,
-                  onOpen3DViewModal: (slug, preset) => showRotatable3DMuscleModal(
-                    context,
-                    bodyModel: widget.bodyModel,
-                    anatomyProfile: yearly.anatomyProfile,
-                    muscleIntensity: yearly.anatomyProfile.parentScores,
-                    muscleSetCounts: {
-                      for (final m in yearly.muscleDistribution)
-                        m.muscleSlug: m.setCount,
-                    },
-                    exercises: const [],
-                    weightUnit: wu,
-                    initialSelectedSlug: slug,
-                    initialViewPreset: preset,
-                    statsLookup: (subKey, pSlug) =>
-                        yearly.subMuscleStats[subKey] ??
-                        yearly.parentMuscleStats[pSlug],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                _MuscleVolumeBarList(
-                  muscles: yearly.muscleDistribution,
-                  weightUnit: wu,
-                ),
-              ],
-            ),
-          ),
-        ],
-
-        if (yearly.recentRecords.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          const AppSectionHeader(title: 'Annual Personal Records'),
-          const SizedBox(height: AppSpacing.xs),
-          _PrRecordsCard(records: yearly.recentRecords, weightUnit: wu),
-        ],
-
-        if (yearly.topExercises.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          const AppSectionHeader(title: 'Top Exercises & Performance'),
-          const SizedBox(height: AppSpacing.xs),
-          _ExerciseBreakdownList(
-            exercises: yearly.topExercises.take(10).toList(),
-            weightUnit: wu,
-          ),
-        ],
       ],
     );
   }
 }
 
-class _DeltaReportCard extends StatelessWidget {
-  const _DeltaReportCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.accent,
-    this.delta,
-    this.unitSuffix = '',
+/// Muscles, records and exercises, the same for a month and a year.
+List<Widget> _details({
+  required String bodyModel,
+  required List<MuscleDistributionEntry> muscles,
+  required WorkoutAnatomyProfile anatomy,
+  required AnatomyMuscleStats? Function(String subKey, String parentSlug) stats,
+  required List<RecentPersonalRecord> records,
+  required List<TopExerciseStat> exercises,
+  required TrainingUnits units,
+}) => [
+  if (muscles.isNotEmpty) ...[
+    _gap,
+    _MusclesCard(bodyModel: bodyModel, muscles: muscles, anatomy: anatomy, stats: stats, unit: units.weight),
+  ],
+  if (records.isNotEmpty) ...[
+    _gap,
+    AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _CardTitle('Latest Records', icon: Icons.emoji_events_rounded, color: AppColors.gold),
+          RecordRows(records: records.take(6).toList(), units: units),
+        ],
+      ),
+    ),
+  ],
+  if (exercises.isNotEmpty) ...[
+    _gap,
+    AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _CardTitle('Most Frequent Exercises'),
+          for (final (i, e) in exercises.take(10).indexed) ...[
+            if (i > 0) const Divider(),
+            _ExerciseRow(exercise: e, units: units),
+          ],
+        ],
+      ),
+    ),
+  ],
+];
+
+class _ReportList extends StatelessWidget {
+  const _ReportList({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final side = max(AppSpacing.md, (box.maxWidth - 760) / 2);
+      return ListView(padding: EdgeInsets.fromLTRB(side, AppSpacing.xs, side, AppSpacing.xl), children: children);
+    },
+  );
+}
+
+class _ReportHeader extends StatelessWidget {
+  const _ReportHeader({
+    required this.title,
+    required this.note,
+    required this.compared,
+    required this.onPrevious,
+    required this.onNext,
+    this.onToday,
   });
 
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color accent;
-  final int? delta;
-  final String unitSuffix;
+  final String title;
+  final String note;
 
-  /// Larger text needs higher tiles.
-  static double aspectRatio(BuildContext context) =>
-      1.55 / (0.5 + 0.5 * max(1, MediaQuery.textScalerOf(context).scale(16) / 16));
+  /// What the changes are measured against.
+  final StatsPeriod? compared;
+  final VoidCallback onPrevious;
+  final VoidCallback? onNext;
+  final VoidCallback? onToday;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        IconButton(tooltip: 'Earlier', icon: const Icon(Icons.chevron_left_rounded), onPressed: onPrevious),
+        Expanded(
+          child: InkWell(
+            onTap: onToday,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                children: [
+                  Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+                  Text(note, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+                  if (compared case final before?)
+                    Text(
+                      'Compared with ${formatDays(before.start, before.lastDay)}',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        IconButton(tooltip: 'Later', icon: const Icon(Icons.chevron_right_rounded), onPressed: onNext),
+      ],
+    );
+  }
+}
+
+class _TotalsCard extends StatelessWidget {
+  const _TotalsCard({required this.tiles});
+
+  final List<StatTile> tiles;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      child: StatGrid(columns: box.maxWidth >= 620 ? 3 : 2, tiles: tiles),
+    ),
+  );
+}
+
+class _CardTitle extends StatelessWidget {
+  const _CardTitle(this.title, {this.icon, this.color});
+
+  final String title;
+  final IconData? icon;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+    child: Row(
+      children: [
+        if (icon != null) ...[Icon(icon, size: 18, color: color), const SizedBox(width: AppSpacing.xs)],
+        Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
+      ],
+    ),
+  );
+}
+
+enum _Metric {
+  volume('Volume'),
+  workouts('Workouts'),
+  sets('Sets'),
+  reps('Reps');
+
+  const _Metric(this.label);
+
+  final String label;
+}
+
+class _ReportChart extends StatefulWidget {
+  const _ReportChart({
+    super.key,
+    required this.title,
+    required this.metrics,
+    required this.labels,
+    required this.names,
+    required this.weightUnit,
+  });
+
+  /// "per day" or "per month"
+  final String title;
+  final Map<_Metric, List<int>> metrics;
+  final List<String> labels;
+
+  /// What each column stands for.
+  final List<String> names;
+  final WeightUnit weightUnit;
+
+  @override
+  State<_ReportChart> createState() => _ReportChartState();
+}
+
+class _ReportChartState extends State<_ReportChart> {
+  late _Metric _metric = widget.metrics.keys.first;
+  int? _selected;
+
+  String _text(int value) => switch (_metric) {
+    _Metric.volume => formatVolume(value, widget.weightUnit),
+    _Metric.workouts => countOf(value, 'workout'),
+    _Metric.sets => countOf(value, 'set'),
+    _Metric.reps => countOf(value, 'rep'),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final metric = widget.metrics.containsKey(_metric) ? _metric : widget.metrics.keys.first;
+    final values = widget.metrics[metric]!;
+    final numbers = [
+      for (final v in values)
+        metric == _Metric.volume ? UnitConverter.gramsToWeight(v, widget.weightUnit) : v.toDouble(),
+    ];
+    final top = max(1.0, numbers.reduce(max));
+    final step = metric == _Metric.volume ? axisStep(top) : max(1.0, axisStep(top));
+    return StatsChartCard(
+      title: '${metric.label} ${widget.title}',
+      choice: AppSegments<_Metric>(
+        height: 38,
+        options: [for (final m in widget.metrics.keys) (m, m.label)],
+        selected: metric,
+        onChanged: (m) => setState(() => _metric = m),
+      ),
+      value: _text(_selected == null ? values.reduce((a, b) => a + b) : values[_selected!]),
+      caption: _selected == null ? 'In total' : widget.names[_selected!],
+      chart: ColumnChart(
+        columns: [for (final v in numbers) [v]],
+        colors: const [AppColors.gym],
+        labels: widget.labels,
+        semantics: [
+          for (final (i, v) in values.indexed)
+            if (v > 0) '${widget.names[i]}: ${_text(v)}',
+        ],
+        step: step,
+        axisLabel: axisNumbers((top / step).ceil() * step),
+        selected: _selected,
+        onSelected: (i) => setState(() => _selected = i == _selected ? null : i),
+      ),
+    );
+  }
+}
+
+/// The days of the month with a workout.
+class _CalendarCard extends StatelessWidget {
+  const _CalendarCard({
+    required this.month,
+    required this.trained,
+    required this.now,
+    required this.weekStartDay,
+  });
+
+  final DateTime month;
+  final Set<int> trained;
+  final DateTime now;
+  final int weekStartDay;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final hasDelta = delta != null && delta != 0;
-    final isPos = (delta ?? 0) > 0;
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 15, color: accent),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.metric(context, size: 18),
-          ),
-          if (delta != null) ...[
-            const SizedBox(height: 2),
-            Text(
-              hasDelta
-                  ? '${isPos ? '+' : ''}$delta $unitSuffix'
-                  : 'Same $unitSuffix',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontSize: 10.5,
-                color: !hasDelta
-                    ? scheme.onSurfaceVariant
-                    : (isPos ? AppColors.success : scheme.error),
-                fontWeight: FontWeight.w700,
+    final days = DateUtils.getDaysInMonth(month.year, month.month);
+    final before = (month.weekday - weekStartDay + 7) % 7;
+    final today = dayOf(now);
+    Widget cell(int day) {
+      final date = DateTime(month.year, month.month, day);
+      final isTrained = trained.contains(day);
+      return Semantics(
+        label: '${DateFormat.MMMMd().format(date)}${isTrained ? ', workout' : ''}',
+        child: ExcludeSemantics(
+          child: Container(
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isTrained ? AppColors.gym : null,
+              borderRadius: BorderRadius.circular(AppRadius.xs),
+              border: date == today ? Border.all(color: scheme.onSurfaceVariant) : null,
+            ),
+            child: Text(
+              '$day',
+              style: theme.textTheme.labelMedium!.copyWith(
+                letterSpacing: 0,
+                fontWeight: isTrained ? FontWeight.w800 : FontWeight.w500,
+                color: isTrained
+                    ? Colors.white
+                    : date.isAfter(today)
+                    ? scheme.onSurfaceVariant.withValues(alpha: 0.5)
+                    : scheme.onSurfaceVariant,
+                fontFeatures: AppTypography.tabular,
               ),
             ),
-          ],
+          ),
+        ),
+      );
+    }
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _CardTitle('Workout Days'),
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.4,
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    for (var i = 0; i < 7; i++)
+                      Expanded(
+                        child: ExcludeSemantics(
+                          child: Text(
+                            // Any week will do; this one begins on a Monday.
+                            DateFormat.E().format(DateTime(2024, 1, 1 + (weekStartDay - 1 + i) % 7)),
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            style: theme.textTheme.labelSmall!.copyWith(letterSpacing: 0),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                for (var first = 1 - before; first <= days; first += 7)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: SizedBox(
+                      height: 34,
+                      child: Row(
+                        children: [
+                          for (var day = first; day < first + 7; day++)
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 2),
+                                child: day < 1 || day > days ? null : cell(day),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _MuscleVolumeBarList extends StatelessWidget {
-  const _MuscleVolumeBarList({
+class _MusclesCard extends StatelessWidget {
+  const _MusclesCard({
+    required this.bodyModel,
     required this.muscles,
-    required this.weightUnit,
+    required this.anatomy,
+    required this.stats,
+    required this.unit,
   });
 
+  final String bodyModel;
   final List<MuscleDistributionEntry> muscles;
-  final WeightUnit weightUnit;
+  final WorkoutAnatomyProfile anatomy;
+  final AnatomyMuscleStats? Function(String subKey, String parentSlug) stats;
+  final WeightUnit unit;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final top = muscles.take(8).toList();
-    final maxVol = top.fold<int>(
-      1,
-      (prev, m) => m.volumeGramReps > prev ? m.volumeGramReps : prev,
-    );
-    return Column(
-      children: top.map((m) {
-        final vol = UnitConverter.gramsToWeight(m.volumeGramReps, weightUnit).round();
-        final ratio = maxVol > 0
-            ? (m.volumeGramReps / maxVol).clamp(0.06, 1.0)
-            : (m.setCount > 0 ? 0.4 : 0.0);
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      m.muscleName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    vol > 0
-                        ? '$vol ${weightUnit.label} · ${m.setCount} sets'
-                        : '${m.setCount} sets',
-                    style: AppTypography.metric(context, size: 12),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 5),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: LinearProgressIndicator(
-                  value: ratio,
-                  minHeight: 7,
-                  backgroundColor: scheme.surfaceContainerHighest,
-                ),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
-    );
-  }
-}
-
-class _PrRecordsCard extends StatelessWidget {
-  const _PrRecordsCard({
-    required this.records,
-    required this.weightUnit,
-  });
-
-  final List<RecentPersonalRecord> records;
-  final WeightUnit weightUnit;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final setCounts = {for (final m in muscles) m.muscleSlug: m.setCount};
+    final byVolume = muscles.any((m) => m.volumeGramReps > 0);
+    final sorted = muscles.toList()
+      ..sort((a, b) => byVolume ? b.volumeGramReps.compareTo(a.volumeGramReps) : b.setCount.compareTo(a.setCount));
+    int amount(MuscleDistributionEntry m) => byVolume ? m.volumeGramReps : m.setCount;
+    final all = sorted.fold(0, (sum, m) => sum + amount(m));
     return AppCard(
       child: Column(
-        children: records.take(6).map((pr) {
-          final val = switch (pr.recordType) {
-            PersonalRecordType.heaviestWeight ||
-            PersonalRecordType.estimated1Rm => UnitConverter.formatWeight(
-              pr.valuePrimary,
-              weightUnit,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _CardTitle('Muscles'),
+          AnatomicalBodyMap(
+            bodyModel: bodyModel,
+            profile: anatomy,
+            weightUnit: unit,
+            statsLookup: stats,
+            height: 290,
+            onOpen3DViewModal: (slug, preset) => showRotatable3DMuscleModal(
+              context,
+              bodyModel: bodyModel,
+              anatomyProfile: anatomy,
+              muscleIntensity: anatomy.parentScores,
+              muscleSetCounts: setCounts,
+              exercises: const [],
+              weightUnit: unit,
+              initialSelectedSlug: slug,
+              initialViewPreset: preset,
+              statsLookup: stats,
             ),
-            PersonalRecordType.bestReps => '${pr.valuePrimary} reps',
-            PersonalRecordType.longestDuration => '${pr.valuePrimary}s',
-            PersonalRecordType.bestSetVolume ||
-            PersonalRecordType.bestWorkoutVolume =>
-              '${UnitConverter.gramsToWeight(pr.valuePrimary, weightUnit).round()} ${weightUnit.label}',
-            PersonalRecordType.greatestDistance => '${pr.valuePrimary}m',
-          };
-          return ListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            leading: const Icon(Icons.emoji_events_rounded, color: AppColors.gold),
-            title: Text(pr.exerciseName, style: theme.textTheme.titleSmall),
-            subtitle: Text(pr.recordType.label, style: theme.textTheme.bodySmall),
-            trailing: Text(
-              val,
-              style: AppTypography.metric(context, size: 14).copyWith(
-                color: AppColors.gold,
+          ),
+          _gap,
+          for (final m in sorted.take(8))
+            if (amount(m) > 0)
+              MuscleShareRow(
+                name: m.muscleName,
+                amount: byVolume
+                    ? '${formatVolume(m.volumeGramReps, unit)} · ${countOf(m.setCount, 'set')}'
+                    : countOf(m.setCount, 'set'),
+                share: amount(m) / all,
+                most: amount(sorted.first) / all,
               ),
-            ),
-            onTap: () => context.push('/exercises/${pr.exerciseId}'),
-          );
-        }).toList(),
+        ],
       ),
     );
   }
 }
 
-class _ExerciseBreakdownList extends StatelessWidget {
-  const _ExerciseBreakdownList({
-    required this.exercises,
-    required this.weightUnit,
-  });
+class _ExerciseRow extends StatelessWidget {
+  const _ExerciseRow({required this.exercise, required this.units});
 
-  final List<TopExerciseStat> exercises;
-  final WeightUnit weightUnit;
+  final TopExerciseStat exercise;
+  final TrainingUnits units;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Column(
-      children: exercises.map((ex) {
-        final vol = UnitConverter.gramsToWeight(
-          ex.totalVolumeGramReps,
-          weightUnit,
-        ).round();
-        final sub = ex.exerciseType == ExerciseType.duration
-            ? '${ex.workoutCount} sessions · ${ex.setCount} sets · Best: ${ex.bestDurationSeconds ?? ex.totalDurationSeconds}s'
-            : '${ex.workoutCount} sessions · ${ex.setCount} sets · Best: ${ex.bestExternalLoadGrams > 0 ? UnitConverter.formatWeight(ex.bestExternalLoadGrams, weightUnit) : '${ex.totalReps} reps'}';
-        return Padding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-          child: AppCard(
-            onTap: () => context.push('/exercises/${ex.exerciseId}'),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(ex.exerciseName, style: theme.textTheme.titleSmall),
-                      const SizedBox(height: 2),
-                      Text(
-                        sub,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (vol > 0)
+    final e = exercise;
+    final best = e.exerciseType == ExerciseType.duration
+        ? formatHold(e.bestDurationSeconds ?? e.totalDurationSeconds)
+        : e.bestExternalLoadGrams > 0
+        ? UnitConverter.formatWeight(e.bestExternalLoadGrams, units.weight)
+        : null;
+    return InkWell(
+      onTap: () => unawaited(context.push('/exercises/${e.exerciseId}')),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs + 2),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(e.exerciseName, style: theme.textTheme.titleSmall),
                   Text(
-                    '$vol ${weightUnit.label}',
-                    style: AppTypography.metric(context, size: 13.5).copyWith(
-                      color: scheme.primary,
-                    ),
+                    [
+                      countOf(e.workoutCount, 'workout'),
+                      countOf(e.setCount, 'set'),
+                      if (best != null) 'best $best',
+                    ].join(' · '),
+                    style: theme.textTheme.bodySmall,
                   ),
-                const SizedBox(width: 4),
-                Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
-              ],
+                ],
+              ),
             ),
-          ),
-        );
-      }).toList(),
+            const SizedBox(width: AppSpacing.sm),
+            Text(
+              e.totalVolumeGramReps > 0 ? formatVolume(e.totalVolumeGramReps, units.weight) : countOf(e.totalReps, 'rep'),
+              style: AppTypography.metric(context, size: 14),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
 import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -164,6 +165,10 @@ class SettingsRepositoryImpl implements SettingsRepository {
   Future<void> saveSettings(UserSettingsEntity settings) async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
+      final stored =
+          await (_db.select(_db.userSettings)
+                ..where((t) => t.id.equals(settings.id)))
+              .getSingleOrNull();
       await _db
           .into(_db.userSettings)
           .insertOnConflictUpdate(
@@ -220,6 +225,11 @@ class SettingsRepositoryImpl implements SettingsRepository {
         payload: SyncOutboxWriter.serializeUserSettings(updated),
         recordUpdatedAtMs: updated.updatedAtMs,
       );
+      // The records of the workouts already done follow this setting as well.
+      if ((stored?.includeWarmupsInPr ?? false) !=
+          settings.includeWarmupsInPr) {
+        await PersonalRecordRepositoryImpl(_db).recalculateAllRecords();
+      }
     });
   }
 

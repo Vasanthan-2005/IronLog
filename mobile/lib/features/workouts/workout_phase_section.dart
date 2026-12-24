@@ -49,7 +49,7 @@ class WorkoutPhaseSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final editable = onSave != null;
-    final tint = phase == WorkoutPhase.warmup ? AppColors.warning : AppColors.cyan;
+    final tint = theme.colorScheme.onSurfaceVariant;
     final total = activities.fold(0, (sum, a) => sum + (a.durationSeconds ?? 0));
     return AppCard(
       key: ValueKey('phase-${phase.dbValue}'),

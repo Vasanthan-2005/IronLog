@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
+import 'package:ironlog/core/widgets/app_feedback.dart';
+import 'package:ironlog/features/auth/auth_widgets.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -15,65 +16,51 @@ class SplashScreen extends ConsumerStatefulWidget {
 }
 
 class _SplashScreenState extends ConsumerState<SplashScreen> {
+  bool _hasFailed = false;
+
   @override
   void initState() {
     super.initState();
-    Future.microtask(_bootstrap);
+    Future.microtask(_start);
   }
 
-  Future<void> _bootstrap() async {
-    final settingsRepo = ref.read(settingsRepositoryProvider);
-    final authService = ref.read(cloudAuthSyncServiceProvider);
-    final profileFuture = settingsRepo.ensureProfile();
-    final settingsFuture = settingsRepo.getSettings();
-    final hasSession = await authService.ensureSessionStatusLoaded();
-    final profile = await profileFuture;
-    await settingsFuture;
-    unawaited(ref.read(feedbackServiceProvider).initialize());
-
-    if (!mounted) return;
-    if (!hasSession) {
-      context.go('/login');
-      return;
-    }
-    if (profile.onboardingCompleted) {
-      context.go('/home');
-    } else {
-      context.go('/onboarding');
+  Future<void> _start() async {
+    try {
+      final settings = ref.read(settingsRepositoryProvider);
+      final (hasSession, profile, _) = await (
+        ref.read(cloudAuthSyncServiceProvider).ensureSessionStatusLoaded(),
+        settings.ensureProfile(),
+        settings.getSettings(),
+      ).wait;
+      unawaited(ref.read(feedbackServiceProvider).initialize());
+      if (!mounted) return;
+      context.go(!hasSession ? '/login' : (profile.onboardingCompleted ? '/home' : '/onboarding'));
+    } catch (_) {
+      if (mounted) setState(() => _hasFailed = true);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SvgPicture.asset(
-                'assets/branding/ironlog_logo.svg',
-                width: 88,
-                height: 88,
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: _hasFailed
+          ? AppErrorView(
+              message: 'Your data could not be opened. It is still on this phone.',
+              onRetry: () {
+                setState(() => _hasFailed = false);
+                unawaited(_start());
+              },
+            )
+          : const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AppMark(size: 72, isStacked: true),
+                  SizedBox(height: AppSpacing.xl),
+                  SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                ],
               ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'IRONLOG',
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  letterSpacing: 2.0,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+            ),
+    ),
+  );
 }

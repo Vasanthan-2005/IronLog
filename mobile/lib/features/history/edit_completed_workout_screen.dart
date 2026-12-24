@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/features/workouts/workout_phase_section.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
@@ -9,6 +10,7 @@ import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
+import 'package:ironlog/core/utils/decimal_input.dart';
 import 'package:uuid/uuid.dart';
 
 class EditCompletedWorkoutScreen extends ConsumerStatefulWidget {
@@ -30,6 +32,7 @@ class _EditCompletedWorkoutScreenState
   List<WorkoutExerciseEntity> _exercises = [];
   List<WorkoutPhaseActivityEntity> _phases = [];
   bool _saving = false;
+  Object? _loadError;
 
   @override
   void initState() {
@@ -38,21 +41,28 @@ class _EditCompletedWorkoutScreenState
   }
 
   Future<void> _load() async {
-    final detail = await ref
-        .read(workoutRepositoryProvider)
-        .getWorkoutDetail(widget.workoutId);
+    final WorkoutDetailEntity detail;
+    try {
+      detail = await ref
+          .read(workoutRepositoryProvider)
+          .getWorkoutDetail(widget.workoutId);
+    } catch (e) {
+      if (mounted) setState(() => _loadError = e);
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _detail = detail;
       _nameCtrl.text = detail.workout.name;
       _notesCtrl.text = detail.workout.notes;
-      _durMinCtrl.text = (detail.workout.durationSeconds / 60)
-          .round()
-          .toString();
+      _durMinCtrl.text = _minutesText(detail.workout);
       _exercises = List.from(detail.exercises);
       _phases = List.of(detail.phaseActivities);
     });
   }
+
+  static String _minutesText(WorkoutEntity w) =>
+      (w.durationSeconds / 60).round().toString();
 
   @override
   void dispose() {
@@ -67,14 +77,20 @@ class _EditCompletedWorkoutScreenState
     if (detail == null) return;
     setState(() => _saving = true);
     try {
-      final durMins = int.tryParse(_durMinCtrl.text.trim()) ?? 1;
+      // The field shows whole minutes: only a changed value replaces the seconds.
+      final typed = _durMinCtrl.text.trim();
+      final minutes = typed == _minutesText(detail.workout)
+          ? null
+          : int.tryParse(typed);
       final updatedWorkout = WorkoutEntity(
         id: detail.workout.id,
         routineId: detail.workout.routineId,
         name: _nameCtrl.text.trim(),
         startedAtMs: detail.workout.startedAtMs,
         endedAtMs: detail.workout.endedAtMs,
-        durationSeconds: (durMins * 60).clamp(1, 864000),
+        durationSeconds: minutes == null
+            ? detail.workout.durationSeconds
+            : (minutes * 60).clamp(1, 864000),
         status: WorkoutStatus.completed,
         notes: _notesCtrl.text.trim(),
         bodyweightGramsSnapshot: detail.workout.bodyweightGramsSnapshot,
@@ -93,9 +109,20 @@ class _EditCompletedWorkoutScreenState
           );
       if (!mounted) return;
       Navigator.of(context).pop(true);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('The workout could not be saved. Please try again.')),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  /// A typed whole number of 0 or more, or null.
+  static int? _wholeNumber(String text) {
+    final value = int.tryParse(text.trim());
+    return value == null || value >= 0 ? value : 0;
   }
 
   Future<void> _deleteSetAt(int exIdx, int sIdx) async {
@@ -109,9 +136,9 @@ class _EditCompletedWorkoutScreenState
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('Delete Set ${sIdx + 1}?'),
+          title: const Text('Delete This Set?'),
           content: const Text(
-            'This removes the set and recalculates workout volume and muscle statistics.',
+            'Your statistics change with it when you save.',
           ),
           actions: [
             TextButton(
@@ -162,17 +189,30 @@ class _EditCompletedWorkoutScreenState
     onDeleteSection: () => setState(() => _phases.removeWhere((p) => p.phase == phase)),
   );
 
+  /// "W" for a warm-up, otherwise the number among the working sets, as everywhere else.
+  static String _setMark(List<WorkoutSetEntity> sets, int index) => sets[index].setType.isWorkingSet
+      ? '${sets.take(index + 1).where((s) => s.setType.isWorkingSet).length}'
+      : 'W';
+
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
+    if (detail == null && _loadError != null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const AppErrorView(message: 'This workout could not be loaded.'),
+      );
+    }
     if (detail == null) {
       return const Scaffold(body: AppLoadingIndicator());
     }
     final settings = ref.watch(userSettingsProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
-    final profileBw =
-        ref.watch(userProfileProvider).asData?.value?.currentWeightGrams ??
-            detail.workout.bodyweightGramsSnapshot;
+    final distanceUnit = settings?.distanceUnit ?? DistanceUnit.km;
+    // The bodyweight of that day; today's only if none was stored.
+    final bodyweight =
+        detail.workout.bodyweightGramsSnapshot ??
+        ref.watch(userProfileProvider).asData?.value?.currentWeightGrams;
     final liveSummary = ExerciseCalculationEngine.calculateWorkout(
       exercises: [
         for (final ex in _exercises)
@@ -183,7 +223,7 @@ class _EditCompletedWorkoutScreenState
             loadInputMode: ex.loadInputMode,
           ),
       ],
-      bodyweightGrams: profileBw,
+      bodyweightGrams: bodyweight,
     );
     final liveVolumeVal = UnitConverter.gramsToWeight(
       liveSummary.combinedDisplayVolumeGramReps,
@@ -204,34 +244,17 @@ class _EditCompletedWorkoutScreenState
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
-            AppCard(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.sm,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Sets: ${liveSummary.completedSetCount}',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                  Text(
-                    'Volume: $liveVolumeVal ${weightUnit.label}',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                  if (liveSummary.totalDurationVolumeSeconds > 0)
-                    Text(
-                      'Timed: ${liveSummary.totalDurationVolumeSeconds}s',
-                      style: Theme.of(context).textTheme.labelMedium,
-                    ),
-                ],
-              ),
+            Text(
+              [
+                '${liveSummary.completedSetCount} sets',
+                '${NumberFormat.decimalPattern('en_US').format(liveVolumeVal)} ${weightUnit.label}',
+                if (liveSummary.totalDurationVolumeSeconds > 0)
+                  '${liveSummary.totalDurationVolumeSeconds} sec held',
+              ].join(' · '),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: AppSpacing.md),
-            AppTextField(controller: _nameCtrl, label: 'Workout Name'),
+            AppTextField(controller: _nameCtrl, label: 'Name'),
             const SizedBox(height: AppSpacing.sm),
             AppTextField(
               controller: _durMinCtrl,
@@ -241,7 +264,7 @@ class _EditCompletedWorkoutScreenState
             const SizedBox(height: AppSpacing.sm),
             AppTextField(
               controller: _notesCtrl,
-              label: 'Workout Notes',
+              label: 'Notes',
               maxLines: 2,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -269,7 +292,7 @@ class _EditCompletedWorkoutScreenState
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Row(
                             children: [
-                              SizedBox(width: 28, child: Text('${sIdx + 1}')),
+                              SizedBox(width: 28, child: Text(_setMark(ex.sets, sIdx))),
                               if (ex.exerciseType.tracksWeight) ...[
                                 Expanded(
                                   child: TextFormField(
@@ -289,14 +312,14 @@ class _EditCompletedWorkoutScreenState
                                       isDense: true,
                                     ),
                                     onChanged: (v) {
-                                      final parsed = double.tryParse(v.trim());
+                                      final parsed = parseDecimalInput(v);
                                       final nextSets =
                                           List<WorkoutSetEntity>.from(ex.sets);
                                       nextSets[sIdx] = s.copyWith(
                                         weightGrams: () => parsed == null
                                             ? null
                                             : UnitConverter.weightToGrams(
-                                                parsed,
+                                                parsed < 0 ? 0 : parsed,
                                                 weightUnit,
                                               ),
                                       );
@@ -323,7 +346,7 @@ class _EditCompletedWorkoutScreenState
                                       final nextSets =
                                           List<WorkoutSetEntity>.from(ex.sets);
                                       nextSets[sIdx] = s.copyWith(
-                                        reps: () => int.tryParse(v.trim()),
+                                        reps: () => _wholeNumber(v),
                                       );
                                       setState(() {
                                         _exercises[exIdx] = ex.copyWith(
@@ -342,15 +365,54 @@ class _EditCompletedWorkoutScreenState
                                         s.durationSeconds?.toString() ?? '',
                                     keyboardType: TextInputType.number,
                                     decoration: const InputDecoration(
-                                      labelText: 'Duration (s)',
+                                      labelText: 'Seconds',
                                       isDense: true,
                                     ),
                                     onChanged: (v) {
                                       final nextSets =
                                           List<WorkoutSetEntity>.from(ex.sets);
                                       nextSets[sIdx] = s.copyWith(
-                                        durationSeconds: () =>
-                                            int.tryParse(v.trim()),
+                                        durationSeconds: () => _wholeNumber(v),
+                                      );
+                                      setState(() {
+                                        _exercises[exIdx] = ex.copyWith(
+                                          sets: nextSets,
+                                        );
+                                      });
+                                    },
+                                  ),
+                                ),
+                              ],
+                              if (ex.exerciseType.tracksDistance) ...[
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextFormField(
+                                    initialValue: s.distanceMm == null
+                                        ? ''
+                                        : UnitConverter.formatDistance(
+                                            s.distanceMm!,
+                                            distanceUnit,
+                                            includeUnit: false,
+                                          ),
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                    decoration: InputDecoration(
+                                      labelText: distanceUnit.label,
+                                      isDense: true,
+                                    ),
+                                    onChanged: (v) {
+                                      final parsed = parseDecimalInput(v);
+                                      final nextSets =
+                                          List<WorkoutSetEntity>.from(ex.sets);
+                                      nextSets[sIdx] = s.copyWith(
+                                        distanceMm: () => parsed == null
+                                            ? null
+                                            : UnitConverter.distanceToMm(
+                                                parsed < 0 ? 0 : parsed,
+                                                distanceUnit,
+                                              ),
                                       );
                                       setState(() {
                                         _exercises[exIdx] = ex.copyWith(
@@ -378,14 +440,10 @@ class _EditCompletedWorkoutScreenState
                                 },
                               ),
                               IconButton(
-                                tooltip: 'Delete Set',
+                                tooltip: 'Remove set',
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () => _deleteSetAt(exIdx, sIdx),
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 19,
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
+                                icon: const Icon(Icons.close_rounded),
                               ),
                             ],
                           ),

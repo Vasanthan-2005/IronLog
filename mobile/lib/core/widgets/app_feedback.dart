@@ -68,6 +68,23 @@ class AppBottomSheet {
 }
 
 class AppDialog {
+  /// Asks for a short text. Null when it was cancelled or left empty.
+  static Future<String?> askText({
+    required BuildContext context,
+    required String title,
+    required String label,
+    String initial = '',
+    String? hint,
+    String confirmLabel = 'Save',
+  }) async {
+    final text = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          _TextDialog(title: title, label: label, initial: initial, hint: hint, confirmLabel: confirmLabel),
+    );
+    return text == null || text.isEmpty ? null : text;
+  }
+
   static Future<bool> confirm({
     required BuildContext context,
     required String title,
@@ -119,6 +136,54 @@ class AppDialog {
   }
 }
 
+class _TextDialog extends StatefulWidget {
+  const _TextDialog({
+    required this.title,
+    required this.label,
+    required this.initial,
+    required this.hint,
+    required this.confirmLabel,
+  });
+
+  final String title;
+  final String label;
+  final String initial;
+  final String? hint;
+  final String confirmLabel;
+
+  @override
+  State<_TextDialog> createState() => _TextDialogState();
+}
+
+class _TextDialogState extends State<_TextDialog> {
+  late final _text = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _confirm() => Navigator.of(context).pop(_text.text.trim());
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      controller: _text,
+      autofocus: true,
+      textCapitalization: TextCapitalization.sentences,
+      textInputAction: TextInputAction.done,
+      onSubmitted: (_) => _confirm(),
+      decoration: InputDecoration(labelText: widget.label, hintText: widget.hint),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+      FilledButton(onPressed: _confirm, child: Text(widget.confirmLabel)),
+    ],
+  );
+}
+
 class AppEmptyState extends StatelessWidget {
   const AppEmptyState({
     super.key,
@@ -138,8 +203,9 @@ class AppEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Scrolls where the space is too low, as on a phone held sideways.
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -214,8 +280,9 @@ class AppErrorView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // Scrolls where the space is too low, as on a phone held sideways.
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,

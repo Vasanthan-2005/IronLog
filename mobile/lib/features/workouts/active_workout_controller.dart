@@ -163,13 +163,21 @@ class WorkoutInteractionCoordinator {
       final isTransition =
           !hasMoreSetsInExercise && nextIncompleteExercise != null;
 
-      final autoRecommendedSetRest = TrainingCalculators.recommendRestSeconds(
-        exerciseName: exercise.exerciseName,
-        equipment: exercise.equipment,
-        exerciseType: exercise.exerciseType,
-        primaryMuscleSlug: exercise.primaryMuscleSlug,
-        reps: updated.reps,
-      );
+      int recommendedRest({int? reps}) =>
+          TrainingCalculators.recommendRestSeconds(
+            exerciseName: exercise.exerciseName,
+            equipment: exercise.equipment,
+            exerciseType: exercise.exerciseType,
+            primaryMuscleSlug: exercise.primaryMuscleSlug,
+            reps: reps,
+          );
+      // The card starts with the recommendation; anything else on it is a rest
+      // time the user chose for this exercise, which wins over the automatic one.
+      final hasOwnRest =
+          exercise.restSeconds > 0 && exercise.restSeconds != recommendedRest();
+      final autoRecommendedSetRest = hasOwnRest
+          ? exercise.restSeconds
+          : recommendedRest(reps: updated.reps);
 
       final int restDur;
       if (isTransition) {
@@ -239,6 +247,8 @@ class WorkoutInteractionCoordinator {
       }
     }
 
+    // Records store the load of both dumbbells, so compare the same total.
+    final pairMult = _pairMultiplier(exercise);
     var sessionOtherWeight = 0;
     var sessionOtherReps = 0;
     var sessionOtherDuration = 0;
@@ -246,8 +256,8 @@ class WorkoutInteractionCoordinator {
       if (s.id == completedSet.id || !s.isCompleted || s.setType == SetType.warmup) {
         continue;
       }
-      if ((s.weightGrams ?? 0) > sessionOtherWeight) {
-        sessionOtherWeight = s.weightGrams!;
+      if ((s.weightGrams ?? 0) * pairMult > sessionOtherWeight) {
+        sessionOtherWeight = s.weightGrams! * pairMult;
       }
       if ((s.reps ?? 0) > sessionOtherReps) {
         sessionOtherReps = s.reps!;
@@ -258,7 +268,7 @@ class WorkoutInteractionCoordinator {
     }
 
     final exType = exercise.exerciseType;
-    final wg = completedSet.weightGrams ?? 0;
+    final wg = (completedSet.weightGrams ?? 0) * pairMult;
     final reps = completedSet.reps ?? 0;
     final dur = completedSet.durationSeconds ?? 0;
 
@@ -308,6 +318,16 @@ class WorkoutInteractionCoordinator {
     return null;
   }
 
+  /// 2 when the entered weight is per dumbbell and both hands lift.
+  int _pairMultiplier(WorkoutExerciseEntity exercise) {
+    final profile = exercise.calculationProfile;
+    return exercise.loadInputMode == LoadInputMode.perHand &&
+            profile.supportsPerHandPairInput &&
+            !profile.isUnilateral
+        ? 2
+        : 1;
+  }
+
   String? _detectMilestone({
     required WorkoutExerciseEntity exercise,
     required WorkoutSetEntity completedSet,
@@ -315,12 +335,7 @@ class WorkoutInteractionCoordinator {
   }) {
     if (completedSet.setType == SetType.warmup) return null;
 
-    final profile = exercise.calculationProfile;
-    final pairMult = (exercise.loadInputMode == LoadInputMode.perHand &&
-            profile.supportsPerHandPairInput &&
-            !profile.isUnilateral)
-        ? 2
-        : 1;
+    final pairMult = _pairMultiplier(exercise);
 
     var prevRunningVol = 0;
     var prevCompletedCount = 0;
@@ -510,10 +525,4 @@ class WorkoutInteractionCoordinator {
     );
     await _feedback.cancelRestTimerNotification();
   }
-}
-
-@immutable
-class WorkoutInteractionBundle {
-  const WorkoutInteractionBundle(this.coordinator);
-  final WorkoutInteractionCoordinator coordinator;
 }

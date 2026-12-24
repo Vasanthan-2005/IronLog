@@ -456,12 +456,17 @@ class RoutineRepositoryImpl implements RoutineRepository {
   }
 
   @override
-  Future<void> archiveRoutine(String routineId) async {
+  Future<void> archiveRoutine(String routineId) => _setArchived(routineId, true);
+
+  @override
+  Future<void> unarchiveRoutine(String routineId) => _setArchived(routineId, false);
+
+  Future<void> _setArchived(String routineId, bool isArchived) async {
     await (_db.update(
       _db.routines,
     )..where((t) => t.id.equals(routineId))).write(
       RoutinesCompanion(
-        isArchived: const Value(true),
+        isArchived: Value(isArchived),
         updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
       ),
     );
@@ -776,9 +781,13 @@ class RoutineRepositoryImpl implements RoutineRepository {
 
     late List<SplitDayTemplate> syncedDays;
     await _db.transaction(() async {
+      final stored = await (_db.select(
+        _db.workoutSplits,
+      )..where((t) => t.id.equals(split.id))).getSingleOrNull();
       syncedDays = await _syncSplitFolderIfLinked(
         folderId: split.folderId,
         days: split.days,
+        previousDays: stored == null ? const [] : _mapSplitRow(stored).days,
         now: now,
       );
       await (_db.update(
@@ -892,6 +901,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
       final syncedDays = await _syncSplitFolderIfLinked(
         folderId: folderId,
         days: split.days,
+        previousDays: split.days,
         now: now,
       );
 
@@ -945,9 +955,14 @@ class RoutineRepositoryImpl implements RoutineRepository {
     return folderId;
   }
 
+  /// Brings the routines of a split's folder in line with its [days].
+  ///
+  /// A routine whose day has the same exercises as in [previousDays] keeps its
+  /// contents: the user may have set weights, warm-ups or notes in it since.
   Future<List<SplitDayTemplate>> _syncSplitFolderIfLinked({
     required String? folderId,
     required List<SplitDayTemplate> days,
+    required List<SplitDayTemplate> previousDays,
     required int now,
   }) async {
     if (folderId == null) return days;
@@ -956,6 +971,12 @@ class RoutineRepositoryImpl implements RoutineRepository {
       _db.routines,
     )..where((t) => t.folderId.equals(folderId))).get();
     final existingById = {for (final r in existingFolderRoutines) r.id: r};
+    String exercisesOf(SplitDayTemplate day) =>
+        jsonEncode([for (final e in day.exercises) e.toJson()]);
+    final previousByRoutineId = {
+      for (final day in previousDays)
+        if (day.linkedRoutineId != null) day.linkedRoutineId!: day,
+    };
     final keepRoutineIds = <String>{};
     final resultDays = <SplitDayTemplate>[];
     var sortIdx = 0;
@@ -972,13 +993,20 @@ class RoutineRepositoryImpl implements RoutineRepository {
           : _uuid.v4();
       keepRoutineIds.add(routineId);
 
+      final previous = existingById.containsKey(routineId)
+          ? previousByRoutineId[routineId]
+          : null;
       if (existingById.containsKey(routineId)) {
         await (_db.update(
           _db.routines,
         )..where((t) => t.id.equals(routineId))).write(
           RoutinesCompanion(
-            name: Value(day.dayName),
-            notes: Value(day.notes),
+            name: previous?.dayName == day.dayName
+                ? const Value.absent()
+                : Value(day.dayName),
+            notes: previous?.notes == day.notes
+                ? const Value.absent()
+                : Value(day.notes),
             sortOrder: Value(sortIdx++),
             isArchived: const Value(false),
             updatedAtMs: Value(now),
@@ -998,6 +1026,11 @@ class RoutineRepositoryImpl implements RoutineRepository {
                 updatedAtMs: now,
               ),
             );
+      }
+
+      resultDays.add(day.copyWith(linkedRoutineId: () => routineId));
+      if (previous != null && exercisesOf(previous) == exercisesOf(day)) {
+        continue;
       }
 
       // Refresh exercises/sets structure for this routine day.
@@ -1037,8 +1070,6 @@ class RoutineRepositoryImpl implements RoutineRepository {
               );
         }
       }
-
-      resultDays.add(day.copyWith(linkedRoutineId: () => routineId));
     }
 
     // Archive (rather than delete) any removed training day routines so workouts stay intact.

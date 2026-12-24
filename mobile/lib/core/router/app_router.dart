@@ -33,9 +33,10 @@ import 'package:ironlog/features/profile/profile_screen.dart';
 import 'package:ironlog/features/routines/routine_builder_screen.dart';
 import 'package:ironlog/features/routines/routine_detail_screen.dart';
 import 'package:ironlog/features/routines/workouts_routines_screen.dart';
-import 'package:ironlog/features/settings/settings_backup_screen.dart';
+import 'package:ironlog/features/settings/backup_screen.dart';
+import 'package:ironlog/features/settings/settings_category_screen.dart';
+import 'package:ironlog/features/settings/settings_screen.dart';
 import 'package:ironlog/features/splits/workout_splits_screen.dart';
-import 'package:ironlog/features/statistics/advanced_statistics_screens.dart';
 import 'package:ironlog/features/statistics/statistics_screen.dart';
 import 'package:ironlog/features/utilities/utilities_screens.dart';
 import 'package:ironlog/features/workouts/active_workout_screen.dart';
@@ -183,10 +184,9 @@ GoRouter createIronLogRouter({
       GoRoute(
         path: '/workout/summary',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (_, state) {
-          final summary = state.extra! as WorkoutSummaryResult;
-          return WorkoutSummaryScreen(summary: summary);
-        },
+        // Android can restart the app here, without the result.
+        redirect: (_, state) => state.extra is WorkoutSummaryResult ? null : '/home',
+        builder: (_, state) => WorkoutSummaryScreen(summary: state.extra! as WorkoutSummaryResult),
       ),
       GoRoute(
         path: '/history/:id',
@@ -302,26 +302,6 @@ GoRouter createIronLogRouter({
         path: '/settings/backup',
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, _) => const BackupScreen(),
-      ),
-      GoRoute(
-        path: '/statistics/sets-per-muscle',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (_, _) => const SetCountMuscleScreen(),
-      ),
-      GoRoute(
-        path: '/statistics/muscle-chart',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (_, _) => const MuscleDistributionChartScreen(),
-      ),
-      GoRoute(
-        path: '/statistics/muscle-body',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (_, _) => const MuscleDistributionBodyScreen(),
-      ),
-      GoRoute(
-        path: '/statistics/main-exercises',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (_, _) => const MainExercisesScreen(),
       ),
     ],
   );

@@ -266,7 +266,7 @@ void main() {
         await activities.saveActivity(_activity(ActivityType.badminton, name: 'Club night', day: today));
       });
       await open(tester, const GymCalendarScreen());
-      for (final label in ['Gym', 'Cardio', 'Sports', 'Rest']) {
+      for (final label in ['1 gym day', '1 cardio day', '1 sport day']) {
         expect(find.text(label), findsWidgets, reason: 'legend: $label');
       }
       final cell = find.byKey(ValueKey('gym_cal_day_${now.year}_${now.month}_${now.day}'));

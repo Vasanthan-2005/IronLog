@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
@@ -8,35 +7,11 @@ import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/analytics_line_chart.dart';
 import 'package:ironlog/core/widgets/app_surfaces.dart';
+import 'package:ironlog/core/widgets/charts.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
-import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/activity_analytics.dart';
 import 'package:ironlog/features/activities/activity_visuals.dart';
-
-/// A round distance between axis lines that splits [range] into at most [parts].
-double axisStep(double range, {bool isTime = false, int parts = 4}) {
-  final least = max(range, isTime ? 5.0 : 0.01) / parts;
-  if (isTime) {
-    const seconds = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 14400, 21600, 36000];
-    for (final s in seconds) {
-      if (s >= least) return s.toDouble();
-    }
-    return (least / 36000).ceil() * 36000;
-  }
-  final power = pow(10, (log(least) / ln10).floor()).toDouble();
-  for (final factor in const [1, 2, 5]) {
-    if (factor * power >= least * (1 - 1e-9)) return factor * power;
-  }
-  return 10 * power;
-}
-
-/// "45 min", "2 h" or "1h 30m" on an axis.
-String _axisTime(double seconds) {
-  final minutes = (seconds / 60).round();
-  if (minutes < 60) return '$minutes min';
-  return minutes % 60 == 0 ? '${minutes ~/ 60} h' : '${minutes ~/ 60}h ${minutes % 60}m';
-}
 
 String _axisNumber(double value) => NumberFormat('#,##0.##').format(value);
 
@@ -54,126 +29,6 @@ String _axisDate(TrainingPeriod period, DateTime start) =>
 
 /// How many weeks or months the column charts go back.
 const _columnCount = 12;
-
-/// Gym, cardio and sports together, per week or month. The tapped column is told in
-/// words above the chart, the current week or month to begin with.
-class TrainingVolumeCard extends StatefulWidget {
-  const TrainingVolumeCard({super.key, required this.workouts, required this.activities, required this.weekStartDay});
-
-  final List<WorkoutEntity> workouts;
-  final List<ActivityLogEntity> activities;
-  final int weekStartDay;
-
-  @override
-  State<TrainingVolumeCard> createState() => _TrainingVolumeCardState();
-}
-
-class _TrainingVolumeCardState extends State<TrainingVolumeCard> {
-  TrainingPeriod _period = TrainingPeriod.week;
-  int _selected = _columnCount - 1;
-
-  static String _sessions(int count) => count == 1 ? '1 session' : '$count sessions';
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final buckets = trainingBuckets(
-      workouts: widget.workouts,
-      activities: widget.activities,
-      period: _period,
-      count: _columnCount,
-      now: DateTime.now(),
-      weekStartDay: widget.weekStartDay,
-    );
-    TrainingTotals of(TrainingSummary s, TrainingKind kind) => switch (kind) {
-      TrainingKind.gym => s.gym,
-      TrainingKind.cardio => s.cardio,
-      TrainingKind.sport => s.sport,
-    };
-    final kinds = [
-      for (final kind in TrainingKind.values)
-        if (kind == TrainingKind.gym || widget.activities.any((a) => TrainingKind.of(a.kind) == kind)) kind,
-    ];
-    final name = _periodName(_period, buckets[_selected].start, isCurrent: _selected == _columnCount - 1);
-    final summary = buckets[_selected].summary;
-    final top = buckets.map((b) => b.summary.seconds).reduce(max).toDouble();
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('All Training', style: theme.textTheme.titleMedium),
-          const SizedBox(height: AppSpacing.sm),
-          _PeriodChips(
-            period: _period,
-            onChanged: (period) => setState(() {
-              _period = period;
-              _selected = _columnCount - 1;
-            }),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(formatTrainingTime(summary.seconds), style: AppTypography.metric(context)),
-          Text(
-            summary.sessions == 0
-                ? '$name · nothing logged'
-                : '$name · ${_sessions(summary.sessions)} on '
-                      '${summary.activeDays == 1 ? '1 day' : '${summary.activeDays} days'}',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          for (final kind in kinds)
-            MergeSemantics(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(color: kind.color, borderRadius: BorderRadius.circular(3)),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(
-                      child: Text.rich(
-                        TextSpan(
-                          text: kind.label,
-                          style: theme.textTheme.titleSmall,
-                          children: [
-                            TextSpan(
-                              text: '  ${_sessions(of(summary, kind).sessions)}',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Text(formatTrainingTime(of(summary, kind).seconds), style: AppTypography.metric(context, size: 14)),
-                  ],
-                ),
-              ),
-            ),
-          const SizedBox(height: AppSpacing.md),
-          _Columns(
-            columns: [
-              for (final b in buckets) [for (final kind in kinds) of(b.summary, kind).seconds.toDouble()],
-            ],
-            colors: [for (final kind in kinds) kind.color],
-            labels: [for (final b in buckets) _axisDate(_period, b.start)],
-            semantics: [
-              for (final (i, b) in buckets.indexed)
-                '${_periodName(_period, b.start, isCurrent: i == _columnCount - 1)}: '
-                    '${formatTrainingTime(b.summary.seconds)}',
-            ],
-            height: 150,
-            step: axisStep(top == 0 ? 3600 : top, isTime: true, parts: 3),
-            selected: _selected,
-            axisLabel: _axisTime,
-            onSelected: (i) => setState(() => _selected = i),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class _PeriodChips extends StatelessWidget {
   const _PeriodChips({required this.period, required this.onChanged, this.more = const []});
@@ -272,7 +127,7 @@ class _ActivityVolumeCardState extends State<ActivityVolumeCard> {
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: AppSpacing.sm),
-          _Columns(
+          ColumnChart(
             columns: [
               for (final b in buckets) [value(b)],
             ],
@@ -284,173 +139,11 @@ class _ActivityVolumeCardState extends State<ActivityVolumeCard> {
             ],
             step: axisStep(top == 0 ? (showDistance ? 4 : 3600) : top, isTime: !showDistance),
             selected: _selected,
-            axisLabel: showDistance ? _axisNumber : _axisTime,
+            axisLabel: showDistance ? _axisNumber : axisTime,
             onSelected: (i) => setState(() => _selected = i),
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Columns that can be tapped, each made up of one or more parts.
-class _Columns extends StatelessWidget {
-  const _Columns({
-    required this.columns,
-    required this.colors,
-    required this.labels,
-    required this.semantics,
-    required this.step,
-    required this.selected,
-    required this.axisLabel,
-    required this.onSelected,
-    this.height = 180,
-  });
-
-  /// The parts of each column, from bottom to top.
-  final List<List<double>> columns;
-
-  /// One colour for each part.
-  final List<Color> colors;
-  final List<String> labels;
-
-  /// What a screen reader says for each column.
-  final List<String> semantics;
-  final double step;
-  final int selected;
-  final String Function(double) axisLabel;
-  final ValueChanged<int> onSelected;
-  final double height;
-
-  static const _labelHeight = 24.0;
-
-  /// The parts on top of each other, with a small gap of [gap] between them.
-  List<BarChartRodStackItem> _stack(List<double> parts, double gap, double alpha) {
-    final items = <BarChartRodStackItem>[];
-    var y = 0.0;
-    for (final (i, value) in parts.indexed) {
-      if (value <= 0) continue;
-      final from = items.isEmpty ? y : y + min(gap, value / 2);
-      y += value;
-      items.add(BarChartRodStackItem(from, y, colors[i].withValues(alpha: alpha)));
-    }
-    return items;
-  }
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    label: semantics.join(', '),
-    child: ExcludeSemantics(
-      // An axis has no room for very large text; the values are above it.
-      child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: Builder(builder: _chart)),
-    ),
-  );
-
-  Widget _chart(BuildContext context) {
-    final theme = Theme.of(context);
-    final values = [for (final parts in columns) parts.fold(0.0, (sum, v) => sum + v)];
-    final style = theme.textTheme.labelSmall!.copyWith(
-      fontSize: 10,
-      letterSpacing: 0,
-      fontFeatures: AppTypography.tabular,
-    );
-    double width(String text) => (TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout()).width;
-
-    final top = max(1, (values.reduce(max) / step).ceil()) * step;
-    final axisWidth = [for (var v = 0.0; v <= top; v += step) width(axisLabel(v))].reduce(max) + 8;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final slot = (box.maxWidth - axisWidth) / values.length;
-        // As many labels as fit side by side, always with the last one.
-        final every = max(1, ((labels.map(width).reduce(max) + 8) / slot).ceil());
-        final bar = min(24.0, slot * 0.62);
-        return SizedBox(
-          height: height,
-          child: BarChart(
-            BarChartData(
-              minY: 0,
-              maxY: top,
-              alignment: BarChartAlignment.spaceAround,
-              borderData: FlBorderData(show: false),
-              gridData: FlGridData(
-                drawVerticalLine: false,
-                horizontalInterval: step,
-                getDrawingHorizontalLine: (_) =>
-                    FlLine(color: theme.colorScheme.outline.withValues(alpha: 0.6), strokeWidth: 1),
-              ),
-              titlesData: FlTitlesData(
-                topTitles: const AxisTitles(),
-                rightTitles: const AxisTitles(),
-                leftTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    interval: step,
-                    reservedSize: axisWidth,
-                    getTitlesWidget: (value, meta) => SideTitleWidget(
-                      meta: meta,
-                      space: 6,
-                      child: Text(axisLabel(value), style: style),
-                    ),
-                  ),
-                ),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: _labelHeight,
-                    getTitlesWidget: (x, meta) {
-                      final i = x.toInt();
-                      if ((labels.length - 1 - i) % every != 0) return const SizedBox.shrink();
-                      return SideTitleWidget(
-                        meta: meta,
-                        space: 6,
-                        child: Text(labels[i], maxLines: 1, softWrap: false, style: style),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              barTouchData: BarTouchData(
-                handleBuiltInTouches: false,
-                // The whole column can be tapped, also where nothing was done.
-                allowTouchBarBackDraw: true,
-                touchExtraThreshold: EdgeInsets.symmetric(horizontal: (slot - bar) / 2, vertical: 24),
-                touchCallback: (event, response) {
-                  final i = response?.spot?.touchedBarGroupIndex;
-                  if (i != null && i != selected && event.isInterestedForInteractions) onSelected(i);
-                },
-              ),
-              barGroups: [
-                for (final (i, value) in values.indexed)
-                  BarChartGroupData(
-                    x: i,
-                    barRods: [
-                      BarChartRodData(
-                        toY: value,
-                        width: bar,
-                        // Shows between the parts and through the paler columns.
-                        color: value == 0 ? Colors.transparent : theme.colorScheme.surface,
-                        rodStackItems: _stack(columns[i], 2 * top / (height - _labelHeight), i == selected ? 1 : 0.42),
-                        borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-                        backDrawRodData: BackgroundBarChartRodData(
-                          show: true,
-                          toY: top,
-                          color: i == selected
-                              ? theme.colorScheme.onSurface.withValues(alpha: 0.05)
-                              : Colors.transparent,
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-            duration: Duration.zero,
-          ),
-        );
-      },
     );
   }
 }
@@ -584,7 +277,7 @@ class _ActivityProgressCardState extends State<ActivityProgressCard> {
                     lowerIsBetter: progress == _Progress.rate && isPace,
                     axisStep: step,
                     axisLabel: switch (progress) {
-                      _Progress.duration when step >= 60 => _axisTime,
+                      _Progress.duration when step >= 60 => axisTime,
                       _ when isTime => formatMinutes,
                       _ => _axisNumber,
                     },
