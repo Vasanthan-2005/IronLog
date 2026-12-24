@@ -393,6 +393,7 @@ class _ActivityProgressSheetBodyState
                 children: [
                   ExerciseIllustration(
                     exerciseId: ex.id,
+                    exerciseName: ex.name,
                     assetPath: detail.mediaAssetPath,
                     equipment: ex.equipment,
                     exerciseType: ex.exerciseType,

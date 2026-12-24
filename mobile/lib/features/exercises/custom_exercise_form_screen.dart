@@ -255,9 +255,7 @@ class _CustomExerciseFormScreenState
                         updatedAtMs: 0,
                       )
                     : null,
-                height: 156,
-                autoPlay: true,
-                showPlaybackControl: _uploadedImagePath == null,
+                height: 230,
               ),
               const SizedBox(height: AppSpacing.xs),
               Row(

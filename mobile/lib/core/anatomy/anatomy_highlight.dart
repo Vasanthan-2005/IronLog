@@ -4,10 +4,10 @@ import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 
 /// Decides which muscles are coloured and how strongly.
 ///
-/// The 2D map and the 3D body both use this class, so a muscle group always has
-/// the same colour in both. The 3D body is more detailed: the hardest working
-/// part of a group has exactly the colour of the group in the 2D map, and the
-/// other parts of that group are lighter according to their own share.
+/// The 2D map, the 3D body and the moving athletes of the exercises all use
+/// this class, so a muscle has the same colour everywhere. The hardest working
+/// part of a group gets the full colour of the group, and the other parts of
+/// that group are lighter according to their own share.
 @immutable
 class AnatomyHighlight {
   const AnatomyHighlight._({

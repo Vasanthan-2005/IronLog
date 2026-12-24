@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/features/activities/activity_statistics.dart';
 import 'package:ironlog/features/statistics/hevy_statistics_sections.dart';
 import 'package:ironlog/features/statistics/monthly_yearly_reports_view.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
@@ -186,13 +189,18 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
     final theme = Theme.of(context);
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Statistics & Reports'),
-          bottom: const TabBar(
-            tabs: [
+          bottom: TabBar(
+            // Large text would not fit into four equal parts of a phone.
+            isScrollable: MediaQuery.textScalerOf(context).scale(10) > 11,
+            tabAlignment: MediaQuery.textScalerOf(context).scale(10) > 11 ? TabAlignment.start : TabAlignment.fill,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+            tabs: const [
               Tab(text: 'Overview'),
+              Tab(text: 'Cardio'),
               Tab(text: 'Monthly'),
               Tab(text: 'Yearly'),
             ],
@@ -260,6 +268,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                 return ListView(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   children: [
+                    const AllTrainingSection(),
                     // Anatomical 3D Muscle Distribution Map
                     AppCard(
                       child: Column(
@@ -511,7 +520,8 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                       physics: const NeverScrollableScrollPhysics(),
                       mainAxisSpacing: AppSpacing.xs,
                       crossAxisSpacing: AppSpacing.xs,
-                      childAspectRatio: 1.7,
+                      // Larger text needs higher tiles.
+                      childAspectRatio: 1.7 / (0.7 + 0.3 * max(1, MediaQuery.textScalerOf(context).scale(16) / 16)),
                       children: [
                         _StatTile(
                           label: 'Workouts',
@@ -835,6 +845,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                 );
               },
             ),
+            const ActivityStatisticsView(),
             // Monthly Report Tab
             FutureBuilder<MonthlyReportSummary>(
               future: analytics.getMonthlyReport(

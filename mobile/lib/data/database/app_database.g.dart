@@ -20129,6 +20129,73 @@ class $ActivityLogsTable extends ActivityLogs
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _dateOnlyMeta = const VerificationMeta(
+    'dateOnly',
+  );
+  @override
+  late final GeneratedColumn<bool> dateOnly = GeneratedColumn<bool>(
+    'date_only',
+    aliasedName,
+    true,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("date_only" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _elevationGainMmMeta = const VerificationMeta(
+    'elevationGainMm',
+  );
+  @override
+  late final GeneratedColumn<int> elevationGainMm = GeneratedColumn<int>(
+    'elevation_gain_mm',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _poolLengthMmMeta = const VerificationMeta(
+    'poolLengthMm',
+  );
+  @override
+  late final GeneratedColumn<int> poolLengthMm = GeneratedColumn<int>(
+    'pool_length_mm',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lapsMeta = const VerificationMeta('laps');
+  @override
+  late final GeneratedColumn<int> laps = GeneratedColumn<int>(
+    'laps',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cadencePerMinuteMeta = const VerificationMeta(
+    'cadencePerMinute',
+  );
+  @override
+  late final GeneratedColumn<int> cadencePerMinute = GeneratedColumn<int>(
+    'cadence_per_minute',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _maxHeartRateBpmMeta = const VerificationMeta(
+    'maxHeartRateBpm',
+  );
+  @override
+  late final GeneratedColumn<int> maxHeartRateBpm = GeneratedColumn<int>(
+    'max_heart_rate_bpm',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -20145,6 +20212,12 @@ class $ActivityLogsTable extends ActivityLogs
     notes,
     createdAtMs,
     updatedAtMs,
+    dateOnly,
+    elevationGainMm,
+    poolLengthMm,
+    laps,
+    cadencePerMinute,
+    maxHeartRateBpm,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -20281,6 +20354,54 @@ class $ActivityLogsTable extends ActivityLogs
     } else if (isInserting) {
       context.missing(_updatedAtMsMeta);
     }
+    if (data.containsKey('date_only')) {
+      context.handle(
+        _dateOnlyMeta,
+        dateOnly.isAcceptableOrUnknown(data['date_only']!, _dateOnlyMeta),
+      );
+    }
+    if (data.containsKey('elevation_gain_mm')) {
+      context.handle(
+        _elevationGainMmMeta,
+        elevationGainMm.isAcceptableOrUnknown(
+          data['elevation_gain_mm']!,
+          _elevationGainMmMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pool_length_mm')) {
+      context.handle(
+        _poolLengthMmMeta,
+        poolLengthMm.isAcceptableOrUnknown(
+          data['pool_length_mm']!,
+          _poolLengthMmMeta,
+        ),
+      );
+    }
+    if (data.containsKey('laps')) {
+      context.handle(
+        _lapsMeta,
+        laps.isAcceptableOrUnknown(data['laps']!, _lapsMeta),
+      );
+    }
+    if (data.containsKey('cadence_per_minute')) {
+      context.handle(
+        _cadencePerMinuteMeta,
+        cadencePerMinute.isAcceptableOrUnknown(
+          data['cadence_per_minute']!,
+          _cadencePerMinuteMeta,
+        ),
+      );
+    }
+    if (data.containsKey('max_heart_rate_bpm')) {
+      context.handle(
+        _maxHeartRateBpmMeta,
+        maxHeartRateBpm.isAcceptableOrUnknown(
+          data['max_heart_rate_bpm']!,
+          _maxHeartRateBpmMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -20346,6 +20467,30 @@ class $ActivityLogsTable extends ActivityLogs
         DriftSqlType.int,
         data['${effectivePrefix}updated_at_ms'],
       )!,
+      dateOnly: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}date_only'],
+      ),
+      elevationGainMm: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}elevation_gain_mm'],
+      ),
+      poolLengthMm: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}pool_length_mm'],
+      ),
+      laps: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}laps'],
+      ),
+      cadencePerMinute: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}cadence_per_minute'],
+      ),
+      maxHeartRateBpm: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}max_heart_rate_bpm'],
+      ),
     );
   }
 
@@ -20370,6 +20515,12 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
   final String notes;
   final int createdAtMs;
   final int updatedAtMs;
+  final bool? dateOnly;
+  final int? elevationGainMm;
+  final int? poolLengthMm;
+  final int? laps;
+  final int? cadencePerMinute;
+  final int? maxHeartRateBpm;
   const ActivityLogRow({
     required this.id,
     required this.kind,
@@ -20385,6 +20536,12 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
     required this.notes,
     required this.createdAtMs,
     required this.updatedAtMs,
+    this.dateOnly,
+    this.elevationGainMm,
+    this.poolLengthMm,
+    this.laps,
+    this.cadencePerMinute,
+    this.maxHeartRateBpm,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -20411,6 +20568,24 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
     map['notes'] = Variable<String>(notes);
     map['created_at_ms'] = Variable<int>(createdAtMs);
     map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    if (!nullToAbsent || dateOnly != null) {
+      map['date_only'] = Variable<bool>(dateOnly);
+    }
+    if (!nullToAbsent || elevationGainMm != null) {
+      map['elevation_gain_mm'] = Variable<int>(elevationGainMm);
+    }
+    if (!nullToAbsent || poolLengthMm != null) {
+      map['pool_length_mm'] = Variable<int>(poolLengthMm);
+    }
+    if (!nullToAbsent || laps != null) {
+      map['laps'] = Variable<int>(laps);
+    }
+    if (!nullToAbsent || cadencePerMinute != null) {
+      map['cadence_per_minute'] = Variable<int>(cadencePerMinute);
+    }
+    if (!nullToAbsent || maxHeartRateBpm != null) {
+      map['max_heart_rate_bpm'] = Variable<int>(maxHeartRateBpm);
+    }
     return map;
   }
 
@@ -20438,6 +20613,22 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
       notes: Value(notes),
       createdAtMs: Value(createdAtMs),
       updatedAtMs: Value(updatedAtMs),
+      dateOnly: dateOnly == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dateOnly),
+      elevationGainMm: elevationGainMm == null && nullToAbsent
+          ? const Value.absent()
+          : Value(elevationGainMm),
+      poolLengthMm: poolLengthMm == null && nullToAbsent
+          ? const Value.absent()
+          : Value(poolLengthMm),
+      laps: laps == null && nullToAbsent ? const Value.absent() : Value(laps),
+      cadencePerMinute: cadencePerMinute == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cadencePerMinute),
+      maxHeartRateBpm: maxHeartRateBpm == null && nullToAbsent
+          ? const Value.absent()
+          : Value(maxHeartRateBpm),
     );
   }
 
@@ -20461,6 +20652,12 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
       notes: serializer.fromJson<String>(json['notes']),
       createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
       updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+      dateOnly: serializer.fromJson<bool?>(json['dateOnly']),
+      elevationGainMm: serializer.fromJson<int?>(json['elevationGainMm']),
+      poolLengthMm: serializer.fromJson<int?>(json['poolLengthMm']),
+      laps: serializer.fromJson<int?>(json['laps']),
+      cadencePerMinute: serializer.fromJson<int?>(json['cadencePerMinute']),
+      maxHeartRateBpm: serializer.fromJson<int?>(json['maxHeartRateBpm']),
     );
   }
   @override
@@ -20481,6 +20678,12 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
       'notes': serializer.toJson<String>(notes),
       'createdAtMs': serializer.toJson<int>(createdAtMs),
       'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+      'dateOnly': serializer.toJson<bool?>(dateOnly),
+      'elevationGainMm': serializer.toJson<int?>(elevationGainMm),
+      'poolLengthMm': serializer.toJson<int?>(poolLengthMm),
+      'laps': serializer.toJson<int?>(laps),
+      'cadencePerMinute': serializer.toJson<int?>(cadencePerMinute),
+      'maxHeartRateBpm': serializer.toJson<int?>(maxHeartRateBpm),
     };
   }
 
@@ -20499,6 +20702,12 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
     String? notes,
     int? createdAtMs,
     int? updatedAtMs,
+    Value<bool?> dateOnly = const Value.absent(),
+    Value<int?> elevationGainMm = const Value.absent(),
+    Value<int?> poolLengthMm = const Value.absent(),
+    Value<int?> laps = const Value.absent(),
+    Value<int?> cadencePerMinute = const Value.absent(),
+    Value<int?> maxHeartRateBpm = const Value.absent(),
   }) => ActivityLogRow(
     id: id ?? this.id,
     kind: kind ?? this.kind,
@@ -20518,6 +20727,18 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
     notes: notes ?? this.notes,
     createdAtMs: createdAtMs ?? this.createdAtMs,
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    dateOnly: dateOnly.present ? dateOnly.value : this.dateOnly,
+    elevationGainMm: elevationGainMm.present
+        ? elevationGainMm.value
+        : this.elevationGainMm,
+    poolLengthMm: poolLengthMm.present ? poolLengthMm.value : this.poolLengthMm,
+    laps: laps.present ? laps.value : this.laps,
+    cadencePerMinute: cadencePerMinute.present
+        ? cadencePerMinute.value
+        : this.cadencePerMinute,
+    maxHeartRateBpm: maxHeartRateBpm.present
+        ? maxHeartRateBpm.value
+        : this.maxHeartRateBpm,
   );
   ActivityLogRow copyWithCompanion(ActivityLogsCompanion data) {
     return ActivityLogRow(
@@ -20551,6 +20772,20 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
       updatedAtMs: data.updatedAtMs.present
           ? data.updatedAtMs.value
           : this.updatedAtMs,
+      dateOnly: data.dateOnly.present ? data.dateOnly.value : this.dateOnly,
+      elevationGainMm: data.elevationGainMm.present
+          ? data.elevationGainMm.value
+          : this.elevationGainMm,
+      poolLengthMm: data.poolLengthMm.present
+          ? data.poolLengthMm.value
+          : this.poolLengthMm,
+      laps: data.laps.present ? data.laps.value : this.laps,
+      cadencePerMinute: data.cadencePerMinute.present
+          ? data.cadencePerMinute.value
+          : this.cadencePerMinute,
+      maxHeartRateBpm: data.maxHeartRateBpm.present
+          ? data.maxHeartRateBpm.value
+          : this.maxHeartRateBpm,
     );
   }
 
@@ -20570,7 +20805,13 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
           ..write('steps: $steps, ')
           ..write('notes: $notes, ')
           ..write('createdAtMs: $createdAtMs, ')
-          ..write('updatedAtMs: $updatedAtMs')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('dateOnly: $dateOnly, ')
+          ..write('elevationGainMm: $elevationGainMm, ')
+          ..write('poolLengthMm: $poolLengthMm, ')
+          ..write('laps: $laps, ')
+          ..write('cadencePerMinute: $cadencePerMinute, ')
+          ..write('maxHeartRateBpm: $maxHeartRateBpm')
           ..write(')'))
         .toString();
   }
@@ -20591,6 +20832,12 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
     notes,
     createdAtMs,
     updatedAtMs,
+    dateOnly,
+    elevationGainMm,
+    poolLengthMm,
+    laps,
+    cadencePerMinute,
+    maxHeartRateBpm,
   );
   @override
   bool operator ==(Object other) =>
@@ -20609,7 +20856,13 @@ class ActivityLogRow extends DataClass implements Insertable<ActivityLogRow> {
           other.steps == this.steps &&
           other.notes == this.notes &&
           other.createdAtMs == this.createdAtMs &&
-          other.updatedAtMs == this.updatedAtMs);
+          other.updatedAtMs == this.updatedAtMs &&
+          other.dateOnly == this.dateOnly &&
+          other.elevationGainMm == this.elevationGainMm &&
+          other.poolLengthMm == this.poolLengthMm &&
+          other.laps == this.laps &&
+          other.cadencePerMinute == this.cadencePerMinute &&
+          other.maxHeartRateBpm == this.maxHeartRateBpm);
 }
 
 class ActivityLogsCompanion extends UpdateCompanion<ActivityLogRow> {
@@ -20627,6 +20880,12 @@ class ActivityLogsCompanion extends UpdateCompanion<ActivityLogRow> {
   final Value<String> notes;
   final Value<int> createdAtMs;
   final Value<int> updatedAtMs;
+  final Value<bool?> dateOnly;
+  final Value<int?> elevationGainMm;
+  final Value<int?> poolLengthMm;
+  final Value<int?> laps;
+  final Value<int?> cadencePerMinute;
+  final Value<int?> maxHeartRateBpm;
   final Value<int> rowid;
   const ActivityLogsCompanion({
     this.id = const Value.absent(),
@@ -20643,6 +20902,12 @@ class ActivityLogsCompanion extends UpdateCompanion<ActivityLogRow> {
     this.notes = const Value.absent(),
     this.createdAtMs = const Value.absent(),
     this.updatedAtMs = const Value.absent(),
+    this.dateOnly = const Value.absent(),
+    this.elevationGainMm = const Value.absent(),
+    this.poolLengthMm = const Value.absent(),
+    this.laps = const Value.absent(),
+    this.cadencePerMinute = const Value.absent(),
+    this.maxHeartRateBpm = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ActivityLogsCompanion.insert({
@@ -20660,6 +20925,12 @@ class ActivityLogsCompanion extends UpdateCompanion<ActivityLogRow> {
     this.notes = const Value.absent(),
     required int createdAtMs,
     required int updatedAtMs,
+    this.dateOnly = const Value.absent(),
+    this.elevationGainMm = const Value.absent(),
+    this.poolLengthMm = const Value.absent(),
+    this.laps = const Value.absent(),
+    this.cadencePerMinute = const Value.absent(),
+    this.maxHeartRateBpm = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        kind = Value(kind),
@@ -20685,6 +20956,12 @@ class ActivityLogsCompanion extends UpdateCompanion<ActivityLogRow> {
     Expression<String>? notes,
     Expression<int>? createdAtMs,
     Expression<int>? updatedAtMs,
+    Expression<bool>? dateOnly,
+    Expression<int>? elevationGainMm,
+    Expression<int>? poolLengthMm,
+    Expression<int>? laps,
+    Expression<int>? cadencePerMinute,
+    Expression<int>? maxHeartRateBpm,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -20702,6 +20979,12 @@ class ActivityLogsCompanion extends UpdateCompanion<ActivityLogRow> {
       if (notes != null) 'notes': notes,
       if (createdAtMs != null) 'created_at_ms': createdAtMs,
       if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (dateOnly != null) 'date_only': dateOnly,
+      if (elevationGainMm != null) 'elevation_gain_mm': elevationGainMm,
+      if (poolLengthMm != null) 'pool_length_mm': poolLengthMm,
+      if (laps != null) 'laps': laps,
+      if (cadencePerMinute != null) 'cadence_per_minute': cadencePerMinute,
+      if (maxHeartRateBpm != null) 'max_heart_rate_bpm': maxHeartRateBpm,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -20721,6 +21004,12 @@ class ActivityLogsCompanion extends UpdateCompanion<ActivityLogRow> {
     Value<String>? notes,
     Value<int>? createdAtMs,
     Value<int>? updatedAtMs,
+    Value<bool?>? dateOnly,
+    Value<int?>? elevationGainMm,
+    Value<int?>? poolLengthMm,
+    Value<int?>? laps,
+    Value<int?>? cadencePerMinute,
+    Value<int?>? maxHeartRateBpm,
     Value<int>? rowid,
   }) {
     return ActivityLogsCompanion(
@@ -20738,6 +21027,12 @@ class ActivityLogsCompanion extends UpdateCompanion<ActivityLogRow> {
       notes: notes ?? this.notes,
       createdAtMs: createdAtMs ?? this.createdAtMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      dateOnly: dateOnly ?? this.dateOnly,
+      elevationGainMm: elevationGainMm ?? this.elevationGainMm,
+      poolLengthMm: poolLengthMm ?? this.poolLengthMm,
+      laps: laps ?? this.laps,
+      cadencePerMinute: cadencePerMinute ?? this.cadencePerMinute,
+      maxHeartRateBpm: maxHeartRateBpm ?? this.maxHeartRateBpm,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -20787,6 +21082,24 @@ class ActivityLogsCompanion extends UpdateCompanion<ActivityLogRow> {
     if (updatedAtMs.present) {
       map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
     }
+    if (dateOnly.present) {
+      map['date_only'] = Variable<bool>(dateOnly.value);
+    }
+    if (elevationGainMm.present) {
+      map['elevation_gain_mm'] = Variable<int>(elevationGainMm.value);
+    }
+    if (poolLengthMm.present) {
+      map['pool_length_mm'] = Variable<int>(poolLengthMm.value);
+    }
+    if (laps.present) {
+      map['laps'] = Variable<int>(laps.value);
+    }
+    if (cadencePerMinute.present) {
+      map['cadence_per_minute'] = Variable<int>(cadencePerMinute.value);
+    }
+    if (maxHeartRateBpm.present) {
+      map['max_heart_rate_bpm'] = Variable<int>(maxHeartRateBpm.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -20810,6 +21123,12 @@ class ActivityLogsCompanion extends UpdateCompanion<ActivityLogRow> {
           ..write('notes: $notes, ')
           ..write('createdAtMs: $createdAtMs, ')
           ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('dateOnly: $dateOnly, ')
+          ..write('elevationGainMm: $elevationGainMm, ')
+          ..write('poolLengthMm: $poolLengthMm, ')
+          ..write('laps: $laps, ')
+          ..write('cadencePerMinute: $cadencePerMinute, ')
+          ..write('maxHeartRateBpm: $maxHeartRateBpm, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -35291,6 +35610,12 @@ typedef $$ActivityLogsTableCreateCompanionBuilder =
       Value<String> notes,
       required int createdAtMs,
       required int updatedAtMs,
+      Value<bool?> dateOnly,
+      Value<int?> elevationGainMm,
+      Value<int?> poolLengthMm,
+      Value<int?> laps,
+      Value<int?> cadencePerMinute,
+      Value<int?> maxHeartRateBpm,
       Value<int> rowid,
     });
 typedef $$ActivityLogsTableUpdateCompanionBuilder =
@@ -35309,6 +35634,12 @@ typedef $$ActivityLogsTableUpdateCompanionBuilder =
       Value<String> notes,
       Value<int> createdAtMs,
       Value<int> updatedAtMs,
+      Value<bool?> dateOnly,
+      Value<int?> elevationGainMm,
+      Value<int?> poolLengthMm,
+      Value<int?> laps,
+      Value<int?> cadencePerMinute,
+      Value<int?> maxHeartRateBpm,
       Value<int> rowid,
     });
 
@@ -35388,6 +35719,36 @@ class $$ActivityLogsTableFilterComposer
 
   ColumnFilters<int> get updatedAtMs => $composableBuilder(
     column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get dateOnly => $composableBuilder(
+    column: $table.dateOnly,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get elevationGainMm => $composableBuilder(
+    column: $table.elevationGainMm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get poolLengthMm => $composableBuilder(
+    column: $table.poolLengthMm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get laps => $composableBuilder(
+    column: $table.laps,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get cadencePerMinute => $composableBuilder(
+    column: $table.cadencePerMinute,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get maxHeartRateBpm => $composableBuilder(
+    column: $table.maxHeartRateBpm,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -35470,6 +35831,36 @@ class $$ActivityLogsTableOrderingComposer
     column: $table.updatedAtMs,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get dateOnly => $composableBuilder(
+    column: $table.dateOnly,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get elevationGainMm => $composableBuilder(
+    column: $table.elevationGainMm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get poolLengthMm => $composableBuilder(
+    column: $table.poolLengthMm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get laps => $composableBuilder(
+    column: $table.laps,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get cadencePerMinute => $composableBuilder(
+    column: $table.cadencePerMinute,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get maxHeartRateBpm => $composableBuilder(
+    column: $table.maxHeartRateBpm,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ActivityLogsTableAnnotationComposer
@@ -35538,6 +35929,32 @@ class $$ActivityLogsTableAnnotationComposer
     column: $table.updatedAtMs,
     builder: (column) => column,
   );
+
+  GeneratedColumn<bool> get dateOnly =>
+      $composableBuilder(column: $table.dateOnly, builder: (column) => column);
+
+  GeneratedColumn<int> get elevationGainMm => $composableBuilder(
+    column: $table.elevationGainMm,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get poolLengthMm => $composableBuilder(
+    column: $table.poolLengthMm,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get laps =>
+      $composableBuilder(column: $table.laps, builder: (column) => column);
+
+  GeneratedColumn<int> get cadencePerMinute => $composableBuilder(
+    column: $table.cadencePerMinute,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get maxHeartRateBpm => $composableBuilder(
+    column: $table.maxHeartRateBpm,
+    builder: (column) => column,
+  );
 }
 
 class $$ActivityLogsTableTableManager
@@ -35585,6 +36002,12 @@ class $$ActivityLogsTableTableManager
                 Value<String> notes = const Value.absent(),
                 Value<int> createdAtMs = const Value.absent(),
                 Value<int> updatedAtMs = const Value.absent(),
+                Value<bool?> dateOnly = const Value.absent(),
+                Value<int?> elevationGainMm = const Value.absent(),
+                Value<int?> poolLengthMm = const Value.absent(),
+                Value<int?> laps = const Value.absent(),
+                Value<int?> cadencePerMinute = const Value.absent(),
+                Value<int?> maxHeartRateBpm = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ActivityLogsCompanion(
                 id: id,
@@ -35601,6 +36024,12 @@ class $$ActivityLogsTableTableManager
                 notes: notes,
                 createdAtMs: createdAtMs,
                 updatedAtMs: updatedAtMs,
+                dateOnly: dateOnly,
+                elevationGainMm: elevationGainMm,
+                poolLengthMm: poolLengthMm,
+                laps: laps,
+                cadencePerMinute: cadencePerMinute,
+                maxHeartRateBpm: maxHeartRateBpm,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -35619,6 +36048,12 @@ class $$ActivityLogsTableTableManager
                 Value<String> notes = const Value.absent(),
                 required int createdAtMs,
                 required int updatedAtMs,
+                Value<bool?> dateOnly = const Value.absent(),
+                Value<int?> elevationGainMm = const Value.absent(),
+                Value<int?> poolLengthMm = const Value.absent(),
+                Value<int?> laps = const Value.absent(),
+                Value<int?> cadencePerMinute = const Value.absent(),
+                Value<int?> maxHeartRateBpm = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ActivityLogsCompanion.insert(
                 id: id,
@@ -35635,6 +36070,12 @@ class $$ActivityLogsTableTableManager
                 notes: notes,
                 createdAtMs: createdAtMs,
                 updatedAtMs: updatedAtMs,
+                dateOnly: dateOnly,
+                elevationGainMm: elevationGainMm,
+                poolLengthMm: poolLengthMm,
+                laps: laps,
+                cadencePerMinute: cadencePerMinute,
+                maxHeartRateBpm: maxHeartRateBpm,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

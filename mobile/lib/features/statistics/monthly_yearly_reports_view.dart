@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,7 @@ import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/activities/activity_statistics.dart';
 
 class MonthlyReportDashboardView extends StatefulWidget {
   const MonthlyReportDashboardView({
@@ -127,7 +130,7 @@ class _MonthlyReportDashboardViewState
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: AppSpacing.xs,
           crossAxisSpacing: AppSpacing.xs,
-          childAspectRatio: 1.55,
+          childAspectRatio: _DeltaReportCard.aspectRatio(context),
           children: [
             _DeltaReportCard(
               icon: Icons.fitness_center_rounded,
@@ -178,6 +181,7 @@ class _MonthlyReportDashboardViewState
           ],
         ),
         const SizedBox(height: AppSpacing.md),
+        ActivityPeriodSection.month(report.year, report.month),
 
         // Interactive Progression Chart
         AppCard(
@@ -611,7 +615,7 @@ class _YearlyReportDashboardViewState
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: AppSpacing.xs,
           crossAxisSpacing: AppSpacing.xs,
-          childAspectRatio: 1.55,
+          childAspectRatio: _DeltaReportCard.aspectRatio(context),
           children: [
             _DeltaReportCard(
               icon: Icons.fitness_center_rounded,
@@ -656,6 +660,7 @@ class _YearlyReportDashboardViewState
           ],
         ),
         const SizedBox(height: AppSpacing.md),
+        ActivityPeriodSection.year(yearly.year),
 
         // 12-Month Trend Bar Chart
         AppCard(
@@ -909,6 +914,10 @@ class _DeltaReportCard extends StatelessWidget {
   final Color accent;
   final int? delta;
   final String unitSuffix;
+
+  /// Larger text needs higher tiles.
+  static double aspectRatio(BuildContext context) =>
+      1.55 / (0.5 + 0.5 * max(1, MediaQuery.textScalerOf(context).scale(16) / 16));
 
   @override
   Widget build(BuildContext context) {

@@ -38,6 +38,13 @@ late String _url;
 var _users = 0;
 String _email() => 'e2e${_users++}@example.com';
 
+/// An activity with details that version 15 of the app's database does not have.
+ActivityLogEntity _hill({String notes = 'Mud'}) => ActivityLogEntity(
+  id: '', type: ActivityType.trailRunning, name: 'Hill', startedAtMs: DateTime(2026, 6, 10, 7).millisecondsSinceEpoch,
+  durationSeconds: 5400, distanceMeters: 12000, elevationGainMm: 640000, cadencePerMinute: 168, caloriesKcal: 820,
+  avgHeartRateBpm: 151, maxHeartRateBpm: 178, notes: notes,
+);
+
 Future<Map<String, dynamic>> _control(String method, String path) async {
   final client = HttpClient()..findProxy = (_) => 'DIRECT';
   try {
@@ -97,7 +104,7 @@ class _Phone {
 
   Future<ActivityLogEntity> logBadminton({int daysAgo = 0}) => activities.saveActivity(ActivityLogEntity(
     id: '', type: ActivityType.badminton, name: '',
-    startedAtMs: DateTime.now().subtract(Duration(days: daysAgo)).millisecondsSinceEpoch,
+    startedAtMs: DateTime.now().subtract(Duration(days: daysAgo, hours: 2)).millisecondsSinceEpoch,
     durationSeconds: 3600, caloriesKcal: 420,
   ));
 
@@ -137,8 +144,13 @@ class _Phone {
     await finishWorkout(name: 'Pull day');
     await logBadminton();
     await activities.saveActivity(ActivityLogEntity(
-      id: '', type: ActivityType.running, name: 'Morning run', startedAtMs: DateTime.now().millisecondsSinceEpoch,
+      id: '', type: ActivityType.running, name: 'Morning run', startedAtMs: now - 3600000,
       durationSeconds: 1800, distanceMeters: 5000, avgHeartRateBpm: 150, notes: 'Wet',
+    ));
+    await activities.saveActivity(_hill());
+    await activities.saveActivity(const ActivityLogEntity(
+      id: '', type: ActivityType.poolSwimming, name: '', startedAtMs: 0, hasStartTime: false, dateKey: '2026-06-09',
+      durationSeconds: 2400, distanceMeters: 1000, poolLengthMm: 25000, laps: 40,
     ));
     final folder = await routines.createFolder('My folder');
     final routine = await routines.createRoutineFrom(this, workoutId, folder.id);
@@ -509,6 +521,42 @@ void main() {
       await a.syncOk();
       expect(await a.activities.watchActivities().first, isEmpty);
       expect((await a.stored())['user_records'], isEmpty);
+    });
+
+    test('an older app version edits an activity without losing what it does not know', () async {
+      final email = _email();
+      final a = _Phone();
+      await a.register(email);
+      final hill = await a.activities.saveActivity(_hill());
+      await a.syncOk();
+
+      // Its table lacks these columns, and it saves an activity it does not know as "Other".
+      final old = _Phone();
+      await old.db.customSelect('SELECT 1').get();
+      for (final column in [
+        'date_only', 'elevation_gain_mm', 'pool_length_mm', 'laps', 'cadence_per_minute', 'max_heart_rate_bpm',
+      ]) {
+        await old.db.customStatement('ALTER TABLE activity_logs DROP COLUMN $column;');
+      }
+      await old.signIn(email);
+      await old.syncOk();
+      await old.db.customStatement(
+        "UPDATE activity_logs SET activity_type = 'other_cardio', duration_seconds = 6000, notes = 'Windy', "
+        'updated_at_ms = ?;', [DateTime.now().millisecondsSinceEpoch],
+      );
+      await old.syncOk();
+
+      await a.syncOk();
+      final there = (await a.activities.watchActivities().first).single;
+      expect((there.id, there.type, there.durationSeconds, there.notes), (hill.id, ActivityType.trailRunning, 6000, 'Windy'));
+      expect((there.elevationGainMm, there.cadencePerMinute, there.maxHeartRateBpm), (640000, 168, 178));
+      expect((there.hasStartTime, there.startedAtMs, there.distanceMeters), (true, hill.startedAtMs, 12000));
+
+      // Nobody sends anything again.
+      final cloud = jsonEncode(await a.stored());
+      await old.syncOk();
+      await a.syncOk();
+      expect(jsonEncode(await a.stored()), cloud);
     });
 
     test('two phones editing their settings and one workout end up the same', () async {

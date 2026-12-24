@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_feedback.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
+import 'package:ironlog/domain/entities/nutrition_models.dart';
+import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/features/activities/activity_visuals.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
@@ -321,38 +323,43 @@ class GymMonthlyCalendarView extends StatelessWidget {
                             border: border,
                             boxShadow: shadows,
                           ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                '$day',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: textColor,
-                                  fontWeight: hasActivity || isSelected || isToday
-                                      ? FontWeight.w800
-                                      : FontWeight.w500,
-                                ),
-                              ),
-                              if (hasActivity)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 1),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      for (final _ in kinds)
-                                        Container(
-                                          width: 4,
-                                          height: 4,
-                                          margin: const EdgeInsets.symmetric(horizontal: 1),
-                                          decoration: const BoxDecoration(
-                                            color: Colors.white,
-                                            shape: BoxShape.circle,
-                                          ),
-                                        ),
-                                    ],
+                          alignment: Alignment.center,
+                          // Large text has to fit into the circle.
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '$day',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: textColor,
+                                    fontWeight: hasActivity || isSelected || isToday
+                                        ? FontWeight.w800
+                                        : FontWeight.w500,
                                   ),
                                 ),
-                            ],
+                                if (hasActivity)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 1),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        for (final _ in kinds)
+                                          Container(
+                                            width: 4,
+                                            height: 4,
+                                            margin: const EdgeInsets.symmetric(horizontal: 1),
+                                            decoration: const BoxDecoration(
+                                              color: Colors.white,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -557,6 +564,7 @@ class _GymAttendanceCalendarSectionState
             day: _selectedDay!,
             workouts: groupWorkoutsByDateKey(workouts)[selectedKey] ?? const [],
             activities: activities.where((a) => gymCalendarDateKey(a.startedLocal) == selectedKey).toList(),
+            distanceUnit: ref.watch(userSettingsProvider).asData?.value.distanceUnit,
             onOpenWorkout: widget.onOpenWorkout,
           ),
         ],
@@ -565,19 +573,22 @@ class _GymAttendanceCalendarSectionState
   }
 }
 
-/// Everything logged on one day, in the order it happened.
+/// Everything logged on one day, in the order it happened. Activities without a start
+/// time come last.
 class TrainingDayCard extends StatelessWidget {
   const TrainingDayCard({
     super.key,
     required this.day,
     required this.workouts,
     required this.activities,
+    this.distanceUnit,
     this.onOpenWorkout,
   });
 
   final DateTime day;
   final List<WorkoutEntity> workouts;
   final List<ActivityLogEntity> activities;
+  final DistanceUnit? distanceUnit;
   final ValueChanged<WorkoutEntity>? onOpenWorkout;
 
   @override
@@ -589,8 +600,9 @@ class TrainingDayCard extends StatelessWidget {
           kind: TrainingKind.gym,
           icon: TrainingKind.gym.icon,
           name: w.name,
-          startedAtMs: w.startedAtMs,
+          start: DateTime.fromMillisecondsSinceEpoch(w.startedAtMs),
           seconds: w.durationSeconds,
+          distance: null,
           open: () => onOpenWorkout != null ? onOpenWorkout!(w) : context.push('/history/${w.id}'),
         ),
       for (final a in activities)
@@ -598,11 +610,18 @@ class TrainingDayCard extends StatelessWidget {
           kind: TrainingKind.of(a.kind),
           icon: activityIcon(a.type),
           name: a.name,
-          startedAtMs: a.startedAtMs,
+          start: a.hasStartTime ? a.startedLocal : null,
           seconds: a.durationSeconds,
+          distance: a.distanceText(distanceUnit),
           open: () => context.push('/activities/${a.id}'),
         ),
-    ]..sort((a, b) => a.startedAtMs.compareTo(b.startedAtMs));
+    ];
+    entries.sort((a, b) => switch ((a.start, b.start)) {
+      (final x?, final y?) => x.compareTo(y),
+      (null, null) => 0,
+      (null, _) => 1,
+      _ => -1,
+    });
     final isFuture = day.isAfter(DateTime.now());
 
     return AppCard(
@@ -643,8 +662,12 @@ class TrainingDayCard extends StatelessWidget {
                             style: theme.textTheme.titleSmall,
                           ),
                           Text(
-                            '${e.kind.label} · ${DateFormat.jm().format(DateTime.fromMillisecondsSinceEpoch(e.startedAtMs))}'
-                            ' · ${UnitConverter.formatDuration(e.seconds)}',
+                            factLine([
+                              e.kind.label,
+                              if (e.start case final start?) DateFormat.jm().format(start),
+                              UnitConverter.formatDuration(e.seconds),
+                              ?e.distance,
+                            ]),
                             style: theme.textTheme.bodySmall,
                           ),
                         ],
@@ -654,6 +677,12 @@ class TrainingDayCard extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
+          if (!isFuture)
+            TextButton.icon(
+              onPressed: () => context.push('/activities/log?date=${nutritionDateKey(day)}'),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('Log Cardio or Sport'),
             ),
         ],
       ),

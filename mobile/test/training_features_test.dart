@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
@@ -27,6 +26,7 @@ import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 import 'package:ironlog/features/activities/activity_detail_screen.dart';
 import 'package:ironlog/features/activities/activity_form_screen.dart';
+import 'package:ironlog/features/activities/activity_picker_screen.dart';
 import 'package:path/path.dart' as p;
 
 WorkoutRepositoryImpl _workouts(AppDatabase db) => WorkoutRepositoryImpl(db, PersonalRecordRepositoryImpl(db));
@@ -37,9 +37,12 @@ BackupRepositoryImpl _backup(AppDatabase db) =>
 WorkoutPhaseActivityEntity _phase(String workoutId, WorkoutPhase phase, String name, {String id = ''}) =>
     WorkoutPhaseActivityEntity(id: id, workoutId: workoutId, phase: phase, name: name, durationSeconds: 120);
 
-ActivityLogEntity _activity(ActivityType type, {String name = '', DateTime? at, int seconds = 1800, int? meters}) =>
+/// Just finished, or some time on [day].
+ActivityLogEntity _activity(ActivityType type, {String name = '', DateTime? day, int seconds = 1800, int? meters}) =>
     ActivityLogEntity(
-      id: '', type: type, name: name, startedAtMs: (at ?? DateTime.now()).millisecondsSinceEpoch,
+      id: '', type: type, name: name,
+      startedAtMs: DateTime.now().subtract(Duration(seconds: seconds)).millisecondsSinceEpoch,
+      hasStartTime: day == null, dateKey: day == null ? '' : day.toIso8601String().substring(0, 10),
       durationSeconds: seconds, distanceMeters: meters,
     );
 
@@ -73,7 +76,10 @@ void main() {
     expect(detail.warmupActivities.single.durationSeconds, 480);
     expect(detail.cooldownActivities.single.durationSeconds, 300);
     expect(await db.select(db.exercises).get(), hasLength(ExerciseSeedCatalog.exercises.length));
-    expect(await ActivityRepositoryImpl(db).watchActivities().first, isEmpty);
+    final activities = ActivityRepositoryImpl(db);
+    expect(await activities.watchActivities().first, isEmpty);
+    await activities.saveActivity(_activity(ActivityType.running, meters: 5000));
+    expect((await activities.watchActivities().first).single.distanceMeters, 5000);
   });
 
   test('warm-up and cool-down are edited independently', () async {
@@ -103,12 +109,11 @@ void main() {
   });
 
   group('exercise catalogue', () {
-    test('has no duplicates, and an animation and calculation for every entry', () {
+    test('has no duplicates, and a calculation for every entry', () {
       final names = [for (final e in ExerciseSeedCatalog.exercises) e.name.toLowerCase().replaceAll(RegExp('[^a-z]'), '')];
       expect(names.toSet(), hasLength(names.length));
       expect({for (final e in ExerciseSeedCatalog.exercises) e.id}, hasLength(names.length));
       for (final e in ExerciseSeedCatalog.exercises) {
-        expect(ExerciseAnimationRegistry.builtInSpecs.containsKey(e.id), isTrue, reason: e.name);
         expect(ExerciseCalculationEngine.builtInProfilesById.containsKey(e.id), isTrue, reason: e.name);
       }
     });
@@ -186,7 +191,11 @@ void main() {
       addTearDown(tester.view.reset);
       final router = GoRouter(routes: [
         GoRoute(path: '/', builder: (_, _) => home),
-        GoRoute(path: '/activities/log', builder: (_, _) => const ActivityFormScreen()),
+        GoRoute(path: '/activities/log', builder: (_, _) => const ActivityPickerScreen()),
+        GoRoute(
+          path: '/activities/log/:type',
+          builder: (_, s) => ActivityFormScreen(type: ActivityType.byId(s.pathParameters['type']!)!),
+        ),
         GoRoute(path: '/activities/:id', builder: (_, s) => ActivityDetailScreen(activityId: s.pathParameters['id']!)),
         GoRoute(path: '/history/:id', builder: (_, s) => Scaffold(body: Text('workout ${s.pathParameters['id']}'))),
       ]);
@@ -217,17 +226,23 @@ void main() {
       ));
       await tester.tap(find.text('log'));
       await settle(tester);
+      await tester.tap(find.widgetWithText(InkWell, 'Running'));
+      await settle(tester);
       expect(find.byKey(const ValueKey('activity-distance')), findsOneWidget);
       expect(find.textContaining('Reps'), findsNothing);
-      await tester.tap(find.text('Sports'));
+      await tester.tap(find.text('Change'));
       await settle(tester);
-      await tester.tap(find.text('Badminton').first);
+      await tester.enterText(find.byKey(const ValueKey('activity-search')), 'badminton');
+      await settle(tester);
+      await tester.tap(find.widgetWithText(InkWell, 'Badminton'));
       await settle(tester);
       expect(find.byKey(const ValueKey('activity-distance')), findsNothing);
       await tester.tap(find.text('Save Activity'));
       await settle(tester);
       expect(find.text('Enter how long it took.'), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('activity-minutes')), '45');
+      await tester.tap(find.byKey(const ValueKey('activity-more')));
+      await settle(tester);
       await tester.enterText(find.byKey(const ValueKey('activity-calories')), '300');
       await tester.tap(find.text('Save Activity'));
       await settle(tester);
@@ -247,8 +262,8 @@ void main() {
         await repo.addExerciseToWorkout(workoutId: workoutId, exerciseId: ExerciseSeedCatalog.exercises.first.id);
         await repo.finishWorkout(workoutId);
         final activities = ActivityRepositoryImpl(db);
-        await activities.saveActivity(_activity(ActivityType.running, name: 'Lunch run', at: today));
-        await activities.saveActivity(_activity(ActivityType.badminton, name: 'Club night', at: today));
+        await activities.saveActivity(_activity(ActivityType.running, name: 'Lunch run', day: today));
+        await activities.saveActivity(_activity(ActivityType.badminton, name: 'Club night', day: today));
       });
       await open(tester, const GymCalendarScreen());
       for (final label in ['Gym', 'Cardio', 'Sports', 'Rest']) {

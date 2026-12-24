@@ -10,6 +10,7 @@ import 'package:ironlog/data/repositories/workout_repository_impl.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/exercises/exercise_detail_screen.dart';
 import 'package:ironlog/features/exercises/exercise_library_screen.dart';
 import 'package:ironlog/main.dart';
 
@@ -393,8 +394,15 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
+      // The 3D demonstration comes first; the target is further down on a small phone.
+      final target = find.text('Recommended Target • Primary Strength & Hypertrophy');
+      await tester.scrollUntilVisible(
+        target,
+        100,
+        scrollable: find.descendant(of: find.byType(ExerciseDetailScreen), matching: find.byType(Scrollable)).at(1),
+      );
       expect(
-        find.text('Recommended Target • Primary Strength & Hypertrophy'),
+        target,
         findsOneWidget,
       );
       expect(find.text('3–4 sets'), findsOneWidget);

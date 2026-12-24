@@ -269,6 +269,7 @@ abstract interface class BackupRepository {
   Future<String> exportWorkoutsCsv();
   Future<String> exportExerciseHistoryCsv();
   Future<String> exportMeasurementsCsv();
+  Future<String> exportActivitiesCsv();
   Future<String> exportMonthlyReportCsv({
     required int year,
     required int month,

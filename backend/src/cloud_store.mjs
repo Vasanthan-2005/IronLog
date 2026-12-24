@@ -334,6 +334,38 @@ const GENERIC_ENTITY_TYPES = new Set([
   'workout_split',
 ]);
 const MAX_GENERIC_PAYLOAD_BYTES = 512 * 1024;
+
+/** What an activity can have since the app stores it with `date_only`. */
+const ACTIVITY_DETAILS = ['date_only', 'elevation_gain_mm', 'pool_length_mm', 'laps', 'cadence_per_minute', 'max_heart_rate_bpm'];
+const ACTIVITY_VALUES = ['distance_meters', 'steps', 'calories_kcal', 'avg_heart_rate_bpm'];
+/** The activities every app version knows; an older one saves all others as "Other". */
+const FIRST_ACTIVITY_TYPES = new Set([
+  'running', 'jogging', 'walking', 'treadmill_running', 'treadmill_walking', 'cycling', 'swimming', 'rowing',
+  'elliptical', 'stair_climbing', 'jump_rope', 'hiking', 'other_cardio',
+  'badminton', 'football', 'basketball', 'tennis', 'cricket', 'volleyball', 'table_tennis', 'other_sport',
+]);
+
+/**
+ * A phone sends the whole row of an activity. One that does not know all of its details
+ * (an older app, or a row from before the update that was edited before the next sync)
+ * cannot have changed them: what is stored stays.
+ */
+function keepActivityDetails(stored, data) {
+  if (!stored || data.date_only != null) return data;
+  const next = { ...data };
+  const keep = (key) => {
+    if (next[key] == null && stored[key] != null) next[key] = stored[key];
+  };
+  ACTIVITY_DETAILS.forEach(keep);
+  if (!('date_only' in data) && stored.date_only != null) {
+    // An older app sends null for a value it does not offer for this activity.
+    ACTIVITY_VALUES.forEach(keep);
+    if (String(data.activity_type).startsWith('other_') && !FIRST_ACTIVITY_TYPES.has(stored.activity_type)) {
+      next.activity_type = stored.activity_type;
+    }
+  }
+  return next;
+}
 export const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
 
 /** Pulls reach back this far so a write that was in flight during the last pull is never missed. */
@@ -881,7 +913,8 @@ class BaseCloudStore {
           ackedIds.push(ackId);
           continue;
         }
-        const { mappedUserId: _owner, ...data } = payload;
+        const { mappedUserId: _owner, ...sent } = payload;
+        const data = entityType === 'activity' && !isDel ? keepActivityDetails(existing?.payload, sent) : sent;
         if (JSON.stringify(data).length > MAX_GENERIC_PAYLOAD_BYTES) throw new Error('Record is too large to store.');
         if (isDel) await this._recordTombstone(buf.deleted_tombstones, userId, entityType, entityId, updatedAtMs);
         await buf.user_records.upsertOne(

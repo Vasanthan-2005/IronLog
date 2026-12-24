@@ -1,0 +1,1888 @@
+{
+"1": {
+"name": "Barbell Bench Press",
+"eq": "barbell",
+"mg": "mgChest",
+"sec": [
+"mgShoulders",
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Primary horizontal barbell press targeting overall chest strength.",
+"how": "Retract shoulder blades, plant feet firmly, lower bar to mid-chest under control, and press evenly."
+},
+"2": {
+"name": "Incline Barbell Bench Press",
+"eq": "barbell",
+"mg": "mgChest",
+"sec": [
+"mgShoulders",
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Upper-chest emphasized barbell press on a 30-degree bench.",
+"how": "Set bench to 30 degrees, lower bar to upper sternum, and drive up without flaring elbows excessively."
+},
+"3": {
+"name": "Decline Barbell Bench Press",
+"eq": "barbell",
+"mg": "mgChest",
+"sec": [
+"mgTriceps",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Lower sternal chest press on a slight decline angle.",
+"how": "Lock legs into pads, lower bar cleanly to lower chest, and press to lockout."
+},
+"4": {
+"name": "Dumbbell Bench Press",
+"eq": "dumbbell",
+"mg": "mgChest",
+"sec": [
+"mgShoulders",
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Independent-arm flat press allowing deep chest stretch.",
+"how": "Lower dumbbells alongside chest with wrists stacked over elbows, then press together without clanging."
+},
+"5": {
+"name": "Incline Dumbbell Press",
+"eq": "dumbbell",
+"mg": "mgChest",
+"sec": [
+"mgShoulders",
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Clavicular chest press with free scapular movement.",
+"how": "Brace upper back on an inclined bench, lower dumbbells with a slight arc, and press powerfully."
+},
+"6": {
+"name": "Dumbbell Chest Fly",
+"eq": "dumbbell",
+"mg": "mgChest",
+"sec": [
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Isolation chest stretch and adduction movement.",
+"how": "Maintain a soft elbow bend, open arms wide until a deep pectoral stretch is felt, and squeeze back up."
+},
+"8": {
+"name": "Cable Crossover Fly",
+"eq": "cable",
+"mg": "mgChest",
+"sec": [
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Constant-tension standing cable chest fly.",
+"how": "Stagger stance, lean slightly forward, and bring handles together in front of lower chest."
+},
+"10": {
+"name": "Machine Chest Press",
+"eq": "machine",
+"mg": "mgChest",
+"sec": [
+"mgTriceps",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Guided horizontal press ideal for hypertrophy near failure.",
+"how": "Align handles with mid-chest, keep shoulders pinned back, and press through full range."
+},
+"11": {
+"name": "Pec Deck Machine Fly",
+"eq": "machine",
+"mg": "mgChest",
+"sec": [
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Seated machine fly providing stable peak contraction.",
+"how": "Set seat height so arms are parallel to floor and bring pads smoothly together."
+},
+"13": {
+"name": "Chest Dip",
+"eq": "bodyweight",
+"mg": "mgChest",
+"sec": [
+"mgTriceps",
+"mgShoulders"
+],
+"type": "bodyweightReps",
+"desc": "Forward-leaning parallel bar dip emphasizing lower pecs.",
+"how": "Lean torso forward 25-30 degrees, descend until elbows hit 90 degrees, and press up."
+},
+"15": {
+"name": "Push-Up",
+"eq": "bodyweight",
+"mg": "mgChest",
+"sec": [
+"mgTriceps",
+"mgShoulders",
+"mgCore"
+],
+"type": "bodyweightReps",
+"desc": "Classic closed-chain horizontal press.",
+"how": "Keep body rigid from head to heels, lower chest near floor, and push away forcefully."
+},
+"16": {
+"name": "Conventional Deadlift",
+"eq": "barbell",
+"mg": "mgBack",
+"sec": [
+"mgHamstrings",
+"mgGlutes",
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Full posterior-chain compound pull from the floor.",
+"how": "Set bar over midfoot, brace lats and core, push the floor away, and lock hips smoothly."
+},
+"17": {
+"name": "Barbell Bent-Over Row",
+"eq": "barbell",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgForearms",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Heavy horizontal row building mid-back thickness and lats.",
+"how": "Hinge to ~45 degrees with flat spine and row bar cleanly toward lower ribs."
+},
+"19": {
+"name": "T-Bar Row",
+"eq": "barbell",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgShoulders",
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Neutral or pronated landmine row for mid-back density.",
+"how": "Brace torso steadily and drive elbows behind back without excessive torso heave."
+},
+"22": {
+"name": "Pull-Up",
+"eq": "bodyweight",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgForearms"
+],
+"type": "bodyweightReps",
+"desc": "Overhand vertical pull building lat width.",
+"how": "Start from a dead hang, pull chest toward bar, and lower under complete control."
+},
+"24": {
+"name": "Assisted Pull-Up",
+"eq": "machine",
+"mg": "mgBack",
+"sec": [
+"mgBiceps"
+],
+"type": "assistedBodyweight",
+"desc": "Counterweight-assisted vertical pull.",
+"how": "Select assistance weight and pull smoothly until chin clears bar."
+},
+"25": {
+"name": "Wide-Grip Lat Pulldown",
+"eq": "cable",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Classic cable vertical pull targeting latissimus dorsi.",
+"how": "Lock thighs under pad, depress shoulders, and pull bar cleanly to upper chest."
+},
+"26": {
+"name": "Close-Grip Neutral Pulldown",
+"eq": "cable",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "V-handle pulldown driving deep lower-lat stretch.",
+"how": "Keep chest proud and pull V-bar smoothly toward upper sternum."
+},
+"27": {
+"name": "Seated Cable Row",
+"eq": "cable",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Seated horizontal pull for mid-back and rhomboids.",
+"how": "Keep torso upright, extend lats forward slightly, then pull elbows straight back."
+},
+"28": {
+"name": "Straight-Arm Cable Pulldown",
+"eq": "cable",
+"mg": "mgBack",
+"sec": [
+"mgCore",
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Lat isolation sweep keeping elbows softly locked.",
+"how": "Hinge slightly, sweep bar in an arc to thighs using lats alone."
+},
+"30": {
+"name": "Barbell Shrug",
+"eq": "barbell",
+"mg": "mgBack",
+"sec": [
+"mgForearms",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Heavy upper-trapezius elevation movement.",
+"how": "Hold bar at arms length, elevate shoulders straight toward ears, and pause at peak."
+},
+"31": {
+"name": "Back Extension",
+"eq": "bodyweight",
+"mg": "mgBack",
+"sec": [
+"mgGlutes",
+"mgHamstrings"
+],
+"type": "weightedReps",
+"desc": "Also known as hyperextension. 45-degree lumbar and spinal erector hinge.",
+"how": "Hinge cleanly at hips with neutral spine and extend until torso aligns with legs."
+},
+"32": {
+"name": "Barbell Overhead Press",
+"eq": "barbell",
+"mg": "mgShoulders",
+"sec": [
+"mgTriceps",
+"mgCore"
+],
+"type": "weightedReps",
+"desc": "Standing strict barbell press for anterior and medial delts.",
+"how": "Brace glutes and abs, press bar vertically past face, and lock out overhead."
+},
+"33": {
+"name": "Seated Dumbbell Shoulder Press",
+"eq": "dumbbell",
+"mg": "mgShoulders",
+"sec": [
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "High-stability seated overhead dumbbell press.",
+"how": "Set bench slightly below vertical, lower dumbbells to ear height, and press overhead."
+},
+"34": {
+"name": "Arnold Press",
+"eq": "dumbbell",
+"mg": "mgShoulders",
+"sec": [
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Rotational dumbbell press hitting front and lateral heads.",
+"how": "Start palms facing torso, rotate smoothly to pronated grip as you press overhead."
+},
+"36": {
+"name": "Cable Lateral Raise",
+"eq": "cable",
+"mg": "mgShoulders",
+"sec": [],
+"type": "weightedReps",
+"desc": "Constant-tension single-arm lateral raise.",
+"how": "Set pulley at wrist height, step out slightly, and sweep arm smoothly to shoulder level."
+},
+"37": {
+"name": "Machine Lateral Raise",
+"eq": "machine",
+"mg": "mgShoulders",
+"sec": [],
+"type": "weightedReps",
+"desc": "Seated lateral raise eliminating torso momentum.",
+"how": "Press against elbow pads smoothly to parallel and control the eccentric."
+},
+"38": {
+"name": "Dumbbell Front Raise",
+"eq": "dumbbell",
+"mg": "mgShoulders",
+"sec": [
+"mgChest"
+],
+"type": "weightedReps",
+"desc": "Anterior deltoid isolation raise.",
+"how": "Raise dumbbells smoothly to eye height without swinging hips."
+},
+"39": {
+"name": "Reverse Pec Deck Fly",
+"eq": "machine",
+"mg": "mgShoulders",
+"sec": [
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "Posterior deltoid machine isolation.",
+"how": "Sit facing pad, keep elbows softly extended, and sweep arms back in a wide arc."
+},
+"40": {
+"name": "Bent-Over Dumbbell Rear Delt Fly",
+"eq": "dumbbell",
+"mg": "mgShoulders",
+"sec": [
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "Free-weight posterior deltoid raise.",
+"how": "Hinge torso nearly parallel to floor and raise dumbbells laterally with minimal trap shrug."
+},
+"41": {
+"name": "Cable Face Pull",
+"eq": "cable",
+"mg": "mgShoulders",
+"sec": [
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "External rotation and rear-delt health movement.",
+"how": "Pull rope toward forehead while rotating thumbs backward at peak contraction."
+},
+"42": {
+"name": "Machine Shoulder Press",
+"eq": "machine",
+"mg": "mgShoulders",
+"sec": [
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Guided overhead press for heavy overload.",
+"how": "Adjust seat so handles align with chin and press smoothly without shrugging."
+},
+"47": {
+"name": "Barbell Biceps Curl",
+"eq": "barbell",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Classic standing straight-bar biceps mass builder.",
+"how": "Pin elbows at sides, curl bar cleanly without torso swing, and lower slowly."
+},
+"48": {
+"name": "EZ Bar Curl",
+"eq": "ezBar",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Angled-grip barbell curl reducing wrist strain.",
+"how": "Grip angled inner handles, curl smoothly to upper chest, and control descent."
+},
+"49": {
+"name": "Alternating Dumbbell Curl",
+"eq": "dumbbell",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Supinating dumbbell curl targeting biceps peak.",
+"how": "Curl one arm at a time while rotating pinky slightly outward at top."
+},
+"50": {
+"name": "Incline Dumbbell Curl",
+"eq": "dumbbell",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Long-head biceps curl from an extended shoulder angle.",
+"how": "Sit on a 45-degree incline, let arms hang behind torso, and curl without swinging elbows forward."
+},
+"51": {
+"name": "Dumbbell Hammer Curl",
+"eq": "dumbbell",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Neutral-grip curl building brachialis and forearm thickness.",
+"how": "Keep palms facing inward throughout the full curl and eccentric."
+},
+"52": {
+"name": "EZ Bar Preacher Curl",
+"eq": "ezBar",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Strict pad-supported curl isolating elbow flexion.",
+"how": "Lock upper arms onto preacher pad, lower cleanly near full extension, and curl up."
+},
+"53": {
+"name": "Dumbbell Concentration Curl",
+"eq": "dumbbell",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Seated single-arm isolation curl with strict peak squeeze.",
+"how": "Brace triceps against inner thigh and curl smoothly without body momentum."
+},
+"54": {
+"name": "Cable Straight-Bar Curl",
+"eq": "cable",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Constant-tension standing cable curl.",
+"how": "Stand upright with low pulley and curl bar cleanly while keeping elbows stationary."
+},
+"59": {
+"name": "Close-Grip Barbell Bench Press",
+"eq": "barbell",
+"mg": "mgTriceps",
+"sec": [
+"mgChest",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Heavy compound press emphasizing triceps strength.",
+"how": "Grip slightly inside shoulder width, tuck elbows close to torso, and press to lockout."
+},
+"60": {
+"name": "EZ Bar Skullcrusher",
+"eq": "ezBar",
+"mg": "mgTriceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Also known as skull crusher or lying triceps extension. Lying elbow extension hitting all three triceps heads.",
+"how": "Keep upper arms angled slightly back, lower bar just past forehead, and extend cleanly."
+},
+"61": {
+"name": "Cable Rope Pushdown",
+"eq": "cable",
+"mg": "mgTriceps",
+"sec": [],
+"type": "weightedReps",
+"desc": "Classic standing rope extension for lateral and medial heads.",
+"how": "Pin elbows at sides, press rope down, and spread ends cleanly at bottom."
+},
+"63": {
+"name": "Overhead Cable Rope Extension",
+"eq": "cable",
+"mg": "mgTriceps",
+"sec": [],
+"type": "weightedReps",
+"desc": "Long-head triceps stretch extension.",
+"how": "Face away from pulley, extend elbows smoothly overhead while keeping upper arms fixed."
+},
+"64": {
+"name": "Seated Dumbbell Overhead Extension",
+"eq": "dumbbell",
+"mg": "mgTriceps",
+"sec": [],
+"type": "weightedReps",
+"desc": "Two-handed overhead dumbbell stretch for triceps mass.",
+"how": "Cup inner plate of dumbbell overhead, lower behind head under control, and press up."
+},
+"66": {
+"name": "Cable Triceps Kickback",
+"eq": "cable",
+"mg": "mgTriceps",
+"sec": [],
+"type": "weightedReps",
+"desc": "Constant-tension horizontal extension focusing on lockout.",
+"how": "Hinge forward, hold upper arm parallel to floor, and extend elbow smoothly."
+},
+"67": {
+"name": "Triceps Parallel Bar Dip",
+"eq": "bodyweight",
+"mg": "mgTriceps",
+"sec": [
+"mgChest",
+"mgShoulders"
+],
+"type": "bodyweightReps",
+"desc": "Upright dip emphasizing triceps lockout.",
+"how": "Stay upright over bars, tuck elbows backward, and press smoothly to full lockout."
+},
+"69": {
+"name": "Bench Dip",
+"eq": "bodyweight",
+"mg": "mgTriceps",
+"sec": [
+"mgShoulders"
+],
+"type": "bodyweightReps",
+"desc": "Accessible bodyweight dip using a flat bench.",
+"how": "Place hands behind hips on bench, lower torso smoothly, and drive through palms."
+},
+"70": {
+"name": "Diamond Push-Up",
+"eq": "bodyweight",
+"mg": "mgTriceps",
+"sec": [
+"mgChest",
+"mgShoulders"
+],
+"type": "bodyweightReps",
+"desc": "Narrow-hand push-up heavily loading triceps.",
+"how": "Place hands close under sternum, keep elbows tucked, and push cleanly."
+},
+"71": {
+"name": "Barbell Wrist Curl",
+"eq": "barbell",
+"mg": "mgForearms",
+"sec": [],
+"type": "weightedReps",
+"desc": "Supinated forearm flexor curl.",
+"how": "Rest forearms across bench or thighs with palms up and curl wrists smoothly."
+},
+"73": {
+"name": "Dumbbell Wrist Curl",
+"eq": "dumbbell",
+"mg": "mgForearms",
+"sec": [],
+"type": "weightedReps",
+"desc": "Unilateral supinated forearm flexor curl.",
+"how": "Support forearm on bench and curl wrist through full flexion."
+},
+"76": {
+"name": "Dumbbell Farmer Walk",
+"eq": "dumbbell",
+"mg": "mgForearms",
+"sec": [
+"mgCore",
+"mgBack"
+],
+"type": "distance",
+"desc": "Loaded carry training grip endurance and trunk bracing.",
+"how": "Pick up heavy dumbbells, stand tall with shoulders packed, and walk steadily."
+},
+"78": {
+"name": "Dead Hang",
+"eq": "bodyweight",
+"mg": "mgForearms",
+"sec": [
+"mgBack",
+"mgShoulders"
+],
+"type": "duration",
+"desc": "Isometric bar hang for grip endurance and shoulder decompression.",
+"how": "Grip pull-up bar firmly and hold body suspended quietly for target duration."
+},
+"81": {
+"name": "Barbell Back Squat",
+"eq": "barbell",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes",
+"mgCore",
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "Foundational lower-body squat for quad and overall strength.",
+"how": "Brace core, break at hips and knees, descend below parallel, and drive through midfoot."
+},
+"82": {
+"name": "Barbell Front Squat",
+"eq": "barbell",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes",
+"mgCore"
+],
+"type": "weightedReps",
+"desc": "Upright front-rack squat maximizing quad knee flexion.",
+"how": "Keep elbows high, stay upright throughout descent, and drive forcefully out of hole."
+},
+"83": {
+"name": "Goblet Squat",
+"eq": "dumbbell",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes",
+"mgCore"
+],
+"type": "weightedReps",
+"desc": "Front-loaded squat ideal for depth and torso posture.",
+"how": "Hold dumbbell vertically at chest, sink elbows inside knees, and stand tall."
+},
+"84": {
+"name": "45-Degree Leg Press",
+"eq": "machine",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes"
+],
+"type": "weightedReps",
+"desc": "High-load sled press allowing deep quad flexion.",
+"how": "Keep lower back glued to pad, lower sled smoothly, and press without locking knees."
+},
+"85": {
+"name": "Hack Squat Machine",
+"eq": "machine",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes"
+],
+"type": "weightedReps",
+"desc": "Guided upright squat emphasizing vastus medialis and quad sweep.",
+"how": "Place feet slightly low on platform and sink fully before driving up."
+},
+"86": {
+"name": "Seated Leg Extension",
+"eq": "machine",
+"mg": "mgQuadriceps",
+"sec": [],
+"type": "weightedReps",
+"desc": "Isolated knee extension targeting rectus femoris and quads.",
+"how": "Align knee with pivot, extend cleanly to lockout, and lower for 2 seconds."
+},
+"87": {
+"name": "Bulgarian Split Squat",
+"eq": "dumbbell",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes",
+"mgCore"
+],
+"type": "weightedReps",
+"desc": "Rear-foot-elevated unilateral squat.",
+"how": "Keep torso slightly upright for quad focus, lower back knee toward floor, and drive up."
+},
+"88": {
+"name": "Dumbbell Walking Lunge",
+"eq": "dumbbell",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes",
+"mgHamstrings"
+],
+"type": "weightedReps",
+"desc": "Dynamic unilateral lower-body lunge.",
+"how": "Take controlled strides, drop back knee gently near floor, and drive through front heel."
+},
+"90": {
+"name": "Smith Machine Squat",
+"eq": "smithMachine",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes"
+],
+"type": "weightedReps",
+"desc": "Guided bar squat with upright quad-biased foot placement.",
+"how": "Set feet slightly ahead of bar, descend deeply, and press smoothly."
+},
+"96": {
+"name": "Barbell Romanian Deadlift",
+"eq": "barbell",
+"mg": "mgHamstrings",
+"sec": [
+"mgGlutes",
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "Classic hip hinge targeting stretched hamstring hypertrophy.",
+"how": "Maintain soft knee bend, push hips straight back keeping bar near legs, and drive hips forward."
+},
+"97": {
+"name": "Dumbbell Romanian Deadlift",
+"eq": "dumbbell",
+"mg": "mgHamstrings",
+"sec": [
+"mgGlutes",
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "Independent-hand hamstring hinge.",
+"how": "Slide dumbbells down thighs to mid-shin while keeping spine braced and neutral."
+},
+"99": {
+"name": "Lying Leg Curl",
+"eq": "machine",
+"mg": "mgHamstrings",
+"sec": [
+"mgCalves"
+],
+"type": "weightedReps",
+"desc": "Prone knee flexion isolating hamstrings.",
+"how": "Keep hips pressed onto bench and curl pad smoothly toward glutes."
+},
+"100": {
+"name": "Seated Leg Curl",
+"eq": "machine",
+"mg": "mgHamstrings",
+"sec": [],
+"type": "weightedReps",
+"desc": "Flexed-hip knee curl maximizing hamstring stretch.",
+"how": "Lock thigh pad firmly, curl heels underneath seat, and control return."
+},
+"106": {
+"name": "Kettlebell Swing",
+"eq": "kettlebell",
+"mg": "mgHamstrings",
+"sec": [
+"mgGlutes",
+"mgCore",
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "Ballistic hip hinge for posterior power and conditioning.",
+"how": "Hike bell between hips and snap glutes to float bell to chest height."
+},
+"108": {
+"name": "Barbell Hip Thrust",
+"eq": "barbell",
+"mg": "mgGlutes",
+"sec": [
+"mgHamstrings",
+"mgQuadriceps"
+],
+"type": "weightedReps",
+"desc": "Primary glute bridge overload from bench support.",
+"how": "Set upper back on bench, drive heels to lock hips horizontally, and pause at top."
+},
+"109": {
+"name": "Barbell Glute Bridge",
+"eq": "barbell",
+"mg": "mgGlutes",
+"sec": [
+"mgHamstrings"
+],
+"type": "weightedReps",
+"desc": "Floor-based heavy hip extension.",
+"how": "Lie flat on floor with bar over hip crease and thrust hips into full extension."
+},
+"112": {
+"name": "Cable Glute Kickback",
+"eq": "cable",
+"mg": "mgGlutes",
+"sec": [
+"mgHamstrings"
+],
+"type": "weightedReps",
+"desc": "Ankle-cuff hip extension isolating glute max.",
+"how": "Brace torso forward, keep knee softly bent, and extend heel smoothly back."
+},
+"113": {
+"name": "Seated Hip Abduction Machine",
+"eq": "machine",
+"mg": "mgGlutes",
+"sec": [],
+"type": "weightedReps",
+"desc": "Gluteus medius and upper-glute isolation.",
+"how": "Press knees outward cleanly against pads and pause at peak abduction."
+},
+"119": {
+"name": "Seated Hip Adduction Machine",
+"eq": "machine",
+"mg": "mgGlutes",
+"sec": [
+"mgQuadriceps"
+],
+"type": "weightedReps",
+"desc": "Inner-thigh and adductor strength builder.",
+"how": "Control wide stretch on pads and squeeze knees smoothly together."
+},
+"120": {
+"name": "Standing Machine Calf Raise",
+"eq": "machine",
+"mg": "mgCalves",
+"sec": [],
+"type": "weightedReps",
+"desc": "Straight-knee plantarflexion targeting gastrocnemius.",
+"how": "Pause 1-2 seconds at full stretch at bottom and press high onto balls of feet."
+},
+"121": {
+"name": "Seated Calf Raise",
+"eq": "machine",
+"mg": "mgCalves",
+"sec": [],
+"type": "weightedReps",
+"desc": "Bent-knee calf raise isolating soleus muscle.",
+"how": "Lower heels deeply below pad and drive smoothly up to peak plantarflexion."
+},
+"122": {
+"name": "Leg Press Calf Raise",
+"eq": "machine",
+"mg": "mgCalves",
+"sec": [],
+"type": "weightedReps",
+"desc": "Heavy straight-leg calf press on 45-degree sled.",
+"how": "Place balls of feet on bottom edge of sled and press through full ankle range."
+},
+"130": {
+"name": "Hanging Leg Raise",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [
+"mgForearms"
+],
+"type": "bodyweightReps",
+"desc": "Strict hanging hip and spinal flexion for lower abs.",
+"how": "Hang quietly, curl pelvis upward bringing legs smoothly above parallel, and control descent."
+},
+"131": {
+"name": "Hanging Knee Raise",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [
+"mgForearms"
+],
+"type": "bodyweightReps",
+"desc": "Controlled hanging crunch focusing on posterior pelvic tilt.",
+"how": "Tuck knees toward chest by curling lower spine rather than swinging."
+},
+"132": {
+"name": "Kneeling Cable Crunch",
+"eq": "cable",
+"mg": "mgCore",
+"sec": [],
+"type": "weightedReps",
+"desc": "Weighted spinal flexion allowing true progressive overload.",
+"how": "Hold rope beside temples, keep hips fixed, and curl ribs toward pelvis."
+},
+"133": {
+"name": "Ab Wheel Rollout",
+"eq": "other",
+"mg": "mgCore",
+"sec": [
+"mgShoulders",
+"mgBack"
+],
+"type": "bodyweightReps",
+"desc": "Also known as ab wheel. Anti-extension core challenge.",
+"how": "Tuck pelvis, roll wheel forward without sagging lower back, and pull back with abs."
+},
+"135": {
+"name": "Forearm Plank",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [
+"mgShoulders"
+],
+"type": "duration",
+"desc": "Isometric anterior core and ribcage brace.",
+"how": "Align ears, shoulders, hips, and ankles while squeezing glutes and abs."
+},
+"136": {
+"name": "Side Plank",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [
+"mgShoulders",
+"mgGlutes"
+],
+"type": "duration",
+"desc": "Lateral core stability hold targeting obliques.",
+"how": "Stack feet or stagger stance, lift hips into straight line, and breathe steadily."
+},
+"140": {
+"name": "Russian Twist",
+"eq": "dumbbell",
+"mg": "mgCore",
+"sec": [],
+"type": "weightedReps",
+"desc": "Seated rotational oblique drill.",
+"how": "Lean back slightly with braced spine and rotate torso side to side."
+},
+"141": {
+"name": "Bicycle Crunch",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [],
+"type": "bodyweightReps",
+"desc": "Alternating flexion and rotation crunch.",
+"how": "Move slowly, bringing shoulder\u2014not elbow\u2014toward opposite knee."
+},
+"145": {
+"name": "Treadmill Run",
+"eq": "cardioMachine",
+"mg": "mgCardio",
+"sec": [
+"mgQuadriceps",
+"mgCalves"
+],
+"type": "cardio",
+"desc": "Steady-state or tempo treadmill running.",
+"how": "Maintain relaxed upright posture and smooth cadence for target duration/distance."
+},
+"146": {
+"name": "Incline Treadmill Walk",
+"eq": "cardioMachine",
+"mg": "mgCardio",
+"sec": [
+"mgGlutes",
+"mgCalves"
+],
+"type": "cardio",
+"desc": "Low-impact Zone 2 incline conditioning.",
+"how": "Set incline 8-12% at brisk pace without holding console handrails."
+},
+"147": {
+"name": "Outdoor Run",
+"eq": "bodyweight",
+"mg": "mgCardio",
+"sec": [
+"mgQuadriceps",
+"mgHamstrings",
+"mgCalves"
+],
+"type": "distance",
+"desc": "Road or track distance running.",
+"how": "Track distance and total elapsed time cleanly."
+},
+"148": {
+"name": "Rowing Ergometer",
+"eq": "cardioMachine",
+"mg": "mgCardio",
+"sec": [
+"mgBack",
+"mgQuadriceps",
+"mgCore"
+],
+"type": "cardio",
+"desc": "Full-body ergometer rowing.",
+"how": "Drive through legs first, hinge back slightly, then pull handle cleanly to lower ribs."
+},
+"149": {
+"name": "Stationary Spin Bike",
+"eq": "cardioMachine",
+"mg": "mgCardio",
+"sec": [
+"mgQuadriceps",
+"mgCalves"
+],
+"type": "cardio",
+"desc": "Low-impact cycling endurance or intervals.",
+"how": "Adjust saddle height for slight knee bend at bottom stroke."
+},
+"151": {
+"name": "Stair Climber",
+"eq": "cardioMachine",
+"mg": "mgCardio",
+"sec": [
+"mgGlutes",
+"mgQuadriceps",
+"mgCalves"
+],
+"type": "cardio",
+"desc": "Vertical stepmill aerobic conditioning.",
+"how": "Step smoothly without slouching onto rails."
+},
+"152": {
+"name": "Elliptical Trainer",
+"eq": "cardioMachine",
+"mg": "mgCardio",
+"sec": [
+"mgQuadriceps",
+"mgGlutes"
+],
+"type": "cardio",
+"desc": "Zero-impact full-stride aerobic session.",
+"how": "Maintain smooth pedal cadence at moderate resistance."
+},
+"153": {
+"name": "Jump Rope",
+"eq": "other",
+"mg": "mgCardio",
+"sec": [
+"mgCalves",
+"mgForearms"
+],
+"type": "duration",
+"desc": "Rhythmic footwork and cardiovascular conditioning.",
+"how": "Jump lightly on balls of feet turning rope from wrists."
+},
+"157": {
+"name": "Dumbbell Row",
+"eq": "dumbbell",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Classic unilateral bench-supported upper-back and lat row.",
+"how": "Brace non-working hand and knee on a flat bench, keep torso steady, and drive dumbbell toward hip."
+},
+"158": {
+"name": "Bent Over Row (Dumbbell)",
+"eq": "dumbbell",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgShoulders",
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Bilateral free-weight dumbbell row targeting upper back and lats.",
+"how": "Hinge hips back with neutral spine and row both dumbbells simultaneously toward lower ribs."
+},
+"159": {
+"name": "Shrug (Dumbbell)",
+"eq": "dumbbell",
+"mg": "mgBack",
+"sec": [
+"mgForearms",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Standing upper-trapezius dumbbell elevation.",
+"how": "Hold dumbbells at sides with straight arms, elevate shoulders straight up, and pause 1 second."
+},
+"160": {
+"name": "Floor Press (Dumbbell)",
+"eq": "dumbbell",
+"mg": "mgChest",
+"sec": [
+"mgTriceps",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Triceps-and-midrange chest press from the floor.",
+"how": "Lie flat on the floor with knees bent, touch triceps lightly to the ground, and press strongly."
+},
+"161": {
+"name": "Upright Row (Dumbbell)",
+"eq": "dumbbell",
+"mg": "mgShoulders",
+"sec": [
+"mgBack",
+"mgBiceps"
+],
+"type": "weightedReps",
+"desc": "Dumbbell upright row targeting lateral deltoids and upper traps.",
+"how": "Lead elbows upward to shoulder height while keeping dumbbells close to torso."
+},
+"162": {
+"name": "Triceps Pushdown",
+"eq": "cable",
+"mg": "mgTriceps",
+"sec": [],
+"type": "weightedReps",
+"desc": "High-pulley cable triceps pushdown for lateral and medial heads.",
+"how": "Keep upper arms locked to ribs, drive attachment down to full elbow extension, and control return."
+},
+"163": {
+"name": "Bicep Curl (Dumbbell)",
+"eq": "dumbbell",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Standing bilateral or alternating dumbbell biceps curl.",
+"how": "Keep elbows pinned beside torso, curl dumbbells up cleanly, and control a 2-second negative."
+},
+"164": {
+"name": "Lateral Raise (Dumbbell)",
+"eq": "dumbbell",
+"mg": "mgShoulders",
+"sec": [],
+"type": "weightedReps",
+"desc": "Strict side-deltoid raise for shoulder width.",
+"how": "Raise dumbbells slightly ahead of torso in the scapular plane up to shoulder level."
+},
+"165": {
+"name": "Chin Up",
+"eq": "bodyweight",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgForearms"
+],
+"type": "bodyweightReps",
+"desc": "Underhand vertical pull maximizing lat and biceps recruitment.",
+"how": "Start from a full dead hang, pull chin cleanly above bar, and descend with control."
+},
+"166": {
+"name": "Warm Up",
+"eq": "bodyweight",
+"mg": "mgCardio",
+"sec": [
+"mgShoulders",
+"mgCore"
+],
+"type": "duration",
+"desc": "General mobility, joint prep, and light aerobic warm-up.",
+"how": "Spend 5-10 minutes raising heart rate and mobilizing target joints prior to lifting."
+},
+"170": {
+"name": "Smith Machine Flat Bench Press",
+"eq": "smithMachine",
+"mg": "mgChest",
+"sec": [
+"mgTriceps",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Guided flat press allowing safe push near failure.",
+"how": "Position bench so bar touches mid-chest and press smoothly without bouncing."
+},
+"178": {
+"name": "Machine Seated Row",
+"eq": "machine",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Chest-supported horizontal machine row.",
+"how": "Keep chest firmly on pad and squeeze shoulder blades together."
+},
+"216": {
+"name": "Abdominal Crunch (Bodyweight)",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [],
+"type": "bodyweightReps",
+"desc": "Floor crunch focusing on thoracic spinal flexion.",
+"how": "Curl shoulder blades off mat while exhaling forcefully."
+},
+"224": {
+"name": "Outdoor Cycling",
+"eq": "bodyweight",
+"mg": "mgCardio",
+"sec": [
+"mgQuadriceps",
+"mgCalves"
+],
+"type": "distance",
+"desc": "Road or gravel cycling endurance session.",
+"how": "Track total distance and elapsed ride duration."
+},
+"227": {
+"name": "Burpee",
+"eq": "bodyweight",
+"mg": "mgCardio",
+"sec": [
+"mgChest",
+"mgQuadriceps",
+"mgCore"
+],
+"type": "bodyweightReps",
+"desc": "Full-body metabolic conditioning sequence.",
+"how": "Drop to push-up position, jump feet forward, and finish with crisp vertical jump."
+},
+"231": {
+"name": "Walking",
+"eq": "bodyweight",
+"mg": "mgCardio",
+"sec": [
+"mgQuadriceps",
+"mgGlutes",
+"mgCalves"
+],
+"type": "cardio",
+"desc": "Low-impact brisk outdoor or indoor walking.",
+"how": "Maintain tall upright posture, steady breathing, and natural arm swing."
+},
+"232": {
+"name": "Jogging",
+"eq": "bodyweight",
+"mg": "mgCardio",
+"sec": [
+"mgQuadriceps",
+"mgHamstrings",
+"mgCalves"
+],
+"type": "cardio",
+"desc": "Easy steady-pace aerobic jogging.",
+"how": "Land softly underneath hips at an easy conversational aerobic pace."
+},
+"233": {
+"name": "Jumping Jacks",
+"eq": "bodyweight",
+"mg": "mgCardio",
+"sec": [
+"mgShoulders",
+"mgCalves"
+],
+"type": "duration",
+"desc": "Classic dynamic warm-up and full-body cardio drill.",
+"how": "Jump feet out while sweeping arms smoothly overhead cleanly."
+},
+"234": {
+"name": "Dynamic Stretching",
+"eq": "bodyweight",
+"mg": "mgCardio",
+"sec": [
+"mgCore",
+"mgShoulders",
+"mgGlutes"
+],
+"type": "duration",
+"desc": "Active mobility prep before strength or cardio sessions.",
+"how": "Flow through controlled full-range shoulder, hip, and thoracic stretches."
+},
+"300": {
+"name": "Decline Dumbbell Press",
+"eq": "dumbbell",
+"mg": "mgChest",
+"sec": [
+"mgTriceps",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Lower-chest press with free range for each arm.",
+"how": "Hook your feet, lower the dumbbells beside your lower chest and press up without locking hard."
+},
+"301": {
+"name": "Incline Dumbbell Fly",
+"eq": "dumbbell",
+"mg": "mgChest",
+"sec": [
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Upper-chest isolation on an incline bench.",
+"how": "Keep a soft elbow bend, open wide until you feel a stretch and hug the dumbbells back together."
+},
+"302": {
+"name": "Incline Machine Chest Press",
+"eq": "machine",
+"mg": "mgChest",
+"sec": [
+"mgShoulders",
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Upper-chest press on a guided machine.",
+"how": "Set the handles at upper-chest height, keep your shoulder blades back and press smoothly."
+},
+"303": {
+"name": "Low-to-High Cable Fly",
+"eq": "cable",
+"mg": "mgChest",
+"sec": [
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Upper-chest fly from low pulleys.",
+"how": "Sweep the handles up and together to eye level and lower them slowly."
+},
+"304": {
+"name": "Smith Machine Incline Bench Press",
+"eq": "smithMachine",
+"mg": "mgChest",
+"sec": [
+"mgShoulders",
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Incline press on a fixed bar path.",
+"how": "Lower the bar to your upper chest with elbows slightly tucked, then press."
+},
+"305": {
+"name": "Incline Push-Up",
+"eq": "bodyweight",
+"mg": "mgChest",
+"sec": [
+"mgTriceps",
+"mgShoulders"
+],
+"type": "bodyweightReps",
+"desc": "Easier push-up with hands on a bench.",
+"how": "Keep a straight line from head to heels and touch your chest to the bench."
+},
+"306": {
+"name": "Dumbbell Pullover",
+"eq": "dumbbell",
+"mg": "mgChest",
+"sec": [
+"mgBack",
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Chest and lat stretch across a flat bench.",
+"how": "Lower one dumbbell behind your head with a soft elbow bend and pull it back over your chest."
+},
+"310": {
+"name": "Chest-Supported Dumbbell Row",
+"eq": "dumbbell",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Row lying face down on an incline bench, without loading the lower back.",
+"how": "Keep your chest on the pad and drive your elbows back toward your hips."
+},
+"311": {
+"name": "Chest-Supported T-Bar Row",
+"eq": "machine",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Chest-supported row on a plate-loaded machine.",
+"how": "Press your chest into the pad, pull the handles in and squeeze your shoulder blades."
+},
+"312": {
+"name": "Reverse-Grip Lat Pulldown",
+"eq": "cable",
+"mg": "mgBack",
+"sec": [
+"mgBiceps"
+],
+"type": "weightedReps",
+"desc": "Underhand pulldown for the lower lats.",
+"how": "Hold the bar underhand at shoulder width and pull it to your upper chest."
+},
+"313": {
+"name": "Single-Arm Cable Row",
+"eq": "cable",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgCore"
+],
+"type": "weightedReps",
+"desc": "One-sided row to even out left and right.",
+"how": "Stay square to the machine and pull the handle beside your ribs."
+},
+"314": {
+"name": "Inverted Row",
+"eq": "bodyweight",
+"mg": "mgBack",
+"sec": [
+"mgBiceps",
+"mgCore"
+],
+"type": "bodyweightReps",
+"desc": "Horizontal bodyweight pull under a fixed bar.",
+"how": "Keep your body straight and pull your chest to the bar."
+},
+"315": {
+"name": "Rack Pull",
+"eq": "barbell",
+"mg": "mgBack",
+"sec": [
+"mgGlutes",
+"mgHamstrings",
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Partial deadlift from knee height.",
+"how": "Brace, keep the bar against your legs and stand tall without leaning back."
+},
+"320": {
+"name": "Landmine Press",
+"eq": "barbell",
+"mg": "mgShoulders",
+"sec": [
+"mgChest",
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Angled press that is easy on the shoulders.",
+"how": "Press the end of the bar up and forward from your shoulder."
+},
+"321": {
+"name": "Push Press",
+"eq": "barbell",
+"mg": "mgShoulders",
+"sec": [
+"mgTriceps",
+"mgQuadriceps"
+],
+"type": "weightedReps",
+"desc": "Overhead press started with a leg drive.",
+"how": "Dip slightly at the knees, drive up and finish the press overhead."
+},
+"322": {
+"name": "Cable Front Raise",
+"eq": "cable",
+"mg": "mgShoulders",
+"sec": [
+"mgChest"
+],
+"type": "weightedReps",
+"desc": "Front-delt raise with constant tension.",
+"how": "Raise the handle to shoulder height with a nearly straight arm."
+},
+"323": {
+"name": "Cable Rear Delt Fly",
+"eq": "cable",
+"mg": "mgShoulders",
+"sec": [
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "Rear-delt isolation from crossed high cables.",
+"how": "Pull the crossed cables apart until your arms are in line with your shoulders."
+},
+"324": {
+"name": "Smith Machine Shoulder Press",
+"eq": "smithMachine",
+"mg": "mgShoulders",
+"sec": [
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Seated overhead press on a fixed bar path.",
+"how": "Lower the bar to chin height and press without arching your back."
+},
+"325": {
+"name": "Pike Push-Up",
+"eq": "bodyweight",
+"mg": "mgShoulders",
+"sec": [
+"mgTriceps",
+"mgCore"
+],
+"type": "bodyweightReps",
+"desc": "Bodyweight shoulder press with hips high.",
+"how": "Lower the top of your head between your hands and push back up."
+},
+"330": {
+"name": "Machine Preacher Curl",
+"eq": "machine",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Guided preacher curl with even tension.",
+"how": "Keep your upper arms flat on the pad and curl without lifting your shoulders."
+},
+"331": {
+"name": "Cable Rope Hammer Curl",
+"eq": "cable",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Neutral-grip curl with a rope on the low pulley.",
+"how": "Keep your thumbs up and curl the rope to shoulder height."
+},
+"332": {
+"name": "Spider Curl",
+"eq": "dumbbell",
+"mg": "mgBiceps",
+"sec": [
+"mgForearms"
+],
+"type": "weightedReps",
+"desc": "Strict curl lying chest-down on an incline bench.",
+"how": "Let your arms hang straight down and curl without swinging."
+},
+"340": {
+"name": "Single-Arm Cable Pushdown",
+"eq": "cable",
+"mg": "mgTriceps",
+"sec": [],
+"type": "weightedReps",
+"desc": "One-arm pushdown to even out both sides.",
+"how": "Pin your elbow to your side and straighten your arm fully."
+},
+"341": {
+"name": "Assisted Dip",
+"eq": "machine",
+"mg": "mgTriceps",
+"sec": [
+"mgChest",
+"mgShoulders"
+],
+"type": "assistedBodyweight",
+"desc": "Dip with a counterweight that takes part of your bodyweight.",
+"how": "Lower until your elbows are at 90 degrees and press back up."
+},
+"342": {
+"name": "Seated Dip Machine",
+"eq": "machine",
+"mg": "mgTriceps",
+"sec": [
+"mgChest"
+],
+"type": "weightedReps",
+"desc": "Seated triceps press on a guided machine.",
+"how": "Keep your elbows close and press the handles down until your arms are straight."
+},
+"343": {
+"name": "Dumbbell Triceps Kickback",
+"eq": "dumbbell",
+"mg": "mgTriceps",
+"sec": [],
+"type": "weightedReps",
+"desc": "Light triceps isolation in a bent-over position.",
+"how": "Hold your upper arm level and straighten the elbow behind you."
+},
+"350": {
+"name": "Reverse Wrist Curl",
+"eq": "barbell",
+"mg": "mgForearms",
+"sec": [],
+"type": "weightedReps",
+"desc": "Palms-down wrist raise for the top of the forearm.",
+"how": "Rest your forearms on your thighs, palms down, and lift your knuckles up."
+},
+"351": {
+"name": "Behind-the-Back Wrist Curl",
+"eq": "barbell",
+"mg": "mgForearms",
+"sec": [],
+"type": "weightedReps",
+"desc": "Standing wrist curl with the bar behind your thighs.",
+"how": "Let the bar roll to your fingertips, then curl your wrists up."
+},
+"352": {
+"name": "Reverse Barbell Curl",
+"eq": "barbell",
+"mg": "mgForearms",
+"sec": [
+"mgBiceps"
+],
+"type": "weightedReps",
+"desc": "Overhand curl for the upper forearm and brachialis.",
+"how": "Hold the bar palms down and curl with your elbows at your sides."
+},
+"353": {
+"name": "Forearm Roller",
+"eq": "other",
+"mg": "mgForearms",
+"sec": [
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Wrist roller: a weight on a cord, wound up by hand.",
+"how": "Hold the roller in front of you and wind the weight up and down one hand at a time."
+},
+"354": {
+"name": "Wrist Curl Machine",
+"eq": "machine",
+"mg": "mgForearms",
+"sec": [],
+"type": "weightedReps",
+"desc": "Forearm training machine: forearms on the pad, two-handed bar pulling a weight stack.",
+"how": "Lay your forearms on the pad with your wrists past the edge. Let the bar pull your hands down, then curl your wrists up."
+},
+"355": {
+"name": "Cable Wrist Curl",
+"eq": "cable",
+"mg": "mgForearms",
+"sec": [],
+"type": "weightedReps",
+"desc": "Wrist curl with constant tension from the low pulley.",
+"how": "Kneel or sit with forearms supported and curl the bar with your wrists only."
+},
+"356": {
+"name": "Hand Gripper",
+"eq": "other",
+"mg": "mgForearms",
+"sec": [],
+"type": "weightedReps",
+"desc": "Spring gripper for crushing strength.",
+"how": "Squeeze the handles together, hold briefly and open slowly."
+},
+"357": {
+"name": "Plate Pinch Hold",
+"eq": "other",
+"mg": "mgForearms",
+"sec": [],
+"type": "duration",
+"desc": "Static hold for thumb and finger strength.",
+"how": "Pinch the plates smooth side out and hold them at your side."
+},
+"360": {
+"name": "Sumo Deadlift",
+"eq": "barbell",
+"mg": "mgGlutes",
+"sec": [
+"mgHamstrings",
+"mgQuadriceps",
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "Wide-stance deadlift with an upright torso.",
+"how": "Push your knees out over your toes and drive the floor away."
+},
+"361": {
+"name": "Trap Bar Deadlift",
+"eq": "trapBar",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes",
+"mgHamstrings",
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "Deadlift standing inside the bar.",
+"how": "Grip the handles, keep your chest up and stand by pushing through the floor."
+},
+"362": {
+"name": "Good Morning",
+"eq": "barbell",
+"mg": "mgHamstrings",
+"sec": [
+"mgGlutes",
+"mgBack"
+],
+"type": "weightedReps",
+"desc": "Hip hinge with the bar on your back.",
+"how": "Push your hips back with a flat back until you feel your hamstrings, then stand."
+},
+"363": {
+"name": "Dumbbell Step-Up",
+"eq": "dumbbell",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes",
+"mgHamstrings"
+],
+"type": "weightedReps",
+"desc": "Single-leg step onto a box.",
+"how": "Drive through the heel on the box and avoid pushing off the back foot."
+},
+"364": {
+"name": "Dumbbell Reverse Lunge",
+"eq": "dumbbell",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes",
+"mgHamstrings"
+],
+"type": "weightedReps",
+"desc": "Backward lunge that is gentle on the knees.",
+"how": "Step back, lower the rear knee toward the floor and push through the front heel."
+},
+"365": {
+"name": "Bodyweight Squat",
+"eq": "bodyweight",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes"
+],
+"type": "bodyweightReps",
+"desc": "Basic squat without weight.",
+"how": "Sit down between your hips with your heels on the floor and stand tall."
+},
+"366": {
+"name": "Wall Sit",
+"eq": "bodyweight",
+"mg": "mgQuadriceps",
+"sec": [
+"mgGlutes"
+],
+"type": "duration",
+"desc": "Static thigh hold against a wall.",
+"how": "Slide down until your thighs are level and hold."
+},
+"367": {
+"name": "Standing Leg Curl",
+"eq": "machine",
+"mg": "mgHamstrings",
+"sec": [],
+"type": "weightedReps",
+"desc": "One-leg hamstring curl on a machine.",
+"how": "Keep your hips against the pad and curl your heel to your glutes."
+},
+"368": {
+"name": "Nordic Hamstring Curl",
+"eq": "bodyweight",
+"mg": "mgHamstrings",
+"sec": [
+"mgGlutes"
+],
+"type": "bodyweightReps",
+"desc": "Slow bodyweight lowering with the ankles held.",
+"how": "Lower your body as slowly as you can with straight hips, then push back up."
+},
+"369": {
+"name": "Cable Pull-Through",
+"eq": "cable",
+"mg": "mgGlutes",
+"sec": [
+"mgHamstrings"
+],
+"type": "weightedReps",
+"desc": "Hip hinge with a rope from the low pulley.",
+"how": "Reach back between your legs, then drive your hips forward and squeeze."
+},
+"370": {
+"name": "Hip Thrust Machine",
+"eq": "machine",
+"mg": "mgGlutes",
+"sec": [
+"mgHamstrings"
+],
+"type": "weightedReps",
+"desc": "Hip thrust with a padded belt or bar.",
+"how": "Drive up until your body is level and pause at the top."
+},
+"371": {
+"name": "Glute Kickback Machine",
+"eq": "machine",
+"mg": "mgGlutes",
+"sec": [
+"mgHamstrings"
+],
+"type": "weightedReps",
+"desc": "Guided single-leg push behind the body.",
+"how": "Brace on the pads and push the plate back without arching your back."
+},
+"372": {
+"name": "Standing Dumbbell Calf Raise",
+"eq": "dumbbell",
+"mg": "mgCalves",
+"sec": [],
+"type": "weightedReps",
+"desc": "Calf raise with free weights.",
+"how": "Lower your heels off a step and rise as high as you can."
+},
+"373": {
+"name": "Tibialis Raise",
+"eq": "bodyweight",
+"mg": "mgCalves",
+"sec": [],
+"type": "bodyweightReps",
+"desc": "Shin raise leaning against a wall.",
+"how": "Lift your toes toward your shins and lower them slowly."
+},
+"380": {
+"name": "Ab Crunch Machine",
+"eq": "machine",
+"mg": "mgCore",
+"sec": [],
+"type": "weightedReps",
+"desc": "Weighted crunch on a guided machine.",
+"how": "Curl your ribs toward your hips without pulling with your arms."
+},
+"381": {
+"name": "Decline Sit-Up",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [],
+"type": "bodyweightReps",
+"desc": "Sit-up on a decline bench.",
+"how": "Hook your feet, roll up one vertebra at a time and lower slowly."
+},
+"382": {
+"name": "Reverse Crunch",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [],
+"type": "bodyweightReps",
+"desc": "Lower-ab curl lying on your back.",
+"how": "Pull your knees in and roll your hips off the floor."
+},
+"383": {
+"name": "Lying Leg Raise",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [
+"mgQuadriceps"
+],
+"type": "bodyweightReps",
+"desc": "Straight-leg raise on the floor.",
+"how": "Press your lower back down and raise your legs to vertical."
+},
+"384": {
+"name": "Mountain Climber",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [
+"mgShoulders",
+"mgQuadriceps"
+],
+"type": "duration",
+"desc": "Fast knee drives from a push-up position.",
+"how": "Keep your hips level and drive your knees in one after the other."
+},
+"385": {
+"name": "Cable Woodchop",
+"eq": "cable",
+"mg": "mgCore",
+"sec": [
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Diagonal rotation against a cable.",
+"how": "Rotate from your trunk and bring the handle across to the opposite hip."
+},
+"386": {
+"name": "Pallof Press",
+"eq": "cable",
+"mg": "mgCore",
+"sec": [
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Anti-rotation press against a side cable.",
+"how": "Press the handle straight out and do not let it turn you."
+},
+"387": {
+"name": "Dead Bug",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [],
+"type": "bodyweightReps",
+"desc": "Opposite arm and leg reach on your back.",
+"how": "Keep your lower back on the floor while you extend the opposite arm and leg."
+},
+"388": {
+"name": "Hollow Body Hold",
+"eq": "bodyweight",
+"mg": "mgCore",
+"sec": [],
+"type": "duration",
+"desc": "Static whole-front brace.",
+"how": "Lift your shoulders and legs slightly off the floor and hold with a flat back."
+},
+"395": {
+"name": "Power Clean",
+"eq": "barbell",
+"mg": "mgBack",
+"sec": [
+"mgGlutes",
+"mgQuadriceps",
+"mgShoulders"
+],
+"type": "weightedReps",
+"desc": "Explosive pull from the floor to the shoulders.",
+"how": "Accelerate the bar with your hips and catch it on your shoulders with fast elbows."
+},
+"396": {
+"name": "Dumbbell Thruster",
+"eq": "dumbbell",
+"mg": "mgQuadriceps",
+"sec": [
+"mgShoulders",
+"mgGlutes",
+"mgTriceps"
+],
+"type": "weightedReps",
+"desc": "Front squat straight into an overhead press.",
+"how": "Squat with the dumbbells at your shoulders and use the drive up to press them."
+}
+}

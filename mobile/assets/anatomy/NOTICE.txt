@@ -10,33 +10,49 @@ https://dbarchive.biosciencedbc.jp/en/bodyparts3d/
 Original model: Kousaku Okubo / BodyParts3D.
 Z-Anatomy design, 3D, anatomy: Gauthier Kervyn.
 Z-Anatomy Blender add-on: Marcin Zielinski.
+
+MakeHuman base mesh, hair, eyes and eyebrows (female.glb) - CC0 1.0
+http://www.makehumancommunity.org
+https://github.com/makehumancommunity/makehuman
+Source revision: a8bc2d54ff0ac92e78ff71431b1023eda42bf482
+
 The source authors do not endorse this application or its adaptations.
 
 The adapted male.glb and female.glb, their touch models (male_touch.bin and
-female_touch.bin) and the derived anatomical metadata (anatomy_manifest.json) are
-distributed under Creative Commons Attribution-ShareAlike 4.0 International
-(CC BY-SA 4.0).
+female_touch.bin), the pictures and muscle maps made from them
+(body_front_female.png, body_back_female.png, body_*_map.png) and the derived
+anatomical metadata (anatomy_manifest.json) are distributed under Creative Commons
+Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
 https://creativecommons.org/licenses/by-sa/4.0/
 
-Modifications for Anatomy Atlas:
+Modifications for the male body (male.glb):
 - Selected muscle, tendon, and supporting bone geometry; removed internal systems.
 - Normalized scale and orientation for a single interactive view.
 - Closed all gaps between the muscles: the body is one continuous surface.
 - Reshaped that surface after the front and back reference pictures of this app
   (body_front.png, body_back.png), including fuller lats, chest, glutes and thighs;
   added shorts.
-- Derived the female body from the male one after her own reference picture, with
-  her own proportions, face, hair, top and shorts.
 - Redrew 26 muscle regions per body side on the new surface.
-- Replaced all materials with one grayscale texture per body, drawn from the
-  reference pictures; areas that the pictures do not show (for example the sides of
-  the head and the backs of the hands) are painted to match.
+- Replaced all materials with one grayscale texture, drawn from the reference
+  pictures; areas that the pictures do not show (for example the sides of the head
+  and the backs of the hands) are painted to match.
 - Reduced the number of triangles and compressed the geometry with Meshopt
   (EXT_meshopt_compression).
 - Added small touch models that tell the app which muscle was tapped.
 
-The texture is illustrative, not measured fascicle data. The model is a teaching
-illustration, not patient-specific anatomy.
+The female body (female.glb) is a model of her own, not a changed male body:
+- An athletic woman shaped from the MakeHuman base mesh, with her own skeleton,
+  proportions, bust and face.
+- The muscles of the atlas were fitted to that body one by one; their relief, their
+  borders and the direction of their fibres are carved and painted into its surface.
+- The same 26 muscle regions per body side, a sports top and shorts.
+- body_front_female.png and body_back_female.png are pictures of this model.
+
+Both bodies:
+- The muscle maps (body_*_map.png) say which muscle lies at each spot of a picture.
+
+The textures are illustrative, not measured fascicle data. The models are teaching
+illustrations, not patient-specific anatomy.
 No organs, internal-ear assets, cranial nerves, or source Wikipedia definitions
 are included in the exported models. Full upstream notices are preserved in
 UPSTREAM-LICENSE.txt.

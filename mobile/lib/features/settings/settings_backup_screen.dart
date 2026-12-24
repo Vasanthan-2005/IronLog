@@ -394,13 +394,16 @@ class _SettingsCategoryScreenState
     var noticeText =
         'Z-Anatomy & BodyParts3D (The Database Center for Life Science) under CC BY-SA 4.0.';
     try {
-      noticeText = await rootBundle.loadString('assets/anatomy/NOTICE.txt');
+      noticeText = [
+        await rootBundle.loadString('assets/anatomy/NOTICE.txt'),
+        await rootBundle.loadString('assets/exercise3d/NOTICE.txt'),
+      ].join('\n\n');
     } catch (_) {}
     if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('3D Anatomy Licenses'),
+        title: const Text('3D Model Licenses'),
         content: SingleChildScrollView(
           child: Text(noticeText, style: Theme.of(ctx).textTheme.bodySmall),
         ),
@@ -1598,8 +1601,8 @@ class _SettingsCategoryScreenState
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.attribution_outlined),
-                  title: const Text('3D Anatomy Assets Attribution'),
-                  subtitle: const Text('Z-Anatomy & BodyParts3D (CC BY-SA 4.0)'),
+                  title: const Text('3D Model Attribution'),
+                  subtitle: const Text('Z-Anatomy & BodyParts3D (CC BY-SA 4.0), MakeHuman (CC0)'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: _showAnatomyLicenseDialog,
                 ),
@@ -1658,7 +1661,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final confirmed = await AppDialog.confirm(
         context: context,
         title: 'Overwrite Local Data?',
-        message: 'Restoring this backup will replace all current routines, workouts, measurements, and settings. This cannot be undone.',
+        message: 'Restoring this backup will replace all current routines, workouts, cardio and sports, measurements, and settings. This cannot be undone.',
         confirmLabel: 'Restore Backup',
         destructive: true,
       );
@@ -1672,7 +1675,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Restored v${result.backupVersion} backup (${result.importedRecords['workouts'] ?? 0} workouts).',
+            'Restored v${result.backupVersion} backup (${result.importedRecords['workouts'] ?? 0} workouts, '
+            '${result.importedRecords['activityLogs'] ?? 0} cardio and sports entries).',
           ),
         ),
       );
@@ -1735,7 +1739,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Exports all exercises, routines, workouts, sets, PRs, measurements, settings, and photo metadata references.',
+                    'Exports all exercises, routines, workouts, sets, PRs, cardio and sports, measurements, settings, and photo metadata references.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -1798,6 +1802,18 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   ),
                   const Divider(),
                   ListTile(
+                    leading: const Icon(Icons.directions_run_rounded),
+                    title: const Text('Export Cardio & Sports CSV'),
+                    trailing: const Icon(Icons.share_outlined),
+                    onTap: _busy
+                        ? null
+                        : () => _exportAndShare(
+                            fileName: 'ironlog_cardio_sports.csv',
+                            generator: repo.exportActivitiesCsv,
+                          ),
+                  ),
+                  const Divider(),
+                  ListTile(
                     leading: const Icon(Icons.straighten),
                     title: const Text('Export Body Measurements CSV'),
                     trailing: const Icon(Icons.share_outlined),
@@ -1842,7 +1858,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Deletes all logged workouts, routines, PRs, measurements, progress photos, and custom exercises while keeping the built-in exercise catalog.',
+                    'Deletes all logged workouts, cardio and sports, routines, PRs, measurements, progress photos, and custom exercises while keeping the built-in exercise catalog.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: AppSpacing.sm),

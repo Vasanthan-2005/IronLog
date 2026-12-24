@@ -1,0 +1,10 @@
+node_modules/
+out/
+bake/
+tmp/
+sources/
+web/filament/
+web/cols.json
+__pycache__/
+.venv/
+*.png

@@ -5,12 +5,15 @@ import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/repositories/activity_repository_impl.dart';
 import 'package:ironlog/data/repositories/analytics_service.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
+import 'package:ironlog/domain/services/activity_analytics.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
@@ -44,6 +47,7 @@ class BackupRepositoryImpl implements BackupRepository {
     final personalRecords = await _db.select(_db.personalRecords).get();
     final measurements = await _db.select(_db.bodyMeasurements).get();
     final progressPhotos = await _db.select(_db.progressPhotos).get();
+    final activityLogs = await _db.select(_db.activityLogs).get();
     final workoutTags = await _db.select(_db.workoutTags).get();
     final workoutTagLinks = await _db.select(_db.workoutTagLinks).get();
     final nutritionTargets = await _db.select(_db.nutritionTargets).get();
@@ -59,6 +63,7 @@ class BackupRepositoryImpl implements BackupRepository {
       'workouts': workouts.length,
       'workoutSets': workoutSets.length,
       'personalRecords': personalRecords.length,
+      'activityLogs': activityLogs.length,
       'bodyMeasurements': measurements.length,
       'progressPhotos': progressPhotos.length,
     };
@@ -109,7 +114,7 @@ class BackupRepositoryImpl implements BackupRepository {
             )
             .toList(),
         'workoutPhaseActivities': (await _db.select(_db.workoutPhaseActivities).get()).map((r) => r.toJson()).toList(),
-        'activityLogs': (await _db.select(_db.activityLogs).get()).map((r) => r.toJson()).toList(),
+        'activityLogs': activityLogs.map((r) => r.toJson()).toList(),
         'workoutTags': workoutTags.map((r) => r.toJson()).toList(),
         'workoutTagLinks': workoutTagLinks.map((r) => r.toJson()).toList(),
         'nutritionTargets': nutritionTargets.map((r) => r.toJson()).toList(),
@@ -230,6 +235,7 @@ class BackupRepositoryImpl implements BackupRepository {
     assertUniqueIds(workoutSets, 'workoutSets');
     assertUniqueIds(measurements, 'bodyMeasurements');
     assertUniqueIds(progressPhotos, 'progressPhotos');
+    assertUniqueIds(activityLogs, 'activityLogs');
     assertUniqueIds(workoutTags, 'workoutTags');
 
     // Referential integrity validation prior to modifying DB.
@@ -537,6 +543,7 @@ class BackupRepositoryImpl implements BackupRepository {
         'routines': routines.length,
         'workouts': workouts.length,
         'workoutSets': workoutSets.length,
+        'activityLogs': activityLogs.length,
         'bodyMeasurements': measurements.length,
         'progressPhotos': progressPhotos.length,
       },
@@ -739,6 +746,49 @@ class BackupRepositoryImpl implements BackupRepository {
   }
 
   @override
+  Future<String> exportActivitiesCsv() async {
+    final buf = StringBuffer()
+      ..writeln(
+        'activity_id,kind,activity,name,date,start_time,duration_seconds,distance_km,avg_pace_seconds_per_km,'
+        'avg_speed_kmh,elevation_gain_m,pool_length_m,laps,steps,cadence_per_minute,calories_kcal,'
+        'avg_heart_rate_bpm,max_heart_rate_bpm,notes',
+      );
+    final rows = await (_db.select(_db.activityLogs)
+          ..orderBy([(t) => OrderingTerm.desc(t.startedAtMs), (t) => OrderingTerm.asc(t.id)]))
+        .get();
+    for (final row in rows) {
+      final a = ActivityRepositoryImpl.entityOf(row);
+      // The day and time as the user knows them; the time is empty when none was entered.
+      final at = a.startedLocal.toIso8601String();
+      final isRated = a.type.profile.rates.isNotEmpty;
+      buf.writeln(
+        [
+          _csv(a.id),
+          _csv(a.kind.dbValue),
+          _csv(row.activityType),
+          _csv(a.name),
+          at.substring(0, 10),
+          a.hasStartTime ? at.substring(11, 16) : '',
+          a.durationSeconds,
+          a.distanceMeters == null ? '' : (a.distanceMeters! / 1000.0).toStringAsFixed(3),
+          if (isRated) a.paceSecondsPerKm ?? '' else '',
+          if (isRated) a.speedKmh?.toStringAsFixed(2) ?? '' else '',
+          a.elevationGainMm == null ? '' : (a.elevationGainMm! / 1000.0).toStringAsFixed(1),
+          a.poolLengthMm == null ? '' : (a.poolLengthMm! / 1000.0).toStringAsFixed(2),
+          a.laps ?? '',
+          a.steps ?? '',
+          a.cadencePerMinute ?? '',
+          a.caloriesKcal ?? '',
+          a.avgHeartRateBpm ?? '',
+          a.maxHeartRateBpm ?? '',
+          _csv(a.notes),
+        ].join(','),
+      );
+    }
+    return buf.toString();
+  }
+
+  @override
   Future<String> exportMonthlyReportCsv({
     required int year,
     required int month,
@@ -747,6 +797,10 @@ class BackupRepositoryImpl implements BackupRepository {
       year: year,
       month: month,
     );
+    final activities = (await _db.select(_db.activityLogs).get())
+        .map(ActivityRepositoryImpl.entityOf)
+        .where((a) => a.day.year == year && a.day.month == month)
+        .toList();
     final buf = StringBuffer()
       ..writeln('metric,value')
       ..writeln('year,${report.year}')
@@ -760,6 +814,13 @@ class BackupRepositoryImpl implements BackupRepository {
       ..writeln('personal_records,${report.prCount}');
     for (final mg in report.muscleDistribution) {
       buf.writeln('muscle_${_csv(mg.muscleName)},${mg.setCount} sets');
+    }
+    for (final kind in ActivityKind.values) {
+      final totals = ActivityTotals.of(activities.where((a) => a.kind == kind));
+      buf
+        ..writeln('${kind.dbValue}_activities,${totals.count}')
+        ..writeln('${kind.dbValue}_duration_seconds,${totals.durationSeconds}')
+        ..writeln('${kind.dbValue}_distance_km,${(totals.distanceMeters / 1000.0).toStringAsFixed(2)}');
     }
     return buf.toString();
   }

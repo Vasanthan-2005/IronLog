@@ -88,6 +88,9 @@ flutter:
     - assets/branding/
     - assets/audio/
     - assets/anatomy/
+    - assets/exercise3d/
+    - assets/exercise3d/gym/
+    - assets/exercise3d/pictures/
     - .env
     - .env.example
 
