@@ -48,10 +48,9 @@ The female body (female.glb) is a model of her own, not a changed male body:
 - The same 26 muscle regions per body side, a sports top and shorts.
 
 Both bodies:
-- body_front*.png and body_back*.png are pictures of these models. The muscle maps
-  (body_*_map.png) say which muscle lies at each spot of a picture.
-- A belly map in the models, and as body_*_shade.png for the pictures, says how close
-  each spot is to the middle of its muscle.
+- figures.json holds the flat front and back views of these models: the outlines of the
+  body and of every muscle as simplified shapes.
+- A belly map in the models says how close each spot is to the middle of its muscle.
 
 The textures are illustrative, not measured fascicle data. The models are teaching
 illustrations, not patient-specific anatomy.

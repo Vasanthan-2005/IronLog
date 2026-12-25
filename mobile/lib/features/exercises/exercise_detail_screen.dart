@@ -125,10 +125,7 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
   Widget _tall(ExerciseDetailEntity detail, BoxConstraints box) {
     final stage = (box.maxHeight * 0.46).clamp(200.0, 440.0);
     final folded = (box.maxHeight * 0.2).clamp(110.0, 180.0);
-    final isDemonstrated = ExerciseAnimation.isDemonstrated(
-      exerciseId: detail.exercise.id,
-      assetPath: detail.mediaAssetPath,
-    );
+    final isDemonstrated = ExerciseAnimation.isDemonstrated(detail.mediaAssetPath);
     final unfolded = stage + (isDemonstrated ? ExerciseMotionPlayer.pinnedControlsHeight : 0);
     _foldDistance = unfolded - folded;
     final side = max(AppSpacing.md, (box.maxWidth - 760) / 2);

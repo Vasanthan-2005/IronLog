@@ -87,7 +87,7 @@ def check(m, g):
         X = V[sub]
         for nme, (p, R, sc) in pr.items():
             n = nme.split("#")[0]
-            if n in ("cable", "strut", "water", "mat") or n.startswith("soft"):
+            if n in ("cable", "strut", "water", "mat") or n.startswith(("soft", "skate")):  # a skate is worn
                 continue
             L = ((X - p) @ R) / np.array(sc)
             lo, hi = GYM[n][0].box()

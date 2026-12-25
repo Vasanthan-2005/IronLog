@@ -3,35 +3,6 @@
  * computation matching Flutter's `AnatomyCatalog` across all 26 Z-Anatomy sub-muscles.
  */
 
-export const SUB_MUSCLE_PARENT = {
-  chest_upper: 'chest',
-  chest_mid: 'chest',
-  chest_lower: 'chest',
-  anterior_deltoid: 'shoulders',
-  lateral_deltoid: 'shoulders',
-  posterior_deltoid: 'shoulders',
-  biceps: 'biceps',
-  brachialis: 'biceps',
-  triceps: 'triceps',
-  forearm_flexors: 'forearms',
-  forearm_extensors: 'forearms',
-  rectus_abdominis: 'core',
-  obliques: 'core',
-  traps_upper: 'back',
-  traps_mid_lower: 'back',
-  lats: 'back',
-  rotator_cuff: 'back',
-  lower_back: 'back',
-  gluteus_maximus: 'glutes',
-  gluteus_medius: 'glutes',
-  quadriceps: 'quadriceps',
-  adductors: 'quadriceps',
-  hamstrings: 'hamstrings',
-  gastrocnemius: 'calves',
-  soleus: 'calves',
-  tibialis_anterior: 'calves',
-};
-
 export function normalizeParentSlug(slug) {
   const s = String(slug || '').trim().toLowerCase();
   if (s === 'shoulders' || s === 'delts' || s === 'deltoids') return 'shoulders';

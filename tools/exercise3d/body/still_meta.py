@@ -158,11 +158,6 @@ if __name__ == "__main__":
         t, q = pts[s["k"]]
         d = np.linalg.norm(np.subtract(t, s["t"]))
         print(s["k"].ljust(20), "cm moved %4.1f" % (d * 100), t, q, "was", s["t"], s["d"])
-    json.dump(
-        dict(version=2, regions=regs),
-        open(OUT + "anatomy_manifest.json", "w", encoding="utf-8", newline="\n"),
-        indent=1,
-    )
     json.dump(pts, open(OUT + "../focus.json", "w"))
     json.dump(taps(M, pts), open(OUT + "../anatomy_tap_cases.json", "w", newline="\n"), separators=(",", ":"))
     print(len(regs), "regions")

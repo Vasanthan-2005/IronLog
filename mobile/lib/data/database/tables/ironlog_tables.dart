@@ -274,6 +274,9 @@ class Workouts extends Table {
       boolean().withDefault(const Constant(false))();
   TextColumn get activeTimerExerciseId => text().nullable()();
   IntColumn get bodyweightGramsSnapshot => integer().nullable()();
+
+  /// When something was last logged in the workout. Tells when a forgotten one is over.
+  IntColumn get lastEntryAtMs => integer().nullable()();
   IntColumn get createdAtMs => integer()();
   IntColumn get updatedAtMs => integer()();
 

@@ -133,9 +133,10 @@ def supine(b, top=BENCH, inc=0.0, z=0.0, arch=7.0, feet=(0.30, 0.46), yaw=18.0, 
     R = RX(-90 + inc)
     off = RX(inc) @ V3(0, b.back_hip - sink, -0.0)
     p = V3(0, top, z) + off
+    flat = 0.0 if b.g == "male" else 2.0 if inc < 5 else 1.5 + 0.1 * inc  # her chest is flatter: the trunk leans back until the shoulder blades touch the pad
     q = dict(
         hip=p,
-        pel=(-90 + inc + arch,),
+        pel=(-90 + inc + arch - (flat if arch else 0),),
         spine=(-arch * 1.1,),
         head=(6, 0),
         legs=dict(at=(max(feet[0] * b.k, min(feet[0], 0.285)), feet[1] * b.k + z), yaw=yaw, pole=(0.35, 1, 0.25)),
@@ -287,9 +288,9 @@ def seat_z(b, hy, z=0.0, foot=0.0):
     )  # where the feet go when the hips are at height hy
 
 
-def sitback(b, inc=78.0, top=BENCH, w=1.25, yaw=12.0, foot=0.02, sink=0.015, **k):
+def sitback(b, inc=78.0, top=BENCH, w=1.25, yaw=12.0, foot=0.02, sink=0.015, low=0.0, **k):
     """seated against a back pad inclined by inc degrees (90 = upright), hinge of the pad at (0,top,0); hips on the seat"""
-    hy = top + 0.097 * b.k
+    hy = top + 0.097 * b.k - low
     n = RX(inc) @ V3(0, 1, 0)
     z = (b.back_hip - sink - n[1] * (hy - top)) / n[2]
     q = dict(

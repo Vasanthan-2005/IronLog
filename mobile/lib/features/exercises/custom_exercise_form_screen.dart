@@ -123,7 +123,7 @@ class _CustomExerciseFormScreenState
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('This picture could not be opened.')));
+          .showSnackBar(const SnackBar(content: Text('This picture could not be opened.')));
     }
   }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/anatomy/anatomy_highlight.dart';
@@ -11,6 +12,10 @@ import 'package:ironlog/core/widgets/muscle_activation_panel.dart';
 import 'package:ironlog/core/widgets/studio_texture.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
+/// The 3D body that can be turned, and what is known about its muscles.
+///
+/// The body stands on a stage of its own that neither scrolls nor changes its size: a finger on it
+/// always turns the body, and only the part beside or below it scrolls. Needs a bounded height.
 class Anatomical3DViewer extends StatefulWidget {
   const Anatomical3DViewer({
     super.key,
@@ -23,12 +28,8 @@ class Anatomical3DViewer extends StatefulWidget {
     this.selectedSubKey,
     this.weightUnit = WeightUnit.kg,
     this.periodLabel,
-    this.height = 340,
-    this.compact = false,
-    this.allowExpandModal = true,
     this.initialViewPreset = 'front',
     this.onSubMuscleSelected,
-    this.onExpandRequested,
   });
 
   final String bodyModel;
@@ -42,12 +43,8 @@ class Anatomical3DViewer extends StatefulWidget {
 
   /// The days or the workout that the colours belong to, such as "This week".
   final String? periodLabel;
-  final double height;
-  final bool compact;
-  final bool allowExpandModal;
   final String initialViewPreset;
   final ValueChanged<String?>? onSubMuscleSelected;
-  final VoidCallback? onExpandRequested;
 
   @override
   State<Anatomical3DViewer> createState() => _Anatomical3DViewerState();
@@ -58,7 +55,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
   bool _isModelLoaded = false;
   String? _loadError;
   String? _selectedSubKey;
-  final _panelKey = GlobalKey();
+  final _stageKey = GlobalKey();
   bool _showAllMuscles = false;
   String _activePreset = 'front';
 
@@ -129,8 +126,12 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     };
   }
 
+  /// What the scene shows now, to send it nothing twice.
+  ({String body, AnatomyThemePalette palette, String? selected, Map<String, double> scores})? _shown;
+
   void _onSceneCreated(StudioChannel channel) {
     _channel = channel;
+    _shown = null;
     _pushNativeState();
   }
 
@@ -158,24 +159,9 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     _selectSubKey(model.muscleAt(tap), focusCamera: false);
   }
 
-  /// The panel opens under the body; on a small screen the page moves up to show it.
-  void _showPanel() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final panel = _panelKey.currentContext;
-      if (panel == null || Scrollable.maybeOf(panel) == null) return;
-      Scrollable.ensureVisible(
-        panel,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      );
-    });
-  }
-
   void _selectSubKey(String? subKey, {bool focusCamera = true}) {
     final normalized = (subKey == _selectedSubKey) ? null : subKey;
     setState(() => _selectedSubKey = normalized);
-    if (normalized != null) _showPanel();
     widget.onSubMuscleSelected?.call(normalized);
     _pushNativeState();
 
@@ -201,8 +187,21 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
   }
 
   void _pushNativeState() {
-    if (!mounted) return;
-    _channel?.call('setState', _nativeState(_highlight(), AnatomyThemePalette.of(context)));
+    final channel = _channel;
+    if (!mounted || channel == null) return;
+    final highlight = _highlight();
+    final palette = AnatomyThemePalette.of(context);
+    final shown = _shown;
+    if (shown != null &&
+        shown.body == widget.bodyModel &&
+        shown.selected == _selectedSubKey &&
+        shown.palette.studioBackgroundArgb == palette.studioBackgroundArgb &&
+        shown.palette.isDark == palette.isDark &&
+        mapEquals(shown.scores, highlight.subScores)) {
+      return;
+    }
+    _shown = (body: widget.bodyModel, palette: palette, selected: _selectedSubKey, scores: highlight.subScores);
+    channel.call('setState', _nativeState(highlight, palette));
   }
 
   void _setCameraPreset(String preset) {
@@ -229,276 +228,231 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = AnatomyThemePalette.of(context);
-    final highlight = _highlight();
-    final subScores = highlight.subScores;
-    final activatedSpecs = AnatomyCatalog.subMuscles
-        .where((s) => (subScores[s.subKey] ?? 0) > 0.01)
-        .toList()
-      ..sort(
-        (a, b) => (subScores[b.subKey] ?? 0).compareTo(
-          subScores[a.subKey] ?? 0,
-        ),
-      );
-    final pillSpecs = _showAllMuscles || activatedSpecs.isEmpty
-        ? AnatomyCatalog.subMuscles
-        : activatedSpecs;
-
-    final selectedSpec = _selectedSubKey != null
-        ? AnatomyCatalog.subMuscleByKey[_selectedSubKey!]
-        : null;
-
-    final useNativeFilament = StudioTexture.supported;
-
+    final subScores = _highlight().subScores;
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final effectiveHeight = constraints.hasBoundedHeight
-            ? (constraints.maxHeight - 86).clamp(140.0, widget.height)
-            : widget.height;
-        final content = Column(
-          mainAxisSize: MainAxisSize.min,
+      builder: (context, box) {
+        final isWide = box.maxWidth > box.maxHeight && box.maxWidth >= 600;
+        // The same view moves along when the phone is turned, with the body as it stands.
+        final stage = KeyedSubtree(key: _stageKey, child: _stage(context, subScores));
+        final details = _details(context, subScores);
+        if (isWide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(flex: 3, child: stage),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(flex: 2, child: details),
+            ],
+          );
+        }
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              child: Container(
-                height: effectiveHeight,
-                decoration: BoxDecoration(
-                  color: palette.studioBackground,
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  border: Border.all(
-                    color: theme.colorScheme.outline.withValues(alpha: 0.45),
-                  ),
+            SizedBox(height: box.maxHeight * 0.6, child: stage),
+            const SizedBox(height: AppSpacing.sm),
+            Expanded(child: details),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _stage(BuildContext context, Map<String, double> subScores) {
+    final theme = Theme.of(context);
+    final palette = AnatomyThemePalette.of(context);
+    final useNativeFilament = StudioTexture.supported;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.studioBackground,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        child: Stack(
+          children: [
+            if (useNativeFilament)
+              Positioned.fill(
+                child: StudioTexture(
+                  kind: 'anatomy',
+                  params: () => {
+                    ..._nativeState(_highlight(), AnatomyThemePalette.of(context)),
+                    'initialYaw': _initialYawForPreset(widget.initialViewPreset),
+                  },
+                  onCreated: _onSceneCreated,
+                  onMessage: _onSceneMessage,
+                  onFailed: () => setState(() => _loadError = 'The 3D view could not be started'),
+                  onTap: (at, size) => _channel?.call('tap', {
+                    'x': at.dx,
+                    'y': at.dy,
+                    'width': size.width,
+                    'height': size.height,
+                    'touchRadius': 12.0,
+                  }),
                 ),
-                child: Stack(
-              children: [
-                if (useNativeFilament)
-                  Positioned.fill(
-                    child: StudioTexture(
-                      kind: 'anatomy',
-                      params: () => {
-                        ..._nativeState(_highlight(), AnatomyThemePalette.of(context)),
-                        'initialYaw': _initialYawForPreset(widget.initialViewPreset),
-                      },
-                      onCreated: _onSceneCreated,
-                      onMessage: _onSceneMessage,
-                      onFailed: () => setState(() => _loadError = 'The 3D view could not be started'),
-                      onTap: (at, size) => _channel?.call('tap', {
-                        'x': at.dx,
-                        'y': at.dy,
-                        'width': size.width,
-                        'height': size.height,
-                        'touchRadius': 12.0,
-                      }),
-                    ),
-                  )
-                else
-                  Positioned.fill(
-                    child: _HeadlessAnatomyCanvas(
-                      bodyModel: widget.bodyModel,
-                      subScores: subScores,
-                      selectedSubKey: _selectedSubKey,
-                      onSelectSubKey: (k) => _selectSubKey(k, focusCamera: false),
-                    ),
-                  ),
+              )
+            else
+              Positioned.fill(
+                child: _HeadlessAnatomyCanvas(
+                  bodyModel: widget.bodyModel,
+                  subScores: subScores,
+                  selectedSubKey: _selectedSubKey,
+                  onSelectSubKey: (k) => _selectSubKey(k, focusCamera: false),
+                ),
+              ),
 
-                if (useNativeFilament && !_isModelLoaded && _loadError == null)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: Container(
-                        color: const Color(0x880D1219),
-                        alignment: Alignment.center,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SizedBox(
-                              width: 28,
-                              height: 28,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Loading ${widget.bodyModel == 'female' ? 'Female' : 'Male'} 3D Anatomy...',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: Colors.white70,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-
-                if (_loadError != null)
-                  Positioned.fill(
-                    child: Container(
-                      color: const Color(0xCC0D1219),
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      child: Text(
-                        _loadError!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: Colors.white70,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-
-                // Top-left model and hint
-                Positioned(
-                    left: 10,
-                    top: 10,
-                    child: IgnorePointer(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xAA0A0E14),
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.14),
+            if (useNativeFilament && !_isModelLoaded && _loadError == null)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Container(
+                    color: const Color(0x880D1219),
+                    alignment: Alignment.center,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              widget.bodyModel == 'female'
-                                  ? Icons.accessibility_new_rounded
-                                  : Icons.boy_rounded,
-                              size: 14,
-                              color: palette.heatMidColor,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              '${widget.bodyModel == 'female' ? 'FEMALE' : 'MALE'} 3D · DRAG TO ORBIT',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.5,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-
-                // Top-right camera zoom, reset, and fullscreen buttons
-                Positioned(
-                  right: 10,
-                  top: 10,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _StudioIconButton(
-                        icon: Icons.add_rounded,
-                        tooltip: 'Zoom in',
-                        onTap: () => _adjustZoom(0.35),
-                      ),
-                      const SizedBox(width: 6),
-                      _StudioIconButton(
-                        icon: Icons.remove_rounded,
-                        tooltip: 'Zoom out',
-                        onTap: () => _adjustZoom(-0.35),
-                      ),
-                      const SizedBox(width: 6),
-                      _StudioIconButton(
-                        icon: Icons.refresh_rounded,
-                        tooltip: 'Reset camera',
-                        onTap: () => _setCameraPreset('reset'),
-                      ),
-                      if (widget.allowExpandModal) ...[
-                        const SizedBox(width: 6),
-                        _StudioIconButton(
-                          icon: Icons.open_in_full_rounded,
-                          tooltip: 'Fullscreen 3D Anatomy',
-                          onTap:
-                              widget.onExpandRequested ??
-                              () => showAnatomical3DModal(
-                                context,
-                                bodyModel: widget.bodyModel,
-                                profile: widget.profile,
-                                muscleIntensity: widget.muscleIntensity,
-                                secondaryMuscleSlugs:
-                                    widget.secondaryMuscleSlugs,
-                                primaryMuscleSlug: widget.primaryMuscleSlug,
-                                initialSelectedSubKey: _selectedSubKey,
-                                initialViewPreset: _activePreset == 'reset'
-                                    ? 'front'
-                                    : _activePreset,
-                                weightUnit: widget.weightUnit,
-                                subMuscleIntensities: widget.subMuscleIntensities,
-                                periodLabel: widget.periodLabel,
-                              ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Loading ${widget.bodyModel == 'female' ? 'Female' : 'Male'} 3D Anatomy...',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: Colors.white70,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ],
-                    ],
-                  ),
-                ),
-
-                // Bottom camera presets pill strip (Front / Back / Left / Right)
-                Positioned(
-                  left: 10,
-                  right: 10,
-                  bottom: 10,
-                  child: Center(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xBD0A0E14),
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.14),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final item in const [
-                              ('front', 'Front'),
-                              ('back', 'Back'),
-                              ('left', 'Left'),
-                              ('right', 'Right'),
-                            ])
-                              _CameraPresetChip(
-                                label: item.$2,
-                                selected: _activePreset == item.$1,
-                                onTap: () => _setCameraPreset(item.$1),
-                              ),
-                          ],
-                        ),
-                      ),
                     ),
                   ),
                 ),
-              ],
+              ),
+
+            if (_loadError != null)
+              Positioned.fill(
+                child: Container(
+                  color: const Color(0xCC0D1219),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Text(
+                    _loadError!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: Colors.white70,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+
+            Positioned(
+              left: 14,
+              top: 18,
+              right: 170,
+              child: IgnorePointer(
+                child: Text(
+                  'Drag to turn, pinch to zoom',
+                  maxLines: 2,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
             ),
-          ),
+
+            // Zoom and reset
+            Positioned(
+              right: 10,
+              top: 10,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _StudioIconButton(
+                    icon: Icons.add_rounded,
+                    tooltip: 'Zoom in',
+                    onTap: () => _adjustZoom(0.35),
+                  ),
+                  const SizedBox(width: 6),
+                  _StudioIconButton(
+                    icon: Icons.remove_rounded,
+                    tooltip: 'Zoom out',
+                    onTap: () => _adjustZoom(-0.35),
+                  ),
+                  const SizedBox(width: 6),
+                  _StudioIconButton(
+                    icon: Icons.refresh_rounded,
+                    tooltip: 'Reset camera',
+                    onTap: () => _setCameraPreset('reset'),
+                  ),
+                ],
+              ),
+            ),
+
+            // Bottom camera presets pill strip (Front / Back / Left / Right)
+            Positioned(
+              left: 10,
+              right: 10,
+              bottom: 10,
+              child: Center(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xBD0A0E14),
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.14),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final item in const [
+                          ('front', 'Front'),
+                          ('back', 'Back'),
+                          ('left', 'Left'),
+                          ('right', 'Right'),
+                        ])
+                          _CameraPresetChip(
+                            label: item.$2,
+                            selected: _activePreset == item.$1,
+                            onTap: () => _setCameraPreset(item.$1),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: AppSpacing.sm),
-        // Sub-muscle selector chips
+      ),
+    );
+  }
+
+  /// The names of the muscles, and what is known about the chosen one.
+  Widget _details(BuildContext context, Map<String, double> subScores) {
+    final theme = Theme.of(context);
+    double scoreOf(AnatomySubMuscleSpec spec) => subScores[spec.subKey] ?? 0;
+    final trained = AnatomyCatalog.subMuscles.where((s) => scoreOf(s) > 0.01).toList()
+      ..sort((a, b) => scoreOf(b).compareTo(scoreOf(a)));
+    final listed = _showAllMuscles || trained.isEmpty ? AnatomyCatalog.subMuscles : trained;
+    final selected = AnatomyCatalog.subMuscleByKey[_selectedSubKey];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         SizedBox(
-          height: 36,
+          height: 40,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            itemCount: pillSpecs.length + (activatedSpecs.isEmpty ? 0 : 1),
+            itemCount: listed.length + (trained.isEmpty ? 0 : 1),
             separatorBuilder: (_, _) => const SizedBox(width: 6),
-            itemBuilder: (context, idx) {
-              if (idx == pillSpecs.length) {
+            itemBuilder: (context, index) {
+              if (index == listed.length) {
                 return ActionChip(
                   visualDensity: VisualDensity.compact,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -506,54 +460,53 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                   onPressed: () => setState(() => _showAllMuscles = !_showAllMuscles),
                 );
               }
-              final spec = pillSpecs[idx];
+              final spec = listed[index];
               final isSelected = _selectedSubKey == spec.subKey;
               return FilterChip(
                 selected: isSelected,
                 visualDensity: VisualDensity.compact,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                avatar: MuscleLevelDot(score: subScores[spec.subKey] ?? 0, size: 9),
+                avatar: MuscleLevelDot(score: scoreOf(spec), size: 9),
                 label: Text(
                   spec.shortLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                  ),
+                  style: TextStyle(fontSize: 12, fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500),
                 ),
                 onSelected: (_) => _selectSubKey(spec.subKey),
               );
             },
           ),
         ),
-        if (selectedSpec != null) ...[
-          const SizedBox(height: AppSpacing.sm),
-          MuscleActivationPanel(
-            key: _panelKey,
-            subKey: selectedSpec.subKey,
-            score: subScores[selectedSpec.subKey] ?? 0,
-            profile: widget.profile,
-            periodLabel: widget.periodLabel,
-            weightUnit: widget.weightUnit,
-            onClose: () => _selectSubKey(null),
-          ),
-        ],
         const SizedBox(height: AppSpacing.sm),
-        const MuscleLevelLegend(),
-        if (selectedSpec == null && !widget.compact) ...[
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            'Tap a muscle to see which exercises trained it. $muscleEstimateNote',
-            style: theme.textTheme.bodySmall,
-            textAlign: TextAlign.center,
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (selected != null) ...[
+                  MuscleActivationPanel(
+                    subKey: selected.subKey,
+                    score: scoreOf(selected),
+                    profile: widget.profile,
+                    periodLabel: widget.periodLabel,
+                    weightUnit: widget.weightUnit,
+                    onClose: () => _selectSubKey(null),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+                const MuscleLevelLegend(),
+                if (selected == null) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    'Tap a muscle to see which exercises trained it. $muscleEstimateNote',
+                    style: theme.textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ],
+            ),
           ),
-        ],
-          ],
-        );
-        if (constraints.hasBoundedHeight) {
-          return SingleChildScrollView(child: content);
-        }
-        return content;
-      },
+        ),
+      ],
     );
   }
 }
@@ -649,8 +602,8 @@ class _StudioIconButton extends StatelessWidget {
         child: Tooltip(
           message: tooltip,
           child: Padding(
-            padding: const EdgeInsets.all(7),
-            child: Icon(icon, size: 17, color: Colors.white),
+            padding: const EdgeInsets.all(11),
+            child: Icon(icon, size: 18, color: Colors.white),
           ),
         ),
       ),
@@ -677,7 +630,7 @@ class _CameraPresetChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.pill),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
             color: selected
                 ? const Color(0xFFFF6C1C)
@@ -687,7 +640,7 @@ class _CameraPresetChip extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               color: selected ? Colors.white : Colors.white70,
             ),
@@ -714,21 +667,20 @@ Future<void> showAnatomical3DModal(
   return showDialog<void>(
     context: context,
     useSafeArea: false,
-    builder: (dialogContext) {
-      final size = MediaQuery.sizeOf(dialogContext);
-      final viewerHeight = (size.height * 0.54).clamp(320.0, 560.0);
-      return Dialog.fullscreen(
-        child: Scaffold(
-          appBar: AppBar(
-            title: const Text('3D Muscular Anatomy'),
-            leading: IconButton(
-              tooltip: 'Close',
-              icon: const Icon(Icons.close_rounded),
-              onPressed: () => Navigator.of(dialogContext).pop(),
-            ),
+    builder: (dialogContext) => Dialog.fullscreen(
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('3D Muscular Anatomy'),
+          leading: IconButton(
+            tooltip: 'Close',
+            icon: const Icon(Icons.close_rounded),
+            onPressed: () => Navigator.of(dialogContext).pop(),
           ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.md),
+        ),
+        body: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.sm),
             child: Anatomical3DViewer(
               bodyModel: bodyModel,
               profile: profile,
@@ -740,12 +692,10 @@ Future<void> showAnatomical3DModal(
               initialViewPreset: initialViewPreset,
               weightUnit: weightUnit,
               periodLabel: periodLabel,
-              height: viewerHeight,
-              allowExpandModal: false,
             ),
           ),
         ),
-      );
-    },
+      ),
+    ),
   );
 }

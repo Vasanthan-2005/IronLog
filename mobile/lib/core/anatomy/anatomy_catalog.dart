@@ -178,12 +178,6 @@ class WorkoutAnatomyProfile {
   final double? weeks;
 
   bool get isEmpty => subMuscleScores.isEmpty;
-
-  MuscleInvolvementRole roleForSubKey(String subKey) {
-    if (primarySubKeys.contains(subKey)) return MuscleInvolvementRole.primary;
-    if (secondarySubKeys.contains(subKey)) return MuscleInvolvementRole.secondary;
-    return MuscleInvolvementRole.inactive;
-  }
 }
 
 abstract final class AnatomyCatalog {

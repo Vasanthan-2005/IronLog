@@ -24,7 +24,6 @@ class ActivityCalculator {
   double? get meters => _result[ActivityInput.distance];
   double? get metersPerSecond => _result[ActivityInput.rate];
   int? get laps => _result[ActivityInput.laps]?.round();
-  double? get poolMeters => _poolMeters;
 
   /// Whether the app worked this value out, instead of the user typing it.
   bool isCalculated(ActivityInput input) => _result.containsKey(input) && !_used.contains(input);

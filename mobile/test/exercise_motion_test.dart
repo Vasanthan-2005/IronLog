@@ -12,6 +12,8 @@ import 'package:ironlog/core/exercise3d/motion_muscles.dart';
 import 'package:ironlog/core/widgets/exercise_motion_player.dart';
 import 'package:ironlog/core/widgets/exercise_picture.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
+import 'package:ironlog/domain/entities/activity_models.dart';
+import 'package:ironlog/features/activities/activity_demo.dart';
 
 const _folder = 'assets/exercise3d';
 
@@ -129,6 +131,23 @@ void main() {
       }
     });
 
+    test('every cardio activity and every sport has a movement and pictures', () {
+      final sports = <String>{};
+      for (final type in ActivityType.values) {
+        final motion = _catalog.motions[activityMotionKey(type)];
+        expect(motion, isNotNull, reason: type.label);
+        expect(motion!.cues, isNotEmpty, reason: type.label);
+        expect(MotionMuscles.of(motion).isEmpty, isFalse, reason: type.label);
+        for (final model in ['male', 'female']) {
+          expect(File(motion.pictureAsset(model)).lengthSync(), greaterThan(4000), reason: type.label);
+        }
+        // No sport borrows the picture of another one.
+        if (type.kind == ActivityKind.sport) {
+          expect(sports.add(motion.key), isTrue, reason: type.label);
+        }
+      }
+    });
+
     test('a repetition goes from the start to the end position and back', () {
       final bench = _catalog.motions['1']!;
       expect(bench.phaseAt(0), 0);
@@ -224,7 +243,6 @@ void main() {
         MediaQuery(
           data: MediaQueryData(size: size, disableAnimations: stillMotion),
           child: MaterialApp(
-            useInheritedMediaQuery: true,
             theme: ThemeData(brightness: brightness),
             home: AthleteScope(
               bodyModel: bodyModel,

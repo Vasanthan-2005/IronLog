@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 PY=${PYTHON:-python}; APP=../../mobile; ASSETS=$APP/assets/exercise3d; export PYTHONUTF8=1
-MODULES="m_free m_db m_bw m_walk m_machines m_cables m_cardio"
+MODULES="m_free m_db m_bw m_walk m_machines m_cables m_cardio m_sport"
 mkdir -p out && cp $ASSETS/athlete_*.glb out/
 
 (cd motion

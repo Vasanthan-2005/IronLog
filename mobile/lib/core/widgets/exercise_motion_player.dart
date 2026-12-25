@@ -80,7 +80,7 @@ class ExerciseMotionPlayer extends StatefulWidget {
   final bool compact;
 
   /// For a player that stays at the top of a page: how much of it is folded away while the page
-  /// scrolls. Its size is then [pinnedHeight], and every touch on the scene belongs to the scene.
+  /// scrolls. The page then decides the size, and every touch on the scene belongs to the scene.
   final double? collapse;
 
   /// Moment of the repetition (0 to 1) to begin with.
@@ -88,10 +88,6 @@ class ExerciseMotionPlayer extends StatefulWidget {
 
   /// Height of the controls below a pinned scene.
   static const double pinnedControlsHeight = 100;
-
-  /// Height of a pinned player for a scene of [stageHeight] that shrinks to [foldedHeight].
-  static double pinnedHeight(double stageHeight, double foldedHeight, double collapse) =>
-      (stageHeight + pinnedControlsHeight) * (1 - collapse) + foldedHeight * collapse;
 
   @override
   State<ExerciseMotionPlayer> createState() => _ExerciseMotionPlayerState();

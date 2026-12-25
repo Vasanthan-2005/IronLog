@@ -133,121 +133,6 @@ class ThemeVariantPalette {
   }
 }
 
-/// Semantic theme extension for surface tiers and workout status colors.
-@immutable
-class IronLogThemeExtension extends ThemeExtension<IronLogThemeExtension> {
-  const IronLogThemeExtension({
-    required this.surfaceElevated,
-    required this.surfaceHighest,
-    required this.border,
-    required this.textMuted,
-    required this.success,
-    required this.successSoft,
-    required this.warning,
-    required this.warningSoft,
-    required this.gold,
-    required this.goldSoft,
-    required this.cyan,
-    required this.cyanSoft,
-  });
-
-  final Color surfaceElevated;
-  final Color surfaceHighest;
-  final Color border;
-  final Color textMuted;
-  final Color success;
-  final Color successSoft;
-  final Color warning;
-  final Color warningSoft;
-  final Color gold;
-  final Color goldSoft;
-  final Color cyan;
-  final Color cyanSoft;
-
-  static const dark = IronLogThemeExtension(
-    surfaceElevated: AppColors.darkSurfaceElevated,
-    surfaceHighest: AppColors.darkSurfaceHighest,
-    border: AppColors.darkBorder,
-    textMuted: AppColors.darkTextMuted,
-    success: AppColors.success,
-    successSoft: AppColors.successSoft,
-    warning: AppColors.warning,
-    warningSoft: AppColors.warningSoft,
-    gold: AppColors.gold,
-    goldSoft: AppColors.goldSoft,
-    cyan: AppColors.cyan,
-    cyanSoft: AppColors.cyanSoft,
-  );
-
-  static const light = IronLogThemeExtension(
-    surfaceElevated: AppColors.lightSurfaceElevated,
-    surfaceHighest: AppColors.lightSurfaceHighest,
-    border: AppColors.lightBorder,
-    textMuted: AppColors.lightTextMuted,
-    success: AppColors.success,
-    successSoft: AppColors.successSoft,
-    warning: AppColors.warning,
-    warningSoft: AppColors.warningSoft,
-    gold: AppColors.gold,
-    goldSoft: AppColors.goldSoft,
-    cyan: AppColors.cyan,
-    cyanSoft: AppColors.cyanSoft,
-  );
-
-  @override
-  IronLogThemeExtension copyWith({
-    Color? surfaceElevated,
-    Color? surfaceHighest,
-    Color? border,
-    Color? textMuted,
-    Color? success,
-    Color? successSoft,
-    Color? warning,
-    Color? warningSoft,
-    Color? gold,
-    Color? goldSoft,
-    Color? cyan,
-    Color? cyanSoft,
-  }) {
-    return IronLogThemeExtension(
-      surfaceElevated: surfaceElevated ?? this.surfaceElevated,
-      surfaceHighest: surfaceHighest ?? this.surfaceHighest,
-      border: border ?? this.border,
-      textMuted: textMuted ?? this.textMuted,
-      success: success ?? this.success,
-      successSoft: successSoft ?? this.successSoft,
-      warning: warning ?? this.warning,
-      warningSoft: warningSoft ?? this.warningSoft,
-      gold: gold ?? this.gold,
-      goldSoft: goldSoft ?? this.goldSoft,
-      cyan: cyan ?? this.cyan,
-      cyanSoft: cyanSoft ?? this.cyanSoft,
-    );
-  }
-
-  @override
-  IronLogThemeExtension lerp(
-    covariant ThemeExtension<IronLogThemeExtension>? other,
-    double t,
-  ) {
-    if (other is! IronLogThemeExtension) return this;
-    return IronLogThemeExtension(
-      surfaceElevated: Color.lerp(surfaceElevated, other.surfaceElevated, t)!,
-      surfaceHighest: Color.lerp(surfaceHighest, other.surfaceHighest, t)!,
-      border: Color.lerp(border, other.border, t)!,
-      textMuted: Color.lerp(textMuted, other.textMuted, t)!,
-      success: Color.lerp(success, other.success, t)!,
-      successSoft: Color.lerp(successSoft, other.successSoft, t)!,
-      warning: Color.lerp(warning, other.warning, t)!,
-      warningSoft: Color.lerp(warningSoft, other.warningSoft, t)!,
-      gold: Color.lerp(gold, other.gold, t)!,
-      goldSoft: Color.lerp(goldSoft, other.goldSoft, t)!,
-      cyan: Color.lerp(cyan, other.cyan, t)!,
-      cyanSoft: Color.lerp(cyanSoft, other.cyanSoft, t)!,
-    );
-  }
-}
-
 abstract final class AppTheme {
   static ThemeData get darkTheme =>
       darkThemeFor(AppThemeVariant.obsidianOrange);
@@ -310,16 +195,6 @@ abstract final class AppTheme {
       surfaceContainerHighest: highest,
     );
 
-    final ext =
-        (isDark ? IronLogThemeExtension.dark : IronLogThemeExtension.light)
-            .copyWith(
-              surfaceElevated: elevated,
-              surfaceHighest: highest,
-              border: border,
-              cyan: colorScheme.secondary,
-              cyanSoft: accentSoft,
-            );
-
     final text = AppTypography.buildTextTheme(brightness);
     final rounded = RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md));
 
@@ -329,7 +204,6 @@ abstract final class AppTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: bg,
       textTheme: text,
-      extensions: [ext],
       appBarTheme: AppBarTheme(
         backgroundColor: bg,
         foregroundColor: textPrimary,
@@ -501,10 +375,4 @@ abstract final class AppTheme {
       ),
     );
   }
-}
-
-extension IronLogThemeContext on BuildContext {
-  IronLogThemeExtension get ironTheme =>
-      Theme.of(this).extension<IronLogThemeExtension>() ??
-      IronLogThemeExtension.dark;
 }

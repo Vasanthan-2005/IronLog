@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
@@ -12,11 +11,12 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/anatomical_3d_viewer.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
-/// Front and back of the body with the trained muscles in their colours.
+/// The front and the back of the body, each in a view of its own, with the trained muscles in
+/// their colors. The muscles, colors and names are those of the 3D body.
 ///
-/// The muscles, their colours and their names are the same as on the 3D body.
-/// Tapping a muscle opens the 3D view with that muscle selected.
-class AnatomicalBodyMap extends StatefulWidget {
+/// With [onSubMuscleSelected] a tap selects a muscle here; without it, a tap opens the 3D body
+/// with that muscle selected.
+class AnatomicalBodyMap extends StatelessWidget {
   const AnatomicalBodyMap({
     super.key,
     this.primaryMuscleSlug,
@@ -28,10 +28,9 @@ class AnatomicalBodyMap extends StatefulWidget {
     this.weightUnit = WeightUnit.kg,
     this.periodLabel,
     this.height = 290,
-    this.compact = false,
+    this.showMostTrained = false,
     this.allowExpandModal = true,
-    this.onOpen3DModal,
-    this.onOpen3DViewModal,
+    this.selectedSubKey,
     this.onSubMuscleSelected,
   });
 
@@ -43,167 +42,82 @@ class AnatomicalBodyMap extends StatefulWidget {
   final String bodyModel;
   final WeightUnit weightUnit;
 
-  /// The days or the workout that the colours belong to, such as "This week".
+  /// The days or the workout that the colors belong to, such as "This week".
   final String? periodLabel;
+
+  /// The most a figure may be high.
   final double height;
-  final bool compact;
+
+  /// Names the muscles that were trained most below each view.
+  final bool showMostTrained;
   final bool allowExpandModal;
-  final ValueChanged<String?>? onOpen3DModal;
-  final void Function(String? selectedSubKey, String initialViewPreset)?
-      onOpen3DViewModal;
+
+  /// The muscle with an outline.
+  final String? selectedSubKey;
+
+  /// Called with the tapped muscle, or null for a tap beside all muscles.
   final ValueChanged<String?>? onSubMuscleSelected;
 
-  @override
-  State<AnatomicalBodyMap> createState() => _AnatomicalBodyMapState();
-}
-
-class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
-  void _openModal({String? initialSubKey, String initialViewPreset = 'front'}) {
-    if (!widget.allowExpandModal) return;
-    if (widget.onOpen3DViewModal != null) {
-      widget.onOpen3DViewModal!(initialSubKey, initialViewPreset);
-      return;
-    }
-    if (widget.onOpen3DModal != null) {
-      widget.onOpen3DModal!(initialSubKey);
-      return;
-    }
-    showAnatomical3DModal(
-      context,
-      bodyModel: widget.bodyModel,
-      profile: widget.profile,
-      subMuscleIntensities: widget.subMuscleIntensities,
-      muscleIntensity: widget.muscleIntensity,
-      secondaryMuscleSlugs: widget.secondaryMuscleSlugs,
-      primaryMuscleSlug: widget.primaryMuscleSlug,
-      initialSelectedSubKey: initialSubKey,
-      initialViewPreset: initialViewPreset,
-      weightUnit: widget.weightUnit,
-      periodLabel: widget.periodLabel,
-    );
-  }
-
-  void _tapped(String? subKey, {required bool front}) {
-    if (subKey != null) widget.onSubMuscleSelected?.call(subKey);
-    _openModal(
-      initialSubKey: subKey,
-      initialViewPreset: front ? 'front' : 'back',
-    );
-  }
+  void _open3D(BuildContext context, String? muscle, {required bool front}) => showAnatomical3DModal(
+    context,
+    bodyModel: bodyModel,
+    profile: profile,
+    subMuscleIntensities: subMuscleIntensities,
+    muscleIntensity: muscleIntensity,
+    secondaryMuscleSlugs: secondaryMuscleSlugs,
+    primaryMuscleSlug: primaryMuscleSlug,
+    initialSelectedSubKey: muscle,
+    initialViewPreset: front ? 'front' : 'back',
+    weightUnit: weightUnit,
+    periodLabel: periodLabel,
+  );
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = AnatomyThemePalette.of(context);
-    final highlight = AnatomyHighlight.resolve(
-      primaryMuscleSlug: widget.primaryMuscleSlug,
-      secondaryMuscleSlugs: widget.secondaryMuscleSlugs,
-      muscleIntensity: widget.muscleIntensity,
-      profile: widget.profile,
-      subMuscleIntensities: widget.subMuscleIntensities,
-    );
-    final colours = <String, Color>{
-      for (final muscle in AnatomyFigure.muscles)
-        muscle: ?highlight.subColor(muscle, palette),
-    };
-
-    final most = math.min(widget.height, widget.compact ? 230.0 : 420.0);
-    final isDark = theme.brightness == Brightness.dark;
-    final modelLabel = widget.bodyModel == 'female' ? 'Female' : 'Male';
-    final tappable =
-        widget.allowExpandModal || widget.onSubMuscleSelected != null;
+    final scores = AnatomyHighlight.resolve(
+      primaryMuscleSlug: primaryMuscleSlug,
+      secondaryMuscleSlugs: secondaryMuscleSlugs,
+      muscleIntensity: muscleIntensity,
+      profile: profile,
+      subMuscleIntensities: subMuscleIntensities,
+    ).subScores;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LayoutBuilder(
-          builder: (context, box) => Ink(
-            // As high as the two figures side by side can fill.
-            height: math.min(most, box.maxWidth / 2 * _FigureTile.shape + _FigureTile.labelHeight(context)),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: isDark
-                    ? const [Color(0xFF313A4C), Color(0xFF232A38)]
-                    : const [Color(0xFFD6CEC8), Color(0xFFE8E2DC)],
-              ),
-            ),
-            child: Row(
-              children: [
-                for (final front in const [true, false])
-                  Expanded(
-                    child: _FigureTile(
-                      label: front ? 'Front' : 'Back',
-                      bodyModel: widget.bodyModel,
-                      front: front,
-                      colours: colours,
-                      onTapMuscle: tappable
-                          ? (muscle) => _tapped(muscle, front: front)
-                          : null,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        if (widget.allowExpandModal) ...[
-          const SizedBox(height: AppSpacing.xs),
-          Center(
-            child: Tooltip(
-              message: 'Fullscreen 3D Anatomy',
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  onTap: () => _openModal(),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      border: Border.all(
-                        color: theme.colorScheme.primary.withValues(
-                          alpha: 0.35,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.view_in_ar_rounded,
-                          size: 15,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            'Tap for $modelLabel 3D',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.open_in_full_rounded,
-                          size: 13,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ],
-                    ),
-                  ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final front in const [true, false]) ...[
+              if (!front) const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _BodySide(
+                  bodyModel: bodyModel,
+                  front: front,
+                  scores: scores,
+                  selected: selectedSubKey,
+                  height: height,
+                  showMostTrained: showMostTrained,
+                  onTapMuscle: onSubMuscleSelected ??
+                      (allowExpandModal ? (muscle) => _open3D(context, muscle, front: front) : null),
                 ),
               ),
+            ],
+          ],
+        ),
+        if (allowExpandModal) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => _open3D(
+                context,
+                selectedSubKey,
+                front: selectedSubKey == null ||
+                    (AnatomyFigure.peek(bodyModel, front: true)?.muscles.containsKey(selectedSubKey) ?? true),
+              ),
+              icon: const Icon(Icons.view_in_ar_rounded, size: 18),
+              label: const Text('Open in 3D'),
             ),
           ),
         ],
@@ -212,174 +126,267 @@ class _AnatomicalBodyMapState extends State<AnatomicalBodyMap> {
   }
 }
 
-/// One side of the body.
-class _FigureTile extends StatefulWidget {
-  const _FigureTile({
-    required this.label,
+/// One side of the body in a panel.
+class _BodySide extends StatefulWidget {
+  const _BodySide({
     required this.bodyModel,
     required this.front,
-    required this.colours,
-    this.onTapMuscle,
+    required this.scores,
+    required this.selected,
+    required this.height,
+    required this.showMostTrained,
+    required this.onTapMuscle,
   });
 
-  final String label;
   final String bodyModel;
   final bool front;
-  final Map<String, Color> colours;
-
-  /// Called with the muscle under the finger, or null beside the muscles.
+  final Map<String, double> scores;
+  final String? selected;
+  final double height;
+  final bool showMostTrained;
   final ValueChanged<String?>? onTapMuscle;
 
-  /// Height of a picture for its width.
-  static const double shape = 1020 / 540;
-
-  /// The word below the figure.
-  static double labelHeight(BuildContext context) => MediaQuery.textScalerOf(context).scale(16) + 8;
-
   @override
-  State<_FigureTile> createState() => _FigureTileState();
+  State<_BodySide> createState() => _BodySideState();
 }
 
-class _FigureTileState extends State<_FigureTile> {
-  final _pictureKey = GlobalKey();
-  ui.Image? _image;
-  bool _missing = false;
-  int _request = 0;
-  Offset? _tapPosition;
+class _BodySideState extends State<_BodySide> {
+  /// Muscles in the list below the figure.
+  static const _listed = 3;
+
+  AnatomyFigure? get _figure => AnatomyFigure.peek(widget.bodyModel, front: widget.front);
 
   @override
   void initState() {
     super.initState();
-    _image = AnatomyFigure.peek(
-      widget.bodyModel,
-      front: widget.front,
-    )?.painted(widget.colours);
-    if (_image == null) unawaited(_paint());
-  }
-
-  @override
-  void didUpdateWidget(covariant _FigureTile oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.bodyModel != widget.bodyModel ||
-        oldWidget.front != widget.front ||
-        !mapEquals(oldWidget.colours, widget.colours)) {
-      unawaited(_paint());
+    if (_figure == null) {
+      unawaited(
+        AnatomyFigure.load().then((_) {
+          if (mounted) setState(() {});
+        }),
+      );
     }
   }
 
-  Future<void> _paint() async {
-    final request = ++_request;
-    final figure = await AnatomyFigure.load(
-      widget.bodyModel,
-      front: widget.front,
-    );
-    final image = await figure?.paint(widget.colours);
-    if (!mounted || request != _request) return;
-    setState(() {
-      _image = image;
-      _missing = image == null;
-    });
-  }
-
-  void _handleTap() {
-    final box = _pictureKey.currentContext?.findRenderObject() as RenderBox?;
-    final image = _image;
-    final position = _tapPosition;
-    _tapPosition = null;
-    String? muscle;
-    if (box != null && image != null && position != null) {
-      final picture = _FigurePainter.pictureRect(image, box.size);
-      final spot = box.globalToLocal(position) - picture.topLeft;
-      muscle = AnatomyFigure.peek(widget.bodyModel, front: widget.front)
-          ?.muscleAt(spot.dx / picture.width, spot.dy / picture.height);
-    }
-    widget.onTapMuscle?.call(muscle);
+  void _tapped(Offset position, Size size) {
+    final place = _BodyPainter.placeOn(size, position);
+    widget.onTapMuscle!(_figure?.muscleAt(place));
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final image = _image;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTapUp: widget.onTapMuscle == null
-            ? null
-            : (details) => _tapPosition = details.globalPosition,
-        onTap: widget.onTapMuscle == null ? null : _handleTap,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+    final scheme = theme.colorScheme;
+    final figure = _figure;
+    final name = widget.front ? 'Front' : 'Back';
+    final trained = [
+      for (final spec in AnatomyCatalog.subMuscles)
+        if ((widget.scores[spec.subKey] ?? 0) > AnatomyHighlight.inactiveBelow &&
+            AnatomyFigure.isMainlySeenFrom(spec.subKey, widget.bodyModel, front: widget.front))
+          spec,
+    ]..sort((a, b) => widget.scores[b.subKey]!.compareTo(widget.scores[a.subKey]!));
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Color.lerp(scheme.surfaceContainerHigh, scheme.onSurface, 0.045),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.xs, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: Semantics(
-                image: true,
-                label: '${widget.label} of the body with the trained muscles',
-                child: SizedBox.expand(
-                  key: _pictureKey,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    child: image != null
-                        ? CustomPaint(
-                            size: Size.infinite,
-                            painter: _FigurePainter(image),
-                          )
-                        : _missing
-                        ? Icon(
-                            Icons.accessibility_new_rounded,
-                            size: 72,
-                            color: theme.colorScheme.outline,
-                          )
-                        : const SizedBox.expand(),
+            Text(name, textAlign: TextAlign.center, style: theme.textTheme.titleSmall),
+            const SizedBox(height: AppSpacing.xs),
+            LayoutBuilder(
+              builder: (context, box) {
+                final size = Size(
+                  box.maxWidth,
+                  math.min(widget.height, box.maxWidth * AnatomyFigure.size.height / AnatomyFigure.size.width),
+                );
+                return Semantics(
+                  image: true,
+                  label: trained.isEmpty
+                      ? '$name of the body, no trained muscles'
+                      : '$name of the body. Trained: ${[
+                          for (final spec in trained.take(6))
+                            '${spec.shortLabel} ${_level(spec.subKey).label.toLowerCase()}',
+                        ].join(', ')}',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: widget.onTapMuscle == null ? null : (details) => _tapped(details.localPosition, size),
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        size: size,
+                        painter: figure == null
+                            ? null
+                            : _BodyPainter(
+                                figure: figure,
+                                scores: widget.scores,
+                                selected: widget.selected,
+                                palette: AnatomyThemePalette.of(context),
+                                outline: scheme.onSurface,
+                              ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
-            SizedBox(
-              height: _FigureTile.labelHeight(context),
-              child: Center(child: Text(widget.label, style: theme.textTheme.labelSmall)),
-            ),
+            if (widget.showMostTrained) ...[
+              const SizedBox(height: AppSpacing.sm),
+              if (trained.isEmpty)
+                Text('Nothing trained', textAlign: TextAlign.center, style: theme.textTheme.bodySmall)
+              else
+                for (final spec in trained.take(_listed)) _MuscleLine(spec: spec, score: widget.scores[spec.subKey]!),
+            ],
           ],
         ),
       ),
     );
   }
+
+  AnatomyActivationTier _level(String subKey) => AnatomyActivationTier.fromScore(widget.scores[subKey] ?? 0);
 }
 
-class _FigurePainter extends CustomPainter {
-  const _FigurePainter(this.image);
+class _MuscleLine extends StatelessWidget {
+  const _MuscleLine({required this.spec, required this.score});
 
-  final ui.Image image;
+  final AnatomySubMuscleSpec spec;
+  final double score;
 
-  /// Where the picture lies: as large as possible, in the middle.
-  static Rect pictureRect(ui.Image image, Size size) {
-    final scale = math.min(size.width / image.width, size.height / image.height);
-    return Rect.fromCenter(
-      center: size.center(Offset.zero),
-      width: image.width * scale,
-      height: image.height * scale,
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final name = Text(
+      spec.shortLabel,
+      style: theme.textTheme.bodySmall!.copyWith(color: theme.colorScheme.onSurface),
+    );
+    final meter = _LevelMeter(score: score);
+    // Large text leaves no room for both in one line.
+    final isLarge = MediaQuery.textScalerOf(context).scale(10) > 12.5;
+    return ExcludeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: 3),
+        child: isLarge
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [name, const SizedBox(height: 4), meter],
+              )
+            : Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: name),
+                  ),
+                  const SizedBox(width: 6),
+                  meter,
+                ],
+              ),
+      ),
     );
   }
+}
+
+/// One to four steps, from low to very high.
+class _LevelMeter extends StatelessWidget {
+  const _LevelMeter({required this.score});
+
+  final double score;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AnatomyThemePalette.of(context);
+    final level = AnatomyActivationTier.fromScore(score).index;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var step = 1; step < AnatomyActivationTier.values.length; step++)
+          Container(
+            width: 6,
+            height: 8,
+            margin: const EdgeInsets.only(left: 2),
+            decoration: BoxDecoration(
+              color: step <= level ? palette.mapColorForScore(score) : palette.mapBodyColor,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _BodyPainter extends CustomPainter {
+  const _BodyPainter({
+    required this.figure,
+    required this.scores,
+    required this.selected,
+    required this.palette,
+    required this.outline,
+  });
+
+  final AnatomyFigure figure;
+  final Map<String, double> scores;
+  final String? selected;
+  final AnatomyThemePalette palette;
+  final Color outline;
+
+  static double _scaleOn(Size size) =>
+      math.min(size.width / AnatomyFigure.size.width, size.height / AnatomyFigure.size.height);
+
+  /// Where the drawing begins: as large as possible, in the middle.
+  static Offset _originOn(Size size) => size.center(Offset.zero) - AnatomyFigure.size.center(Offset.zero) * _scaleOn(size);
+
+  /// The place of the drawing under a point of the widget.
+  static Offset placeOn(Size size, Offset point) => (point - _originOn(size)) / _scaleOn(size);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final picture = pictureRect(image, size);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(picture.center.dx, picture.bottom - 3),
-        width: picture.width * 0.56,
-        height: 8,
-      ),
-      Paint()..color = const Color(0x281E293B),
-    );
-    canvas.drawImageRect(
-      image,
-      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-      picture,
-      Paint()..filterQuality = FilterQuality.medium,
-    );
+    final scale = _scaleOn(size);
+    if (scale <= 0) return;
+    final origin = _originOn(size);
+    canvas
+      ..save()
+      ..translate(origin.dx, origin.dy)
+      ..scale(scale)
+      ..drawPath(figure.body, Paint()..color = palette.mapBodyColor)
+      ..drawPath(figure.hair, Paint()..color = palette.mapHairColor);
+    for (final MapEntry(key: muscle, value: shapes) in figure.muscles.entries) {
+      final color = palette.mapColorForScore(scores[muscle] ?? 0);
+      final isFaded = selected != null && selected != muscle;
+      for (final shape in shapes) {
+        final bounds = shape.getBounds();
+        // Lit from above, which sets the muscles apart without lines of their own.
+        final paint = Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              for (final shade in [Color.lerp(color, Colors.white, 0.16)!, Color.lerp(color, Colors.black, 0.05)!])
+                isFaded ? Color.lerp(shade, palette.mapBodyColor, 0.55)! : shade,
+            ],
+          ).createShader(bounds);
+        canvas.drawPath(shape, paint);
+      }
+    }
+    if (figure.muscles[selected] case final shapes?) {
+      final line = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2 / scale
+        ..strokeJoin = StrokeJoin.round
+        ..color = outline;
+      for (final shape in shapes) {
+        canvas.drawPath(shape, line);
+      }
+    }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _FigurePainter oldDelegate) =>
-      oldDelegate.image != image;
+  bool shouldRepaint(covariant _BodyPainter old) =>
+      old.figure != figure ||
+      old.selected != selected ||
+      old.palette.mapBodyColor != palette.mapBodyColor ||
+      old.palette.isDark != palette.isDark ||
+      old.outline != outline ||
+      !mapEquals(old.scores, scores);
 }

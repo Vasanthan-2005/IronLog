@@ -811,6 +811,12 @@ export function AnatomyModal({
               <p className="modal-tip-text">
                 Click any muscle to inspect why it is activated; click again to return to normal view.
               </p>
+              <p className="modal-tip-text">
+                Bodies adapted from Z-Anatomy and BodyParts3D, CC BY-SA 4.0.{' '}
+                <a href="/anatomy/NOTICE.txt" target="_blank" rel="noreferrer">
+                  Credits
+                </a>
+              </p>
             </div>
           </aside>
 

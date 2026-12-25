@@ -549,6 +549,8 @@ def _(b, s):
     seat = IPSEAT[b.g]
     hinge = -(seat - SREF) * np.tan(IINC * D2R)
     p = sit(b, seat, IINC, hinge=hinge)
+    if not m:
+        p["pel"] = (p["pel"][0] - 4.5,)  # her shoulder blades on the pad
     p["legs"], q = feet(b, p)
     p["gaze"] = (0, 0.05, 1)
     a, c = axle(b, s, IPP, IPR, IPX - (0.075 if m else 0.125), 38.0 if m else 39.5, 302, p, (1, -0.8, -0.1), -20, -0.96)

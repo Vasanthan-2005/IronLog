@@ -10,6 +10,7 @@ import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/training_text.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
+import 'package:ironlog/core/widgets/muscle_activation_panel.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/training_statistics.dart';
@@ -591,15 +592,8 @@ class _MusclesCard extends StatelessWidget {
             profile: anatomy,
             weightUnit: unit,
             height: 290,
-            onOpen3DViewModal: (slug, preset) => showRotatable3DMuscleModal(
-              context,
-              bodyModel: bodyModel,
-              anatomyProfile: anatomy,
-              weightUnit: unit,
-              initialSelected: slug,
-              initialViewPreset: preset,
-            ),
           ),
+          const MuscleLevelLegend(isOnMap: true),
           _gap,
           for (final m in sorted.take(8))
             if (amount(m) > 0)

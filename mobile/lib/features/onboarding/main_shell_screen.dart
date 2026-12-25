@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
+import 'package:ironlog/core/utils/training_text.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/every_second.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
@@ -25,6 +26,7 @@ class MainShellScreen extends StatelessWidget {
         children: [
           Expanded(child: navigationShell),
           const _SyncProblem(),
+          const _AutoFinishedWorkout(),
           const _RunningWorkout(),
         ],
       ),
@@ -109,6 +111,56 @@ class _SyncProblem extends ConsumerWidget {
                 onPressed: status.isSyncing ? null : () => ref.read(cloudAuthSyncServiceProvider).syncNow(),
                 child: Text(status.isSyncing ? 'Syncing…' : 'Try Again'),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Says once that a forgotten workout was finished, and where it is now.
+class _AutoFinishedWorkout extends ConsumerWidget {
+  const _AutoFinishedWorkout();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workout = ref.watch(autoFinishedWorkoutProvider).value;
+    if (workout == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    void seen() => ref.read(workoutRepositoryProvider).dismissAutoFinished();
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Material(
+        color: scheme.surfaceContainerHighest,
+        child: Padding(
+          padding: const EdgeInsets.only(left: AppSpacing.md, top: AppSpacing.xxs, bottom: AppSpacing.xxs),
+          child: Row(
+            children: [
+              Icon(Icons.timer_off_outlined, size: 18, color: scheme.onSurfaceVariant),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${workout.name} finished', style: theme.textTheme.titleSmall),
+                    Text(
+                      autoFinishedText(workout),
+                      style: theme.textTheme.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  seen();
+                  context.push('/history/${workout.workoutId}');
+                },
+                child: const Text('View'),
+              ),
+              IconButton(tooltip: 'Close', onPressed: seen, icon: const Icon(Icons.close_rounded, size: 20)),
             ],
           ),
         ),

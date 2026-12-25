@@ -101,7 +101,7 @@ void main() {
           isTrue,
         );
 
-        final benchPrs = await analytics.getExercisePersonalRecords(bench.id);
+        final benchPrs = await (db.select(db.personalRecords)..where((r) => r.exerciseId.equals(bench.id))).get();
         expect(benchPrs, isNotEmpty);
       },
     );

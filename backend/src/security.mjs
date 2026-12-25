@@ -154,6 +154,9 @@ export function isValidEmail(email) {
 }
 
 export function getClientIp(req) {
+  // Set by the proxy in front of the host; unlike x-forwarded-for it cannot be made up by the caller.
+  const real = req.headers?.['cf-connecting-ip'];
+  if (typeof real === 'string' && real.trim()) return real.trim();
   const fwd = req.headers?.['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd.trim()) {
     return fwd.split(',')[0].trim();

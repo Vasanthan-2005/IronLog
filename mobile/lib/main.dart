@@ -7,9 +7,12 @@ import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/exercise3d/athlete_scope.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
 import 'package:ironlog/core/router/app_router.dart';
+import 'package:ironlog/core/services/idle_workout_watcher.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/theme/app_theme.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/repositories/personal_record_repository_impl.dart';
+import 'package:ironlog/data/repositories/workout_repository_impl.dart';
 import 'package:ironlog/data/services/cloud_auth_sync_service.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
@@ -23,6 +26,9 @@ Future<void> dailySyncBackgroundMain() async {
   var ok = false;
   var tryAgain = false;
   try {
+    // First, so that a workout finished here is sent along.
+    final workouts = WorkoutRepositoryImpl(db, PersonalRecordRepositoryImpl(db));
+    await IdleWorkoutWatcher(workouts, WorkoutFeedbackService()).check();
     final service = CloudAuthSyncService(db);
     final res = await service.runDueSyncIfNeeded(
       triggerSource: 'event_connectivity_bg',
@@ -79,14 +85,13 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
       if (!mounted) return;
       final GoRouter router =
           widget.routerOverride ?? ref.read(appRouterProvider);
-      final service = WorkoutFeedbackService(
-        onNotificationTap: (payload) {
+      final service = ref.read(feedbackServiceProvider)
+        ..onNotificationTap = (payload) {
           if (payload == WorkoutFeedbackService.openActiveWorkoutPayload) {
             unawaited(router.push('/workout/active'));
           }
-        },
-      );
-      unawaited(service.initialize());
+        };
+      unawaited(service.initialize().then((_) => _finishForgottenWorkout()));
 
       final syncService = ref.read(cloudAuthSyncServiceProvider);
       syncService.startEventDrivenSync();
@@ -94,6 +99,15 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
       unawaited(syncService.wakeBackend());
       unawaited(syncService.runDueSyncIfNeeded(triggerSource: 'app_startup'));
     });
+  }
+
+  /// Also shows what the background job did while the app was not in front.
+  Future<void> _finishForgottenWorkout() async {
+    if (!mounted) return;
+    final watcher = ref.read(idleWorkoutWatcherProvider);
+    final db = ref.read(appDatabaseProvider);
+    await watcher.check();
+    await db.noticeOtherWrites();
   }
 
   @override
@@ -107,7 +121,9 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
     if (state == AppLifecycleState.resumed && mounted) {
       final syncService = ref.read(cloudAuthSyncServiceProvider);
       unawaited(syncService.wakeBackend());
-      unawaited(syncService.runDueSyncIfNeeded(triggerSource: 'app_resumed'));
+      unawaited(
+        _finishForgottenWorkout().whenComplete(() => syncService.runDueSyncIfNeeded(triggerSource: 'app_resumed')),
+      );
     }
   }
 

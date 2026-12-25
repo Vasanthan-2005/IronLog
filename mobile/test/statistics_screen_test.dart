@@ -155,7 +155,7 @@ void main() {
   testWidgets('the body is on the first screen and opens in 3D', (tester) async {
     await app.open(tester, '/statistics', size: const Size(420, 900), seed: seed);
     expect(tester.getTopLeft(find.byType(AnatomicalBodyMap)).dy, lessThan(300));
-    await app.tap(tester, find.text('Tap for Male 3D'));
+    await app.tap(tester, find.text('Open in 3D'));
     expect(tester.takeException(), isNull);
     await app.close(tester);
   });

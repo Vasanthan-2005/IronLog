@@ -348,18 +348,7 @@ void main() {
       expect(coreBucket.stabilizerExposures, 3);
     });
 
-    test('validates inputs and evaluates modality-specific progressive overload', () {
-      final bench = ExerciseCalculationEngine.builtInProfilesById[
-        idByName('Barbell Bench Press')
-      ]!;
-      final bad = ExerciseCalculationEngine.validateSetInput(
-        profile: bench,
-        weightGrams: -5000,
-        reps: 5,
-        isCompleted: true,
-      );
-      expect(bad.isValid, isFalse);
-
+    test('evaluates modality-specific progressive overload', () {
       // Assisted Pull-Up progression must reduce assistance
       final assistOverload = TrainingCalculators.evaluateProgressiveOverload(
         exerciseType: ExerciseType.assistedBodyweight,

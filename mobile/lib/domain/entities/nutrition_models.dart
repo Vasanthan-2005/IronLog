@@ -450,22 +450,6 @@ class DailyNutritionSummary {
   final double totalFiberGrams;
   final int estimatedEntryCount;
 
-  double get caloriesProgress => targets.caloriesKcal <= 0
-      ? 0
-      : (totalCaloriesKcal / targets.caloriesKcal).clamp(0.0, 2.0);
-  double get proteinProgress => targets.proteinGrams <= 0
-      ? 0
-      : (totalProteinGrams / targets.proteinGrams).clamp(0.0, 2.0);
-  double get carbsProgress => targets.carbsGrams <= 0
-      ? 0
-      : (totalCarbsGrams / targets.carbsGrams).clamp(0.0, 2.0);
-  double get fatProgress => targets.fatGrams <= 0
-      ? 0
-      : (totalFatGrams / targets.fatGrams).clamp(0.0, 2.0);
-  double get fiberProgress => targets.fiberGrams <= 0
-      ? 0
-      : (totalFiberGrams / targets.fiberGrams).clamp(0.0, 2.0);
-
   /// The meals to show: the usual ones, and as many more as were used.
   List<MealSlot> get meals {
     final highest = entriesByMeal.keys.fold(0, (most, meal) => meal.number > most ? meal.number : most);

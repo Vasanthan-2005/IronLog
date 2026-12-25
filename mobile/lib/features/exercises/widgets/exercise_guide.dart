@@ -33,7 +33,7 @@ class ExerciseGuide extends ConsumerWidget {
     final calculation = ex.calculationProfile;
     final secondarySlugs = [for (final m in detail.secondaryMuscles) m.slug];
     final target = TrainingCalculators.recommendExercisePrescription(ex);
-    final isDemonstrated = ExerciseAnimation.isDemonstrated(exerciseId: ex.id, assetPath: detail.mediaAssetPath);
+    final isDemonstrated = ExerciseAnimation.isDemonstrated(detail.mediaAssetPath);
     return SliverList.list(
       children: [
         Text(ex.name, style: theme.textTheme.headlineSmall),
@@ -124,7 +124,6 @@ class ExerciseGuide extends ConsumerWidget {
                     secondaryMuscleSlugs: secondarySlugs,
                   ),
                   height: 300,
-                  compact: true,
                 ),
               ],
             ),

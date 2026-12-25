@@ -5,12 +5,12 @@ import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/database/workout_rows.dart';
 import 'package:ironlog/data/repositories/activity_repository_impl.dart';
 import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
-import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
 import 'package:ironlog/domain/services/activity_analytics.dart';
@@ -603,48 +603,11 @@ class BackupRepositoryImpl implements BackupRepository {
         final rawSets = setsByWe[we.id] ?? const <WorkoutSet>[];
         final compEntities = rawSets
             .where((s) => s.isCompleted)
-            .map(
-              (s) => WorkoutSetEntity(
-                id: s.id,
-                workoutExerciseId: s.workoutExerciseId,
-                sortOrder: s.sortOrder,
-                setType: SetType.fromDb(s.setType),
-                weightGrams: s.weightGrams,
-                reps: s.reps,
-                durationSeconds: s.durationSeconds,
-                distanceMm: s.distanceMm,
-                isCompleted: true,
-                assistanceGrams: s.assistanceGrams,
-                manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
-              ),
-            )
+            .map((s) => s.toEntity())
             .toList();
         setCount += compEntities.length;
         final meta = exById[we.exerciseId];
-        final profile = ExerciseCalculationEngine.resolveProfile(
-          exerciseId: we.exerciseId,
-          exerciseName: we.exerciseNameSnapshot,
-          equipment: EquipmentType.fromDb(we.equipmentSnapshot),
-          exerciseType: ExerciseType.fromDb(we.exerciseTypeSnapshot),
-          primaryMuscleId: we.primaryMuscleIdSnapshot,
-          resistanceModeOverride:
-              ResistanceCalculationMode.fromDbOrNull(we.resistanceModeSnapshot) ??
-              ResistanceCalculationMode.fromDbOrNull(meta?.resistanceMode),
-          bodyweightFactorOverride: we.bodyweightFactorBpsSnapshot != null
-              ? we.bodyweightFactorBpsSnapshot! / 10000.0
-              : (meta?.bodyweightFactorBps != null
-                    ? meta!.bodyweightFactorBps! / 10000.0
-                    : null),
-          resistanceRatioOverride: we.resistanceRatioBpsSnapshot != null
-              ? we.resistanceRatioBpsSnapshot! / 10000.0
-              : (meta?.resistanceRatioBps != null
-                    ? meta!.resistanceRatioBps! / 10000.0
-                    : null),
-          machineBaseWeightGramsOverride:
-              we.machineBaseWeightGramsSnapshot ?? meta?.machineBaseWeightGrams,
-          isUnilateralOverride: we.isUnilateralSnapshot ?? meta?.isUnilateral,
-          supportsPerHandPairInputOverride: meta?.supportsPerHandPair,
-        );
+        final profile = we.calculationProfile(meta);
         final summary = ExerciseCalculationEngine.calculateWorkoutExercise(
           profile: profile,
           sets: compEntities,
@@ -879,14 +842,14 @@ class BackupRepositoryImpl implements BackupRepository {
       await _db.delete(_db.foodEntries).go();
       await _db.delete(_db.customFoods).go();
       await _db.update(_db.nutritionTargets).write(
-        NutritionTargetsCompanion(
-          caloriesKcal: const Value(2200),
-          proteinGrams: const Value(140.0),
-          carbsGrams: const Value(240.0),
-          fatGrams: const Value(70.0),
-          fiberGrams: const Value(30.0),
-          nutritionApiBaseUrl: const Value(null),
-          updatedAtMs: const Value(0),
+        const NutritionTargetsCompanion(
+          caloriesKcal: Value(2200),
+          proteinGrams: Value(140.0),
+          carbsGrams: Value(240.0),
+          fatGrams: Value(70.0),
+          fiberGrams: Value(30.0),
+          nutritionApiBaseUrl: Value(null),
+          updatedAtMs: Value(0),
         ),
       );
 
@@ -909,51 +872,51 @@ class BackupRepositoryImpl implements BackupRepository {
       await (_db.update(
         _db.userProfiles,
       )..where((t) => t.id.equals(AppDatabase.defaultProfileId))).write(
-        UserProfilesCompanion(
-          displayName: const Value('Athlete'),
-          gender: const Value('male'),
-          dobMs: const Value(null),
-          heightMm: const Value(null),
-          currentWeightGrams: const Value(null),
-          targetWeightGrams: const Value(null),
-          weeklyWorkoutGoal: const Value(4),
-          onboardingCompleted: const Value(true),
-          updatedAtMs: const Value(0),
+        const UserProfilesCompanion(
+          displayName: Value('Athlete'),
+          gender: Value('male'),
+          dobMs: Value(null),
+          heightMm: Value(null),
+          currentWeightGrams: Value(null),
+          targetWeightGrams: Value(null),
+          weeklyWorkoutGoal: Value(4),
+          onboardingCompleted: Value(true),
+          updatedAtMs: Value(0),
         ),
       );
       await (_db.update(
         _db.userSettings,
       )..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).write(
-        UserSettingsCompanion(
-          themeMode: const Value('dark'),
-          themeVariant: const Value('obsidian_orange'),
-          weightUnit: const Value('kg'),
-          distanceUnit: const Value('km'),
-          measurementUnit: const Value('cm'),
-          weekStartDay: const Value(7),
-          defaultRestSeconds: const Value(90),
-          betweenExercisesRestSeconds: const Value(150),
-          timerSoundEnabled: const Value(true),
-          timerSoundKey: const Value('cling'),
-          timerVolume: const Value(85),
-          showRpe: const Value(false),
-          previousValueMode: const Value('all_routines'),
-          keepScreenAwake: const Value(true),
-          smartSupersetScrolling: const Value(true),
-          hapticFeedback: const Value(true),
-          prNotifications: const Value(true),
-          prSoundKey: const Value('champion'),
-          prSoundEnabled: const Value(true),
-          prSoundVolume: const Value(85),
-          includeWarmupsInPr: const Value(false),
-          restTimerEnabled: const Value(true),
-          restTimerMode: const Value('auto'),
-          bodyModel: const Value('male'),
-          restCompletionNotification: const Value(true),
-          vibrationPattern: const Value('pulse'),
-          activeSplitId: const Value(null),
-          activeSplitFolderId: const Value(null),
-          updatedAtMs: const Value(0),
+        const UserSettingsCompanion(
+          themeMode: Value('dark'),
+          themeVariant: Value('obsidian_orange'),
+          weightUnit: Value('kg'),
+          distanceUnit: Value('km'),
+          measurementUnit: Value('cm'),
+          weekStartDay: Value(7),
+          defaultRestSeconds: Value(90),
+          betweenExercisesRestSeconds: Value(150),
+          timerSoundEnabled: Value(true),
+          timerSoundKey: Value('cling'),
+          timerVolume: Value(85),
+          showRpe: Value(false),
+          previousValueMode: Value('all_routines'),
+          keepScreenAwake: Value(true),
+          smartSupersetScrolling: Value(true),
+          hapticFeedback: Value(true),
+          prNotifications: Value(true),
+          prSoundKey: Value('champion'),
+          prSoundEnabled: Value(true),
+          prSoundVolume: Value(85),
+          includeWarmupsInPr: Value(false),
+          restTimerEnabled: Value(true),
+          restTimerMode: Value('auto'),
+          bodyModel: Value('male'),
+          restCompletionNotification: Value(true),
+          vibrationPattern: Value('pulse'),
+          activeSplitId: Value(null),
+          activeSplitFolderId: Value(null),
+          updatedAtMs: Value(0),
         ),
       );
     });

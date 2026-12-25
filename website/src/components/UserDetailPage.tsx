@@ -1,11 +1,9 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Dumbbell,
   Flame,
-  Sparkles,
   Trophy,
   Utensils,
 } from 'lucide-react';

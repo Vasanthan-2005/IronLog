@@ -9,9 +9,9 @@ import 'package:ironlog/core/widgets/exercise_picture.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/features/activities/activity_visuals.dart';
 
-/// The recorded 3D movement that shows an activity, as named in `motions.json`; null
-/// for those that are shown with a symbol.
-String? activityMotionKey(ActivityType type) => switch (type) {
+/// The recorded 3D movement that shows an activity, as named in `motions.json`. Every
+/// activity has one, so the lists never mix pictures and symbols.
+String activityMotionKey(ActivityType type) => switch (type) {
   ActivityType.running || ActivityType.outdoorRunning || ActivityType.trailRunning => '147',
   ActivityType.treadmillRunning => '145',
   ActivityType.jogging => '232',
@@ -26,12 +26,22 @@ String? activityMotionKey(ActivityType type) => switch (type) {
   ActivityType.rowing => '148',
   ActivityType.jumpRope => '153',
   ActivityType.hiit => '227',
-  ActivityType.aerobics || ActivityType.dancing => '233',
-  _ => null,
+  ActivityType.aerobics => '233',
+  ActivityType.dancing => 'dancing',
+  ActivityType.skating => 'skating',
+  ActivityType.otherCardio => '166',
+  ActivityType.football => 'football',
+  ActivityType.basketball => 'basketball',
+  ActivityType.cricket => 'cricket',
+  ActivityType.volleyball => 'volleyball',
+  ActivityType.badminton => 'badminton',
+  ActivityType.tennis => 'tennis',
+  ActivityType.tableTennis => 'table_tennis',
+  ActivityType.otherSport => 'other_sport',
 };
 
-/// Builds with the movement of [type], or with null while it is read and for activities
-/// without one.
+/// Builds with the movement of [type], or with null while the recordings are read and if
+/// they cannot be read.
 class _WithMotion extends StatelessWidget {
   const _WithMotion({required this.type, required this.builder});
 
@@ -42,7 +52,7 @@ class _WithMotion extends StatelessWidget {
   Widget build(BuildContext context) {
     final key = activityMotionKey(type);
     Widget build(ExerciseMotionCatalog? catalog) => builder(catalog, catalog?.motions[key]);
-    if (key == null || ExerciseMotionCatalog.loaded != null) return build(ExerciseMotionCatalog.loaded);
+    if (ExerciseMotionCatalog.loaded != null) return build(ExerciseMotionCatalog.loaded);
     return FutureBuilder<ExerciseMotionCatalog>(
       future: ExerciseMotionCatalog.load(),
       builder: (context, snapshot) => build(snapshot.data),
@@ -51,7 +61,7 @@ class _WithMotion extends StatelessWidget {
 }
 
 /// The picture of an activity in tiles and lists, a square of [size]: the athlete doing
-/// it, or a symbol. The name is always written next to it, so it is hidden from screen
+/// it, or its symbol if the picture cannot be shown. The name is always written next to it, so it is hidden from screen
 /// readers.
 class ActivityPicture extends StatelessWidget {
   const ActivityPicture(this.type, {super.key, this.size = 44});
@@ -75,7 +85,7 @@ class ActivityPicture extends StatelessWidget {
 }
 
 /// The large picture at the top of the logging screen: the 3D athlete in motion, or the
-/// symbol of the activity. It takes the width it gets and sets its own height: 180 to
+/// symbol of the activity if the recordings cannot be read. It takes the width it gets and sets its own height: 180 to
 /// 240, less where the screen is low.
 class ActivityDemo extends StatelessWidget {
   const ActivityDemo(this.type, {super.key});

@@ -4,9 +4,9 @@ import 'dart:math' as math;
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/database/workout_rows.dart';
 import 'package:ironlog/domain/entities/analytics_models.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
-import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/activity_analytics.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
@@ -142,7 +142,7 @@ class AnalyticsService {
     int? bodyweightGrams,
   ) {
     final profile = references.profileOf(we);
-    final entities = sets.map(_setEntity).toList();
+    final entities = [for (final s in sets) s.toEntity()];
     final summary = ExerciseCalculationEngine.calculateWorkoutExercise(
       profile: profile,
       sets: entities,
@@ -183,23 +183,6 @@ class AnalyticsService {
             },
     );
   }
-
-  static WorkoutSetEntity _setEntity(WorkoutSet s) => WorkoutSetEntity(
-    id: s.id,
-    workoutExerciseId: s.workoutExerciseId,
-    sortOrder: s.sortOrder,
-    setType: SetType.fromDb(s.setType),
-    weightGrams: s.weightGrams,
-    reps: s.reps,
-    durationSeconds: s.durationSeconds,
-    distanceMm: s.distanceMm,
-    isCompleted: s.isCompleted,
-    completedAtMs: s.completedAtMs,
-    notes: s.notes,
-    assistanceGrams: s.assistanceGrams,
-    manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
-    rpeTenths: s.rpeTenths,
-  );
 
   /// Every personal record that was ever set, the latest first.
   Future<List<RecentPersonalRecord>> loadPersonalRecords() async {
@@ -456,7 +439,7 @@ class AnalyticsService {
         final we = pair.we;
         final prof = pair.profile;
         final rawSets = setsByWe[we.id] ?? const <WorkoutSet>[];
-        final setEntities = rawSets.map(_setEntity).toList();
+        final setEntities = [for (final s in rawSets) s.toEntity()];
 
         final exSummary = ExerciseCalculationEngine.calculateWorkoutExercise(
           profile: prof,
@@ -882,31 +865,6 @@ class AnalyticsService {
     );
   }
 
-  Future<List<RecentPersonalRecord>> getExercisePersonalRecords(
-    String exerciseId,
-  ) async {
-    final rows = await _db.customSelect('''
-      SELECT
-        pr.id,
-        pr.exercise_id,
-        COALESCE(e.name, pr.exercise_id) AS exercise_name,
-        pr.record_type,
-        pr.value_primary,
-        pr.value_secondary,
-        pr.achieved_at_ms
-      FROM personal_records pr
-      LEFT JOIN exercises e ON e.id = pr.exercise_id
-      WHERE pr.exercise_id = ?
-      ORDER BY pr.achieved_at_ms DESC;
-      ''', variables: [Variable.withString(exerciseId)]).get();
-
-    return rows
-        .map(
-          _recordOf,
-        )
-        .toList();
-  }
-
   /// Whether the records reach back far enough to compare with the period before.
   Future<bool> _isComparable(StatsPeriod period, DateTime now) async {
     final row = await _db
@@ -1241,26 +1199,10 @@ class _References {
   /// workout has nothing stored as the exercise says today.
   ExerciseCalculationProfile profileOf(WorkoutExercise we) {
     final meta = _exercises[we.exerciseId];
-    return ExerciseCalculationEngine.resolveProfile(
-      exerciseId: we.exerciseId,
-      exerciseName: we.exerciseNameSnapshot,
-      equipment: EquipmentType.fromDb(we.equipmentSnapshot),
-      exerciseType: ExerciseType.fromDb(we.exerciseTypeSnapshot),
-      primaryMuscleId: we.primaryMuscleIdSnapshot,
+    return we.calculationProfile(
+      meta,
       secondaryMuscleIds: _secondaries[we.exerciseId] ?? const [],
       stabilizerMuscleIds: _stabilizers[we.exerciseId] ?? const [],
-      resistanceModeOverride:
-          ResistanceCalculationMode.fromDbOrNull(we.resistanceModeSnapshot) ??
-          ResistanceCalculationMode.fromDbOrNull(meta?.resistanceMode),
-      bodyweightFactorOverride: we.bodyweightFactorBpsSnapshot != null
-          ? we.bodyweightFactorBpsSnapshot! / 10000.0
-          : (meta?.bodyweightFactorBps != null ? meta!.bodyweightFactorBps! / 10000.0 : null),
-      resistanceRatioOverride: we.resistanceRatioBpsSnapshot != null
-          ? we.resistanceRatioBpsSnapshot! / 10000.0
-          : (meta?.resistanceRatioBps != null ? meta!.resistanceRatioBps! / 10000.0 : null),
-      machineBaseWeightGramsOverride: we.machineBaseWeightGramsSnapshot ?? meta?.machineBaseWeightGrams,
-      isUnilateralOverride: we.isUnilateralSnapshot ?? meta?.isUnilateral,
-      supportsPerHandPairInputOverride: meta?.supportsPerHandPair,
     );
   }
 }

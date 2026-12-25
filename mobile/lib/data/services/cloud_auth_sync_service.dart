@@ -427,7 +427,7 @@ class CloudAuthSyncService {
         lastSyncAttemptMs: meta?.lastSyncAttemptMs,
         lastSuccessfulSyncMs: meta?.lastSuccessfulSyncMs,
         lastSyncError: meta?.lastSyncError,
-        autoSyncNoonEnabled: meta?.autoSyncNoonEnabled ?? true,
+        autoSyncEnabled: meta?.autoSyncNoonEnabled ?? true,
         isSyncing: _isSyncing,
         isOnline: _lastKnownOnline,
         isAuthenticated: false,
@@ -448,7 +448,7 @@ class CloudAuthSyncService {
       lastSyncAttemptMs: meta?.lastSyncAttemptMs,
       lastSuccessfulSyncMs: meta?.lastSuccessfulSyncMs,
       lastSyncError: meta?.lastSyncError,
-      autoSyncNoonEnabled: meta?.autoSyncNoonEnabled ?? true,
+      autoSyncEnabled: meta?.autoSyncNoonEnabled ?? true,
       isSyncing: _isSyncing,
       isOnline: _lastKnownOnline,
       isAuthenticated: true,
@@ -676,26 +676,6 @@ class CloudAuthSyncService {
       await controller.close();
     };
     return controller.stream;
-  }
-
-  Future<SyncRunResult> retrySyncQueueItem(
-    String queueId, {
-    String? customBackendUrl,
-  }) async {
-    await (_db.update(_db.syncQueue)..where((t) => t.id.equals(queueId))).write(
-      const SyncQueueCompanion(
-        nextRetryAtMs: Value(0),
-        lastError: Value(null),
-        status: Value('pending'),
-      ),
-    );
-    _syncActivityController.add(false);
-    return runDueSyncIfNeeded(
-      forceImmediate: true,
-      triggerSource: 'manual_item_retry',
-      customBackendUrl: customBackendUrl,
-      onlyQueueIds: [queueId],
-    );
   }
 
   // ---------------------------------------------------------------------------
@@ -980,7 +960,7 @@ class CloudAuthSyncService {
     }
 
     await enqueueExistingBaselineIfNeeded(userId: userId);
-    await configurePlatformNoonSync();
+    await configureEventDrivenPlatformSync();
 
     final saved = await getCurrentSession();
     return saved!;
@@ -1060,7 +1040,7 @@ class CloudAuthSyncService {
     });
     if (preserved == 0) await _deleteUserFiles(files);
     authStatusListenable.value = false;
-    await configurePlatformNoonSync();
+    await configureEventDrivenPlatformSync();
 
     return LogoutOutcome(
       signedOut: true,
@@ -1189,17 +1169,10 @@ class CloudAuthSyncService {
           'enabled': enabled,
         });
       } catch (_) {
-        try {
-          await _dailySyncChannel.invokeMethod<void>('scheduleNoonSync', {
-            'enabled': false,
-          });
-        } catch (_) {}
+        // The open app sends the changes itself, and the next change tries this again.
       }
     }
   }
-
-  /// Compatibility alias updating Android background connectivity sync instead of 12 PM alarms.
-  Future<void> configurePlatformNoonSync() => configureEventDrivenPlatformSync();
 
   Future<void> setAutoSyncEnabled(bool enabled) async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -1217,8 +1190,6 @@ class CloudAuthSyncService {
       scheduleEventDrivenSync(delay: const Duration(milliseconds: 250));
     }
   }
-
-  Future<void> setAutoNoonSyncEnabled(bool enabled) => setAutoSyncEnabled(enabled);
 
   /// Brings in what changed in the cloud since the last pull (everything after a
   /// sign-in), keeping deletions and newer changes made on this phone.
@@ -1355,7 +1326,6 @@ class CloudAuthSyncService {
     String triggerSource = 'event_driven',
     DateTime? nowOverrideLocal,
     String? customBackendUrl,
-    List<String>? onlyQueueIds,
   }) async {
     if (_disposed) {
       return const SyncRunResult(
@@ -1391,12 +1361,11 @@ class CloudAuthSyncService {
     final statusBefore = await getSyncStatus(includeLocalCount: false);
     // Pushing alone cannot show what other phones changed, or prove the cloud still
     // holds what it once confirmed: that is checked regularly and on request.
-    final fullCheck = onlyQueueIds == null &&
-        (forceImmediate ||
-            pullState.restorePending ||
-            triggerSource == 'app_startup' ||
-            triggerSource == 'app_resumed' ||
-            DateTime.now().toUtc().millisecondsSinceEpoch - pullState.lastPullAtMs >= _pullInterval.inMilliseconds);
+    final fullCheck = forceImmediate ||
+        pullState.restorePending ||
+        triggerSource == 'app_startup' ||
+        triggerSource == 'app_resumed' ||
+        DateTime.now().toUtc().millisecondsSinceEpoch - pullState.lastPullAtMs >= _pullInterval.inMilliseconds;
 
     if (!forceImmediate && !statusBefore.autoSyncEnabled) {
       return SyncRunResult(
@@ -1456,7 +1425,7 @@ class CloudAuthSyncService {
     _isSyncing = true;
     _syncActivityController.add(true);
     try {
-      var ensuredSession = await _ensureValidAccessToken(baseUrl);
+      final ensuredSession = await _ensureValidAccessToken(baseUrl);
       if (ensuredSession == null) {
         return SyncRunResult(
           success: false,
@@ -1494,7 +1463,6 @@ class CloudAuthSyncService {
         ignoreBackoff: forceImmediate || triggerSource == 'app_startup' || triggerSource == 'app_resumed',
         triggerSource: triggerSource,
         wakeRetries: forceImmediate ? 2 : 1,
-        onlyQueueIds: onlyQueueIds,
       );
       if (problem is! _Refused?) return await stopped(problem, pushed);
 
@@ -1539,7 +1507,7 @@ class CloudAuthSyncService {
       await configureEventDrivenPlatformSync();
       _scheduleRetryTimerIfPending(after);
       return SyncRunResult(
-        success: problem == null && (waiting == 0 || onlyQueueIds != null),
+        success: problem == null && waiting == 0,
         syncedCount: pushed,
         remainingPendingCount: waiting,
         message: problem != null
@@ -1576,7 +1544,6 @@ class CloudAuthSyncService {
     required bool ignoreBackoff,
     required String triggerSource,
     required int wakeRetries,
-    List<String>? onlyQueueIds,
   }) async {
     final session = await getCurrentSession();
     if (session == null) return (0, const ValidationFailure('Not signed in.'));
@@ -1590,15 +1557,10 @@ class CloudAuthSyncService {
       final eligible = [
         for (final r in await _db.customSelect(
           'SELECT id FROM sync_queue WHERE $_belongsToUser'
-          '${onlyQueueIds != null && onlyQueueIds.isNotEmpty
-              ? ' AND id IN (SELECT value FROM json_each(?))'
-              : ignoreBackoff ? '' : ' AND next_retry_at_ms <= ?'} ORDER BY created_at_ms;',
+          '${ignoreBackoff ? '' : ' AND next_retry_at_ms <= ?'} ORDER BY created_at_ms;',
           variables: [
             ..._userVariables(session.userId),
-            if (onlyQueueIds != null && onlyQueueIds.isNotEmpty)
-              Variable.withString(jsonEncode(onlyQueueIds))
-            else if (!ignoreBackoff)
-              Variable.withInt(nowMs),
+            if (!ignoreBackoff) Variable.withInt(nowMs),
           ],
         ).get())
           r.read<String>('id'),

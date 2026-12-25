@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
@@ -264,6 +266,7 @@ class WorkoutEntity {
     this.activeTimerPaused = false,
     this.activeTimerExerciseId,
     this.bodyweightGramsSnapshot,
+    this.lastEntryAtMs,
     required this.createdAtMs,
     required this.updatedAtMs,
   });
@@ -287,6 +290,9 @@ class WorkoutEntity {
   final bool activeTimerPaused;
   final String? activeTimerExerciseId;
   final int? bodyweightGramsSnapshot;
+
+  /// When something was last logged; null in workouts begun with an earlier version.
+  final int? lastEntryAtMs;
   final int createdAtMs;
   final int updatedAtMs;
 
@@ -365,6 +371,7 @@ class WorkoutEntity {
       bodyweightGramsSnapshot: bodyweightGramsSnapshot != null
           ? bodyweightGramsSnapshot()
           : this.bodyweightGramsSnapshot,
+      lastEntryAtMs: lastEntryAtMs,
       createdAtMs: createdAtMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
@@ -398,6 +405,23 @@ class PersonalRecordEntity {
   final String? exerciseName;
 }
 
+/// A workout that was finished because nothing was logged any more.
+@immutable
+class AutoFinishedWorkout {
+  const AutoFinishedWorkout({required this.workoutId, required this.name, required this.endedAtMs});
+
+  final String workoutId;
+  final String name;
+  final int endedAtMs;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AutoFinishedWorkout && other.workoutId == workoutId && other.name == name && other.endedAtMs == endedAtMs;
+
+  @override
+  int get hashCode => Object.hash(workoutId, name, endedAtMs);
+}
+
 @immutable
 class WorkoutDetailEntity {
   const WorkoutDetailEntity({
@@ -424,6 +448,18 @@ class WorkoutDetailEntity {
     0,
     (sum, ex) => sum + ex.sets.where((s) => s.isCompleted).length,
   );
+
+  /// When something was last logged: stored with the workout, else the latest finished set, else the start.
+  int get lastEntryMs {
+    var last = max(workout.startedAtMs, workout.lastEntryAtMs ?? 0);
+    if (workout.lastEntryAtMs != null) return last;
+    for (final exercise in exercises) {
+      for (final set in exercise.sets) {
+        if (set.isCompleted) last = max(last, set.completedAtMs ?? 0);
+      }
+    }
+    return last;
+  }
 
   int get totalVolumeGramReps => effectiveTotalVolumeGramReps();
 

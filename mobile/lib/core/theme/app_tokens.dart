@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 abstract final class AppColors {
   // Primary brand accents
   static const Color ember = Color(0xFFFF5A2C);
-  static const Color emberDark = Color(0xFFD9441A);
-  static const Color emberSoft = Color(0x24FF5A2C);
 
   static const Color cyan = Color(0xFF2CD4D9);
   static const Color cyanSoft = Color(0x202CD4D9);
@@ -30,7 +28,6 @@ abstract final class AppColors {
   static const Color warningSoft = Color(0x20F5A623);
 
   static const Color danger = Color(0xFFFF4D5E);
-  static const Color dangerSoft = Color(0x20FF4D5E);
 
   // Dark surface hierarchy
   static const Color darkBackground = Color(0xFF0B0E14);
@@ -79,14 +76,4 @@ abstract final class AppRadius {
   static const double lg = 18;
   static const double xl = 24;
   static const double pill = 999;
-}
-
-abstract final class AppElevation {
-  static const List<BoxShadow> none = [];
-  static const List<BoxShadow> low = [
-    BoxShadow(color: Color(0x18000000), blurRadius: 8, offset: Offset(0, 2)),
-  ];
-  static const List<BoxShadow> medium = [
-    BoxShadow(color: Color(0x28000000), blurRadius: 16, offset: Offset(0, 6)),
-  ];
 }

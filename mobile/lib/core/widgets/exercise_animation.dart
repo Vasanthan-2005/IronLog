@@ -8,7 +8,6 @@ import 'package:ironlog/core/exercise3d/motion_muscles.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/exercise_motion_player.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
-import 'package:lottie/lottie.dart';
 
 /// Shows how an exercise is done: with the picture or animation the user gave it, and
 /// otherwise with the 3D demonstration of the exercise or, for exercises the user made,
@@ -32,7 +31,7 @@ class ExerciseAnimation extends StatelessWidget {
   /// Identifier from the database.
   final String? exerciseId;
 
-  /// The exercise's own media: a file or asset (`.json`, `.gif`, `.webp`, picture).
+  /// The exercise's own media: a file or asset (`.gif`, `.webp`, picture).
   final String? assetPath;
 
   /// Needed for exercises the user made, to find a similar movement.
@@ -51,16 +50,12 @@ class ExerciseAnimation extends StatelessWidget {
   final double? collapse;
 
   /// Whether the exercise is shown in 3D, and not with a picture or animation of its own.
-  static bool isDemonstrated({required String exerciseId, String? assetPath}) =>
-      ExerciseAnimationRegistry.resolve(exerciseId: exerciseId, assetPath: assetPath).format ==
-      ExerciseMediaFormat.motion3d;
+  static bool isDemonstrated(String? assetPath) =>
+      ExerciseAnimationRegistry.resolve(assetPath).format == ExerciseMediaFormat.motion3d;
 
   @override
   Widget build(BuildContext context) {
-    final media = ExerciseAnimationRegistry.resolve(
-      exerciseId: exerciseId ?? exercise?.id,
-      assetPath: assetPath,
-    );
+    final media = ExerciseAnimationRegistry.resolve(assetPath);
     if (media.format == ExerciseMediaFormat.motion3d) return _demonstration(context);
     if (collapse == null) return _OwnMedia(media: media, height: height, fallback: _demonstration);
     return LayoutBuilder(
@@ -241,11 +236,6 @@ class _OwnMedia extends StatelessWidget {
     Widget framed(BuildContext context, Widget child, int? frame, bool _) =>
         frame == null ? SizedBox(height: height) : _Frame(height: height, child: child);
 
-    if (media.format == ExerciseMediaFormat.lottieJson) {
-      return media.isLocalFile
-          ? Lottie.file(File(media.path), height: height, errorBuilder: onError)
-          : Lottie.asset(media.path, height: height, errorBuilder: onError);
-    }
     final image = media.isLocalFile ? FileImage(File(media.path)) : AssetImage(media.path) as ImageProvider;
     return Image(
       image: image,

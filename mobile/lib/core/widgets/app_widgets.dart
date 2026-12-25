@@ -8,5 +8,4 @@ export 'async_content.dart';
 export 'charts.dart';
 export 'exercise_animation.dart';
 export 'exercise_illustration.dart';
-export 'rotatable_3d_muscle_modal.dart';
 export 'workout_calendar_widget.dart';

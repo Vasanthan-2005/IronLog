@@ -7493,6 +7493,17 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
         type: DriftSqlType.int,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _lastEntryAtMsMeta = const VerificationMeta(
+    'lastEntryAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> lastEntryAtMs = GeneratedColumn<int>(
+    'last_entry_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
     'createdAtMs',
   );
@@ -7536,6 +7547,7 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
     activeTimerPaused,
     activeTimerExerciseId,
     bodyweightGramsSnapshot,
+    lastEntryAtMs,
     createdAtMs,
     updatedAtMs,
   ];
@@ -7707,6 +7719,15 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
         ),
       );
     }
+    if (data.containsKey('last_entry_at_ms')) {
+      context.handle(
+        _lastEntryAtMsMeta,
+        lastEntryAtMs.isAcceptableOrUnknown(
+          data['last_entry_at_ms']!,
+          _lastEntryAtMsMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at_ms')) {
       context.handle(
         _createdAtMsMeta,
@@ -7814,6 +7835,10 @@ class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
         DriftSqlType.int,
         data['${effectivePrefix}bodyweight_grams_snapshot'],
       ),
+      lastEntryAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_entry_at_ms'],
+      ),
       createdAtMs: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_at_ms'],
@@ -7851,6 +7876,9 @@ class Workout extends DataClass implements Insertable<Workout> {
   final bool activeTimerPaused;
   final String? activeTimerExerciseId;
   final int? bodyweightGramsSnapshot;
+
+  /// When something was last logged in the workout. Tells when a forgotten one is over.
+  final int? lastEntryAtMs;
   final int createdAtMs;
   final int updatedAtMs;
   const Workout({
@@ -7873,6 +7901,7 @@ class Workout extends DataClass implements Insertable<Workout> {
     required this.activeTimerPaused,
     this.activeTimerExerciseId,
     this.bodyweightGramsSnapshot,
+    this.lastEntryAtMs,
     required this.createdAtMs,
     required this.updatedAtMs,
   });
@@ -7920,6 +7949,9 @@ class Workout extends DataClass implements Insertable<Workout> {
     if (!nullToAbsent || bodyweightGramsSnapshot != null) {
       map['bodyweight_grams_snapshot'] = Variable<int>(bodyweightGramsSnapshot);
     }
+    if (!nullToAbsent || lastEntryAtMs != null) {
+      map['last_entry_at_ms'] = Variable<int>(lastEntryAtMs);
+    }
     map['created_at_ms'] = Variable<int>(createdAtMs);
     map['updated_at_ms'] = Variable<int>(updatedAtMs);
     return map;
@@ -7966,6 +7998,9 @@ class Workout extends DataClass implements Insertable<Workout> {
       bodyweightGramsSnapshot: bodyweightGramsSnapshot == null && nullToAbsent
           ? const Value.absent()
           : Value(bodyweightGramsSnapshot),
+      lastEntryAtMs: lastEntryAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastEntryAtMs),
       createdAtMs: Value(createdAtMs),
       updatedAtMs: Value(updatedAtMs),
     );
@@ -8010,6 +8045,7 @@ class Workout extends DataClass implements Insertable<Workout> {
       bodyweightGramsSnapshot: serializer.fromJson<int?>(
         json['bodyweightGramsSnapshot'],
       ),
+      lastEntryAtMs: serializer.fromJson<int?>(json['lastEntryAtMs']),
       createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
       updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
     );
@@ -8045,6 +8081,7 @@ class Workout extends DataClass implements Insertable<Workout> {
       'bodyweightGramsSnapshot': serializer.toJson<int?>(
         bodyweightGramsSnapshot,
       ),
+      'lastEntryAtMs': serializer.toJson<int?>(lastEntryAtMs),
       'createdAtMs': serializer.toJson<int>(createdAtMs),
       'updatedAtMs': serializer.toJson<int>(updatedAtMs),
     };
@@ -8070,6 +8107,7 @@ class Workout extends DataClass implements Insertable<Workout> {
     bool? activeTimerPaused,
     Value<String?> activeTimerExerciseId = const Value.absent(),
     Value<int?> bodyweightGramsSnapshot = const Value.absent(),
+    Value<int?> lastEntryAtMs = const Value.absent(),
     int? createdAtMs,
     int? updatedAtMs,
   }) => Workout(
@@ -8104,6 +8142,9 @@ class Workout extends DataClass implements Insertable<Workout> {
     bodyweightGramsSnapshot: bodyweightGramsSnapshot.present
         ? bodyweightGramsSnapshot.value
         : this.bodyweightGramsSnapshot,
+    lastEntryAtMs: lastEntryAtMs.present
+        ? lastEntryAtMs.value
+        : this.lastEntryAtMs,
     createdAtMs: createdAtMs ?? this.createdAtMs,
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
   );
@@ -8154,6 +8195,9 @@ class Workout extends DataClass implements Insertable<Workout> {
       bodyweightGramsSnapshot: data.bodyweightGramsSnapshot.present
           ? data.bodyweightGramsSnapshot.value
           : this.bodyweightGramsSnapshot,
+      lastEntryAtMs: data.lastEntryAtMs.present
+          ? data.lastEntryAtMs.value
+          : this.lastEntryAtMs,
       createdAtMs: data.createdAtMs.present
           ? data.createdAtMs.value
           : this.createdAtMs,
@@ -8185,6 +8229,7 @@ class Workout extends DataClass implements Insertable<Workout> {
           ..write('activeTimerPaused: $activeTimerPaused, ')
           ..write('activeTimerExerciseId: $activeTimerExerciseId, ')
           ..write('bodyweightGramsSnapshot: $bodyweightGramsSnapshot, ')
+          ..write('lastEntryAtMs: $lastEntryAtMs, ')
           ..write('createdAtMs: $createdAtMs, ')
           ..write('updatedAtMs: $updatedAtMs')
           ..write(')'))
@@ -8212,6 +8257,7 @@ class Workout extends DataClass implements Insertable<Workout> {
     activeTimerPaused,
     activeTimerExerciseId,
     bodyweightGramsSnapshot,
+    lastEntryAtMs,
     createdAtMs,
     updatedAtMs,
   ]);
@@ -8239,6 +8285,7 @@ class Workout extends DataClass implements Insertable<Workout> {
           other.activeTimerPaused == this.activeTimerPaused &&
           other.activeTimerExerciseId == this.activeTimerExerciseId &&
           other.bodyweightGramsSnapshot == this.bodyweightGramsSnapshot &&
+          other.lastEntryAtMs == this.lastEntryAtMs &&
           other.createdAtMs == this.createdAtMs &&
           other.updatedAtMs == this.updatedAtMs);
 }
@@ -8263,6 +8310,7 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
   final Value<bool> activeTimerPaused;
   final Value<String?> activeTimerExerciseId;
   final Value<int?> bodyweightGramsSnapshot;
+  final Value<int?> lastEntryAtMs;
   final Value<int> createdAtMs;
   final Value<int> updatedAtMs;
   final Value<int> rowid;
@@ -8286,6 +8334,7 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     this.activeTimerPaused = const Value.absent(),
     this.activeTimerExerciseId = const Value.absent(),
     this.bodyweightGramsSnapshot = const Value.absent(),
+    this.lastEntryAtMs = const Value.absent(),
     this.createdAtMs = const Value.absent(),
     this.updatedAtMs = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -8310,6 +8359,7 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     this.activeTimerPaused = const Value.absent(),
     this.activeTimerExerciseId = const Value.absent(),
     this.bodyweightGramsSnapshot = const Value.absent(),
+    this.lastEntryAtMs = const Value.absent(),
     required int createdAtMs,
     required int updatedAtMs,
     this.rowid = const Value.absent(),
@@ -8338,6 +8388,7 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     Expression<bool>? activeTimerPaused,
     Expression<String>? activeTimerExerciseId,
     Expression<int>? bodyweightGramsSnapshot,
+    Expression<int>? lastEntryAtMs,
     Expression<int>? createdAtMs,
     Expression<int>? updatedAtMs,
     Expression<int>? rowid,
@@ -8369,6 +8420,7 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
         'active_timer_exercise_id': activeTimerExerciseId,
       if (bodyweightGramsSnapshot != null)
         'bodyweight_grams_snapshot': bodyweightGramsSnapshot,
+      if (lastEntryAtMs != null) 'last_entry_at_ms': lastEntryAtMs,
       if (createdAtMs != null) 'created_at_ms': createdAtMs,
       if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
       if (rowid != null) 'rowid': rowid,
@@ -8395,6 +8447,7 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
     Value<bool>? activeTimerPaused,
     Value<String?>? activeTimerExerciseId,
     Value<int?>? bodyweightGramsSnapshot,
+    Value<int?>? lastEntryAtMs,
     Value<int>? createdAtMs,
     Value<int>? updatedAtMs,
     Value<int>? rowid,
@@ -8425,6 +8478,7 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
           activeTimerExerciseId ?? this.activeTimerExerciseId,
       bodyweightGramsSnapshot:
           bodyweightGramsSnapshot ?? this.bodyweightGramsSnapshot,
+      lastEntryAtMs: lastEntryAtMs ?? this.lastEntryAtMs,
       createdAtMs: createdAtMs ?? this.createdAtMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       rowid: rowid ?? this.rowid,
@@ -8503,6 +8557,9 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
         bodyweightGramsSnapshot.value,
       );
     }
+    if (lastEntryAtMs.present) {
+      map['last_entry_at_ms'] = Variable<int>(lastEntryAtMs.value);
+    }
     if (createdAtMs.present) {
       map['created_at_ms'] = Variable<int>(createdAtMs.value);
     }
@@ -8537,6 +8594,7 @@ class WorkoutsCompanion extends UpdateCompanion<Workout> {
           ..write('activeTimerPaused: $activeTimerPaused, ')
           ..write('activeTimerExerciseId: $activeTimerExerciseId, ')
           ..write('bodyweightGramsSnapshot: $bodyweightGramsSnapshot, ')
+          ..write('lastEntryAtMs: $lastEntryAtMs, ')
           ..write('createdAtMs: $createdAtMs, ')
           ..write('updatedAtMs: $updatedAtMs, ')
           ..write('rowid: $rowid')
@@ -27258,6 +27316,7 @@ typedef $$WorkoutsTableCreateCompanionBuilder = WorkoutsCompanion Function({
   Value<bool> activeTimerPaused,
   Value<String?> activeTimerExerciseId,
   Value<int?> bodyweightGramsSnapshot,
+  Value<int?> lastEntryAtMs,
   required int createdAtMs,
   required int updatedAtMs,
   Value<int> rowid,
@@ -27282,6 +27341,7 @@ typedef $$WorkoutsTableUpdateCompanionBuilder = WorkoutsCompanion Function({
   Value<bool> activeTimerPaused,
   Value<String?> activeTimerExerciseId,
   Value<int?> bodyweightGramsSnapshot,
+  Value<int?> lastEntryAtMs,
   Value<int> createdAtMs,
   Value<int> updatedAtMs,
   Value<int> rowid,
@@ -27508,6 +27568,11 @@ class $$WorkoutsTableFilterComposer
 
   ColumnFilters<int> get bodyweightGramsSnapshot => $composableBuilder(
     column: $table.bodyweightGramsSnapshot,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastEntryAtMs => $composableBuilder(
+    column: $table.lastEntryAtMs,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -27770,6 +27835,11 @@ class $$WorkoutsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get lastEntryAtMs => $composableBuilder(
+    column: $table.lastEntryAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAtMs => $composableBuilder(
     column: $table.createdAtMs,
     builder: (column) => ColumnOrderings(column),
@@ -27890,6 +27960,11 @@ class $$WorkoutsTableAnnotationComposer
 
   GeneratedColumn<int> get bodyweightGramsSnapshot => $composableBuilder(
     column: $table.bodyweightGramsSnapshot,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastEntryAtMs => $composableBuilder(
+    column: $table.lastEntryAtMs,
     builder: (column) => column,
   );
 
@@ -28107,6 +28182,7 @@ class $$WorkoutsTableTableManager
                 Value<bool> activeTimerPaused = const Value.absent(),
                 Value<String?> activeTimerExerciseId = const Value.absent(),
                 Value<int?> bodyweightGramsSnapshot = const Value.absent(),
+                Value<int?> lastEntryAtMs = const Value.absent(),
                 Value<int> createdAtMs = const Value.absent(),
                 Value<int> updatedAtMs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -28130,6 +28206,7 @@ class $$WorkoutsTableTableManager
                 activeTimerPaused: activeTimerPaused,
                 activeTimerExerciseId: activeTimerExerciseId,
                 bodyweightGramsSnapshot: bodyweightGramsSnapshot,
+                lastEntryAtMs: lastEntryAtMs,
                 createdAtMs: createdAtMs,
                 updatedAtMs: updatedAtMs,
                 rowid: rowid,
@@ -28155,6 +28232,7 @@ class $$WorkoutsTableTableManager
                 Value<bool> activeTimerPaused = const Value.absent(),
                 Value<String?> activeTimerExerciseId = const Value.absent(),
                 Value<int?> bodyweightGramsSnapshot = const Value.absent(),
+                Value<int?> lastEntryAtMs = const Value.absent(),
                 required int createdAtMs,
                 required int updatedAtMs,
                 Value<int> rowid = const Value.absent(),
@@ -28178,6 +28256,7 @@ class $$WorkoutsTableTableManager
                 activeTimerPaused: activeTimerPaused,
                 activeTimerExerciseId: activeTimerExerciseId,
                 bodyweightGramsSnapshot: bodyweightGramsSnapshot,
+                lastEntryAtMs: lastEntryAtMs,
                 createdAtMs: createdAtMs,
                 updatedAtMs: updatedAtMs,
                 rowid: rowid,

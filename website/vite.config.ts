@@ -36,11 +36,11 @@ function serveSharedAnatomyAssets(): Plugin {
       for (const file of [
         'male.glb',
         'female.glb',
-        'anatomy_manifest.json',
-        'body_front.png',
-        'body_back.png',
-        'body_front_female.png',
-        'body_back_female.png',
+        // The licence of the models asks for these next to them.
+        'NOTICE.txt',
+        'LICENSE.txt',
+        'CC-BY-SA-4.0.txt',
+        'UPSTREAM-LICENSE.txt',
       ]) {
         const src = path.join(sharedAnatomyDir, file);
         if (fs.existsSync(src)) {

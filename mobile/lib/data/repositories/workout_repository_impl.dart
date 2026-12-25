@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show mapEquals, visibleForTesting;
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/database/workout_rows.dart';
 import 'package:ironlog/data/repositories/analytics_service.dart';
 import 'package:ironlog/data/services/sync_outbox_writer.dart';
 import 'package:ironlog/domain/entities/activity_models.dart';
@@ -16,6 +17,7 @@ import 'package:ironlog/domain/repositories/repositories.dart';
 import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 import 'package:ironlog/domain/services/training_calculators.dart';
 import 'package:ironlog/domain/services/training_statistics.dart';
+import 'package:ironlog/domain/services/workout_idle_rule.dart';
 import 'package:uuid/uuid.dart';
 
 class WorkoutRepositoryImpl implements WorkoutRepository {
@@ -57,9 +59,123 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     return getWorkoutDetail(row.id);
   }
 
+  @override
+  Future<AutoFinishedWorkout?> finishIdleWorkout({int? nowMs}) async {
+    final now = nowMs ?? DateTime.now().toUtc().millisecondsSinceEpoch;
+    final open = _db.select(_db.workouts)
+      ..where((t) => t.status.equals(WorkoutStatus.inProgress.dbValue))
+      ..orderBy([(t) => OrderingTerm.asc(t.startedAtMs)]);
+    bool canBeOver(Workout w) =>
+        w.lastEntryAtMs == null || WorkoutIdleRule.isOver(lastEntryMs: w.lastEntryAtMs!, nowMs: now);
+    if (!(await open.get()).any(canBeOver)) return null;
+
+    // The app and the background job can come here at the same time. Read again inside the
+    // transaction, a workout is still open only for the first of them.
+    return _db.transaction(() async {
+      AutoFinishedWorkout? finished;
+      for (final row in await open.get()) {
+        if (!canBeOver(row)) continue;
+        final detail = await getWorkoutDetail(row.id);
+        final lastEntryMs = detail.lastEntryMs;
+        if (!WorkoutIdleRule.isOver(lastEntryMs: lastEntryMs, nowMs: now)) continue;
+        if (detail.exercises.isEmpty && detail.phaseActivities.isEmpty && row.notes.trim().isEmpty) {
+          await discardWorkout(row.id); // Opened and left again: there is nothing to keep.
+          continue;
+        }
+        final endedAtMs = WorkoutIdleRule.endMs(lastEntryMs);
+        await _complete(
+          row,
+          now: now,
+          endedAtMs: endedAtMs,
+          automatically: true,
+          durationSeconds: row.durationSeconds > 0
+              ? row.durationSeconds
+              : WorkoutIdleRule.activeSeconds(
+                  startedAtMs: row.startedAtMs,
+                  endedAtMs: endedAtMs,
+                  pausedMs: row.accumulatedPausedMs,
+                  pauses: await _pausesOf(row.id),
+                  openPauseAtMs: row.pausedAtMs,
+                ),
+        );
+        await _logEvent(row.id, _autoFinished, {'endedAtMs': endedAtMs}, now);
+        finished = AutoFinishedWorkout(workoutId: row.id, name: row.name, endedAtMs: endedAtMs);
+      }
+      return finished;
+    });
+  }
+
+  static const _autoFinished = 'auto_finished';
+
+  @override
+  Stream<AutoFinishedWorkout?> watchAutoFinished() => _db
+      .customSelect(
+        'SELECT w.id, w.name, w.ended_at_ms FROM workout_events e JOIN workouts w ON w.id = e.workout_id '
+        "WHERE e.event_type = '$_autoFinished' AND w.status = 'completed' ORDER BY e.occurred_at_ms DESC LIMIT 1;",
+        readsFrom: {_db.workoutEvents, _db.workouts},
+      )
+      .watchSingleOrNull()
+      .map(
+        (row) => row == null
+            ? null
+            : AutoFinishedWorkout(
+                workoutId: row.read<String>('id'),
+                name: row.read<String>('name'),
+                endedAtMs: row.readNullable<int>('ended_at_ms') ?? 0,
+              ),
+      )
+      .distinct();
+
+  @override
+  Future<void> dismissAutoFinished() => (_db.update(_db.workoutEvents)
+        ..where((t) => t.eventType.equals(_autoFinished)))
+      .write(const WorkoutEventsCompanion(eventType: Value('${_autoFinished}_seen')));
+
+  /// The pauses of a workout that are over.
+  Future<List<({int fromMs, int toMs})>> _pausesOf(String workoutId) async {
+    final rows = await (_db.select(_db.workoutEvents)
+          ..where((t) => t.workoutId.equals(workoutId) & t.eventType.equals('resumed')))
+        .get();
+    return [
+      for (final row in rows)
+        if (jsonDecode(row.payloadJson) case {'pausedAtMs': final int from}) (fromMs: from, toMs: row.occurredAtMs),
+    ];
+  }
+
+  /// The workout was changed. One that is under way remembers it as its last entry.
+  Future<void> _changed(String workoutId, int now) => _db.customUpdate(
+    "UPDATE workouts SET updated_at_ms = ?1, last_entry_at_ms = CASE status WHEN 'in_progress' THEN ?1 END WHERE id = ?2;",
+    variables: [Variable.withInt(now), Variable.withString(workoutId)],
+    updates: {_db.workouts},
+    updateKind: UpdateKind.update,
+  );
+
+  /// Remembers when something was logged. Call it inside the transaction that logs it.
+  Future<void> _logged(String workoutExerciseId, int now) async {
+    final open = await _db.customUpdate(
+      "UPDATE workouts SET last_entry_at_ms = ?1 WHERE status = 'in_progress' "
+      'AND id = (SELECT workout_id FROM workout_exercises WHERE id = ?2);',
+      variables: [Variable.withInt(now), Variable.withString(workoutExerciseId)],
+      updates: {_db.workouts},
+      updateKind: UpdateKind.update,
+    );
+    if (open > 0) return;
+    // The workout was finished while a set was being typed in. It belongs to it all the same,
+    // so the records and the cloud have to know it too.
+    final exercise = await (_db.select(_db.workoutExercises)..where((t) => t.id.equals(workoutExerciseId)))
+        .getSingleOrNull();
+    if (exercise == null) return;
+    await (_db.update(_db.workouts)..where((t) => t.id.equals(exercise.workoutId)))
+        .write(WorkoutsCompanion(updatedAtMs: Value(now)));
+    await _prRepository.recalculateAllRecords();
+    await _enqueueIfCompleted(exercise.workoutId, now);
+  }
+
   /// Call this inside the transaction that inserts the workout: checked outside
   /// it, a double tap passes twice and starts two workouts.
   Future<void> _ensureNoActiveWorkout() async {
+    // One that was forgotten is over; it does not stand in the way of a new one.
+    await finishIdleWorkout();
     final existing =
         await (_db.select(_db.workouts)
               ..where((t) => t.status.equals(WorkoutStatus.inProgress.dbValue))
@@ -143,6 +259,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               startedAtMs: now,
               status: Value(WorkoutStatus.inProgress.dbValue),
               bodyweightGramsSnapshot: Value(bwSnapshot),
+              lastEntryAtMs: Value(now),
               createdAtMs: now,
               updatedAtMs: now,
             ),
@@ -200,6 +317,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               notes: Value(routine.notes),
               status: Value(WorkoutStatus.inProgress.dbValue),
               bodyweightGramsSnapshot: Value(bwSnapshot),
+              lastEntryAtMs: Value(now),
               createdAtMs: now,
               updatedAtMs: now,
             ),
@@ -314,9 +432,8 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
             // [prevPerf] holds working sets only, so warm-ups are not counted.
             final isWarmup = rs.setType == SetType.warmup.dbValue;
             final prev = isWarmup ? null : prevPerf[workingIndex++];
-            final suggestedWeight = rs.targetWeightGrams != null
-                ? rs.targetWeightGrams
-                : (exType.tracksWeight ? prev?.weightGrams : null);
+            final suggestedWeight =
+                rs.targetWeightGrams ?? (exType.tracksWeight ? prev?.weightGrams : null);
             final suggestedReps = exType.isBodyweight && !isWarmup
                 ? (prev?.reps ?? lastPrevReps ?? rs.targetReps ?? rs.minReps)
                 : (rs.targetReps ?? rs.minReps);
@@ -370,6 +487,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               notes: Value(source.workout.notes),
               status: Value(WorkoutStatus.inProgress.dbValue),
               bodyweightGramsSnapshot: Value(bwSnapshot),
+              lastEntryAtMs: Value(now),
               createdAtMs: now,
               updatedAtMs: now,
             ),
@@ -536,8 +654,11 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
 
   Future<void> _afterPhaseChange(String workoutId, int now) async {
     await _writePhaseMinutes(workoutId);
-    await (_db.update(_db.workouts)..where((t) => t.id.equals(workoutId)))
-        .write(WorkoutsCompanion(updatedAtMs: Value(now)));
+    await _changed(workoutId, now);
+    await _enqueueIfCompleted(workoutId, now);
+  }
+
+  Future<void> _enqueueIfCompleted(String workoutId, int now) async {
     final detail = await getWorkoutDetail(workoutId);
     if (detail.workout.status != WorkoutStatus.completed) return;
     await SyncOutboxWriter(_db).enqueueUpsert(
@@ -565,15 +686,16 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     } else {
       // However long the pause was, none of it is training time.
       final delta = now > row.pausedAtMs! ? now - row.pausedAtMs! : 0;
-      await (_db.update(
-        _db.workouts,
-      )..where((t) => t.id.equals(workoutId))).write(
-        WorkoutsCompanion(
-          pausedAtMs: const Value(null),
-          accumulatedPausedMs: Value(row.accumulatedPausedMs + delta),
-          updatedAtMs: Value(now),
-        ),
-      );
+      await _db.transaction(() async {
+        await (_db.update(_db.workouts)..where((t) => t.id.equals(workoutId))).write(
+          WorkoutsCompanion(
+            pausedAtMs: const Value(null),
+            accumulatedPausedMs: Value(row.accumulatedPausedMs + delta),
+            updatedAtMs: Value(now),
+          ),
+        );
+        await _logEvent(workoutId, 'resumed', {'pausedAtMs': row.pausedAtMs}, now);
+      });
     }
   }
 
@@ -723,8 +845,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               ),
             );
       }
-      await (_db.update(_db.workouts)..where((t) => t.id.equals(workoutId)))
-          .write(WorkoutsCompanion(updatedAtMs: Value(now)));
+      await _changed(workoutId, now);
     });
 
     final detail = await getWorkoutDetail(workoutId);
@@ -847,9 +968,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               ),
             );
       }
-      await (_db.update(_db.workouts)
-            ..where((t) => t.id.equals(existingWe.workoutId)))
-          .write(WorkoutsCompanion(updatedAtMs: Value(now)));
+      await _changed(existingWe.workoutId, now);
     });
   }
 
@@ -1015,22 +1134,20 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     final nextWeightGrams = last?.weightGrams;
     final newId = _uuid.v4();
 
-    await _db
-        .into(_db.workoutSets)
-        .insert(
-          WorkoutSetsCompanion.insert(
-            id: newId,
-            workoutExerciseId: workoutExerciseId,
-            sortOrder: nextSort,
-            setType: Value(SetType.normal.dbValue),
-            weightGrams: Value(nextWeightGrams),
-            reps: Value(last?.reps),
-            durationSeconds: Value(last?.durationSeconds),
-            distanceMm: Value(last?.distanceMm),
-            assistanceGrams: Value(last?.assistanceGrams),
-            manualEffectiveLoadGrams: Value(last?.manualEffectiveLoadGrams),
-          ),
-        );
+    await _insertSet(
+      WorkoutSetsCompanion.insert(
+        id: newId,
+        workoutExerciseId: workoutExerciseId,
+        sortOrder: nextSort,
+        setType: Value(SetType.normal.dbValue),
+        weightGrams: Value(nextWeightGrams),
+        reps: Value(last?.reps),
+        durationSeconds: Value(last?.durationSeconds),
+        distanceMm: Value(last?.distanceMm),
+        assistanceGrams: Value(last?.assistanceGrams),
+        manualEffectiveLoadGrams: Value(last?.manualEffectiveLoadGrams),
+      ),
+    );
 
     return WorkoutSetEntity(
       id: newId,
@@ -1045,6 +1162,11 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       manualEffectiveLoadGrams: last?.manualEffectiveLoadGrams,
     );
   }
+
+  Future<void> _insertSet(WorkoutSetsCompanion set) => _db.transaction(() async {
+    await _db.into(_db.workoutSets).insert(set);
+    await _logged(set.workoutExerciseId.value, DateTime.now().toUtc().millisecondsSinceEpoch);
+  });
 
   @override
   Future<WorkoutSetEntity> duplicateSet(String workoutSetId) async {
@@ -1064,24 +1186,22 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               1;
     final newId = _uuid.v4();
 
-    await _db
-        .into(_db.workoutSets)
-        .insert(
-          WorkoutSetsCompanion.insert(
-            id: newId,
-            workoutExerciseId: src.workoutExerciseId,
-            sortOrder: nextSort,
-            setType: Value(src.setType),
-            weightGrams: Value(src.weightGrams),
-            reps: Value(src.reps),
-            durationSeconds: Value(src.durationSeconds),
-            distanceMm: Value(src.distanceMm),
-            isCompleted: const Value(false),
-            notes: Value(src.notes),
-            assistanceGrams: Value(src.assistanceGrams),
-            manualEffectiveLoadGrams: Value(src.manualEffectiveLoadGrams),
-          ),
-        );
+    await _insertSet(
+      WorkoutSetsCompanion.insert(
+        id: newId,
+        workoutExerciseId: src.workoutExerciseId,
+        sortOrder: nextSort,
+        setType: Value(src.setType),
+        weightGrams: Value(src.weightGrams),
+        reps: Value(src.reps),
+        durationSeconds: Value(src.durationSeconds),
+        distanceMm: Value(src.distanceMm),
+        isCompleted: const Value(false),
+        notes: Value(src.notes),
+        assistanceGrams: Value(src.assistanceGrams),
+        manualEffectiveLoadGrams: Value(src.manualEffectiveLoadGrams),
+      ),
+    );
 
     return WorkoutSetEntity(
       id: newId,
@@ -1208,23 +1328,24 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
     _assertValidSetInputs(set);
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     final completedAt = set.isCompleted ? (set.completedAtMs ?? now) : null;
-    await (_db.update(
-      _db.workoutSets,
-    )..where((t) => t.id.equals(set.id))).write(
-      WorkoutSetsCompanion(
-        sortOrder: Value(set.sortOrder),
-        setType: Value(set.setType.dbValue),
-        weightGrams: Value(set.weightGrams),
-        reps: Value(set.reps),
-        durationSeconds: Value(set.durationSeconds),
-        distanceMm: Value(set.distanceMm),
-        isCompleted: Value(set.isCompleted),
-        completedAtMs: Value(completedAt),
-        notes: Value(set.notes),
-        assistanceGrams: Value(set.assistanceGrams),
-        manualEffectiveLoadGrams: Value(set.manualEffectiveLoadGrams),
-      ),
-    );
+    await _db.transaction(() async {
+      await (_db.update(_db.workoutSets)..where((t) => t.id.equals(set.id))).write(
+        WorkoutSetsCompanion(
+          sortOrder: Value(set.sortOrder),
+          setType: Value(set.setType.dbValue),
+          weightGrams: Value(set.weightGrams),
+          reps: Value(set.reps),
+          durationSeconds: Value(set.durationSeconds),
+          distanceMm: Value(set.distanceMm),
+          isCompleted: Value(set.isCompleted),
+          completedAtMs: Value(completedAt),
+          notes: Value(set.notes),
+          assistanceGrams: Value(set.assistanceGrams),
+          manualEffectiveLoadGrams: Value(set.manualEffectiveLoadGrams),
+        ),
+      );
+      await _logged(set.workoutExerciseId, now);
+    });
   }
 
   @override
@@ -1282,51 +1403,56 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
         effectiveDuration = elapsedMs <= 0 ? 1 : (elapsedMs ~/ 1000);
       }
 
-      final bwSnapshot = await _db.resolveEffectiveWorkoutBodyweight(
-        snapshotGrams: row.bodyweightGramsSnapshot,
-        startedAtMs: row.startedAtMs,
-      );
-
-      await (_db.update(
-        _db.workouts,
-      )..where((t) => t.id.equals(workoutId))).write(
-        WorkoutsCompanion(
-          status: Value(WorkoutStatus.completed.dbValue),
-          endedAtMs: Value(now),
-          pausedAtMs: const Value(null),
-          durationSeconds: Value(effectiveDuration),
-          bodyweightGramsSnapshot: Value(bwSnapshot),
-          activeTimerStartedAtMs: const Value(null),
-          activeTimerTargetAtMs: const Value(null),
-          activeTimerDurationSeconds: const Value(null),
-          activeTimerRemainingSeconds: const Value(null),
-          activeTimerPaused: const Value(false),
-          activeTimerExerciseId: const Value(null),
-          updatedAtMs: Value(now),
-        ),
-      );
-
-      final records = await _prRepository.evaluateAndPersistForWorkout(
-        workoutId,
-      );
-      await _logEvent(workoutId, 'completed', {
-        'durationSeconds': effectiveDuration,
-        'newPrCount': records.length,
-      }, now);
-
-      final detail = await getWorkoutDetail(workoutId);
-      await SyncOutboxWriter(_db).enqueueUpsert(
-        entityType: 'workout',
-        entityId: workoutId,
-        payload: SyncOutboxWriter.serializeWorkoutDetail(detail),
-        recordUpdatedAtMs: detail.workout.updatedAtMs,
-      );
-      return _buildWorkoutSummary(
-        detail: detail,
-        records: records,
-        effectiveDuration: effectiveDuration,
-      );
+      return _complete(row, now: now, endedAtMs: now, durationSeconds: effectiveDuration);
     });
+  }
+
+  /// Closes a workout: the one place where it becomes a finished one. Inside a transaction.
+  Future<WorkoutSummaryResult> _complete(
+    Workout row, {
+    required int now,
+    required int endedAtMs,
+    required int durationSeconds,
+    bool automatically = false,
+  }) async {
+    final bwSnapshot = await _db.resolveEffectiveWorkoutBodyweight(
+      snapshotGrams: row.bodyweightGramsSnapshot,
+      startedAtMs: row.startedAtMs,
+    );
+    await (_db.update(_db.workouts)..where((t) => t.id.equals(row.id))).write(
+      WorkoutsCompanion(
+        status: Value(WorkoutStatus.completed.dbValue),
+        endedAtMs: Value(endedAtMs),
+        // Only a workout under way needs it.
+        lastEntryAtMs: const Value(null),
+        pausedAtMs: const Value(null),
+        durationSeconds: Value(durationSeconds),
+        bodyweightGramsSnapshot: Value(bwSnapshot),
+        activeTimerStartedAtMs: const Value(null),
+        activeTimerTargetAtMs: const Value(null),
+        activeTimerDurationSeconds: const Value(null),
+        activeTimerRemainingSeconds: const Value(null),
+        activeTimerPaused: const Value(false),
+        activeTimerExerciseId: const Value(null),
+        updatedAtMs: Value(now),
+      ),
+    );
+
+    final records = await _prRepository.evaluateAndPersistForWorkout(row.id);
+    await _logEvent(row.id, 'completed', {
+      'durationSeconds': durationSeconds,
+      'newPrCount': records.length,
+      if (automatically) 'automatically': true,
+    }, now);
+
+    final detail = await getWorkoutDetail(row.id);
+    await SyncOutboxWriter(_db).enqueueUpsert(
+      entityType: 'workout',
+      entityId: row.id,
+      payload: SyncOutboxWriter.serializeWorkoutDetail(detail),
+      recordUpdatedAtMs: detail.workout.updatedAtMs,
+    );
+    return _buildWorkoutSummary(detail: detail, records: records, effectiveDuration: durationSeconds);
   }
 
   @override
@@ -1996,23 +2122,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               prevSnap.workingSets.elementAtOrNull(workingIndex++) ??
               prevSnap.workingSets.lastOrNull;
         }
-        return WorkoutSetEntity(
-          id: s.id,
-          workoutExerciseId: s.workoutExerciseId,
-          sortOrder: s.sortOrder,
-          setType: SetType.fromDb(s.setType),
-          weightGrams: s.weightGrams,
-          reps: s.reps,
-          durationSeconds: s.durationSeconds,
-          distanceMm: s.distanceMm,
-          isCompleted: s.isCompleted,
-          completedAtMs: s.completedAtMs,
-          notes: s.notes,
-          previous: prev,
-          assistanceGrams: s.assistanceGrams,
-          manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
-          rpeTenths: s.rpeTenths,
-        );
+        return s.toEntity(previous: prev);
       }).toList();
 
       exercises.add(
@@ -2240,25 +2350,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
               ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
             .get();
     for (final s in setRows) {
-      setsByWe
-          .putIfAbsent(s.workoutExerciseId, () => [])
-          .add(
-            WorkoutSetEntity(
-              id: s.id,
-              workoutExerciseId: s.workoutExerciseId,
-              sortOrder: s.sortOrder,
-              setType: SetType.fromDb(s.setType),
-              weightGrams: s.weightGrams,
-              reps: s.reps,
-              durationSeconds: s.durationSeconds,
-              distanceMm: s.distanceMm,
-              isCompleted: s.isCompleted,
-              completedAtMs: s.completedAtMs,
-              notes: s.notes,
-              assistanceGrams: s.assistanceGrams,
-              manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
-            ),
-          );
+      setsByWe.putIfAbsent(s.workoutExerciseId, () => []).add(s.toEntity());
     }
 
     final result = <String, _PreviousExerciseSnapshot>{};
@@ -2642,49 +2734,8 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       var unresolvedBw = false;
       for (final we in weByWorkout[w.id] ?? const <WorkoutExercise>[]) {
         final meta = exById[we.exerciseId];
-        final profile = ExerciseCalculationEngine.resolveProfile(
-          exerciseId: we.exerciseId,
-          exerciseName: we.exerciseNameSnapshot,
-          equipment: EquipmentType.fromDb(we.equipmentSnapshot),
-          exerciseType: ExerciseType.fromDb(we.exerciseTypeSnapshot),
-          primaryMuscleId: we.primaryMuscleIdSnapshot,
-          resistanceModeOverride:
-              ResistanceCalculationMode.fromDbOrNull(we.resistanceModeSnapshot) ??
-              ResistanceCalculationMode.fromDbOrNull(meta?.resistanceMode),
-          bodyweightFactorOverride: we.bodyweightFactorBpsSnapshot != null
-              ? we.bodyweightFactorBpsSnapshot! / 10000.0
-              : (meta?.bodyweightFactorBps != null
-                    ? meta!.bodyweightFactorBps! / 10000.0
-                    : null),
-          resistanceRatioOverride: we.resistanceRatioBpsSnapshot != null
-              ? we.resistanceRatioBpsSnapshot! / 10000.0
-              : (meta?.resistanceRatioBps != null
-                    ? meta!.resistanceRatioBps! / 10000.0
-                    : null),
-          machineBaseWeightGramsOverride:
-              we.machineBaseWeightGramsSnapshot ?? meta?.machineBaseWeightGrams,
-          isUnilateralOverride: we.isUnilateralSnapshot ?? meta?.isUnilateral,
-          supportsPerHandPairInputOverride: meta?.supportsPerHandPair,
-        );
-        final setEntities = (setsByWe[we.id] ?? const <WorkoutSet>[])
-            .map(
-              (s) => WorkoutSetEntity(
-                id: s.id,
-                workoutExerciseId: s.workoutExerciseId,
-                sortOrder: s.sortOrder,
-                setType: SetType.fromDb(s.setType),
-                weightGrams: s.weightGrams,
-                reps: s.reps,
-                durationSeconds: s.durationSeconds,
-                distanceMm: s.distanceMm,
-                isCompleted: s.isCompleted,
-                completedAtMs: s.completedAtMs,
-                notes: s.notes,
-                assistanceGrams: s.assistanceGrams,
-                manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
-              ),
-            )
-            .toList();
+        final profile = we.calculationProfile(meta);
+        final setEntities = [for (final s in setsByWe[we.id] ?? const <WorkoutSet>[]) s.toEntity()];
         final summary = ExerciseCalculationEngine.calculateWorkoutExercise(
           profile: profile,
           sets: setEntities,
@@ -2753,6 +2804,7 @@ class WorkoutRepositoryImpl implements WorkoutRepository {
       activeTimerPaused: row.activeTimerPaused,
       activeTimerExerciseId: row.activeTimerExerciseId,
       bodyweightGramsSnapshot: row.bodyweightGramsSnapshot,
+      lastEntryAtMs: row.lastEntryAtMs,
       createdAtMs: row.createdAtMs,
       updatedAtMs: row.updatedAtMs,
     );

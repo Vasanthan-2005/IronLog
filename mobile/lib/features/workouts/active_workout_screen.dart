@@ -383,6 +383,10 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
   @override
   Widget build(BuildContext context) {
     final activeAsync = ref.watch(activeWorkoutProvider);
+    ref.listen(activeWorkoutProvider, (previous, next) {
+      // Finished without a tap on "Finish": the screen may go dark again.
+      if (previous?.value != null && next.hasValue && next.value == null) _feedbackService?.setKeepScreenAwake(false);
+    });
     final profile = ref.watch(userProfileProvider).asData?.value;
     final settings = ref.watch(userSettingsProvider).asData?.value;
     final weightUnit = settings?.weightUnit ?? WeightUnit.kg;
@@ -397,6 +401,22 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
       ),
       data: (detail) {
         if (detail == null) {
+          final finished = ref.watch(autoFinishedWorkoutProvider).value;
+          if (finished != null) {
+            return Scaffold(
+              appBar: AppBar(title: const Text('Workout')),
+              body: AppEmptyState(
+                icon: Icons.timer_off_outlined,
+                title: '${finished.name} Finished',
+                message: autoFinishedText(finished),
+                actionLabel: 'View Workout',
+                onAction: () {
+                  ref.read(workoutRepositoryProvider).dismissAutoFinished();
+                  context.pushReplacement('/history/${finished.workoutId}');
+                },
+              ),
+            );
+          }
           return Scaffold(
             appBar: AppBar(title: const Text('Workout')),
             body: AppEmptyState(

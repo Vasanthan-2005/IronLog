@@ -137,19 +137,10 @@ class WorkoutMuscles extends ConsumerWidget {
         ref.watch(userSettingsProvider.select((s) => s.value?.bodyModel.dbValue)) ??
         'male';
     final day = formatDay(DateTime.fromMillisecondsSinceEpoch(summary.workout.startedAtMs));
-    void openIn3D([String? muscle, String view = 'front']) => showRotatable3DMuscleModal(
-      context,
-      weightUnit: weightUnit,
-      bodyModel: bodyModel,
-      anatomyProfile: summary.anatomyProfile,
-      initialSelected: muscle,
-      initialViewPreset: view,
-      periodLabel: day,
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AppSectionHeader(title: 'Muscles Trained', actionLabel: 'View in 3D', onAction: openIn3D),
+        const AppSectionHeader(title: 'Muscles Trained'),
         const SizedBox(height: AppSpacing.xs),
         AppCard(
           child: AnatomicalBodyMap(
@@ -158,7 +149,6 @@ class WorkoutMuscles extends ConsumerWidget {
             weightUnit: weightUnit,
             periodLabel: day,
             height: 340,
-            onOpen3DViewModal: openIn3D,
           ),
         ),
       ],

@@ -167,21 +167,6 @@ class ExerciseCalculationProfile {
 }
 
 @immutable
-class SetValidationResult {
-  const SetValidationResult({
-    this.isValid = true,
-    this.errors = const [],
-    this.warnings = const [],
-  });
-
-  final bool isValid;
-  final List<String> errors;
-  final List<String> warnings;
-
-  static const SetValidationResult ok = SetValidationResult();
-}
-
-@immutable
 class SetCalculationResult {
   const SetCalculationResult({
     required this.setId,
@@ -355,8 +340,6 @@ class MuscleStimulationBucket {
   final int externalVolumeGramReps;
   final int effectiveVolumeGramReps;
   final int isometricDurationSeconds;
-
-  double get totalFractionalSets => directSets + indirectSets;
 }
 
 @immutable

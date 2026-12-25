@@ -142,32 +142,6 @@ class MainActivity : FlutterActivity() {
           result.success(null)
         }
 
-        "testVibration" -> {
-          val pattern = call.argument<String>("pattern") ?: "pulse"
-          RestTimerAlarmManager.triggerVibration(this, pattern)
-          result.success(null)
-        }
-
-        "testNotification" -> {
-          val exerciseName = call.argument<String>("exerciseName") ?: "Bench Press"
-          val soundEnabled = call.argument<Boolean>("soundEnabled") ?: true
-          val vibrateEnabled = call.argument<Boolean>("vibrateEnabled") ?: true
-          val soundKey = call.argument<String>("soundKey") ?: "cling"
-          val vibratePattern = call.argument<String>("vibratePattern") ?: "pulse"
-          val volume = (call.argument<Number>("volume"))?.toInt() ?: 85
-          RestTimerAlarmManager.fireCompletionAlert(
-            context = this,
-            exerciseName = exerciseName,
-            soundEnabled = soundEnabled,
-            vibrateEnabled = vibrateEnabled,
-            notifEnabled = true,
-            soundKey = soundKey,
-            vibratePattern = vibratePattern,
-            volume = volume,
-          )
-          result.success(null)
-        }
-
         "canScheduleExactAlarms" -> {
           result.success(RestTimerAlarmManager.canScheduleExactAlarms(this))
         }
@@ -212,13 +186,9 @@ class MainActivity : FlutterActivity() {
           DailySyncSchedulerNative.scheduleEventSyncJob(this, enabled)
           result.success(null)
         }
-        "scheduleNoonSync" -> {
-          val enabled = call.argument<Boolean>("enabled") ?: true
-          DailySyncSchedulerNative.scheduleEventSyncJob(this, enabled)
+        "scheduleWorkoutEnd" -> {
+          DailySyncSchedulerNative.scheduleWorkoutEndJob(this, call.argument<Number>("atMs")?.toLong())
           result.success(null)
-        }
-        "consumeDueSyncFlagMs" -> {
-          result.success(DailySyncSchedulerNative.consumeDueFlagMs(this))
         }
         else -> result.notImplemented()
       }

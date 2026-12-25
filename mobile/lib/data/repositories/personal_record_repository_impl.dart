@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/data/database/app_database.dart';
+import 'package:ironlog/data/database/workout_rows.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
@@ -416,21 +417,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
                 profile: resolvedProfile,
                 bodyweightGrams: bodyweightGrams,
                 loadInputMode: loadMode,
-                set: WorkoutSetEntity(
-                  id: s.id,
-                  workoutExerciseId: s.workoutExerciseId,
-                  sortOrder: s.sortOrder,
-                  setType: SetType.fromDb(s.setType),
-                  weightGrams: s.weightGrams,
-                  reps: s.reps,
-                  durationSeconds: s.durationSeconds,
-                  distanceMm: s.distanceMm,
-                  isCompleted: s.isCompleted,
-                  completedAtMs: s.completedAtMs,
-                  notes: s.notes,
-                  assistanceGrams: s.assistanceGrams,
-                  manualEffectiveLoadGrams: s.manualEffectiveLoadGrams,
-                ),
+                set: s.toEntity(),
                 excludeWarmupsFromWorking: !includeWarmups,
               );
               setVol = calc.estimatedEffectiveVolumeGramReps > calc.externalVolumeGramReps

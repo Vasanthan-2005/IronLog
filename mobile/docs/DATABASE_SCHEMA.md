@@ -1,11 +1,11 @@
 # IRONLOG Database Schema
 
 - **Engine**: SQLite via `drift` (`2.35.4`) + `drift_flutter` (`0.3.1`)
-- **Schema Version**: `5` (with `onUpgrade` migration from v1→v2→v3→v4→v5 including `user_settings.rest_timer_enabled`, `user_settings.theme_variant`, and additive seed integrity upgrades)
+- **Schema Version**: `17`; `onUpgrade` in `app_database.dart` brings every older version up to date without losing a record
 - **Foreign Keys**: Enforced via `PRAGMA foreign_keys = ON` in `beforeOpen`
 - **Keys & Timestamps**: UUID `TEXT PRIMARY KEY`, UTC epoch milliseconds `INTEGER`
 
-## Implemented Tables (21 / 21)
+## Tables
 
 | # | Table | Purpose | Key Constraints / Indexes |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@
 | 9 | `routines` | Reusable workout templates with folder reference and stable `sort_order` | Index on `folder_id`; FK `folder_id` (`setNull`) |
 | 10 | `routine_exercises` | Ordered template exercises with `superset_group_id` and `superset_order` | Index on `routine_id`; FK `routine_id` (`cascade`), `exercise_id` (`restrict`) |
 | 11 | `routine_sets` | Planned target weight (g), reps, rep range (`min_reps`–`max_reps`), duration, distance, rest | Index on `routine_exercise_id`, cascade delete |
-| 12 | `workouts` | Active, completed, or discarded sessions plus persisted stopwatch & rest timer timestamps | Indexes on `status`, `started_at_ms`, `routine_id`; FK `routine_id` (`setNull`) |
+| 12 | `workouts` | Active, completed, or discarded sessions plus persisted stopwatch & rest timer timestamps; `last_entry_at_ms` for ending a forgotten workout | Indexes on `status`, `started_at_ms`, `routine_id`; FK `routine_id` (`setNull`) |
 | 13 | `workout_exercises` | Independent exercise snapshots preserving historical names, types, and supersets | Indexes on `workout_id`, `exercise_id`; FK `workout_id` (`cascade`), `exercise_id` (`restrict`) |
 | 14 | `workout_sets` | Logged sets: weight (g), reps, duration (s), distance (mm), RPE (tenths), type, completion | Indexes on `workout_exercise_id`, `is_completed`, cascade delete |
 | 15 | `personal_records` | Computed PRs (`heaviest_weight`, `estimated_1rm`, `best_reps`, set/workout volume, duration, distance) | Indexes on `(exercise_id, record_type)`, `workout_id` |
@@ -30,3 +30,14 @@
 | 19 | `workout_tag_links` | Many-to-many workout tag links | Composite PK `(workout_id, tag_id)`, cascade delete |
 | 20 | `workout_events` | Audit trail of workout start/edit/complete/discard events | Index on `workout_id`, cascade delete |
 | 21 | `backup_metadata` | Export audit history (version, timestamp, record counts) | PK `id` |
+| 22 | `workout_splits` | Training splits with their days | PK `id` |
+| 23 | `nutrition_targets` | Daily targets, address of the server | PK `id` |
+| 24 | `custom_foods` | Own foods | Index on `name` |
+| 25 | `food_entries` | Foods eaten, by day and meal | Indexes on `(logged_date_key, meal_type)`, `ai_request_key` |
+| 26 | `auth_sessions` | The signed-in account | PK `id` |
+| 27 | `sync_queue` | Changes that wait for the upload | Indexes on `(status, next_retry_at_ms)`, `(entity_type, entity_id)` |
+| 28 | `sync_metadata` | Cursor and times of the sync | PK `id` |
+| 29 | `workout_phase_activities` | Warm-up and warm-down of a workout | Index on `(workout_id, phase)` |
+| 30 | `activity_logs` | Cardio and sports | Index on `started_at_ms` |
+
+`sync_shadow`, the last version of each record that the cloud confirmed, is made with plain SQL next to these.
