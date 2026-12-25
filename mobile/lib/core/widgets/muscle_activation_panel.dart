@@ -6,7 +6,8 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
 /// Said wherever the colours of the muscles are explained.
-const String muscleEstimateNote = 'Estimated from your logged sets, repetitions and weights. Not a measurement of muscle activity.';
+const String muscleEstimateNote =
+    'Estimated from your logged sets, repetitions and weights. Not a measurement of muscle activity.';
 
 /// What is known about one muscle: how much it was trained, by which exercises and why.
 class MuscleActivationPanel extends StatelessWidget {
@@ -83,16 +84,16 @@ class MuscleActivationPanel extends StatelessWidget {
                 Text(AnatomyActivationTier.fromScore(score).label, style: theme.textTheme.titleSmall),
                 if (periodLabel != null) ...[
                   const SizedBox(width: 6),
-                  Flexible(child: Text('· $periodLabel', style: muted, overflow: TextOverflow.ellipsis)),
+                  Flexible(
+                    child: Text('· $periodLabel', style: muted, overflow: TextOverflow.ellipsis),
+                  ),
                 ],
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
             if (exercises.isEmpty)
               Text(
-                score > 0
-                    ? 'This exercise trains this muscle.'
-                    : 'Nothing you logged in this time trains this muscle.',
+                score > 0 ? 'This exercise trains this muscle.' : 'Nothing you logged in this time trains this muscle.',
                 style: theme.textTheme.bodyMedium,
               )
             else ...[

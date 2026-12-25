@@ -13,12 +13,7 @@ import 'package:ironlog/features/exercises/widgets/exercise_history_list.dart';
 
 /// How the exercise is done, what it trains and how it is logged.
 class ExerciseGuide extends ConsumerWidget {
-  const ExerciseGuide({
-    super.key,
-    required this.detail,
-    required this.units,
-    required this.onShowHistory,
-  });
+  const ExerciseGuide({super.key, required this.detail, required this.units, required this.onShowHistory});
 
   final ExerciseDetailEntity detail;
   final TrainingUnits units;
@@ -201,8 +196,9 @@ class _LoggingCard extends StatelessWidget {
       EquipmentType.dumbbell =>
         'For a movement with one arm, such as a row, log the dumbbell you hold. With one in each hand, log one of '
             'them or both together, and stay with your choice.',
-      EquipmentType.barbell || EquipmentType.ezBar || EquipmentType.trapBar =>
-        'Include the bar, usually 20 kg or 45 lb, and the plates on both sides.',
+      EquipmentType.barbell ||
+      EquipmentType.ezBar ||
+      EquipmentType.trapBar => 'Include the bar, usually 20 kg or 45 lb, and the plates on both sides.',
       EquipmentType.bodyweight => 'Log the weight you added, and the repetitions.',
       _ => 'Log the weight you selected or loaded, in the same way every time.',
     },
@@ -244,10 +240,7 @@ class _Notes extends ConsumerWidget {
   final List<ExerciseNoteEntity> notes;
 
   Future<void> _add(BuildContext context, WidgetRef ref) async {
-    final note = await showDialog<({String text, bool pinned})>(
-      context: context,
-      builder: (_) => const _NoteDialog(),
-    );
+    final note = await showDialog<({String text, bool pinned})>(context: context, builder: (_) => const _NoteDialog());
     if (note == null) return;
     await ref
         .read(exerciseRepositoryProvider)

@@ -43,9 +43,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!mounted) return;
     setState(() {
       _hasUnclaimedOfflineData = hasLocal;
-      _serverUrlController.text = url.isNotEmpty
-          ? url
-          : 'https://ironlog-jgxq.onrender.com';
+      _serverUrlController.text = url.isNotEmpty ? url : 'https://ironlog-jgxq.onrender.com';
     });
   }
 
@@ -68,9 +66,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
     if (_isCreateMode) {
       if (password.length < 6) {
-        setState(
-          () => _errorText = 'Password must be at least 6 characters long.',
-        );
+        setState(() => _errorText = 'Password must be at least 6 characters long.');
         return;
       }
       if (password != _confirmController.text) {

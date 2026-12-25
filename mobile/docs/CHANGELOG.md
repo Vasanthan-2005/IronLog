@@ -34,6 +34,7 @@ All notable changes to IRONLOG will be documented in this file.
 ### Fixed
 - The 3D body flickered and jumped while its page was scrolled.
 - The server no longer answers with the inner text of an unexpected error.
+- The device test (`integration_test/app_test.dart`) expected screens that no longer exist. It now runs with all other tests as well.
 - Changing the unit of a food found on a photo from pieces to grams multiplied its calories. It now stays the same food with the same weight.
 - The food list and its search show cooked rice, dal and meat before the raw ones, which have up to three times the calories.
 - Without a connection the app tried again every second. It now waits longer each time and sends as soon as the connection is back.
@@ -42,7 +43,7 @@ All notable changes to IRONLOG will be documented in this file.
 ### Removed
 - The warm-up calculator.
 - Code, pictures and sounds that nothing used, and the packages lottie, just_audio, timezone, cupertino_icons, freezed, json_serializable, riverpod_generator and mocktail.
-- Unencrypted connections of the Android part of the app.
+- Unencrypted connections of the Android part of the app, and the microphone permission, which a package had added.
 
 ## [Unreleased] - 2026-12-24
 

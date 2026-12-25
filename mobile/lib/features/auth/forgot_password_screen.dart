@@ -11,8 +11,7 @@ class ForgotPasswordScreen extends ConsumerStatefulWidget {
   const ForgotPasswordScreen({super.key});
 
   @override
-  ConsumerState<ForgotPasswordScreen> createState() =>
-      _ForgotPasswordScreenState();
+  ConsumerState<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
 
 class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
@@ -50,9 +49,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   bool get _isStep2Unlocked =>
       _verificationToken != null &&
       _verificationToken!.isNotEmpty &&
-      (_verificationExpiresAtMs == null ||
-          DateTime.now().toUtc().millisecondsSinceEpoch <
-              _verificationExpiresAtMs!);
+      (_verificationExpiresAtMs == null || DateTime.now().toUtc().millisecondsSinceEpoch < _verificationExpiresAtMs!);
 
   Future<void> _verifyAdminStep1() async {
     setState(() {
@@ -87,8 +84,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     if (token == null || !_isStep2Unlocked) {
       setState(() {
         _verificationToken = null;
-        _errorMessage =
-            'The confirmation has expired. Please confirm the administrator again.';
+        _errorMessage = 'The confirmation has expired. Please confirm the administrator again.';
       });
       return;
     }
@@ -99,18 +95,11 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       return;
     }
     if (newPwd != confirmPwd) {
-      setState(
-        () => _errorMessage = 'The two passwords are not the same.',
-      );
+      setState(() => _errorMessage = 'The two passwords are not the same.');
       return;
     }
-    if (newPwd.length < 8 ||
-        !RegExp(r'[a-zA-Z]').hasMatch(newPwd) ||
-        !RegExp(r'\d').hasMatch(newPwd)) {
-      setState(
-        () => _errorMessage =
-            'The new password needs at least 8 characters with letters and numbers.',
-      );
+    if (newPwd.length < 8 || !RegExp(r'[a-zA-Z]').hasMatch(newPwd) || !RegExp(r'\d').hasMatch(newPwd)) {
+      setState(() => _errorMessage = 'The new password needs at least 8 characters with letters and numbers.');
       return;
     }
 
@@ -120,7 +109,9 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       _successMessage = null;
     });
     try {
-      await ref.read(cloudAuthSyncServiceProvider).forgotPasswordAdminReset(
+      await ref
+          .read(cloudAuthSyncServiceProvider)
+          .forgotPasswordAdminReset(
             verificationToken: token,
             userIdentifier: _userIdentifierController.text,
             newPassword: newPwd,
@@ -139,8 +130,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       if (mounted) {
         setState(() {
           _errorMessage = e.message;
-          if (e.message.toLowerCase().contains('expired') ||
-              e.message.toLowerCase().contains('verification')) {
+          if (e.message.toLowerCase().contains('expired') || e.message.toLowerCase().contains('verification')) {
             _verificationToken = null;
           }
         });

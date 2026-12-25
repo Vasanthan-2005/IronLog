@@ -20,12 +20,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 class BackupRepositoryImpl implements BackupRepository {
-  BackupRepositoryImpl(
-    this._db,
-    this._prRepository,
-    this._analyticsService, {
-    this._documentsPath,
-  });
+  BackupRepositoryImpl(this._db, this._prRepository, this._analyticsService, {this._documentsPath});
 
   final AppDatabase _db;
   final PersonalRecordRepository _prRepository;
@@ -134,14 +129,9 @@ class BackupRepositoryImpl implements BackupRepository {
   }
 
   @override
-  Future<BackupImportResult> importFullJsonBackup(
-    String jsonContent, {
-    required bool confirmedOverwrite,
-  }) async {
+  Future<BackupImportResult> importFullJsonBackup(String jsonContent, {required bool confirmedOverwrite}) async {
     if (!confirmedOverwrite) {
-      throw const BackupFailure(
-        'Restore requires explicit confirmation before overwriting local data.',
-      );
+      throw const BackupFailure('Restore requires explicit confirmation before overwriting local data.');
     }
 
     final Object? decoded;
@@ -152,16 +142,12 @@ class BackupRepositoryImpl implements BackupRepository {
     }
 
     if (decoded is! Map<String, dynamic>) {
-      throw const BackupFailure(
-        'Invalid backup structure: root must be a JSON object.',
-      );
+      throw const BackupFailure('Invalid backup structure: root must be a JSON object.');
     }
 
     final version = decoded['backupVersion'];
     if (version is! int || version != currentBackupVersion) {
-      throw BackupFailure(
-        'Unsupported backup version: $version (expected $currentBackupVersion).',
-      );
+      throw BackupFailure('Unsupported backup version: $version (expected $currentBackupVersion).');
     }
 
     final data = decoded['data'];
@@ -258,16 +244,12 @@ class BackupRepositoryImpl implements BackupRepository {
 
     for (final ex in exercises) {
       if (!mgIds.contains(ex['primaryMuscleId'])) {
-        throw BackupFailure(
-          'Broken exercise muscle reference on exercise "${ex['id']}".',
-        );
+        throw BackupFailure('Broken exercise muscle reference on exercise "${ex['id']}".');
       }
     }
     for (final media in exerciseMedia) {
       if (!exIds.contains(media['exerciseId'])) {
-        throw BackupFailure(
-          'Broken exercise media reference on "${media['id']}".',
-        );
+        throw BackupFailure('Broken exercise media reference on "${media['id']}".');
       }
     }
     for (final r in routines) {
@@ -277,11 +259,8 @@ class BackupRepositoryImpl implements BackupRepository {
       }
     }
     for (final re in routineExercises) {
-      if (!routineIds.contains(re['routineId']) ||
-          !exIds.contains(re['exerciseId'])) {
-        throw BackupFailure(
-          'Broken routine exercise reference on "${re['id']}".',
-        );
+      if (!routineIds.contains(re['routineId']) || !exIds.contains(re['exerciseId'])) {
+        throw BackupFailure('Broken routine exercise reference on "${re['id']}".');
       }
     }
     for (final rs in routineSets) {
@@ -290,11 +269,8 @@ class BackupRepositoryImpl implements BackupRepository {
       }
     }
     for (final we in workoutExercises) {
-      if (!workoutIds.contains(we['workoutId']) ||
-          !exIds.contains(we['exerciseId'])) {
-        throw BackupFailure(
-          'Broken workout exercise reference on "${we['id']}".',
-        );
+      if (!workoutIds.contains(we['workoutId']) || !exIds.contains(we['exerciseId'])) {
+        throw BackupFailure('Broken workout exercise reference on "${we['id']}".');
       }
     }
     for (final ws in workoutSets) {
@@ -303,8 +279,7 @@ class BackupRepositoryImpl implements BackupRepository {
       }
     }
     for (final link in workoutTagLinks) {
-      if (!workoutIds.contains(link['workoutId']) ||
-          !tagIds.contains(link['tagId'])) {
+      if (!workoutIds.contains(link['workoutId']) || !tagIds.contains(link['tagId'])) {
         throw const BackupFailure('Broken workout tag link reference.');
       }
     }
@@ -313,9 +288,7 @@ class BackupRepositoryImpl implements BackupRepository {
       final photosPath = progressPhotos.isEmpty
           ? ''
           : p.join(
-              _documentsPath != null
-                  ? await _documentsPath()
-                  : (await getApplicationDocumentsDirectory()).path,
+              _documentsPath != null ? await _documentsPath() : (await getApplicationDocumentsDirectory()).path,
               'progress_photos',
             );
       await _db.transaction(() async {
@@ -353,9 +326,7 @@ class BackupRepositoryImpl implements BackupRepository {
             'currentWeightGrams': null,
             ...row,
           };
-          await _db
-              .into(_db.userProfiles)
-              .insert(UserProfile.fromJson(normalizedProfile));
+          await _db.into(_db.userProfiles).insert(UserProfile.fromJson(normalizedProfile));
         }
         for (final row in settings) {
           final normalized = <String, dynamic>{
@@ -372,9 +343,7 @@ class BackupRepositoryImpl implements BackupRepository {
             'prSoundVolume': 85,
             ...row,
           };
-          await _db
-              .into(_db.userSettings)
-              .insert(UserSetting.fromJson(normalized));
+          await _db.into(_db.userSettings).insert(UserSetting.fromJson(normalized));
         }
         for (final row in muscleGroups) {
           await _db.into(_db.muscleGroups).insert(MuscleGroup.fromJson(row));
@@ -390,20 +359,14 @@ class BackupRepositoryImpl implements BackupRepository {
             'stabilizerMuscleIdsJson': '[]',
             ...row,
           };
-          await _db
-              .into(_db.exercises)
-              .insert(Exercise.fromJson(normalizedExercise));
+          await _db.into(_db.exercises).insert(Exercise.fromJson(normalizedExercise));
         }
         for (final row in exerciseMuscles) {
-          await _db
-              .into(_db.exerciseMuscles)
-              .insert(ExerciseMuscle.fromJson(row));
+          await _db.into(_db.exerciseMuscles).insert(ExerciseMuscle.fromJson(row));
         }
         if (exerciseMedia.isNotEmpty) {
           for (final row in exerciseMedia) {
-            await _db
-                .into(_db.exerciseMedia)
-                .insert(ExerciseMediaData.fromJson(row));
+            await _db.into(_db.exerciseMedia).insert(ExerciseMediaData.fromJson(row));
           }
         } else {
           for (final ex in exercises) {
@@ -415,9 +378,7 @@ class BackupRepositoryImpl implements BackupRepository {
                     id: 'media-$exId',
                     exerciseId: exId,
                     mediaType: 'anatomical_rig',
-                    assetPath: ExerciseAnimationRegistry.rigUriForExercise(
-                      exId,
-                    ),
+                    assetPath: ExerciseAnimationRegistry.rigUriForExercise(exId),
                     caption: Value('${ex['name'] ?? 'Exercise'} form guide'),
                     sortOrder: const Value(0),
                   ),
@@ -428,22 +389,16 @@ class BackupRepositoryImpl implements BackupRepository {
           await _db.into(_db.exerciseNotes).insert(ExerciseNote.fromJson(row));
         }
         for (final row in routineFolders) {
-          await _db
-              .into(_db.routineFolders)
-              .insert(RoutineFolder.fromJson(row));
+          await _db.into(_db.routineFolders).insert(RoutineFolder.fromJson(row));
         }
         for (final row in workoutSplits) {
-          await _db
-              .into(_db.workoutSplits)
-              .insert(WorkoutSplit.fromJson(row));
+          await _db.into(_db.workoutSplits).insert(WorkoutSplit.fromJson(row));
         }
         for (final row in routines) {
           await _db.into(_db.routines).insert(Routine.fromJson(row));
         }
         for (final row in routineExercises) {
-          await _db
-              .into(_db.routineExercises)
-              .insert(RoutineExercise.fromJson(row));
+          await _db.into(_db.routineExercises).insert(RoutineExercise.fromJson(row));
         }
         for (final row in routineSets) {
           await _db.into(_db.routineSets).insert(RoutineSet.fromJson(row));
@@ -455,9 +410,7 @@ class BackupRepositoryImpl implements BackupRepository {
             'cooldownMinutes': 0,
             ...row,
           };
-          await _db
-              .into(_db.workouts)
-              .insert(Workout.fromJson(normalizedWorkout));
+          await _db.into(_db.workouts).insert(Workout.fromJson(normalizedWorkout));
         }
         for (final row in workoutExercises) {
           final normalizedWe = <String, dynamic>{
@@ -469,57 +422,35 @@ class BackupRepositoryImpl implements BackupRepository {
             'loadInputMode': 'combined_total',
             ...row,
           };
-          await _db
-              .into(_db.workoutExercises)
-              .insert(WorkoutExercise.fromJson(normalizedWe));
+          await _db.into(_db.workoutExercises).insert(WorkoutExercise.fromJson(normalizedWe));
         }
         for (final row in workoutSets) {
-          final normalizedSet = <String, dynamic>{
-            'assistanceGrams': null,
-            'manualEffectiveLoadGrams': null,
-            ...row,
-          };
-          await _db
-              .into(_db.workoutSets)
-              .insert(WorkoutSet.fromJson(normalizedSet));
+          final normalizedSet = <String, dynamic>{'assistanceGrams': null, 'manualEffectiveLoadGrams': null, ...row};
+          await _db.into(_db.workoutSets).insert(WorkoutSet.fromJson(normalizedSet));
         }
         for (final row in measurements) {
-          await _db
-              .into(_db.bodyMeasurements)
-              .insert(BodyMeasurement.fromJson(row));
+          await _db.into(_db.bodyMeasurements).insert(BodyMeasurement.fromJson(row));
         }
         for (final row in progressPhotos) {
-          final safeName = p.basename(
-            (row['fileName'] as String?) ??
-                (row['filePath'] as String?) ??
-                'photo.jpg',
-          );
+          final safeName = p.basename((row['fileName'] as String?) ?? (row['filePath'] as String?) ?? 'photo.jpg');
           final mid = row['measurementId'] as String?;
           final sanitizedRow = {
             ...row,
-            'measurementId': mid != null && measurementIds.contains(mid)
-                ? mid
-                : null,
+            'measurementId': mid != null && measurementIds.contains(mid) ? mid : null,
             // Never restore untrusted paths from backups directly into storage:
             // the name is looked up where this phone keeps its photos.
             'filePath': p.join(photosPath, safeName),
           };
-          await _db
-              .into(_db.progressPhotos)
-              .insert(ProgressPhoto.fromJson(sanitizedRow));
+          await _db.into(_db.progressPhotos).insert(ProgressPhoto.fromJson(sanitizedRow));
         }
         for (final row in workoutTags) {
           await _db.into(_db.workoutTags).insert(WorkoutTag.fromJson(row));
         }
         for (final row in workoutTagLinks) {
-          await _db
-              .into(_db.workoutTagLinks)
-              .insert(WorkoutTagLink.fromJson(row));
+          await _db.into(_db.workoutTagLinks).insert(WorkoutTagLink.fromJson(row));
         }
         for (final row in nutritionTargets) {
-          await _db
-              .into(_db.nutritionTargets)
-              .insert(NutritionTarget.fromJson(row));
+          await _db.into(_db.nutritionTargets).insert(NutritionTarget.fromJson(row));
         }
         for (final row in customFoods) {
           await _db.into(_db.customFoods).insert(CustomFood.fromJson(row));
@@ -538,8 +469,23 @@ class BackupRepositoryImpl implements BackupRepository {
         await _db.seedInitialData();
         await _forgetSyncState();
         // Restoring is a decision made now, so it wins over older cloud versions.
-        for (final table in const ['workouts', 'food_entries', 'body_measurements', 'user_profiles', 'user_settings', 'nutrition_targets', 'routines', 'routine_folders', 'workout_splits', 'exercise_notes', 'progress_photos', 'activity_logs']) {
-          await _db.customStatement('UPDATE $table SET updated_at_ms = ?;', [DateTime.now().toUtc().millisecondsSinceEpoch]);
+        for (final table in const [
+          'workouts',
+          'food_entries',
+          'body_measurements',
+          'user_profiles',
+          'user_settings',
+          'nutrition_targets',
+          'routines',
+          'routine_folders',
+          'workout_splits',
+          'exercise_notes',
+          'progress_photos',
+          'activity_logs',
+        ]) {
+          await _db.customStatement('UPDATE $table SET updated_at_ms = ?;', [
+            DateTime.now().toUtc().millisecondsSinceEpoch,
+          ]);
         }
         await _db.customStatement(
           'UPDATE exercises SET updated_at_ms = ? WHERE is_custom = 1 OR (${AppDatabase.builtInMarkedWhere});',
@@ -593,18 +539,13 @@ class BackupRepositoryImpl implements BackupRepository {
     }
 
     final buf = StringBuffer()
-      ..writeln(
-        'workout_id,name,started_utc,duration_seconds,completed_sets,volume_kg_reps,notes',
-      );
+      ..writeln('workout_id,name,started_utc,duration_seconds,completed_sets,volume_kg_reps,notes');
     for (final w in completedWorkouts) {
       var setCount = 0;
       var volumeGramReps = 0;
       for (final we in weByWorkout[w.id] ?? const <WorkoutExercise>[]) {
         final rawSets = setsByWe[we.id] ?? const <WorkoutSet>[];
-        final compEntities = rawSets
-            .where((s) => s.isCompleted)
-            .map((s) => s.toEntity())
-            .toList();
+        final compEntities = rawSets.where((s) => s.isCompleted).map((s) => s.toEntity()).toList();
         setCount += compEntities.length;
         final meta = exById[we.exerciseId];
         final profile = we.calculationProfile(meta);
@@ -617,16 +558,12 @@ class BackupRepositoryImpl implements BackupRepository {
         );
         final exType = ExerciseType.fromDb(we.exerciseTypeSnapshot);
         if (exType == ExerciseType.weightedReps ||
-            profile.resistanceMode ==
-                ResistanceCalculationMode.bodyweightPlusExternal) {
+            profile.resistanceMode == ResistanceCalculationMode.bodyweightPlusExternal) {
           volumeGramReps += summary.rawAllSetsExternalVolumeGramReps;
         }
       }
 
-      final dt = DateTime.fromMillisecondsSinceEpoch(
-        w.startedAtMs,
-        isUtc: true,
-      ).toIso8601String();
+      final dt = DateTime.fromMillisecondsSinceEpoch(w.startedAtMs, isUtc: true).toIso8601String();
       final volKg = volumeGramReps / UnitConverter.gramsPerKg;
       buf.writeln(
         [
@@ -664,14 +601,9 @@ class BackupRepositoryImpl implements BackupRepository {
       ''').get();
 
     final buf = StringBuffer()
-      ..writeln(
-        'date_utc,workout_name,exercise_name,set_index,set_type,weight_kg,reps,duration_seconds,distance_m',
-      );
+      ..writeln('date_utc,workout_name,exercise_name,set_index,set_type,weight_kg,reps,duration_seconds,distance_m');
     for (final r in rows) {
-      final dt = DateTime.fromMillisecondsSinceEpoch(
-        r.read<int>('started_at_ms'),
-        isUtc: true,
-      ).toIso8601String();
+      final dt = DateTime.fromMillisecondsSinceEpoch(r.read<int>('started_at_ms'), isUtc: true).toIso8601String();
       final wg = r.readNullable<int>('weight_grams');
       final dist = r.readNullable<int>('distance_mm');
       buf.writeln(
@@ -693,35 +625,20 @@ class BackupRepositoryImpl implements BackupRepository {
 
   @override
   Future<String> exportMeasurementsCsv() async {
-    final rows = await (_db.select(
-      _db.bodyMeasurements,
-    )..orderBy([(t) => OrderingTerm.desc(t.measuredAtMs)])).get();
+    final rows = await (_db.select(_db.bodyMeasurements)..orderBy([(t) => OrderingTerm.desc(t.measuredAtMs)])).get();
     final buf = StringBuffer()
-      ..writeln(
-        'date_utc,weight_kg,body_fat_pct,waist_cm,chest_cm,left_biceps_cm,right_biceps_cm,notes',
-      );
+      ..writeln('date_utc,weight_kg,body_fat_pct,waist_cm,chest_cm,left_biceps_cm,right_biceps_cm,notes');
     for (final m in rows) {
-      final dt = DateTime.fromMillisecondsSinceEpoch(
-        m.measuredAtMs,
-        isUtc: true,
-      ).toIso8601String();
+      final dt = DateTime.fromMillisecondsSinceEpoch(m.measuredAtMs, isUtc: true).toIso8601String();
       buf.writeln(
         [
           _csv(dt),
-          m.bodyWeightGrams == null
-              ? ''
-              : (m.bodyWeightGrams! / 1000.0).toStringAsFixed(2),
-          m.bodyFatBasisPoints == null
-              ? ''
-              : (m.bodyFatBasisPoints! / 100.0).toStringAsFixed(2),
+          m.bodyWeightGrams == null ? '' : (m.bodyWeightGrams! / 1000.0).toStringAsFixed(2),
+          m.bodyFatBasisPoints == null ? '' : (m.bodyFatBasisPoints! / 100.0).toStringAsFixed(2),
           m.waistMm == null ? '' : (m.waistMm! / 10.0).toStringAsFixed(1),
           m.chestMm == null ? '' : (m.chestMm! / 10.0).toStringAsFixed(1),
-          m.leftBicepsMm == null
-              ? ''
-              : (m.leftBicepsMm! / 10.0).toStringAsFixed(1),
-          m.rightBicepsMm == null
-              ? ''
-              : (m.rightBicepsMm! / 10.0).toStringAsFixed(1),
+          m.leftBicepsMm == null ? '' : (m.leftBicepsMm! / 10.0).toStringAsFixed(1),
+          m.rightBicepsMm == null ? '' : (m.rightBicepsMm! / 10.0).toStringAsFixed(1),
           _csv(m.notes),
         ].join(','),
       );
@@ -737,9 +654,9 @@ class BackupRepositoryImpl implements BackupRepository {
         'avg_speed_kmh,elevation_gain_m,pool_length_m,laps,steps,cadence_per_minute,calories_kcal,'
         'avg_heart_rate_bpm,max_heart_rate_bpm,notes',
       );
-    final rows = await (_db.select(_db.activityLogs)
-          ..orderBy([(t) => OrderingTerm.desc(t.startedAtMs), (t) => OrderingTerm.asc(t.id)]))
-        .get();
+    final rows = await (_db.select(
+      _db.activityLogs,
+    )..orderBy([(t) => OrderingTerm.desc(t.startedAtMs), (t) => OrderingTerm.asc(t.id)])).get();
     for (final row in rows) {
       final a = ActivityRepositoryImpl.entityOf(row);
       // The day and time as the user knows them; the time is empty when none was entered.
@@ -773,14 +690,8 @@ class BackupRepositoryImpl implements BackupRepository {
   }
 
   @override
-  Future<String> exportMonthlyReportCsv({
-    required int year,
-    required int month,
-  }) async {
-    final report = await _analyticsService.getMonthlyReport(
-      year: year,
-      month: month,
-    );
+  Future<String> exportMonthlyReportCsv({required int year, required int month}) async {
+    final report = await _analyticsService.getMonthlyReport(year: year, month: month);
     final activities = (await _db.select(_db.activityLogs).get())
         .map(ActivityRepositoryImpl.entityOf)
         .where((a) => a.day.year == year && a.day.month == month)
@@ -791,9 +702,7 @@ class BackupRepositoryImpl implements BackupRepository {
       ..writeln('month,${report.month}')
       ..writeln('workouts_completed,${report.workoutsCompleted}')
       ..writeln('total_duration_seconds,${report.totalDurationSeconds}')
-      ..writeln(
-        'total_volume_kg_reps,${(report.totalVolumeGramReps / 1000.0).toStringAsFixed(2)}',
-      )
+      ..writeln('total_volume_kg_reps,${(report.totalVolumeGramReps / 1000.0).toStringAsFixed(2)}')
       ..writeln('completed_sets,${report.completedSets}')
       ..writeln('personal_records,${report.prCount}');
     for (final mg in report.muscleDistribution) {
@@ -841,37 +750,29 @@ class BackupRepositoryImpl implements BackupRepository {
       await _db.delete(_db.backupMetadata).go();
       await _db.delete(_db.foodEntries).go();
       await _db.delete(_db.customFoods).go();
-      await _db.update(_db.nutritionTargets).write(
-        const NutritionTargetsCompanion(
-          caloriesKcal: Value(2200),
-          proteinGrams: Value(140.0),
-          carbsGrams: Value(240.0),
-          fatGrams: Value(70.0),
-          fiberGrams: Value(30.0),
-          nutritionApiBaseUrl: Value(null),
-          updatedAtMs: Value(0),
-        ),
-      );
+      await _db
+          .update(_db.nutritionTargets)
+          .write(
+            const NutritionTargetsCompanion(
+              caloriesKcal: Value(2200),
+              proteinGrams: Value(140.0),
+              carbsGrams: Value(240.0),
+              fatGrams: Value(70.0),
+              fiberGrams: Value(30.0),
+              nutritionApiBaseUrl: Value(null),
+              updatedAtMs: Value(0),
+            ),
+          );
 
-      final customExercises = await (_db.select(
-        _db.exercises,
-      )..where((t) => t.isCustom.equals(true))).get();
+      final customExercises = await (_db.select(_db.exercises)..where((t) => t.isCustom.equals(true))).get();
       final customIds = customExercises.map((e) => e.id).toList();
       if (customIds.isNotEmpty) {
-        await (_db.delete(
-          _db.exerciseMuscles,
-        )..where((t) => t.exerciseId.isIn(customIds))).go();
-        await (_db.delete(
-          _db.exerciseMedia,
-        )..where((t) => t.exerciseId.isIn(customIds))).go();
-        await (_db.delete(
-          _db.exercises,
-        )..where((t) => t.id.isIn(customIds))).go();
+        await (_db.delete(_db.exerciseMuscles)..where((t) => t.exerciseId.isIn(customIds))).go();
+        await (_db.delete(_db.exerciseMedia)..where((t) => t.exerciseId.isIn(customIds))).go();
+        await (_db.delete(_db.exercises)..where((t) => t.id.isIn(customIds))).go();
       }
 
-      await (_db.update(
-        _db.userProfiles,
-      )..where((t) => t.id.equals(AppDatabase.defaultProfileId))).write(
+      await (_db.update(_db.userProfiles)..where((t) => t.id.equals(AppDatabase.defaultProfileId))).write(
         const UserProfilesCompanion(
           displayName: Value('Athlete'),
           gender: Value('male'),
@@ -884,9 +785,7 @@ class BackupRepositoryImpl implements BackupRepository {
           updatedAtMs: Value(0),
         ),
       );
-      await (_db.update(
-        _db.userSettings,
-      )..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).write(
+      await (_db.update(_db.userSettings)..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).write(
         const UserSettingsCompanion(
           themeMode: Value('dark'),
           themeVariant: Value('obsidian_orange'),

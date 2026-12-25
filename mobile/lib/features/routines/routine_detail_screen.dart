@@ -154,10 +154,7 @@ class _ExerciseRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (superset case final number?) ...[
-                    SupersetMark(number),
-                    const SizedBox(height: 2),
-                  ],
+                  if (superset case final number?) ...[SupersetMark(number), const SizedBox(height: 2)],
                   Text(exercise.name, style: theme.textTheme.titleSmall),
                   const SizedBox(height: 2),
                   for (final line in targetLines(item.sets, units)) Text(line, style: theme.textTheme.bodyMedium),

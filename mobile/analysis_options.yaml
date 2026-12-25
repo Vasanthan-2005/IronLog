@@ -10,7 +10,6 @@ analyzer:
     - macos/**
     - linux/**
     - "**/*.g.dart"
-    - "**/*.freezed.dart"
 
 linter:
   rules:
@@ -21,3 +20,7 @@ linter:
     prefer_single_quotes: true
     unawaited_futures: true
     use_super_parameters: true
+
+# The check: dart format --output=none --set-exit-if-changed .
+formatter:
+  page_width: 120

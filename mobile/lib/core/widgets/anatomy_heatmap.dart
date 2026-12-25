@@ -99,7 +99,8 @@ class AnatomicalBodyMap extends StatelessWidget {
                   selected: selectedSubKey,
                   height: height,
                   showMostTrained: showMostTrained,
-                  onTapMuscle: onSubMuscleSelected ??
+                  onTapMuscle:
+                      onSubMuscleSelected ??
                       (allowExpandModal ? (muscle) => _open3D(context, muscle, front: front) : null),
                 ),
               ),
@@ -113,7 +114,8 @@ class AnatomicalBodyMap extends StatelessWidget {
               onPressed: () => _open3D(
                 context,
                 selectedSubKey,
-                front: selectedSubKey == null ||
+                front:
+                    selectedSubKey == null ||
                     (AnatomyFigure.peek(bodyModel, front: true)?.muscles.containsKey(selectedSubKey) ?? true),
               ),
               icon: const Icon(Icons.view_in_ar_rounded, size: 18),
@@ -208,10 +210,7 @@ class _BodySideState extends State<_BodySide> {
                   image: true,
                   label: trained.isEmpty
                       ? '$name of the body, no trained muscles'
-                      : '$name of the body. Trained: ${[
-                          for (final spec in trained.take(6))
-                            '${spec.shortLabel} ${_level(spec.subKey).label.toLowerCase()}',
-                        ].join(', ')}',
+                      : '$name of the body. Trained: ${[for (final spec in trained.take(6)) '${spec.shortLabel} ${_level(spec.subKey).label.toLowerCase()}'].join(', ')}',
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTapUp: widget.onTapMuscle == null ? null : (details) => _tapped(details.localPosition, size),
@@ -258,10 +257,7 @@ class _MuscleLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final name = Text(
-      spec.shortLabel,
-      style: theme.textTheme.bodySmall!.copyWith(color: theme.colorScheme.onSurface),
-    );
+    final name = Text(spec.shortLabel, style: theme.textTheme.bodySmall!.copyWith(color: theme.colorScheme.onSurface));
     final meter = _LevelMeter(score: score);
     // Large text leaves no room for both in one line.
     final isLarge = MediaQuery.textScalerOf(context).scale(10) > 12.5;
@@ -269,10 +265,7 @@ class _MuscleLine extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs, vertical: 3),
         child: isLarge
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [name, const SizedBox(height: 4), meter],
-              )
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [name, const SizedBox(height: 4), meter])
             : Row(
                 children: [
                   Expanded(
@@ -334,7 +327,8 @@ class _BodyPainter extends CustomPainter {
       math.min(size.width / AnatomyFigure.size.width, size.height / AnatomyFigure.size.height);
 
   /// Where the drawing begins: as large as possible, in the middle.
-  static Offset _originOn(Size size) => size.center(Offset.zero) - AnatomyFigure.size.center(Offset.zero) * _scaleOn(size);
+  static Offset _originOn(Size size) =>
+      size.center(Offset.zero) - AnatomyFigure.size.center(Offset.zero) * _scaleOn(size);
 
   /// The place of the drawing under a point of the widget.
   static Offset placeOn(Size size, Offset point) => (point - _originOn(size)) / _scaleOn(size);

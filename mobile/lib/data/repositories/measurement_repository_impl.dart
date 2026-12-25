@@ -16,20 +16,15 @@ class MeasurementRepositoryImpl implements MeasurementRepository {
 
   @override
   Stream<List<BodyMeasurementEntity>> watchMeasurements() {
-    return (_db.select(_db.bodyMeasurements)
-          ..orderBy([(t) => OrderingTerm.desc(t.measuredAtMs)]))
-        .watch()
-        .map((rows) => rows.map(_mapMeasurement).toList());
+    return (_db.select(
+      _db.bodyMeasurements,
+    )..orderBy([(t) => OrderingTerm.desc(t.measuredAtMs)])).watch().map((rows) => rows.map(_mapMeasurement).toList());
   }
 
   @override
-  Future<BodyMeasurementEntity> saveMeasurement(
-    BodyMeasurementEntity entity,
-  ) async {
+  Future<BodyMeasurementEntity> saveMeasurement(BodyMeasurementEntity entity) async {
     if (!entity.hasAnyMetric) {
-      throw const ValidationFailure(
-        'Enter at least one body measurement value before saving.',
-      );
+      throw const ValidationFailure('Enter at least one body measurement value before saving.');
     }
 
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -70,33 +65,20 @@ class MeasurementRepositoryImpl implements MeasurementRepository {
       final latestBwRow =
           await (_db.select(_db.bodyMeasurements)
                 ..where((t) => t.bodyWeightGrams.isNotNull())
-                ..orderBy([
-                  (t) => OrderingTerm.desc(t.measuredAtMs),
-                  (t) => OrderingTerm.desc(t.updatedAtMs),
-                ])
+                ..orderBy([(t) => OrderingTerm.desc(t.measuredAtMs), (t) => OrderingTerm.desc(t.updatedAtMs)])
                 ..limit(1))
               .getSingleOrNull();
       final latestWeight = latestBwRow?.bodyWeightGrams;
       if (latestWeight != null) {
-        await (_db.update(_db.userProfiles)
-              ..where((t) => t.id.equals(AppDatabase.defaultProfileId)))
-            .write(
-              UserProfilesCompanion(
-                currentWeightGrams: Value(latestWeight),
-                updatedAtMs: Value(now),
-              ),
-            );
+        await (_db.update(_db.userProfiles)..where((t) => t.id.equals(AppDatabase.defaultProfileId))).write(
+          UserProfilesCompanion(currentWeightGrams: Value(latestWeight), updatedAtMs: Value(now)),
+        );
       }
     }
 
-    final row = await (_db.select(
-      _db.bodyMeasurements,
-    )..where((t) => t.id.equals(id))).getSingle();
+    final row = await (_db.select(_db.bodyMeasurements)..where((t) => t.id.equals(id))).getSingle();
     final saved = _mapMeasurement(row);
-    final measuredLocal = DateTime.fromMillisecondsSinceEpoch(
-      saved.measuredAtMs,
-      isUtc: true,
-    ).toLocal();
+    final measuredLocal = DateTime.fromMillisecondsSinceEpoch(saved.measuredAtMs, isUtc: true).toLocal();
     final dateKey =
         '${measuredLocal.year.toString().padLeft(4, '0')}-${measuredLocal.month.toString().padLeft(2, '0')}-${measuredLocal.day.toString().padLeft(2, '0')}';
     await SyncOutboxWriter(_db).enqueueUpsert(
@@ -108,11 +90,7 @@ class MeasurementRepositoryImpl implements MeasurementRepository {
     await SyncOutboxWriter(_db).enqueueUpsert(
       entityType: 'daily_activity',
       entityId: dateKey,
-      payload: {
-        'dateKey': dateKey,
-        'bodyWeightGrams': saved.bodyWeightGrams,
-        'notes': saved.notes,
-      },
+      payload: {'dateKey': dateKey, 'bodyWeightGrams': saved.bodyWeightGrams, 'notes': saved.notes},
       recordUpdatedAtMs: saved.updatedAtMs,
     );
     return saved;
@@ -120,21 +98,15 @@ class MeasurementRepositoryImpl implements MeasurementRepository {
 
   @override
   Future<void> deleteMeasurement(String measurementId) async {
-    await (_db.delete(
-      _db.bodyMeasurements,
-    )..where((t) => t.id.equals(measurementId))).go();
-    await SyncOutboxWriter(_db).enqueueDelete(
-      entityType: 'body_measurement',
-      entityId: measurementId,
-    );
+    await (_db.delete(_db.bodyMeasurements)..where((t) => t.id.equals(measurementId))).go();
+    await SyncOutboxWriter(_db).enqueueDelete(entityType: 'body_measurement', entityId: measurementId);
   }
 
   @override
   Stream<List<ProgressPhotoEntity>> watchPhotos() {
-    return (_db.select(_db.progressPhotos)
-          ..orderBy([(t) => OrderingTerm.desc(t.takenAtMs)]))
-        .watch()
-        .map((rows) => rows.map(_mapPhoto).toList());
+    return (_db.select(
+      _db.progressPhotos,
+    )..orderBy([(t) => OrderingTerm.desc(t.takenAtMs)])).watch().map((rows) => rows.map(_mapPhoto).toList());
   }
 
   @override
@@ -161,44 +133,28 @@ class MeasurementRepositoryImpl implements MeasurementRepository {
           ),
         );
 
-    final row = await (_db.select(
-      _db.progressPhotos,
-    )..where((t) => t.id.equals(id))).getSingle();
+    final row = await (_db.select(_db.progressPhotos)..where((t) => t.id.equals(id))).getSingle();
     return _mapPhoto(row);
   }
 
   @override
-  Future<void> replacePhotoFile({
-    required String photoId,
-    required String newFilePath,
-  }) async {
-    final existing = await (_db.select(
-      _db.progressPhotos,
-    )..where((t) => t.id.equals(photoId))).getSingleOrNull();
+  Future<void> replacePhotoFile({required String photoId, required String newFilePath}) async {
+    final existing = await (_db.select(_db.progressPhotos)..where((t) => t.id.equals(photoId))).getSingleOrNull();
     if (existing == null) return;
 
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-    await (_db.update(
-      _db.progressPhotos,
-    )..where((t) => t.id.equals(photoId))).write(
-      ProgressPhotosCompanion(
-        filePath: Value(newFilePath),
-        updatedAtMs: Value(now),
-      ),
+    await (_db.update(_db.progressPhotos)..where((t) => t.id.equals(photoId))).write(
+      ProgressPhotosCompanion(filePath: Value(newFilePath), updatedAtMs: Value(now)),
     );
     await _safeDeleteLocalFile(existing.filePath);
   }
 
   @override
   Future<void> deletePhoto(String photoId) async {
-    final existing = await (_db.select(
-      _db.progressPhotos,
-    )..where((t) => t.id.equals(photoId))).getSingleOrNull();
+    final existing = await (_db.select(_db.progressPhotos)..where((t) => t.id.equals(photoId))).getSingleOrNull();
     if (existing == null) return;
 
-    await (_db.delete(
-      _db.progressPhotos,
-    )..where((t) => t.id.equals(photoId))).go();
+    await (_db.delete(_db.progressPhotos)..where((t) => t.id.equals(photoId))).go();
     await _safeDeleteLocalFile(existing.filePath);
   }
 

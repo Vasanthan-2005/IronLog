@@ -50,12 +50,8 @@ class UserProfileEntity {
       gender: gender ?? this.gender,
       dobMs: clearDob ? null : (dobMs ?? this.dobMs),
       heightMm: clearHeight ? null : (heightMm ?? this.heightMm),
-      currentWeightGrams: clearCurrentWeight
-          ? null
-          : (currentWeightGrams ?? this.currentWeightGrams),
-      targetWeightGrams: clearTargetWeight
-          ? null
-          : (targetWeightGrams ?? this.targetWeightGrams),
+      currentWeightGrams: clearCurrentWeight ? null : (currentWeightGrams ?? this.currentWeightGrams),
+      targetWeightGrams: clearTargetWeight ? null : (targetWeightGrams ?? this.targetWeightGrams),
       weeklyWorkoutGoal: weeklyWorkoutGoal ?? this.weeklyWorkoutGoal,
       onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
       createdAtMs: createdAtMs,
@@ -167,15 +163,13 @@ class UserSettingsEntity {
       measurementUnit: measurementUnit ?? this.measurementUnit,
       weekStartDay: weekStartDay ?? this.weekStartDay,
       defaultRestSeconds: defaultRestSeconds ?? this.defaultRestSeconds,
-      betweenExercisesRestSeconds:
-          betweenExercisesRestSeconds ?? this.betweenExercisesRestSeconds,
+      betweenExercisesRestSeconds: betweenExercisesRestSeconds ?? this.betweenExercisesRestSeconds,
       timerSoundEnabled: timerSoundEnabled ?? this.timerSoundEnabled,
       timerSoundKey: timerSoundKey ?? this.timerSoundKey,
       timerVolume: timerVolume ?? this.timerVolume,
       previousValueMode: previousValueMode ?? this.previousValueMode,
       keepScreenAwake: keepScreenAwake ?? this.keepScreenAwake,
-      smartSupersetScrolling:
-          smartSupersetScrolling ?? this.smartSupersetScrolling,
+      smartSupersetScrolling: smartSupersetScrolling ?? this.smartSupersetScrolling,
       hapticFeedback: hapticFeedback ?? this.hapticFeedback,
       prNotifications: prNotifications ?? this.prNotifications,
       prSoundKey: prSoundKey ?? this.prSoundKey,
@@ -185,15 +179,10 @@ class UserSettingsEntity {
       restTimerEnabled: restTimerEnabled ?? this.restTimerEnabled,
       restTimerMode: restTimerMode ?? this.restTimerMode,
       bodyModel: bodyModel ?? this.bodyModel,
-      restCompletionNotification:
-          restCompletionNotification ?? this.restCompletionNotification,
+      restCompletionNotification: restCompletionNotification ?? this.restCompletionNotification,
       vibrationPattern: vibrationPattern ?? this.vibrationPattern,
-      activeSplitId: activeSplitId != null
-          ? activeSplitId()
-          : this.activeSplitId,
-      activeSplitFolderId: activeSplitFolderId != null
-          ? activeSplitFolderId()
-          : this.activeSplitFolderId,
+      activeSplitId: activeSplitId != null ? activeSplitId() : this.activeSplitId,
+      activeSplitFolderId: activeSplitFolderId != null ? activeSplitFolderId() : this.activeSplitFolderId,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
   }

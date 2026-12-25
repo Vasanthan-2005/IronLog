@@ -80,11 +80,7 @@ class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
 
   /// Applies [change] to the exercise as it is at that moment. Text needs no rebuild: its field
   /// already shows it.
-  void _edit(
-    int index,
-    RoutineExerciseEntity Function(RoutineExerciseEntity exercise) change, {
-    bool isText = false,
-  }) {
+  void _edit(int index, RoutineExerciseEntity Function(RoutineExerciseEntity exercise) change, {bool isText = false}) {
     final wasChanged = _isChanged;
     _exercises[index] = change(_exercises[index]);
     _isChanged = true;
@@ -222,12 +218,7 @@ class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
       final routines = ref.read(routineRepositoryProvider);
       // Saving again after a failure must not make a second routine.
       final id = _routineId ??= (await routines.createRoutine(name: name, notes: _notes.text.trim())).id;
-      await routines.saveRoutineStructure(
-        routineId: id,
-        name: name,
-        notes: _notes.text.trim(),
-        exercises: _exercises,
-      );
+      await routines.saveRoutineStructure(routineId: id, name: name, notes: _notes.text.trim(), exercises: _exercises);
       if (!mounted) return;
       setState(() => _isChanged = false);
       navigator.pop(id);
@@ -258,8 +249,7 @@ class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
       appBar: AppBar(
         title: Text(widget.routineId == null ? 'New Routine' : 'Edit Routine'),
         actions: [
-          if (_load == _Load.done)
-            TextButton(onPressed: _isSaving ? null : _save, child: const Text('Save')),
+          if (_load == _Load.done) TextButton(onPressed: _isSaving ? null : _save, child: const Text('Save')),
           const SizedBox(width: AppSpacing.xs),
         ],
       ),
@@ -416,7 +406,12 @@ class _RoutineBuilderScreenState extends ConsumerState<RoutineBuilderScreen> {
                     ),
                     onRemove: () => _edit(
                       index,
-                      (e) => e.copyWith(sets: [for (final s in e.sets) if (s.id != set.id) s]),
+                      (e) => e.copyWith(
+                        sets: [
+                          for (final s in e.sets)
+                            if (s.id != set.id) s,
+                        ],
+                      ),
                     ),
                   ),
                 Wrap(
@@ -491,18 +486,12 @@ class _SetRow extends StatelessWidget {
     final range = _range.firstMatch(text.trim());
     if (range == null) {
       final reps = int.tryParse(text.trim().replaceAll(RegExp(r'\s*(?:-|–|to)$'), ''));
-      onChanged(
-        (set) => set.copyWith(targetReps: () => reps, minReps: () => null, maxReps: () => null),
-        isText: true,
-      );
+      onChanged((set) => set.copyWith(targetReps: () => reps, minReps: () => null, maxReps: () => null), isText: true);
       return;
     }
     final a = int.parse(range[1]!), b = int.parse(range[2]!);
     final (low, high) = a <= b ? (a, b) : (b, a);
-    onChanged(
-      (set) => set.copyWith(targetReps: () => low, minReps: () => low, maxReps: () => high),
-      isText: true,
-    );
+    onChanged((set) => set.copyWith(targetReps: () => low, minReps: () => low, maxReps: () => high), isText: true);
   }
 
   Widget _field({
@@ -543,7 +532,9 @@ class _SetRow extends StatelessWidget {
             tooltip: 'Kind of set',
             initialValue: set.setType,
             onSelected: (type) => onChanged((set) => set.copyWith(setType: type)),
-            itemBuilder: (_) => [for (final type in SetType.values) PopupMenuItem(value: type, child: Text(type.label))],
+            itemBuilder: (_) => [
+              for (final type in SetType.values) PopupMenuItem(value: type, child: Text(type.label)),
+            ],
             child: Container(
               width: 40,
               height: 44,

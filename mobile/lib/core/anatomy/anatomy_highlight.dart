@@ -64,10 +64,8 @@ class AnatomyHighlight {
   final Map<String, double> subScores;
 
   /// Translucent colour of a muscle group, or null when it is not trained.
-  Color? groupColor(String slug, AnatomyThemePalette palette) =>
-      palette.overlayColorForScore(groupScores[slug] ?? 0);
+  Color? groupColor(String slug, AnatomyThemePalette palette) => palette.overlayColorForScore(groupScores[slug] ?? 0);
 
   /// Translucent colour of a single muscle, or null when it is not trained.
-  Color? subColor(String subKey, AnatomyThemePalette palette) =>
-      palette.overlayColorForScore(subScores[subKey] ?? 0);
+  Color? subColor(String subKey, AnatomyThemePalette palette) => palette.overlayColorForScore(subScores[subKey] ?? 0);
 }

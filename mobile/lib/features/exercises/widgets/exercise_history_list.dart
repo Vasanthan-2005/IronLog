@@ -65,9 +65,7 @@ class _HistoryEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final date = DateTime.fromMillisecondsSinceEpoch(entry.performedAtMs, isUtc: true).toLocal();
-    final volume = entry.totalVolumeGramReps > 0
-        ? entry.totalVolumeGramReps
-        : entry.estimatedEffectiveVolumeGramReps;
+    final volume = entry.totalVolumeGramReps > 0 ? entry.totalVolumeGramReps : entry.estimatedEffectiveVolumeGramReps;
     final seconds = entry.totalDurationSeconds > 0 ? entry.totalDurationSeconds : entry.isometricDurationSeconds;
     final facts = [
       if (volume > 0) formatVolume(volume, units.weight),

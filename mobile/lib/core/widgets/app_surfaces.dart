@@ -64,10 +64,7 @@ class AppGroup extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final (i, child) in children.indexed) ...[
-                if (i > 0) Divider(indent: indent),
-                child,
-              ],
+              for (final (i, child) in children.indexed) ...[if (i > 0) Divider(indent: indent), child],
             ],
           ),
         ),
@@ -298,14 +295,7 @@ class AppTextField extends StatelessWidget {
 }
 
 class AppChip extends StatelessWidget {
-  const AppChip({
-    super.key,
-    required this.label,
-    this.selected = false,
-    this.onTap,
-    this.icon,
-    this.accentColor,
-  });
+  const AppChip({super.key, required this.label, this.selected = false, this.onTap, this.icon, this.accentColor});
 
   final String label;
   final bool selected;
@@ -317,9 +307,7 @@ class AppChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final activeColor = accentColor ?? scheme.primary;
-    final bg = selected
-        ? activeColor.withValues(alpha: 0.16)
-        : scheme.surfaceContainerHighest;
+    final bg = selected ? activeColor.withValues(alpha: 0.16) : scheme.surfaceContainerHighest;
     final border = selected ? activeColor : scheme.outline;
     final fg = selected ? activeColor : scheme.onSurfaceVariant;
 
@@ -330,10 +318,7 @@ class AppChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.pill),
         child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: 7,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 7),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadius.pill),
             border: Border.all(color: border),
@@ -341,19 +326,14 @@ class AppChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon != null) ...[
-                Icon(icon, size: 15, color: fg),
-                const SizedBox(width: 6),
-              ],
+              if (icon != null) ...[Icon(icon, size: 15, color: fg), const SizedBox(width: 6)],
               Flexible(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: fg,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                  ),
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: fg, fontWeight: selected ? FontWeight.w700 : FontWeight.w600),
                 ),
               ),
             ],
@@ -365,13 +345,7 @@ class AppChip extends StatelessWidget {
 }
 
 class AppSectionHeader extends StatelessWidget {
-  const AppSectionHeader({
-    super.key,
-    required this.title,
-    this.subtitle,
-    this.actionLabel,
-    this.onAction,
-  });
+  const AppSectionHeader({super.key, required this.title, this.subtitle, this.actionLabel, this.onAction});
 
   final String title;
   final String? subtitle;
@@ -389,15 +363,11 @@ class AppSectionHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(title, style: theme.textTheme.titleLarge),
-              if (subtitle != null) ...[
-                const SizedBox(height: 2),
-                Text(subtitle!, style: theme.textTheme.bodySmall),
-              ],
+              if (subtitle != null) ...[const SizedBox(height: 2), Text(subtitle!, style: theme.textTheme.bodySmall)],
             ],
           ),
         ),
-        if (actionLabel != null && onAction != null)
-          TextButton(onPressed: onAction, child: Text(actionLabel!)),
+        if (actionLabel != null && onAction != null) TextButton(onPressed: onAction, child: Text(actionLabel!)),
       ],
     );
   }

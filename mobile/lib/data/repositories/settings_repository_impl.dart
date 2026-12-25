@@ -13,18 +13,16 @@ class SettingsRepositoryImpl implements SettingsRepository {
 
   @override
   Stream<UserProfileEntity?> watchProfile() {
-    return (_db.select(_db.userProfiles)
-          ..where((t) => t.id.equals(AppDatabase.defaultProfileId)))
+    return (_db.select(_db.userProfiles)..where((t) => t.id.equals(AppDatabase.defaultProfileId)))
         .watchSingleOrNull()
         .map((row) => row == null ? null : _mapProfile(row));
   }
 
   @override
   Future<UserProfileEntity> ensureProfile() async {
-    final existing =
-        await (_db.select(_db.userProfiles)
-              ..where((t) => t.id.equals(AppDatabase.defaultProfileId)))
-            .getSingleOrNull();
+    final existing = await (_db.select(
+      _db.userProfiles,
+    )..where((t) => t.id.equals(AppDatabase.defaultProfileId))).getSingleOrNull();
     if (existing != null) return _mapProfile(existing);
 
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -53,11 +51,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
           .insertOnConflictUpdate(
             UserProfilesCompanion(
               id: Value(profile.id),
-              displayName: Value(
-                profile.displayName.trim().isEmpty
-                    ? 'Athlete'
-                    : profile.displayName.trim(),
-              ),
+              displayName: Value(profile.displayName.trim().isEmpty ? 'Athlete' : profile.displayName.trim()),
               gender: Value(profile.gender.dbValue),
               dobMs: Value(profile.dobMs),
               heightMm: Value(profile.heightMm),
@@ -70,13 +64,8 @@ class SettingsRepositoryImpl implements SettingsRepository {
             ),
           );
       // Keep anatomical model setting synchronized with general user gender.
-      await (_db.update(
-        _db.userSettings,
-      )..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).write(
-        UserSettingsCompanion(
-          bodyModel: Value(profile.gender.dbValue),
-          updatedAtMs: Value(now),
-        ),
+      await (_db.update(_db.userSettings)..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).write(
+        UserSettingsCompanion(bodyModel: Value(profile.gender.dbValue), updatedAtMs: Value(now)),
       );
 
       // Synchronize bodyweight changes from Profile Setup / Edit Profile into BodyMeasurements history,
@@ -88,8 +77,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
                   ..orderBy([(t) => OrderingTerm.desc(t.measuredAtMs)])
                   ..limit(1))
                 .getSingleOrNull();
-        if (latestBw == null ||
-            latestBw.bodyWeightGrams != profile.currentWeightGrams) {
+        if (latestBw == null || latestBw.bodyWeightGrams != profile.currentWeightGrams) {
           await _db
               .into(_db.bodyMeasurements)
               .insert(
@@ -106,16 +94,9 @@ class SettingsRepositoryImpl implements SettingsRepository {
 
         // Attach bodyweight snapshot to any active in-progress workout that started without one,
         // while keeping completed historical snapshots untouched.
-        await (_db.update(_db.workouts)..where(
-              (t) =>
-                  t.status.equals(WorkoutStatus.inProgress.dbValue) &
-                  t.bodyweightGramsSnapshot.isNull(),
-            ))
-            .write(
-              WorkoutsCompanion(
-                bodyweightGramsSnapshot: Value(profile.currentWeightGrams),
-              ),
-            );
+        await (_db.update(_db.workouts)
+              ..where((t) => t.status.equals(WorkoutStatus.inProgress.dbValue) & t.bodyweightGramsSnapshot.isNull()))
+            .write(WorkoutsCompanion(bodyweightGramsSnapshot: Value(profile.currentWeightGrams)));
       }
       await SyncOutboxWriter(_db).enqueueUpsert(
         entityType: 'profile',
@@ -128,31 +109,26 @@ class SettingsRepositoryImpl implements SettingsRepository {
 
   @override
   Stream<UserSettingsEntity> watchSettings() {
-    return (_db.select(_db.userSettings)
-          ..where((t) => t.id.equals(AppDatabase.defaultSettingsId)))
-        .watchSingleOrNull()
-        .asyncMap((row) async {
-          if (row != null) return _mapSettings(row);
-          return getSettings();
-        });
+    return (_db.select(
+      _db.userSettings,
+    )..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).watchSingleOrNull().asyncMap((row) async {
+      if (row != null) return _mapSettings(row);
+      return getSettings();
+    });
   }
 
   @override
   Future<UserSettingsEntity> getSettings() async {
-    final row =
-        await (_db.select(_db.userSettings)
-              ..where((t) => t.id.equals(AppDatabase.defaultSettingsId)))
-            .getSingleOrNull();
+    final row = await (_db.select(
+      _db.userSettings,
+    )..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).getSingleOrNull();
     if (row != null) return _mapSettings(row);
 
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db
         .into(_db.userSettings)
         .insert(
-          UserSettingsCompanion.insert(
-            id: AppDatabase.defaultSettingsId,
-            updatedAtMs: now,
-          ),
+          UserSettingsCompanion.insert(id: AppDatabase.defaultSettingsId, updatedAtMs: now),
           mode: InsertMode.insertOrIgnore,
         );
     final created = await (_db.select(
@@ -165,10 +141,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
   Future<void> saveSettings(UserSettingsEntity settings) async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
-      final stored =
-          await (_db.select(_db.userSettings)
-                ..where((t) => t.id.equals(settings.id)))
-              .getSingleOrNull();
+      final stored = await (_db.select(_db.userSettings)..where((t) => t.id.equals(settings.id))).getSingleOrNull();
       await _db
           .into(_db.userSettings)
           .insertOnConflictUpdate(
@@ -180,12 +153,8 @@ class SettingsRepositoryImpl implements SettingsRepository {
               distanceUnit: Value(settings.distanceUnit.dbValue),
               measurementUnit: Value(settings.measurementUnit.dbValue),
               weekStartDay: Value(settings.weekStartDay.clamp(1, 7)),
-              defaultRestSeconds: Value(
-                settings.defaultRestSeconds.clamp(15, 600),
-              ),
-              betweenExercisesRestSeconds: Value(
-                settings.betweenExercisesRestSeconds.clamp(15, 600),
-              ),
+              defaultRestSeconds: Value(settings.defaultRestSeconds.clamp(15, 600)),
+              betweenExercisesRestSeconds: Value(settings.betweenExercisesRestSeconds.clamp(15, 600)),
               timerSoundEnabled: Value(settings.timerSoundEnabled),
               timerSoundKey: Value(settings.timerSoundKey),
               timerVolume: Value(settings.timerVolume.clamp(0, 100)),
@@ -202,21 +171,15 @@ class SettingsRepositoryImpl implements SettingsRepository {
               restTimerEnabled: Value(settings.restTimerEnabled),
               restTimerMode: Value(settings.restTimerMode.dbValue),
               bodyModel: Value(settings.bodyModel.dbValue),
-              restCompletionNotification:
-                  Value(settings.restCompletionNotification),
+              restCompletionNotification: Value(settings.restCompletionNotification),
               vibrationPattern: Value(settings.vibrationPattern.dbValue),
               activeSplitId: Value(settings.activeSplitId),
               activeSplitFolderId: Value(settings.activeSplitFolderId),
               updatedAtMs: Value(now),
             ),
           );
-      await (_db.update(
-        _db.userProfiles,
-      )..where((t) => t.id.equals(AppDatabase.defaultProfileId))).write(
-        UserProfilesCompanion(
-          gender: Value(settings.bodyModel.dbValue),
-          updatedAtMs: Value(now),
-        ),
+      await (_db.update(_db.userProfiles)..where((t) => t.id.equals(AppDatabase.defaultProfileId))).write(
+        UserProfilesCompanion(gender: Value(settings.bodyModel.dbValue), updatedAtMs: Value(now)),
       );
       final updated = settings.copyWith(updatedAtMs: now);
       await SyncOutboxWriter(_db).enqueueUpsert(
@@ -226,8 +189,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
         recordUpdatedAtMs: updated.updatedAtMs,
       );
       // The records of the workouts already done follow this setting as well.
-      if ((stored?.includeWarmupsInPr ?? false) !=
-          settings.includeWarmupsInPr) {
+      if ((stored?.includeWarmupsInPr ?? false) != settings.includeWarmupsInPr) {
         await PersonalRecordRepositoryImpl(_db).recalculateAllRecords();
       }
     });

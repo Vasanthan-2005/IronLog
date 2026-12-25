@@ -66,10 +66,7 @@ class OpenApp {
     router = createIronLogRouter(initialLocation: isTab ? location : '/home');
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          cloudAuthSyncServiceProvider.overrideWithValue(sync),
-        ],
+        overrides: [appDatabaseProvider.overrideWithValue(db), cloudAuthSyncServiceProvider.overrideWithValue(sync)],
         child: IronLogApp(routerOverride: router),
       ),
     );

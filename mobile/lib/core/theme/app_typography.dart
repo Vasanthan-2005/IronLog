@@ -10,12 +10,8 @@ abstract final class AppTypography {
   static const List<FontFeature> tabular = [FontFeature.tabularFigures()];
 
   static TextTheme buildTextTheme(Brightness brightness) {
-    final primary = brightness == Brightness.dark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondary = brightness == Brightness.dark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final primary = brightness == Brightness.dark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+    final secondary = brightness == Brightness.dark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     TextStyle style(double size, FontWeight weight, {double spacing = 0, double? height, Color? color}) => TextStyle(
       fontFamily: family,
@@ -43,10 +39,7 @@ abstract final class AppTypography {
   }
 
   static TextStyle metric(BuildContext context, {double size = 22}) {
-    return Theme.of(context).textTheme.headlineSmall!.copyWith(
-      fontSize: size,
-      fontWeight: FontWeight.w800,
-      fontFeatures: tabular,
-    );
+    return Theme.of(context).textTheme.headlineSmall!
+        .copyWith(fontSize: size, fontWeight: FontWeight.w800, fontFeatures: tabular);
   }
 }

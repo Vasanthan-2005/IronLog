@@ -76,24 +76,21 @@ class ExerciseEntity {
 
   bool get isArchived => archivedAtMs != null;
 
-  ExerciseCalculationProfile get calculationProfile =>
-      ExerciseCalculationEngine.resolveProfile(
-        exerciseId: id,
-        exerciseName: name,
-        equipment: equipment,
-        exerciseType: exerciseType,
-        primaryMuscleId: primaryMuscleId,
-        secondaryMuscleIds: secondaryMuscleIds,
-        stabilizerMuscleIds: stabilizerMuscleIds,
-        resistanceModeOverride: resistanceMode,
-        bodyweightFactorOverride:
-            bodyweightFactorBps != null ? bodyweightFactorBps! / 10000.0 : null,
-        resistanceRatioOverride:
-            resistanceRatioBps != null ? resistanceRatioBps! / 10000.0 : null,
-        machineBaseWeightGramsOverride: machineBaseWeightGrams,
-        isUnilateralOverride: isUnilateral,
-        supportsPerHandPairInputOverride: supportsPerHandPair,
-      );
+  ExerciseCalculationProfile get calculationProfile => ExerciseCalculationEngine.resolveProfile(
+    exerciseId: id,
+    exerciseName: name,
+    equipment: equipment,
+    exerciseType: exerciseType,
+    primaryMuscleId: primaryMuscleId,
+    secondaryMuscleIds: secondaryMuscleIds,
+    stabilizerMuscleIds: stabilizerMuscleIds,
+    resistanceModeOverride: resistanceMode,
+    bodyweightFactorOverride: bodyweightFactorBps != null ? bodyweightFactorBps! / 10000.0 : null,
+    resistanceRatioOverride: resistanceRatioBps != null ? resistanceRatioBps! / 10000.0 : null,
+    machineBaseWeightGramsOverride: machineBaseWeightGrams,
+    isUnilateralOverride: isUnilateral,
+    supportsPerHandPairInputOverride: supportsPerHandPair,
+  );
 
   ExerciseEntity copyWith({
     String? name,
@@ -127,8 +124,7 @@ class ExerciseEntity {
       primaryMuscleId: primaryMuscleId ?? this.primaryMuscleId,
       exerciseType: exerciseType ?? this.exerciseType,
       instructions: instructions ?? this.instructions,
-      defaultIncrementGrams:
-          defaultIncrementGrams ?? this.defaultIncrementGrams,
+      defaultIncrementGrams: defaultIncrementGrams ?? this.defaultIncrementGrams,
       isCustom: isCustom ?? this.isCustom,
       isFavorite: isFavorite ?? this.isFavorite,
       createdAtMs: createdAtMs,
@@ -141,8 +137,7 @@ class ExerciseEntity {
       resistanceMode: resistanceMode ?? this.resistanceMode,
       bodyweightFactorBps: bodyweightFactorBps ?? this.bodyweightFactorBps,
       resistanceRatioBps: resistanceRatioBps ?? this.resistanceRatioBps,
-      machineBaseWeightGrams:
-          machineBaseWeightGrams ?? this.machineBaseWeightGrams,
+      machineBaseWeightGrams: machineBaseWeightGrams ?? this.machineBaseWeightGrams,
       isUnilateral: isUnilateral ?? this.isUnilateral,
       supportsPerHandPair: supportsPerHandPair ?? this.supportsPerHandPair,
       stabilizerMuscleIds: stabilizerMuscleIds ?? this.stabilizerMuscleIds,
@@ -289,9 +284,7 @@ class ExerciseFilter {
   }) {
     return ExerciseFilter(
       query: query ?? this.query,
-      muscleGroupId: muscleGroupId != null
-          ? muscleGroupId()
-          : this.muscleGroupId,
+      muscleGroupId: muscleGroupId != null ? muscleGroupId() : this.muscleGroupId,
       equipment: equipment != null ? equipment() : this.equipment,
       exerciseType: exerciseType != null ? exerciseType() : this.exerciseType,
       favoritesOnly: favoritesOnly ?? this.favoritesOnly,

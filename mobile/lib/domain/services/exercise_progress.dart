@@ -24,19 +24,8 @@ enum ProgressMetric {
 
   /// Those that say something about an exercise of this type, the most telling first.
   static List<ProgressMetric> of(ExerciseType type) => switch (type) {
-    ExerciseType.weightedReps => const [
-      weight,
-      oneRepMax,
-      bestSetReps,
-      sessionVolume,
-      bestSetVolume,
-      sessionReps,
-    ],
-    ExerciseType.bodyweightReps || ExerciseType.assistedBodyweight => const [
-      bestSetReps,
-      sessionReps,
-      sessionVolume,
-    ],
+    ExerciseType.weightedReps => const [weight, oneRepMax, bestSetReps, sessionVolume, bestSetVolume, sessionReps],
+    ExerciseType.bodyweightReps || ExerciseType.assistedBodyweight => const [bestSetReps, sessionReps, sessionVolume],
     ExerciseType.duration => const [longestDuration, totalDuration],
     ExerciseType.distance || ExerciseType.cardio => const [distance, totalDuration],
   };
@@ -67,27 +56,18 @@ List<ExerciseHistorySetItem> workingSetsOf(ExerciseHistoryEntry entry) {
 /// The value of [metric] in one workout; null when nothing was logged for it.
 int? progressValue(ProgressMetric metric, ExerciseHistoryEntry entry, ExerciseType type) {
   final sets = workingSetsOf(entry);
-  int best(int? Function(ExerciseHistorySetItem s) of) =>
-      sets.fold(0, (top, s) => (of(s) ?? 0) > top ? of(s)! : top);
+  int best(int? Function(ExerciseHistorySetItem s) of) => sets.fold(0, (top, s) => (of(s) ?? 0) > top ? of(s)! : top);
   int sum(int? Function(ExerciseHistorySetItem s) of) => sets.fold(0, (sum, s) => sum + (of(s) ?? 0));
 
   final value = switch (metric) {
     ProgressMetric.weight => best((s) => s.weightGrams),
     ProgressMetric.oneRepMax => best(
-      (s) => UnitConverter.calculateEstimated1RmGrams(
-        exerciseType: type,
-        weightGrams: s.weightGrams,
-        reps: s.reps,
-      ),
+      (s) => UnitConverter.calculateEstimated1RmGrams(exerciseType: type, weightGrams: s.weightGrams, reps: s.reps),
     ),
     ProgressMetric.bestSetReps => best((s) => s.reps),
     ProgressMetric.sessionReps => sum((s) => s.reps),
     ProgressMetric.bestSetVolume => best(
-      (s) => UnitConverter.calculateSetVolumeGramReps(
-        exerciseType: type,
-        weightGrams: s.weightGrams,
-        reps: s.reps,
-      ),
+      (s) => UnitConverter.calculateSetVolumeGramReps(exerciseType: type, weightGrams: s.weightGrams, reps: s.reps),
     ),
     ProgressMetric.sessionVolume =>
       entry.totalVolumeGramReps > 0 ? entry.totalVolumeGramReps : entry.estimatedEffectiveVolumeGramReps,

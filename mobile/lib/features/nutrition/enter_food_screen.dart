@@ -73,22 +73,16 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
       _proteinCtrl.text = _fmtDec(existing.proteinGrams);
       _carbsCtrl.text = _fmtDec(existing.carbsGrams);
       _fatCtrl.text = _fmtDec(existing.fatGrams);
-      _fiberCtrl.text = existing.fiberGrams != null
-          ? _fmtDec(existing.fiberGrams!)
-          : '';
+      _fiberCtrl.text = existing.fiberGrams != null ? _fmtDec(existing.fiberGrams!) : '';
       _notesCtrl.text = existing.notes;
-      _selectedCatalogItem = existing.foodId != null
-          ? NutritionFoodCatalog.findById(existing.foodId)
-          : null;
+      _selectedCatalogItem = existing.foodId != null ? NutritionFoodCatalog.findById(existing.foodId) : null;
       if (_selectedCatalogItem == null) _mode = _Mode.byHand;
       if (_selectedCatalogItem != null &&
           existing.estimatedGrams != null &&
           existing.quantity > 0 &&
           _unit != FoodMeasurementUnit.grams &&
           _unit != FoodMeasurementUnit.ml) {
-        _servingWeightCtrl.text = _fmtDec(
-          existing.estimatedGrams! / existing.quantity,
-        );
+        _servingWeightCtrl.text = _fmtDec(existing.estimatedGrams! / existing.quantity);
       } else {
         _syncServingWeightField();
       }
@@ -112,17 +106,13 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
     super.dispose();
   }
 
-  String _fmtQty(double q) =>
-      q == q.roundToDouble() ? q.toInt().toString() : q.toStringAsFixed(1);
+  String _fmtQty(double q) => q == q.roundToDouble() ? q.toInt().toString() : q.toStringAsFixed(1);
 
-  String _fmtDec(double v) =>
-      v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
+  String _fmtDec(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
   void _syncServingWeightField() {
     final item = _selectedCatalogItem;
-    if (item == null ||
-        _unit == FoodMeasurementUnit.grams ||
-        _unit == FoodMeasurementUnit.ml) {
+    if (item == null || _unit == FoodMeasurementUnit.grams || _unit == FoodMeasurementUnit.ml) {
       _servingWeightCtrl.clear();
       return;
     }
@@ -130,8 +120,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
   }
 
   double? _customGramsPerUnit() {
-    if (_unit == FoodMeasurementUnit.grams ||
-        _unit == FoodMeasurementUnit.ml) {
+    if (_unit == FoodMeasurementUnit.grams || _unit == FoodMeasurementUnit.ml) {
       return null;
     }
     final parsed = parseDecimalInput(_servingWeightCtrl.text);
@@ -145,11 +134,9 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
       _mode = _Mode.search;
       _nameCtrl.text = item.name;
       _unit = item.defaultUnit;
-      _qtyCtrl.text =
-          (item.defaultUnit == FoodMeasurementUnit.grams ||
-                  item.defaultUnit == FoodMeasurementUnit.ml)
-              ? '100'
-              : '1';
+      _qtyCtrl.text = (item.defaultUnit == FoodMeasurementUnit.grams || item.defaultUnit == FoodMeasurementUnit.ml)
+          ? '100'
+          : '1';
       _syncServingWeightField();
       _errorText = null;
       _recalculateMacros();
@@ -160,10 +147,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
     final qty = parseDecimalInput(_qtyCtrl.text) ?? 0;
     final item = _selectedCatalogItem;
     if (item == null) {
-      if (_isEditing &&
-          widget.existingEntry != null &&
-          widget.existingEntry!.quantity > 0 &&
-          qty > 0) {
+      if (_isEditing && widget.existingEntry != null && widget.existingEntry!.quantity > 0 && qty > 0) {
         final orig = widget.existingEntry!;
         final ratio = qty / orig.quantity;
         double r1(double v) => (v * 10).roundToDouble() / 10.0;
@@ -171,24 +155,16 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
         _proteinCtrl.text = _fmtDec(r1(orig.proteinGrams * ratio));
         _carbsCtrl.text = _fmtDec(r1(orig.carbsGrams * ratio));
         _fatCtrl.text = _fmtDec(r1(orig.fatGrams * ratio));
-        _fiberCtrl.text = orig.fiberGrams == null
-            ? ''
-            : _fmtDec(r1(orig.fiberGrams! * ratio));
+        _fiberCtrl.text = orig.fiberGrams == null ? '' : _fmtDec(r1(orig.fiberGrams! * ratio));
       }
       return;
     }
-    final breakdown = item.calculateMacros(
-      qty,
-      _unit,
-      customGramsPerUnit: _customGramsPerUnit(),
-    );
+    final breakdown = item.calculateMacros(qty, _unit, customGramsPerUnit: _customGramsPerUnit());
     _calCtrl.text = breakdown.caloriesKcal.round().toString();
     _proteinCtrl.text = _fmtDec(breakdown.proteinGrams);
     _carbsCtrl.text = _fmtDec(breakdown.carbsGrams);
     _fatCtrl.text = _fmtDec(breakdown.fatGrams);
-    _fiberCtrl.text = breakdown.fiberGrams == null
-        ? ''
-        : _fmtDec(breakdown.fiberGrams!);
+    _fiberCtrl.text = breakdown.fiberGrams == null ? '' : _fmtDec(breakdown.fiberGrams!);
   }
 
   Future<void> _saveManualOrCatalog() async {
@@ -232,11 +208,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
     try {
       final repo = ref.read(nutritionRepositoryProvider);
       final selectedItem = _selectedCatalogItem;
-      final estGrams = selectedItem?.gramsFor(
-        qty,
-        _unit,
-        customGramsPerUnit: _customGramsPerUnit(),
-      );
+      final estGrams = selectedItem?.gramsFor(qty, _unit, customGramsPerUnit: _customGramsPerUnit());
       final now = DateTime.now().toUtc().millisecondsSinceEpoch;
       double r1(double v) => (v * 10).roundToDouble() / 10.0;
 
@@ -266,9 +238,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
       if (_isEditing) {
         final orig = widget.existingEntry!;
         double? nextEstimatedGrams = estGrams ?? orig.estimatedGrams;
-        if (estGrams == null &&
-            orig.estimatedGrams != null &&
-            orig.quantity > 0) {
+        if (estGrams == null && orig.estimatedGrams != null && orig.quantity > 0) {
           nextEstimatedGrams = r1(orig.estimatedGrams! * (qty / orig.quantity));
         }
         await repo.updateFoodEntry(
@@ -304,9 +274,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
             carbsGrams: r1(carbs),
             fatGrams: r1(fat),
             fiberGrams: fiber == null ? null : r1(fiber),
-            source: selectedItem != null
-                ? FoodEntrySource.manualCatalog
-                : FoodEntrySource.manualCustom,
+            source: selectedItem != null ? FoodEntrySource.manualCatalog : FoodEntrySource.manualCustom,
             isEstimated: false,
             aiRequestKey: _idempotencyKey,
             notes: _notesCtrl.text.trim(),
@@ -380,11 +348,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, 0),
                 child: AppSegments<_Mode>(
-                  options: const [
-                    (_Mode.search, 'Search'),
-                    (_Mode.byHand, 'By Hand'),
-                    (_Mode.photo, 'Photo'),
-                  ],
+                  options: const [(_Mode.search, 'Search'), (_Mode.byHand, 'By Hand'), (_Mode.photo, 'Photo')],
                   selected: _mode,
                   onChanged: _chooseMode,
                 ),
@@ -412,10 +376,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                MealPicker(
-                                  selected: _meal,
-                                  onChanged: (meal) => setState(() => _meal = meal),
-                                ),
+                                MealPicker(selected: _meal, onChanged: (meal) => setState(() => _meal = meal)),
                                 const SizedBox(height: AppSpacing.md),
                                 if (showsForm) ..._form(units) else ..._search(),
                               ],
@@ -532,11 +493,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
       ],
       Row(
         children: [
-          IconButton(
-            tooltip: 'Less',
-            icon: const Icon(Icons.remove_rounded),
-            onPressed: () => _changeAmount(-1),
-          ),
+          IconButton(tooltip: 'Less', icon: const Icon(Icons.remove_rounded), onPressed: () => _changeAmount(-1)),
           Expanded(child: _number(_qtyCtrl, 'Amount', recalculates: true)),
           IconButton(tooltip: 'More', icon: const Icon(Icons.add_rounded), onPressed: () => _changeAmount(1)),
         ],
@@ -552,11 +509,7 @@ class _EnterFoodScreenState extends ConsumerState<EnterFoodScreen> {
       ),
       if (food != null && !_weighed) ...[
         const SizedBox(height: AppSpacing.md),
-        _number(
-          _servingWeightCtrl,
-          'Weight of 1 ${_unit.shortLabel} (${liquid ? 'ml' : 'g'})',
-          recalculates: true,
-        ),
+        _number(_servingWeightCtrl, 'Weight of 1 ${_unit.shortLabel} (${liquid ? 'ml' : 'g'})', recalculates: true),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'Total: ${food.gramsFor(parseDecimalInput(_qtyCtrl.text) ?? 0, _unit, customGramsPerUnit: _customGramsPerUnit()).round()} ${liquid ? 'ml' : 'g'}',
@@ -623,10 +576,7 @@ class _ChosenFoodState extends State<_ChosenFood> {
     final low = food.caloriesLow;
     final high = food.caloriesHigh;
     final facts = [
-      [
-        food.effectiveDataType.displayLabel,
-        if (food.preparationState.isNotEmpty) food.preparationState,
-      ].join(' · '),
+      [food.effectiveDataType.displayLabel, if (food.preparationState.isNotEmpty) food.preparationState].join(' · '),
       if (low != null && high != null)
         'Usually ${low.round()} to ${high.round()} kcal per $per, depending on how it is made',
       ?food.sourceNotes,

@@ -46,9 +46,7 @@ class HttpNutritionVisionService implements NutritionVisionClient {
       return connectivityProbe!();
     }
     try {
-      final result = await InternetAddress.lookup(
-        'example.com',
-      ).timeout(const Duration(seconds: 4));
+      final result = await InternetAddress.lookup('example.com').timeout(const Duration(seconds: 4));
       return result.isNotEmpty && result.first.rawAddress.isNotEmpty;
     } on SocketException {
       return false;
@@ -61,12 +59,8 @@ class HttpNutritionVisionService implements NutritionVisionClient {
 
   /// Checks `/health` directly so users can verify Wi-Fi/tunnel reachability
   /// and whether `GEMINI_API_KEY` is active on the server.
-  Future<({bool ok, bool visionConfigured, String message})> checkServerHealth({
-    String? customBackendBaseUrl,
-  }) async {
-    final baseUrl = await AppEnvConfig.resolveBackendBaseUrl(
-      overrideBaseUrl: customBackendBaseUrl,
-    );
+  Future<({bool ok, bool visionConfigured, String message})> checkServerHealth({String? customBackendBaseUrl}) async {
+    final baseUrl = await AppEnvConfig.resolveBackendBaseUrl(overrideBaseUrl: customBackendBaseUrl);
     if (baseUrl.isEmpty) {
       return (
         ok: false,
@@ -76,34 +70,21 @@ class HttpNutritionVisionService implements NutritionVisionClient {
     }
     final uri = Uri.tryParse('$baseUrl/health');
     if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
-      return (
-        ok: false,
-        visionConfigured: false,
-        message: 'Invalid URL format. Include http:// or https:// and port.',
-      );
+      return (ok: false, visionConfigured: false, message: 'Invalid URL format. Include http:// or https:// and port.');
     }
 
     final isLocalHost = AppEnvConfig.isPrivateOrLocalHost(uri.host);
-    final connectTimeout = isLocalHost
-        ? const Duration(seconds: 8)
-        : const Duration(seconds: 20);
-    final healthReadTimeout = isLocalHost
-        ? const Duration(seconds: 10)
-        : const Duration(seconds: 50);
+    final connectTimeout = isLocalHost ? const Duration(seconds: 8) : const Duration(seconds: 20);
+    final healthReadTimeout = isLocalHost ? const Duration(seconds: 10) : const Duration(seconds: 50);
 
-    final client = (httpClientFactory ?? () => HttpClient())()
-      ..connectionTimeout = connectTimeout;
+    final client = (httpClientFactory ?? () => HttpClient())()..connectionTimeout = connectTimeout;
     try {
       final req = await client.getUrl(uri).timeout(healthReadTimeout);
       req.headers.set('Accept', 'application/json');
       final res = await req.close().timeout(healthReadTimeout);
       final raw = await utf8.decodeStream(res).timeout(healthReadTimeout);
       if (res.statusCode < 200 || res.statusCode >= 300) {
-        return (
-          ok: false,
-          visionConfigured: false,
-          message: 'Server returned HTTP ${res.statusCode} on /health.',
-        );
+        return (ok: false, visionConfigured: false, message: 'Server returned HTTP ${res.statusCode} on /health.');
       }
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
@@ -116,17 +97,9 @@ class HttpNutritionVisionService implements NutritionVisionClient {
                 'Server reached ($baseUrl), but visionConfigured=false. Check backend/.env GEMINI_API_KEY and restart the server.',
           );
         }
-        return (
-          ok: true,
-          visionConfigured: true,
-          message: 'Connected to $baseUrl — Gemini Vision is ready!',
-        );
+        return (ok: true, visionConfigured: true, message: 'Connected to $baseUrl — Gemini Vision is ready!');
       }
-      return (
-        ok: false,
-        visionConfigured: false,
-        message: 'Unexpected response from $baseUrl/health.',
-      );
+      return (ok: false, visionConfigured: false, message: 'Unexpected response from $baseUrl/health.');
     } on SocketException catch (e) {
       return (
         ok: false,
@@ -144,11 +117,7 @@ class HttpNutritionVisionService implements NutritionVisionClient {
             : 'Timed out reaching $baseUrl. If hosted on Render free tier, wait ~30-50s for cold wake-up and tap Test again.',
       );
     } catch (e) {
-      return (
-        ok: false,
-        visionConfigured: false,
-        message: 'Connection check failed: $e',
-      );
+      return (ok: false, visionConfigured: false, message: 'Connection check failed: $e');
     } finally {
       client.close(force: true);
     }
@@ -167,14 +136,10 @@ class HttpNutritionVisionService implements NutritionVisionClient {
     }
 
     if (_inFlightRequestKeys.contains(requestId)) {
-      throw const ValidationFailure(
-        'This photo is already being analyzed. Please wait.',
-      );
+      throw const ValidationFailure('This photo is already being analyzed. Please wait.');
     }
 
-    final baseUrl = await AppEnvConfig.resolveBackendBaseUrl(
-      overrideBaseUrl: customBackendBaseUrl,
-    );
+    final baseUrl = await AppEnvConfig.resolveBackendBaseUrl(overrideBaseUrl: customBackendBaseUrl);
     if (baseUrl.isEmpty) {
       final online = await hasInternetConnection();
       if (!online) {
@@ -189,9 +154,7 @@ class HttpNutritionVisionService implements NutritionVisionClient {
 
     final uri = Uri.tryParse('$baseUrl/api/v1/nutrition/analyze-image');
     if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
-      throw const ValidationFailure(
-        'Invalid Nutrition backend URL. Enter a valid http:// or https:// address.',
-      );
+      throw const ValidationFailure('Invalid Nutrition backend URL. Enter a valid http:// or https:// address.');
     }
 
     // Only enforce external DNS internet check when contacting public hosts.
@@ -207,9 +170,7 @@ class HttpNutritionVisionService implements NutritionVisionClient {
 
     _inFlightRequestKeys.add(requestId);
     final client = (httpClientFactory ?? () => HttpClient())()
-      ..connectionTimeout = isLocalHost
-          ? const Duration(seconds: 10)
-          : const Duration(seconds: 20);
+      ..connectionTimeout = isLocalHost ? const Duration(seconds: 10) : const Duration(seconds: 20);
 
     try {
       final encodedPayload = utf8.encode(
@@ -237,8 +198,7 @@ class HttpNutritionVisionService implements NutritionVisionClient {
         if ((res.statusCode == 307 || res.statusCode == 308) && hop < 2) {
           final location = res.headers.value(HttpHeaders.locationHeader);
           final redirected = location != null ? targetUri.resolve(location) : null;
-          if (redirected != null &&
-              (redirected.scheme == 'https' || redirected.scheme == 'http')) {
+          if (redirected != null && (redirected.scheme == 'https' || redirected.scheme == 'http')) {
             targetUri = redirected;
             continue;
           }
@@ -255,8 +215,7 @@ class HttpNutritionVisionService implements NutritionVisionClient {
       } catch (_) {}
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
-        final serverMsg =
-            (jsonMap['error'] as String?)?.trim().isNotEmpty == true
+        final serverMsg = (jsonMap['error'] as String?)?.trim().isNotEmpty == true
             ? jsonMap['error'] as String
             : 'Nutrition AI service returned HTTP ${res.statusCode}.';
         throw NetworkApiFailure(serverMsg);
@@ -268,10 +227,7 @@ class HttpNutritionVisionService implements NutritionVisionClient {
     } on NetworkApiFailure {
       rethrow;
     } on TimeoutException catch (e) {
-      throw NetworkApiFailure(
-        'Food image analysis timed out. Please check your connection and try again.',
-        cause: e,
-      );
+      throw NetworkApiFailure('Food image analysis timed out. Please check your connection and try again.', cause: e);
     } on SocketException catch (e) {
       throw OfflineConnectivityFailure(
         isLocalHost
@@ -280,10 +236,7 @@ class HttpNutritionVisionService implements NutritionVisionClient {
         cause: e,
       );
     } catch (e) {
-      throw NetworkApiFailure(
-        'Failed to analyze food photo: $e',
-        cause: e,
-      );
+      throw NetworkApiFailure('Failed to analyze food photo: $e', cause: e);
     } finally {
       _inFlightRequestKeys.remove(requestId);
       client.close(force: true);

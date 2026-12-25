@@ -20,9 +20,8 @@ class AppMark extends StatelessWidget {
       SizedBox.square(dimension: size * 0.26),
       Text(
         'IRONLOG',
-        style: Theme.of(
-          context,
-        ).textTheme.headlineMedium!.copyWith(fontSize: size * 0.5, letterSpacing: 1.6, fontWeight: FontWeight.w800),
+        style: Theme.of(context).textTheme.headlineMedium!
+            .copyWith(fontSize: size * 0.5, letterSpacing: 1.6, fontWeight: FontWeight.w800),
       ),
     ],
   );

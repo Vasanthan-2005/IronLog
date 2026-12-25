@@ -21,9 +21,7 @@ abstract final class NutritionFoodCatalog {
 
   /// Legacy combined IDs mapped to primary successor items for backward compatibility
   /// when editing historical Meal/Food logs.
-  static const Map<String, String> legacyIdAliases = {
-    'food-grilled-fish': 'food-rohu-cooked',
-  };
+  static const Map<String, String> legacyIdAliases = {'food-grilled-fish': 'food-rohu-cooked'};
 
   static const List<FoodCatalogItem> items = [..._foods, ...moreFoods, ...plateMeals];
 
@@ -58,7 +56,17 @@ abstract final class NutritionFoodCatalog {
       carbsPer100: 27.4,
       fatPer100: 0.2,
       fiberPer100: 1,
-      aliases: ['white rice', 'steamed rice', 'boiled rice', 'cooked rice', 'chawal', 'bhat', 'sadam', 'plain rice', 'rice'],
+      aliases: [
+        'white rice',
+        'steamed rice',
+        'boiled rice',
+        'cooked rice',
+        'chawal',
+        'bhat',
+        'sadam',
+        'plain rice',
+        'rice',
+      ],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
       sourceReference: '100g raw milled rice boiled in water (2.85x cooked yield) -> 285g cooked batch',
@@ -156,10 +164,12 @@ abstract final class NutritionFoodCatalog {
       aliases: ['biriyani', 'dum biryani', 'chicken biriyani', 'biryani'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
-      sourceReference: '300g raw rice + 400g skinless chicken + 100g curd + aromatics + 40g oil/ghee -> 1300g cooked batch',
+      sourceReference:
+          '300g raw rice + 400g skinless chicken + 100g curd + aromatics + 40g oil/ghee -> 1300g cooked batch',
       preparationState: 'Cooked / Prepared',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: 'Edible meat + rice portion (bones excluded); restaurant biryani with extra ghee/oil may run higher.',
+      sourceNotes:
+          'Edible meat + rice portion (bones excluded); restaurant biryani with extra ghee/oil may run higher.',
     ),
     FoodCatalogItem(
       id: 'food-khichdi',
@@ -235,7 +245,8 @@ abstract final class NutritionFoodCatalog {
       sourceReference: 'Foundation Foods · Whole grain rolled oats',
       preparationState: 'Raw · Dry grain',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: 'USDA reports total carbs by difference (includes 10.4g fiber); removed misleading broken-wheat alias.',
+      sourceNotes:
+          'USDA reports total carbs by difference (includes 10.4g fiber); removed misleading broken-wheat alias.',
     ),
     // --- ROTI & TIFFIN ---
     FoodCatalogItem(
@@ -328,10 +339,12 @@ abstract final class NutritionFoodCatalog {
       aliases: ['steamed idli', 'idly', 'idli'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
-      sourceReference: '300g IFCT parboiled rice + 75g urad dal fermented batter steamed (minimal mould oil) -> 900g cooked batch',
+      sourceReference:
+          '300g IFCT parboiled rice + 75g urad dal fermented batter steamed (minimal mould oil) -> 900g cooked batch',
       preparationState: 'Cooked · Fermented & steamed',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: '4:1 rice-to-urad home ratio (~66 kcal per 45g piece); texture & fermentation water vary 135-155 kcal/100g.',
+      sourceNotes:
+          '4:1 rice-to-urad home ratio (~66 kcal per 45g piece); texture & fermentation water vary 135-155 kcal/100g.',
     ),
     FoodCatalogItem(
       id: 'food-plain-dosa',
@@ -635,7 +648,8 @@ abstract final class NutritionFoodCatalog {
       sourceReference: '100g dry Nutrela soya chunks boiled & firmly squeezed (3.0x water yield) -> 300g cooked batch',
       preparationState: 'Cooked · Boiled & squeezed',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: 'Culinary hydration ratio (3.0x dry weight); retained water varies 2.5x-3.2x with squeezing firmness.',
+      sourceNotes:
+          'Culinary hydration ratio (3.0x dry weight); retained water varies 2.5x-3.2x with squeezing firmness.',
     ),
     FoodCatalogItem(
       id: 'food-whole-egg-raw',
@@ -727,7 +741,8 @@ abstract final class NutritionFoodCatalog {
       sourceReference: 'FDC ID 171077 · Trimmed boneless skinless raw',
       preparationState: 'Raw · Boneless & skinless',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: 'IFCT 2017 N003 untrimmed Indian poultry breast composite samples average higher fat (~9g, 168 kcal).',
+      sourceNotes:
+          'IFCT 2017 N003 untrimmed Indian poultry breast composite samples average higher fat (~9g, 168 kcal).',
     ),
     FoodCatalogItem(
       id: 'food-chicken-breast-cooked',
@@ -817,7 +832,8 @@ abstract final class NutritionFoodCatalog {
       aliases: ['tandoori', 'chicken'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
-      sourceReference: '500g skinless chicken marinated in 80g curd + 12g basting oil, oven-roasted -> 415g cooked batch',
+      sourceReference:
+          '500g skinless chicken marinated in 80g curd + 12g basting oil, oven-roasted -> 415g cooked batch',
       preparationState: 'Cooked · Char-roasted, boneless edible',
       lastVerifiedDate: '2026-12-08',
       sourceNotes: 'Recipe estimate: actual nutrition varies with oil, ghee, meat & gravy thickness.',
@@ -1341,7 +1357,8 @@ abstract final class NutritionFoodCatalog {
       sourceReference: 'Food Code F002 · Carrot orange (139 kJ)',
       preparationState: 'Raw · Edible portion',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: 'IFCT reports available carbs (5.5g) + 4.2g fiber; USDA raw carrot shows 41 kcal / 9.6g total carbs.',
+      sourceNotes:
+          'IFCT reports available carbs (5.5g) + 4.2g fiber; USDA raw carrot shows 41 kcal / 9.6g total carbs.',
     ),
     FoodCatalogItem(
       id: 'food-beetroot',
@@ -1597,7 +1614,8 @@ abstract final class NutritionFoodCatalog {
       sourceReference: 'Banana ripe Robusta · Peeled edible',
       preparationState: 'Raw · Peeled fruit',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: 'Edible peeled portion (105g excludes ~32% peel); USDA raw Cavendish is 89 kcal / 22.8g total carbs.',
+      sourceNotes:
+          'Edible peeled portion (105g excludes ~32% peel); USDA raw Cavendish is 89 kcal / 22.8g total carbs.',
     ),
     FoodCatalogItem(
       id: 'food-red-banana',
@@ -2114,7 +2132,8 @@ abstract final class NutritionFoodCatalog {
       sourceReference: 'Popped lotus seeds without ghee; dried lotus seeds have 332 kcal (USDA 170149)',
       preparationState: 'Roasted · Dry puffed',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: '1 standard 150ml katori puffed makhana weighs only ~12g; add oil/ghee separately if roasted in ghee.',
+      sourceNotes:
+          '1 standard 150ml katori puffed makhana weighs only ~12g; add oil/ghee separately if roasted in ghee.',
     ),
     // --- TAMIL & SOUTH INDIAN ---
     FoodCatalogItem(
@@ -2534,7 +2553,8 @@ abstract final class NutritionFoodCatalog {
       sourceReference: '400g lean freshwater fish + onion/tomato/tamarind gravy + 20g oil -> 720g cooked batch',
       preparationState: 'Cooked / Prepared',
       lastVerifiedDate: '2026-12-08',
-      sourceNotes: 'Calculated with lean freshwater fish & tamarind gravy; coconut-milk fish curries add ~3-4g fat/100g.',
+      sourceNotes:
+          'Calculated with lean freshwater fish & tamarind gravy; coconut-milk fish curries add ~3-4g fat/100g.',
     ),
     FoodCatalogItem(
       id: 'food-chicken-chettinad',
@@ -2607,7 +2627,8 @@ abstract final class NutritionFoodCatalog {
       aliases: ['chitranna', 'elumichai sadam', 'lemon rice', 'tamil'],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
-      sourceReference: '75g raw rice (~215g cooked) + 10g oil + 12g peanuts + 4g chana dal + lemon juice -> 250g cooked batch',
+      sourceReference:
+          '75g raw rice (~215g cooked) + 10g oil + 12g peanuts + 4g chana dal + lemon juice -> 250g cooked batch',
       preparationState: 'Cooked / Prepared',
       lastVerifiedDate: '2026-12-08',
       sourceNotes: 'Recipe estimate: actual nutrition varies with oil, ghee, meat & gravy thickness.',
@@ -2795,10 +2816,20 @@ abstract final class NutritionFoodCatalog {
       fatPer100: 2.8,
       fiberPer100: 0,
       isLiquid: true,
-      aliases: ['filter coffee', 'milk coffee', 'coffee with milk', 'kaapi', 'kumbakonam degree coffee', 'filter kaapi', 'coffee', 'tamil'],
+      aliases: [
+        'filter coffee',
+        'milk coffee',
+        'coffee with milk',
+        'kaapi',
+        'kumbakonam degree coffee',
+        'filter kaapi',
+        'coffee',
+        'tamil',
+      ],
       dataType: FoodNutritionDataType.estimatedRecipe,
       sourceName: 'Standard Recipe Calculation',
-      sourceReference: '100ml whole cow milk + 44ml coffee decoction + 6g sugar (per 150ml davara/cup) -> 150g cooked batch',
+      sourceReference:
+          '100ml whole cow milk + 44ml coffee decoction + 6g sugar (per 150ml davara/cup) -> 150g cooked batch',
       preparationState: 'Liquid · Milk & sugar (per 100 ml)',
       lastVerifiedDate: '2026-12-08',
       sourceNotes: 'Recipe estimate: actual nutrition varies with oil, ghee, meat & gravy thickness.',
@@ -2862,9 +2893,7 @@ abstract final class NutritionFoodCatalog {
     ),
   ];
 
-  static final Map<String, FoodCatalogItem> itemsById = {
-    for (final item in items) item.id: item,
-  };
+  static final Map<String, FoodCatalogItem> itemsById = {for (final item in items) item.id: item};
 
   /// Looks up a catalog item by [id], falling back cleanly for legacy combined IDs.
   static FoodCatalogItem? findById(String? id) {
@@ -2877,11 +2906,7 @@ abstract final class NutritionFoodCatalog {
 
   /// Foods whose name or other names fit [query], the best first. Spelling variants
   /// that are common for Indian food ("dosai", "sambhar", "puri") are found as well.
-  static List<FoodCatalogItem> search(
-    String query, {
-    String? category,
-    List<FoodCatalogItem> customFoods = const [],
-  }) {
+  static List<FoodCatalogItem> search(String query, {String? category, List<FoodCatalogItem> customFoods = const []}) {
     final cat = (category == null || category == 'All') ? null : category;
     final all = [
       for (final food in [...customFoods, ..._inOrder])
@@ -2892,11 +2917,9 @@ abstract final class NutritionFoodCatalog {
 
     var ranked = _ranked(all, words, (food) => _texts(food));
     if (ranked.length < 3) {
-      final close = _ranked(
-        all,
-        [for (final w in words) _sound(w)],
-        (food) => [for (final text in _texts(food)) _words(text).map(_sound).join(' ')],
-      );
+      final close = _ranked(all, [
+        for (final w in words) _sound(w),
+      ], (food) => [for (final text in _texts(food)) _words(text).map(_sound).join(' ')]);
       ranked = {...ranked, ...close}.toList();
     }
     return ranked;

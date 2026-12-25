@@ -4,10 +4,7 @@ import 'package:flutter/services.dart';
 /// Compile-time override passed via `--dart-define=IRONLOG_API_BASE_URL=https://...`
 /// or `--dart-define-from-file=.env`.
 /// Zero API keys or secret credentials may ever exist in client config.
-const String kCompiledApiBaseUrl = String.fromEnvironment(
-  'IRONLOG_API_BASE_URL',
-  defaultValue: '',
-);
+const String kCompiledApiBaseUrl = String.fromEnvironment('IRONLOG_API_BASE_URL', defaultValue: '');
 
 /// Shared mobile configuration loader for public backend endpoints.
 ///
@@ -53,10 +50,7 @@ class AppEnvConfig {
   /// Returns `true` when [host] refers to localhost or a private LAN address.
   static bool isPrivateOrLocalHost(String host) {
     final h = host.toLowerCase();
-    if (h == 'localhost' ||
-        h == '127.0.0.1' ||
-        h == '10.0.2.2' ||
-        h.endsWith('.local')) {
+    if (h == 'localhost' || h == '127.0.0.1' || h == '10.0.2.2' || h.endsWith('.local')) {
       return true;
     }
     if (h.startsWith('192.168.') || h.startsWith('10.')) {
@@ -75,10 +69,7 @@ class AppEnvConfig {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) return '';
     var normalized = trimmed.replaceAll(RegExp(r'/+$'), '');
-    normalized = normalized.replaceFirst(
-      RegExp(r'/health$', caseSensitive: false),
-      '',
-    );
+    normalized = normalized.replaceFirst(RegExp(r'/health$', caseSensitive: false), '');
     final lower = normalized.toLowerCase();
     if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
       final hostPart = normalized.split('/').first.split(':').first;
@@ -88,8 +79,7 @@ class AppEnvConfig {
       final parsed = Uri.tryParse(normalized);
       if (parsed != null && !isPrivateOrLocalHost(parsed.host)) {
         // Hosted origins such as Render redirect HTTP -> HTTPS with 307, which breaks POST bodies.
-        if (parsed.host.toLowerCase().endsWith('.onrender.com') ||
-            !parsed.hasPort) {
+        if (parsed.host.toLowerCase().endsWith('.onrender.com') || !parsed.hasPort) {
           normalized = parsed.replace(scheme: 'https').toString();
         }
       }
@@ -105,9 +95,7 @@ class AppEnvConfig {
     return _cachedDotEnvFuture ??= _readDotEnvFromBundle(rootBundle);
   }
 
-  static Future<Map<String, String>> _readDotEnvFromBundle(
-    AssetBundle bundle,
-  ) async {
+  static Future<Map<String, String>> _readDotEnvFromBundle(AssetBundle bundle) async {
     try {
       return parseDotEnv(await bundle.loadString('.env'));
     } catch (_) {
@@ -117,9 +105,7 @@ class AppEnvConfig {
   }
 
   /// Returns the normalized default URL configured via `--dart-define` or `.env`.
-  static Future<String> resolveDefaultEnvBackendUrl({
-    AssetBundle? bundle,
-  }) async {
+  static Future<String> resolveDefaultEnvBackendUrl({AssetBundle? bundle}) async {
     if (kCompiledApiBaseUrl.trim().isNotEmpty) {
       return normalizeBackendBaseUrl(kCompiledApiBaseUrl);
     }

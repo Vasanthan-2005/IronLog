@@ -37,9 +37,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
               exerciseId: r.read<String>('exercise_id'),
               workoutId: r.read<String>('workout_id'),
               workoutSetId: r.readNullable<String>('workout_set_id'),
-              recordType: PersonalRecordType.fromDb(
-                r.read<String>('record_type'),
-              ),
+              recordType: PersonalRecordType.fromDb(r.read<String>('record_type')),
               valuePrimary: r.read<int>('value_primary'),
               valueSecondary: r.readNullable<int>('value_secondary'),
               achievedAtMs: r.read<int>('achieved_at_ms'),
@@ -51,9 +49,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
   }
 
   @override
-  Future<List<PersonalRecordEntity>> getRecordsForExercise(
-    String exerciseId,
-  ) async {
+  Future<List<PersonalRecordEntity>> getRecordsForExercise(String exerciseId) async {
     final rows =
         await (_db.select(_db.personalRecords)
               ..where((t) => t.exerciseId.equals(exerciseId))
@@ -77,14 +73,9 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
   }
 
   @override
-  Future<List<PersonalRecordEntity>> evaluateAndPersistForWorkout(
-    String workoutId,
-  ) async {
-    final workoutRow = await (_db.select(
-      _db.workouts,
-    )..where((t) => t.id.equals(workoutId))).getSingleOrNull();
-    if (workoutRow == null ||
-        workoutRow.status != WorkoutStatus.completed.dbValue) {
+  Future<List<PersonalRecordEntity>> evaluateAndPersistForWorkout(String workoutId) async {
+    final workoutRow = await (_db.select(_db.workouts)..where((t) => t.id.equals(workoutId))).getSingleOrNull();
+    if (workoutRow == null || workoutRow.status != WorkoutStatus.completed.dbValue) {
       return const [];
     }
 
@@ -101,11 +92,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
     if (weRows.isEmpty) return const [];
     final setRows =
         await (_db.select(_db.workoutSets)
-              ..where(
-                (t) =>
-                    t.workoutExerciseId.isIn([for (final we in weRows) we.id]) &
-                    t.isCompleted.equals(true),
-              )
+              ..where((t) => t.workoutExerciseId.isIn([for (final we in weRows) we.id]) & t.isCompleted.equals(true))
               ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
             .get();
 
@@ -118,21 +105,22 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
     if (exerciseIds.isEmpty) return const [];
 
     final placeholders = List.filled(exerciseIds.length, '?').join(', ');
-    final existing = await _db.customSelect('''
+    final existing = await _db
+        .customSelect(
+          '''
       SELECT exercise_id, record_type, MAX(value_primary) AS best_val
       FROM personal_records
       WHERE exercise_id IN ($placeholders) AND workout_id != ?
       GROUP BY exercise_id, record_type;
-      ''', variables: [
-      for (final id in exerciseIds) Variable.withString(id),
-      Variable.withString(workoutId),
-    ]).get();
+      ''',
+          variables: [for (final id in exerciseIds) Variable.withString(id), Variable.withString(workoutId)],
+        )
+        .get();
     final best = <(String, PersonalRecordType), int>{
       for (final row in existing)
-        (
-          row.read<String>('exercise_id'),
-          PersonalRecordType.fromDb(row.read<String>('record_type')),
-        ): row.read<int>('best_val'),
+        (row.read<String>('exercise_id'), PersonalRecordType.fromDb(row.read<String>('record_type'))): row.read<int>(
+          'best_val',
+        ),
     };
 
     final created = _evaluateWorkout(
@@ -146,11 +134,9 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
     );
     await _db.transaction(() async {
       // Records of an earlier evaluation of this workout are replaced.
-      await (_db.delete(_db.personalRecords)..where(
-            (t) =>
-                t.workoutId.equals(workoutId) & t.exerciseId.isIn(exerciseIds),
-          ))
-          .go();
+      await (_db.delete(
+        _db.personalRecords,
+      )..where((t) => t.workoutId.equals(workoutId) & t.exerciseId.isIn(exerciseIds))).go();
       await _insertRecords(created);
     });
     return created;
@@ -172,15 +158,9 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
       final includeWarmups = await _includeWarmups();
       final weRows =
           await (_db.select(_db.workoutExercises).join([
-                  innerJoin(
-                    _db.workouts,
-                    _db.workouts.id.equalsExp(_db.workoutExercises.workoutId),
-                    useColumns: false,
-                  ),
+                  innerJoin(_db.workouts, _db.workouts.id.equalsExp(_db.workoutExercises.workoutId), useColumns: false),
                 ])
-                ..where(
-                  _db.workouts.status.equals(WorkoutStatus.completed.dbValue),
-                )
+                ..where(_db.workouts.status.equals(WorkoutStatus.completed.dbValue))
                 ..orderBy([OrderingTerm.asc(_db.workoutExercises.sortOrder)]))
               .map((r) => r.readTable(_db.workoutExercises))
               .get();
@@ -188,16 +168,10 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
           await (_db.select(_db.workoutSets).join([
                   innerJoin(
                     _db.workoutExercises,
-                    _db.workoutExercises.id.equalsExp(
-                      _db.workoutSets.workoutExerciseId,
-                    ),
+                    _db.workoutExercises.id.equalsExp(_db.workoutSets.workoutExerciseId),
                     useColumns: false,
                   ),
-                  innerJoin(
-                    _db.workouts,
-                    _db.workouts.id.equalsExp(_db.workoutExercises.workoutId),
-                    useColumns: false,
-                  ),
+                  innerJoin(_db.workouts, _db.workouts.id.equalsExp(_db.workoutExercises.workoutId), useColumns: false),
                 ])
                 ..where(
                   _db.workouts.status.equals(WorkoutStatus.completed.dbValue) &
@@ -239,18 +213,14 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
   }
 
   Future<bool> _includeWarmups() async {
-    final settingsRow =
-        await (_db.select(_db.userSettings)
-              ..where((t) => t.id.equals(AppDatabase.defaultSettingsId)))
-            .getSingleOrNull();
+    final settingsRow = await (_db.select(
+      _db.userSettings,
+    )..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).getSingleOrNull();
     return settingsRow?.includeWarmupsInPr ?? false;
   }
 
   /// Sets that may set a record, by workout exercise.
-  Map<String, List<WorkoutSet>> _eligibleSets(
-    List<WorkoutSet> completedSets,
-    bool includeWarmups,
-  ) {
+  Map<String, List<WorkoutSet>> _eligibleSets(List<WorkoutSet> completedSets, bool includeWarmups) {
     final result = <String, List<WorkoutSet>>{};
     for (final s in completedSets) {
       if (!includeWarmups && s.setType == SetType.warmup.dbValue) continue;
@@ -299,12 +269,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
 
     final created = <PersonalRecordEntity>[];
     for (final MapEntry(key: exerciseId, value: entries) in byExercise.entries) {
-      void tryRecord({
-        required PersonalRecordType type,
-        required int value,
-        int? secondary,
-        String? setId,
-      }) {
+      void tryRecord({required PersonalRecordType type, required int value, int? secondary, String? setId}) {
         if (value <= 0 || value <= (best[(exerciseId, type)] ?? 0)) return;
         best[(exerciseId, type)] = value;
         created.add(
@@ -345,9 +310,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
           equipment: EquipmentType.fromDb(we.equipmentSnapshot),
           exerciseType: exType,
           primaryMuscleId: we.primaryMuscleIdSnapshot,
-          resistanceModeOverride: ResistanceCalculationMode.fromDbOrNull(
-            we.resistanceModeSnapshot,
-          ),
+          resistanceModeOverride: ResistanceCalculationMode.fromDbOrNull(we.resistanceModeSnapshot),
           bodyweightFactorOverride: we.bodyweightFactorBpsSnapshot != null
               ? we.bodyweightFactorBpsSnapshot! / 10000.0
               : null,
@@ -361,10 +324,10 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
         final loadMode = LoadInputMode.fromDb(we.loadInputMode);
         final pairMult =
             (loadMode == LoadInputMode.perHand &&
-                    resolvedProfile.supportsPerHandPairInput &&
-                    !resolvedProfile.isUnilateral)
-                ? 2
-                : 1;
+                resolvedProfile.supportsPerHandPairInput &&
+                !resolvedProfile.isUnilateral)
+            ? 2
+            : 1;
 
         for (final s in sets) {
           final rawW = (s.weightGrams ?? 0) < 0 ? 0 : (s.weightGrams ?? 0);
@@ -375,9 +338,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
 
           if (resolvedProfile.isDurationBased) {
             // Duration-based exercises ONLY track longest single-set duration PR — never kg tonnage.
-            if (d > 0 &&
-                (longestDurSet == null ||
-                    d > (longestDurSet.durationSeconds ?? 0))) {
+            if (d > 0 && (longestDurSet == null || d > (longestDurSet.durationSeconds ?? 0))) {
               longestDurSet = s;
             }
             continue;
@@ -385,13 +346,10 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
 
           final isWeightedOrLoadedBw =
               exType == ExerciseType.weightedReps ||
-              (exMode == ResistanceCalculationMode.bodyweightPlusExternal &&
-                  w > 0) ||
+              (exMode == ResistanceCalculationMode.bodyweightPlusExternal && w > 0) ||
               (exMode == ResistanceCalculationMode.bodyweightPercent && w > 0);
 
-          if (isWeightedOrLoadedBw &&
-              exMode != ResistanceCalculationMode.cardioOrDistance &&
-              w > 0) {
+          if (isWeightedOrLoadedBw && exMode != ResistanceCalculationMode.cardioOrDistance && w > 0) {
             if (heaviestSet == null || w > heaviestSetLoad) {
               heaviestSet = s;
               heaviestSetLoad = w;
@@ -423,8 +381,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
               setVol = calc.estimatedEffectiveVolumeGramReps > calc.externalVolumeGramReps
                   ? calc.estimatedEffectiveVolumeGramReps
                   : calc.externalVolumeGramReps;
-              setVolLoad =
-                  calc.estimatedEffectiveLoadGrams ?? calc.externalLoadGrams;
+              setVolLoad = calc.estimatedEffectiveLoadGrams ?? calc.externalLoadGrams;
             } else if (exType == ExerciseType.weightedReps && w > 0) {
               setVol = UnitConverter.calculateSetVolumeGramReps(
                 exerciseType: ExerciseType.weightedReps,
@@ -450,14 +407,12 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
             }
           }
           if (exType.tracksDuration && d > 0) {
-            if (longestDurSet == null ||
-                d > (longestDurSet.durationSeconds ?? 0)) {
+            if (longestDurSet == null || d > (longestDurSet.durationSeconds ?? 0)) {
               longestDurSet = s;
             }
           }
           if (exType.tracksDistance && dist > 0) {
-            if (greatestDistSet == null ||
-                dist > (greatestDistSet.distanceMm ?? 0)) {
+            if (greatestDistSet == null || dist > (greatestDistSet.distanceMm ?? 0)) {
               greatestDistSet = s;
             }
           }
@@ -497,10 +452,7 @@ class PersonalRecordRepositoryImpl implements PersonalRecordRepository {
         );
       }
       if (workoutVolume > 0) {
-        tryRecord(
-          type: PersonalRecordType.bestWorkoutVolume,
-          value: workoutVolume,
-        );
+        tryRecord(type: PersonalRecordType.bestWorkoutVolume, value: workoutVolume);
       }
       if (longestDurSet != null) {
         tryRecord(

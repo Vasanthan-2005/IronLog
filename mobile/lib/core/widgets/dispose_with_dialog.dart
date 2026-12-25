@@ -5,11 +5,7 @@ import 'package:flutter/widgets.dart';
 /// `showDialog` completes when the dialog starts to close. Disposing right after
 /// it breaks the fields that are still fading out, and with them the whole page.
 class DisposeWithDialog extends StatefulWidget {
-  const DisposeWithDialog({
-    super.key,
-    required this.notifiers,
-    required this.child,
-  });
+  const DisposeWithDialog({super.key, required this.notifiers, required this.child});
 
   final List<ChangeNotifier> notifiers;
   final Widget child;

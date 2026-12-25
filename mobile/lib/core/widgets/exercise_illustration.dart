@@ -63,8 +63,7 @@ class ExerciseIllustration extends StatelessWidget {
     if (catalog != null) return _picture(context, catalog);
     return FutureBuilder<ExerciseMotionCatalog>(
       future: ExerciseMotionCatalog.load(),
-      builder: (context, snapshot) =>
-          snapshot.hasData ? _picture(context, snapshot.requireData) : _symbol(context),
+      builder: (context, snapshot) => snapshot.hasData ? _picture(context, snapshot.requireData) : _symbol(context),
     );
   }
 
@@ -79,11 +78,7 @@ class ExerciseIllustration extends StatelessWidget {
     if (match == null) return _symbol(context);
     return _tile(
       context,
-      ExercisePicture(
-        motion: match.motion,
-        bodyModel: AthleteScope.of(context),
-        missing: _symbol(context),
-      ),
+      ExercisePicture(motion: match.motion, bodyModel: AthleteScope.of(context), missing: _symbol(context)),
     );
   }
 
@@ -92,10 +87,7 @@ class ExerciseIllustration extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: AnatomyThemePalette.of(context).studioBackground,
-        borderRadius: radius,
-      ),
+      decoration: BoxDecoration(color: AnatomyThemePalette.of(context).studioBackground, borderRadius: radius),
       foregroundDecoration: BoxDecoration(
         borderRadius: radius,
         border: Border.all(color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.6)),
@@ -117,16 +109,14 @@ class ExerciseIllustration extends StatelessWidget {
     final icon = switch (exerciseType) {
       ExerciseType.cardio || ExerciseType.distance => Icons.directions_run,
       ExerciseType.duration => Icons.timer_outlined,
-      ExerciseType.bodyweightReps ||
-      ExerciseType.assistedBodyweight => Icons.accessibility_new,
+      ExerciseType.bodyweightReps || ExerciseType.assistedBodyweight => Icons.accessibility_new,
       ExerciseType.weightedReps => switch (equipment) {
         EquipmentType.barbell ||
         EquipmentType.ezBar ||
         EquipmentType.trapBar ||
         EquipmentType.smithMachine => Icons.fitness_center,
         EquipmentType.dumbbell || EquipmentType.kettlebell => Icons.sports_mma,
-        EquipmentType.cable ||
-        EquipmentType.machine => Icons.settings_input_component,
+        EquipmentType.cable || EquipmentType.machine => Icons.settings_input_component,
         _ => Icons.fitness_center,
       },
     };

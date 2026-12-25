@@ -30,8 +30,8 @@ class CloudAuthSyncService {
     this._httpClientFactory,
     this._documentsPath,
     bool? enableBackgroundTimers,
-  }) : _backgroundTimersAllowed = enableBackgroundTimers ??
-            (kIsWeb || !Platform.environment.containsKey('FLUTTER_TEST'));
+  }) : _backgroundTimersAllowed =
+           enableBackgroundTimers ?? (kIsWeb || !Platform.environment.containsKey('FLUTTER_TEST'));
 
   final AppDatabase _db;
   final Future<bool> Function()? _connectivityProbe;
@@ -54,12 +54,9 @@ class CloudAuthSyncService {
   bool _planAgain = false;
 
   static const _uuid = Uuid();
-  static const MethodChannel _dailySyncChannel = MethodChannel(
-    'com.ironlog.app/daily_sync',
-  );
+  static const MethodChannel _dailySyncChannel = MethodChannel('com.ironlog.app/daily_sync');
 
-  final StreamController<bool> _syncActivityController =
-      StreamController<bool>.broadcast();
+  final StreamController<bool> _syncActivityController = StreamController<bool>.broadcast();
   final ValueNotifier<bool?> authStatusListenable = ValueNotifier<bool?>(null);
 
   StreamSubscription<String>? _mutationSub;
@@ -73,20 +70,14 @@ class CloudAuthSyncService {
   Future<bool>? _wakeInFlight;
   HttpClient? _sharedClient;
 
-  bool get _isAndroid =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// Triggers a lightweight non-blocking backend wake + Mongo cache warm on app open/resume
   /// even before sign-in so Render free-tier cold starts complete in the background.
-  Future<bool> wakeBackend({
-    String? customBackendUrl,
-    bool force = false,
-  }) async {
+  Future<bool> wakeBackend({String? customBackendUrl, bool force = false}) async {
     if (_disposed) return false;
     final now = DateTime.now();
-    if (!force &&
-        _lastWakePingAt != null &&
-        now.difference(_lastWakePingAt!) < const Duration(seconds: 90)) {
+    if (!force && _lastWakePingAt != null && now.difference(_lastWakePingAt!) < const Duration(seconds: 90)) {
       return _lastKnownOnline;
     }
     if (_wakeInFlight != null) {
@@ -103,9 +94,7 @@ class CloudAuthSyncService {
 
   Future<bool> _performWakePing({String? customBackendUrl}) async {
     try {
-      final baseUrl = await resolveBackendBaseUrl(
-        overrideBaseUrl: customBackendUrl,
-      );
+      final baseUrl = await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
       if (baseUrl.isEmpty) return false;
       final uri = Uri.tryParse('$baseUrl/health?warm=1');
       if (uri == null || !uri.hasScheme) return false;
@@ -119,22 +108,15 @@ class CloudAuthSyncService {
         final client = (_httpClientFactory ?? () => HttpClient())()
           ..connectionTimeout = Duration(seconds: isLocal ? 5 : 22);
         try {
-          final req = await client
-              .getUrl(uri)
-              .timeout(Duration(seconds: isLocal ? 5 : 24));
+          final req = await client.getUrl(uri).timeout(Duration(seconds: isLocal ? 5 : 24));
           req.followRedirects = true;
           req.headers.set('Accept', 'application/json');
-          final res = await req.close().timeout(
-            Duration(seconds: isLocal ? 5 : 28),
-          );
+          final res = await req.close().timeout(Duration(seconds: isLocal ? 5 : 28));
           await res.drain<void>();
           if (res.statusCode >= 200 && res.statusCode < 300) {
             return true;
           }
-          if ((res.statusCode == 502 ||
-                  res.statusCode == 503 ||
-                  res.statusCode == 504) &&
-              attempt + 1 < maxAttempts) {
+          if ((res.statusCode == 502 || res.statusCode == 503 || res.statusCode == 504) && attempt + 1 < maxAttempts) {
             await Future<void>.delayed(const Duration(seconds: 2));
             continue;
           }
@@ -163,9 +145,7 @@ class CloudAuthSyncService {
       online = await _connectivityProbe();
     } else {
       try {
-        final res = await InternetAddress.lookup(
-          'example.com',
-        ).timeout(const Duration(seconds: 4));
+        final res = await InternetAddress.lookup('example.com').timeout(const Duration(seconds: 4));
         online = res.isNotEmpty && res.first.rawAddress.isNotEmpty;
       } catch (_) {
         online = false;
@@ -188,27 +168,31 @@ class CloudAuthSyncService {
     });
     if (_backgroundTimersAllowed) {
       // Whatever screen made a change, it is found and queued shortly after.
-      _tableSub = _db.tableUpdates(TableUpdateQuery.onAllTables([
-        _db.workouts,
-        _db.exercises,
-        _db.exerciseMuscles,
-        _db.exerciseMedia,
-        _db.exerciseNotes,
-        _db.routineFolders,
-        _db.routines,
-        _db.routineExercises,
-        _db.routineSets,
-        _db.workoutSplits,
-        _db.customFoods,
-        _db.progressPhotos,
-        _db.activityLogs,
-        _db.userProfiles,
-        _db.userSettings,
-        _db.nutritionTargets,
-      ])).listen((_) {
-        _scanTimer?.cancel();
-        _scanTimer = Timer(const Duration(milliseconds: 800), () => unawaited(_scanLocalChanges()));
-      });
+      _tableSub = _db
+          .tableUpdates(
+            TableUpdateQuery.onAllTables([
+              _db.workouts,
+              _db.exercises,
+              _db.exerciseMuscles,
+              _db.exerciseMedia,
+              _db.exerciseNotes,
+              _db.routineFolders,
+              _db.routines,
+              _db.routineExercises,
+              _db.routineSets,
+              _db.workoutSplits,
+              _db.customFoods,
+              _db.progressPhotos,
+              _db.activityLogs,
+              _db.userProfiles,
+              _db.userSettings,
+              _db.nutritionTargets,
+            ]),
+          )
+          .listen((_) {
+            _scanTimer?.cancel();
+            _scanTimer = Timer(const Duration(milliseconds: 800), () => unawaited(_scanLocalChanges()));
+          });
       _pullTimer = Timer.periodic(_pullInterval, (_) {
         unawaited(runDueSyncIfNeeded(triggerSource: 'periodic'));
       });
@@ -234,9 +218,7 @@ class CloudAuthSyncService {
     scheduleEventDrivenSync(delay: const Duration(seconds: 1));
   }
 
-  void scheduleEventDrivenSync({
-    Duration delay = const Duration(milliseconds: 900),
-  }) {
+  void scheduleEventDrivenSync({Duration delay = const Duration(milliseconds: 900)}) {
     if (_disposed || !_backgroundTimersAllowed) return;
     _debounceSyncTimer?.cancel();
     _debounceSyncTimer = Timer(delay, () {
@@ -279,10 +261,14 @@ class CloudAuthSyncService {
   Future<void> _startRetryTimer() async {
     final session = await getCurrentSession();
     if (session == null) return;
-    final due = (await _db.customSelect(
-      'SELECT MIN(next_retry_at_ms) AS due FROM sync_queue WHERE $_belongsToUser;',
-      variables: _userVariables(session.userId),
-    ).getSingle()).read<int?>('due');
+    final due =
+        (await _db
+                .customSelect(
+                  'SELECT MIN(next_retry_at_ms) AS due FROM sync_queue WHERE $_belongsToUser;',
+                  variables: _userVariables(session.userId),
+                )
+                .getSingle())
+            .read<int?>('due');
     if (_disposed) return;
     final waitMs = !_lastKnownOnline
         // Without a connection every try is for nothing; [onConnectionBack] is faster.
@@ -300,7 +286,8 @@ class CloudAuthSyncService {
 
   /// Rows another account left on this phone wait for that account to sign in:
   /// they are neither sent, counted nor retried for the current one.
-  static const _belongsToUser = '(instr(payload_json, ?) > 0 OR instr(payload_json, ?) > 0 OR instr(payload_json, ?) = 0)';
+  static const _belongsToUser =
+      '(instr(payload_json, ?) > 0 OR instr(payload_json, ?) > 0 OR instr(payload_json, ?) = 0)';
 
   static List<Variable> _userVariables(String userId) => [
     Variable.withString('"mappedUserId":"$userId"'),
@@ -341,18 +328,12 @@ class CloudAuthSyncService {
   Future<String> resolveBackendBaseUrl({String? overrideBaseUrl}) async {
     String? savedSettingsUrl;
     if (overrideBaseUrl == null || overrideBaseUrl.trim().isEmpty) {
-      final targetRow =
-          await (_db.select(_db.nutritionTargets)
-                ..where(
-                  (t) => t.id.equals(AppDatabase.defaultNutritionTargetsId),
-                ))
-              .getSingleOrNull();
+      final targetRow = await (_db.select(
+        _db.nutritionTargets,
+      )..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId))).getSingleOrNull();
       savedSettingsUrl = targetRow?.nutritionApiBaseUrl;
     }
-    return AppEnvConfig.resolveBackendBaseUrl(
-      overrideBaseUrl: overrideBaseUrl,
-      savedSettingsUrl: savedSettingsUrl,
-    );
+    return AppEnvConfig.resolveBackendBaseUrl(overrideBaseUrl: overrideBaseUrl, savedSettingsUrl: savedSettingsUrl);
   }
 
   // ---------------------------------------------------------------------------
@@ -386,8 +367,7 @@ class CloudAuthSyncService {
   }
 
   Stream<AuthSessionEntity?> watchCurrentSession() {
-    return (_db.select(_db.authSessions)
-          ..where((t) => t.id.equals(AppDatabase.currentSessionId)))
+    return (_db.select(_db.authSessions)..where((t) => t.id.equals(AppDatabase.currentSessionId)))
         .watchSingleOrNull()
         .map((row) => row == null ? null : _mapSession(row));
   }
@@ -413,13 +393,11 @@ class CloudAuthSyncService {
 
   Future<SyncStatusSnapshot> getSyncStatus({bool includeLocalCount = true}) async {
     final session = await getCurrentSession();
-    final meta = await (_db.select(_db.syncMetadata)
-          ..where((t) => t.id.equals(AppDatabase.globalSyncMetadataId)))
-        .getSingleOrNull();
+    final meta = await (_db.select(
+      _db.syncMetadata,
+    )..where((t) => t.id.equals(AppDatabase.globalSyncMetadataId))).getSingleOrNull();
     if (session == null) {
-      final localDataCount = includeLocalCount
-          ? await _countMappableLocalRecords()
-          : 0;
+      final localDataCount = includeLocalCount ? await _countMappableLocalRecords() : 0;
       return SyncStatusSnapshot(
         pendingCount: 0,
         failedCount: 0,
@@ -433,10 +411,12 @@ class CloudAuthSyncService {
         isAuthenticated: false,
       );
     }
-    final counts = await _db.customSelect(
-      "SELECT COUNT(*) AS waiting, COALESCE(SUM(status = 'failed'), 0) AS failed FROM sync_queue WHERE $_belongsToUser;",
-      variables: _userVariables(session.userId),
-    ).getSingle();
+    final counts = await _db
+        .customSelect(
+          "SELECT COUNT(*) AS waiting, COALESCE(SUM(status = 'failed'), 0) AS failed FROM sync_queue WHERE $_belongsToUser;",
+          variables: _userVariables(session.userId),
+        )
+        .getSingle();
     final failed = counts.read<int>('failed');
     var pending = counts.read<int>('waiting') - failed;
     pending += (await _records.unsettledFiles()).length;
@@ -497,10 +477,7 @@ class CloudAuthSyncService {
     return controller.stream;
   }
 
-  SyncQueueItemInfo _describeQueueRow(
-    SyncQueueData row, {
-    required bool isSyncingActive,
-  }) {
+  SyncQueueItemInfo _describeQueueRow(SyncQueueData row, {required bool isSyncingActive}) {
     Map<String, dynamic> payload = const {};
     try {
       final decoded = jsonDecode(row.payloadJson);
@@ -518,9 +495,7 @@ class CloudAuthSyncService {
         final rawName = (payload['name'] as String?)?.trim() ?? '';
         title = rawName.isNotEmpty ? rawName : 'Workout ${row.entityId.substring(0, min(8, row.entityId.length))}';
         final exList = payload['exercises'] as List<dynamic>? ?? const [];
-        subtitle = isDel
-            ? 'Pending deletion'
-            : '${exList.length} exercise${exList.length == 1 ? '' : 's'}';
+        subtitle = isDel ? 'Pending deletion' : '${exList.length} exercise${exList.length == 1 ? '' : 's'}';
       case 'workout_set':
         typeLabel = 'Workout Set';
         final exName = (payload['exerciseName'] as String?)?.trim() ?? '';
@@ -546,15 +521,11 @@ class CloudAuthSyncService {
         final meal = (payload['mealCategory'] as String?) ?? '';
         final mealLabel = meal.isEmpty ? '' : ' · ${MealSlot.fromDb(meal).label}';
         title = fName.isNotEmpty ? fName : 'Food Log (${payload['loggedDateKey'] ?? ''})';
-        subtitle = isDel
-            ? 'Pending deletion'
-            : '${kcal != null ? '$kcal kcal' : 'Calories'}$mealLabel';
+        subtitle = isDel ? 'Pending deletion' : '${kcal != null ? '$kcal kcal' : 'Calories'}$mealLabel';
       case 'body_measurement':
         typeLabel = 'Body Measurement';
         final bwG = (payload['bodyWeightGrams'] as num?)?.toInt();
-        title = bwG != null
-            ? 'Bodyweight ${(bwG / 1000).toStringAsFixed(1)} kg'
-            : 'Body Composition Log';
+        title = bwG != null ? 'Bodyweight ${(bwG / 1000).toStringAsFixed(1)} kg' : 'Body Composition Log';
         subtitle = isDel ? 'Pending deletion' : 'Biometric update';
       case 'daily_activity':
         typeLabel = 'Daily Activity';
@@ -577,9 +548,7 @@ class CloudAuthSyncService {
         subtitle = 'Calories & macro goals';
       case 'exercise':
         typeLabel = 'Custom Exercise';
-        title = (payload['name'] as String?)?.trim().isNotEmpty == true
-            ? '${payload['name']}'
-            : 'Exercise Definition';
+        title = (payload['name'] as String?)?.trim().isNotEmpty == true ? '${payload['name']}' : 'Exercise Definition';
         subtitle = isDel ? 'Pending deletion' : 'Exercise catalog entry';
       case 'routine' || 'routine_folder' || 'workout_split' || 'custom_food' || 'activity':
         typeLabel = switch (row.entityType) {
@@ -607,8 +576,7 @@ class CloudAuthSyncService {
 
     // Only records in the request being sent are "syncing"; a row left in that
     // state by an app that was closed mid-send is simply waiting again.
-    final effectiveStatus =
-        row.status == 'syncing' && !isSyncingActive ? 'pending' : row.status;
+    final effectiveStatus = row.status == 'syncing' && !isSyncingActive ? 'pending' : row.status;
 
     return SyncQueueItemInfo(
       queueId: row.id,
@@ -629,9 +597,7 @@ class CloudAuthSyncService {
 
   Future<List<SyncQueueItemInfo>> listSyncQueueItems() async {
     final session = await getCurrentSession();
-    final rows = await (_db.select(_db.syncQueue)
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAtMs)]))
-        .get();
+    final rows = await (_db.select(_db.syncQueue)..orderBy([(t) => OrderingTerm.desc(t.createdAtMs)])).get();
     final out = <SyncQueueItemInfo>[];
     for (final row in rows) {
       if (session != null && row.payloadJson.isNotEmpty) {
@@ -639,9 +605,7 @@ class CloudAuthSyncService {
           final parsed = jsonDecode(row.payloadJson);
           if (parsed is Map<String, dynamic>) {
             final mappedUid = parsed['mappedUserId'] as String?;
-            if (mappedUid != null &&
-                mappedUid.isNotEmpty &&
-                mappedUid != session.userId) {
+            if (mappedUid != null && mappedUid.isNotEmpty && mappedUid != session.userId) {
               continue;
             }
           }
@@ -665,9 +629,9 @@ class CloudAuthSyncService {
       } catch (_) {}
     }
 
-    subDb = (_db.select(_db.syncQueue)..orderBy([(t) => OrderingTerm.desc(t.createdAtMs)]))
-        .watch()
-        .listen((_) => emitLatest());
+    subDb = (_db.select(
+      _db.syncQueue,
+    )..orderBy([(t) => OrderingTerm.desc(t.createdAtMs)])).watch().listen((_) => emitLatest());
     subSync = _syncActivityController.stream.listen((_) => emitLatest());
     controller.onListen = emitLatest;
     controller.onCancel = () async {
@@ -682,8 +646,7 @@ class CloudAuthSyncService {
   // Manual Email/Password Registration & Login (No Cloud Upload Before Account)
   // ---------------------------------------------------------------------------
 
-  Future<({AuthSessionEntity session, SyncRunResult initialSync})>
-  registerAccount({
+  Future<({AuthSessionEntity session, SyncRunResult initialSync})> registerAccount({
     required String email,
     required String password,
     String displayName = '',
@@ -695,9 +658,7 @@ class CloudAuthSyncService {
       throw const ValidationFailure('Enter a valid email address.');
     }
     if (password.length < 6) {
-      throw const ValidationFailure(
-        'Password must be at least 6 characters long.',
-      );
+      throw const ValidationFailure('Password must be at least 6 characters long.');
     }
 
     final online = await hasInternetConnection();
@@ -717,11 +678,7 @@ class CloudAuthSyncService {
 
     final resp = await _postJson(
       uri: Uri.parse('$baseUrl/api/v1/auth/register'),
-      body: {
-        'email': normEmail,
-        'password': password,
-        'displayName': displayName.trim(),
-      },
+      body: {'email': normEmail, 'password': password, 'displayName': displayName.trim()},
     );
     final session = await _persistAuthResponse(
       resp,
@@ -745,8 +702,7 @@ class CloudAuthSyncService {
     return (session: session, initialSync: initialSync);
   }
 
-  Future<({AuthSessionEntity session, SyncRunResult initialSync})>
-  signInWithEmailPassword({
+  Future<({AuthSessionEntity session, SyncRunResult initialSync})> signInWithEmailPassword({
     required String email,
     required String password,
     String? customBackendUrl,
@@ -767,23 +723,14 @@ class CloudAuthSyncService {
 
     final baseUrl = await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
     if (baseUrl.isEmpty) {
-      throw const ValidationFailure(
-        'Configure your Backend Server URL in Nutrition Settings before signing in.',
-      );
+      throw const ValidationFailure('Configure your Backend Server URL in Nutrition Settings before signing in.');
     }
 
     final resp = await _postJson(
       uri: Uri.parse('$baseUrl/api/v1/auth/login'),
-      body: {
-        'email': normEmail,
-        'password': password,
-      },
+      body: {'email': normEmail, 'password': password},
     );
-    final session = await _persistAuthResponse(
-      resp,
-      pullRemoteAfterPersist: true,
-      baseUrl: baseUrl,
-    );
+    final session = await _persistAuthResponse(resp, pullRemoteAfterPersist: true, baseUrl: baseUrl);
 
     final initialSync = pushExistingDataImmediately
         ? await runDueSyncIfNeeded(
@@ -800,17 +747,14 @@ class CloudAuthSyncService {
     return (session: session, initialSync: initialSync);
   }
 
-  Future<({String verificationToken, int expiresAtMs})>
-  verifyAdminForPasswordReset({
+  Future<({String verificationToken, int expiresAtMs})> verifyAdminForPasswordReset({
     required String adminIdentifier,
     required String adminPassword,
     String? customBackendUrl,
   }) async {
     final normAdmin = adminIdentifier.trim().toLowerCase();
     if (normAdmin.isEmpty || adminPassword.isEmpty) {
-      throw const ValidationFailure(
-        'Administrator email/ID and password are required.',
-      );
+      throw const ValidationFailure('Administrator email/ID and password are required.');
     }
     if (!await hasInternetConnection()) {
       throw const OfflineConnectivityFailure(
@@ -823,20 +767,14 @@ class CloudAuthSyncService {
     }
     final res = await _postJson(
       uri: Uri.parse('$baseUrl/api/v1/auth/forgot-password-verify-admin'),
-      body: {
-        'adminEmail': normAdmin,
-        'adminPassword': adminPassword,
-      },
+      body: {'adminEmail': normAdmin, 'adminPassword': adminPassword},
       maxWakeRetries: 2,
     );
     final token = (res['verificationToken'] as String? ?? '').trim();
     if (token.isEmpty) {
-      throw const NetworkApiFailure(
-        'Administrator verification token missing from server.',
-      );
+      throw const NetworkApiFailure('Administrator verification token missing from server.');
     }
-    final exp = (res['expiresAtMs'] as num?)?.toInt() ??
-        (DateTime.now().toUtc().millisecondsSinceEpoch + 600000);
+    final exp = (res['expiresAtMs'] as num?)?.toInt() ?? (DateTime.now().toUtc().millisecondsSinceEpoch + 600000);
     return (verificationToken: token, expiresAtMs: exp);
   }
 
@@ -850,9 +788,7 @@ class CloudAuthSyncService {
     final normToken = verificationToken.trim();
     final normUser = userIdentifier.trim().toLowerCase();
     if (normToken.isEmpty) {
-      throw const ValidationFailure(
-        'Complete Step 1 administrator verification first.',
-      );
+      throw const ValidationFailure('Complete Step 1 administrator verification first.');
     }
     if (normUser.isEmpty) {
       throw const ValidationFailure('Enter the user email or account ID.');
@@ -863,9 +799,7 @@ class CloudAuthSyncService {
     final hasLetter = RegExp(r'[a-zA-Z]').hasMatch(newPassword);
     final hasDigit = RegExp(r'\d').hasMatch(newPassword);
     if (newPassword.length < 8 || !hasLetter || !hasDigit) {
-      throw const ValidationFailure(
-        'New password must be at least 8 characters and include letters and numbers.',
-      );
+      throw const ValidationFailure('New password must be at least 8 characters and include letters and numbers.');
     }
     if (!await hasInternetConnection()) {
       throw const OfflineConnectivityFailure(
@@ -905,9 +839,7 @@ class CloudAuthSyncService {
     final expiresAtMs = (resp['expiresAtMs'] as num?)?.toInt() ?? 0;
 
     if (userId.isEmpty || accessToken.isEmpty || refreshToken.isEmpty) {
-      throw const NetworkApiFailure(
-        'Invalid authentication response from server.',
-      );
+      throw const NetworkApiFailure('Invalid authentication response from server.');
     }
 
     // Another account's data never stays readable: whatever it had not synced is
@@ -970,10 +902,7 @@ class CloudAuthSyncService {
   /// cloud copy is never touched. If something could not be uploaded, nothing is
   /// removed unless [forceOfflinePreserve]: then it is locked for this account and
   /// comes back at its next sign-in.
-  Future<LogoutOutcome> attemptSignOutSafely({
-    bool forceOfflinePreserve = false,
-    String? customBackendUrl,
-  }) async {
+  Future<LogoutOutcome> attemptSignOutSafely({bool forceOfflinePreserve = false, String? customBackendUrl}) async {
     final session = await getCurrentSession();
     if (session == null) {
       authStatusListenable.value = false;
@@ -1008,10 +937,7 @@ class CloudAuthSyncService {
       try {
         final baseUrl = await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
         if (baseUrl.isNotEmpty && _lastKnownOnline) {
-          await _postJson(
-            uri: Uri.parse('$baseUrl/api/v1/auth/logout'),
-            body: {'refreshToken': session.refreshToken},
-          );
+          await _postJson(uri: Uri.parse('$baseUrl/api/v1/auth/logout'), body: {'refreshToken': session.refreshToken});
         }
       } catch (_) {}
     }
@@ -1025,11 +951,7 @@ class CloudAuthSyncService {
       await _records.queueChanges(session.userId);
       final waiting = (await getSyncStatus(includeLocalCount: false)).totalPendingOrFailed + (unfinished ? 1 : 0);
       if (waiting > 0) {
-        await _db.saveUserVaultSnapshot(
-          userId: session.userId,
-          email: session.email,
-          displayName: session.displayName,
-        );
+        await _db.saveUserVaultSnapshot(userId: session.userId, email: session.email, displayName: session.displayName);
       } else {
         await _db.deleteUserVault(session.userId);
       }
@@ -1070,10 +992,7 @@ class CloudAuthSyncService {
   Future<String> _documentsDirectory() async =>
       _documentsPath != null ? await _documentsPath() : (await getApplicationDocumentsDirectory()).path;
 
-  Future<AuthSessionEntity?> _ensureValidAccessToken(
-    String baseUrl, {
-    bool forceRefresh = false,
-  }) async {
+  Future<AuthSessionEntity?> _ensureValidAccessToken(String baseUrl, {bool forceRefresh = false}) async {
     final session = await getCurrentSession();
     if (session == null) return null;
     if (!forceRefresh && !session.isAccessTokenExpired()) return session;
@@ -1112,17 +1031,12 @@ class CloudAuthSyncService {
     }
   }
 
-  Future<AuthSessionEntity> _persistAuthResponseForRefresh(
-    Map<String, dynamic> resp,
-    AuthSessionEntity current,
-  ) async {
+  Future<AuthSessionEntity> _persistAuthResponseForRefresh(Map<String, dynamic> resp, AuthSessionEntity current) async {
     final accessToken = resp['accessToken'] as String? ?? '';
     final refreshToken = resp['refreshToken'] as String? ?? '';
     final expiresAtMs = (resp['expiresAtMs'] as num?)?.toInt() ?? 0;
     if (accessToken.isEmpty || refreshToken.isEmpty) {
-      throw const NetworkApiFailure(
-        'Invalid token refresh response from server.',
-      );
+      throw const NetworkApiFailure('Invalid token refresh response from server.');
     }
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db
@@ -1154,20 +1068,15 @@ class CloudAuthSyncService {
     if (_disposed) return;
     final session = await getCurrentSession();
     if (_disposed) return;
-    final meta = await (_db.select(_db.syncMetadata)
-          ..where((t) => t.id.equals(AppDatabase.globalSyncMetadataId)))
-        .getSingleOrNull();
-    final queueCountRow = await _db
-        .customSelect('SELECT COUNT(*) AS cnt FROM sync_queue;')
-        .getSingle();
+    final meta = await (_db.select(
+      _db.syncMetadata,
+    )..where((t) => t.id.equals(AppDatabase.globalSyncMetadataId))).getSingleOrNull();
+    final queueCountRow = await _db.customSelect('SELECT COUNT(*) AS cnt FROM sync_queue;').getSingle();
     final pendingCount = queueCountRow.read<int>('cnt');
-    final enabled =
-        session != null && (meta?.autoSyncNoonEnabled ?? true) && pendingCount > 0;
+    final enabled = session != null && (meta?.autoSyncNoonEnabled ?? true) && pendingCount > 0;
     if (_isAndroid) {
       try {
-        await _dailySyncChannel.invokeMethod<void>('scheduleEventSync', {
-          'enabled': enabled,
-        });
+        await _dailySyncChannel.invokeMethod<void>('scheduleEventSync', {'enabled': enabled});
       } catch (_) {
         // The open app sends the changes itself, and the next change tries this again.
       }
@@ -1200,11 +1109,15 @@ class CloudAuthSyncService {
     if (session == null) return;
     final state = await _db.getPullState();
     final since = state.restorePending ? 0 : state.cursorMs;
-    final snapshot = await _authorized(resolvedBaseUrl, (token) => _getJson(
-      uri: Uri.parse('$resolvedBaseUrl/api/v1/sync/pull?sinceMs=$since'),
-      bearerToken: token,
-      maxWakeRetries: 2,
-    ), token: bearerToken);
+    final snapshot = await _authorized(
+      resolvedBaseUrl,
+      (token) => _getJson(
+        uri: Uri.parse('$resolvedBaseUrl/api/v1/sync/pull?sinceMs=$since'),
+        bearerToken: token,
+        maxWakeRetries: 2,
+      ),
+      token: bearerToken,
+    );
     // Signed out, or switched account, while waiting for the answer.
     if ((await getCurrentSession())?.userId != session.userId) return;
     await _records.applySnapshot(
@@ -1251,7 +1164,10 @@ class CloudAuthSyncService {
           if (bytes.length > _maxFileBytes) {
             throw const ValidationFailure('A photo is larger than 12 MB and cannot be uploaded.');
           }
-          final stored = await _authorized(baseUrl, (token) => _sendBytes('PUT', uri, token, bytes, _imageType(f.path)));
+          final stored = await _authorized(
+            baseUrl,
+            (token) => _sendBytes('PUT', uri, token, bytes, _imageType(f.path)),
+          );
           if (stored.status == 404) continue; // An older server: keep waiting.
           if (stored.status >= 300) throw NetworkApiFailure('Photo upload failed (HTTP ${stored.status}).');
           await _records.markFile(f, stored: true);
@@ -1314,11 +1230,7 @@ class CloudAuthSyncService {
   }
 
   Future<SyncRunResult> syncNow({String? customBackendUrl}) {
-    return runDueSyncIfNeeded(
-      forceImmediate: true,
-      triggerSource: 'manual',
-      customBackendUrl: customBackendUrl,
-    );
+    return runDueSyncIfNeeded(forceImmediate: true, triggerSource: 'manual', customBackendUrl: customBackendUrl);
   }
 
   Future<SyncRunResult> runDueSyncIfNeeded({
@@ -1361,7 +1273,8 @@ class CloudAuthSyncService {
     final statusBefore = await getSyncStatus(includeLocalCount: false);
     // Pushing alone cannot show what other phones changed, or prove the cloud still
     // holds what it once confirmed: that is checked regularly and on request.
-    final fullCheck = forceImmediate ||
+    final fullCheck =
+        forceImmediate ||
         pullState.restorePending ||
         triggerSource == 'app_startup' ||
         triggerSource == 'app_resumed' ||
@@ -1377,12 +1290,7 @@ class CloudAuthSyncService {
     }
 
     if (statusBefore.totalPendingOrFailed <= 0 && !fullCheck) {
-      return const SyncRunResult(
-        success: true,
-        syncedCount: 0,
-        remainingPendingCount: 0,
-        message: 'Synced.',
-      );
+      return const SyncRunResult(success: true, syncedCount: 0, remainingPendingCount: 0, message: 'Synced.');
     }
 
     final baseUrl = await resolveBackendBaseUrl(overrideBaseUrl: customBackendUrl);
@@ -1467,21 +1375,27 @@ class CloudAuthSyncService {
       if (problem is! _Refused?) return await stopped(problem, pushed);
 
       final failedFiles = await _transferFiles(baseUrl, retryAbsent: fullCheck);
-      if (failedFiles > 0) problem ??= _Refused('$failedFiles photo(s) could not be uploaded yet; they will be retried.');
+      if (failedFiles > 0) {
+        problem ??= _Refused('$failedFiles photo(s) could not be uploaded yet; they will be retried.');
+      }
 
       if (fullCheck) {
         try {
           Future<int> missing() async => _records.requeueMissing(
-            await _authorized(baseUrl, (token) => _getJson(
-              uri: Uri.parse('$baseUrl/api/v1/sync/inventory'),
-              bearerToken: token,
-            )),
+            await _authorized(
+              baseUrl,
+              (token) => _getJson(uri: Uri.parse('$baseUrl/api/v1/sync/inventory'), bearerToken: token),
+            ),
             session.userId,
           );
           if (await missing() > 0) {
             // The cloud lost something it had confirmed: send it again, then look again.
             final (again, stillWrong) = await _pushQueue(
-              baseUrl, ignoreBackoff: true, triggerSource: 'verification', wakeRetries: 1);
+              baseUrl,
+              ignoreBackoff: true,
+              triggerSource: 'verification',
+              wakeRetries: 1,
+            );
             pushed += again;
             await _transferFiles(baseUrl, retryAbsent: false);
             final left = stillWrong == null ? await missing() : 1;
@@ -1547,113 +1461,112 @@ class CloudAuthSyncService {
   }) async {
     final session = await getCurrentSession();
     if (session == null) return (0, const ValidationFailure('Not signed in.'));
-      String tzName = 'UTC';
-      try {
-        final info = await FlutterTimezone.getLocalTimezone();
-        tzName = info.identifier;
-      } catch (_) {}
+    String tzName = 'UTC';
+    try {
+      final info = await FlutterTimezone.getLocalTimezone();
+      tzName = info.identifier;
+    } catch (_) {}
 
-      final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
-      final eligible = [
-        for (final r in await _db.customSelect(
-          'SELECT id FROM sync_queue WHERE $_belongsToUser'
-          '${ignoreBackoff ? '' : ' AND next_retry_at_ms <= ?'} ORDER BY created_at_ms;',
-          variables: [
-            ..._userVariables(session.userId),
-            if (!ignoreBackoff) Variable.withInt(nowMs),
-          ],
-        ).get())
-          r.read<String>('id'),
+    final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final eligible = [
+      for (final r
+          in await _db
+              .customSelect(
+                'SELECT id FROM sync_queue WHERE $_belongsToUser'
+                '${ignoreBackoff ? '' : ' AND next_retry_at_ms <= ?'} ORDER BY created_at_ms;',
+                variables: [..._userVariables(session.userId), if (!ignoreBackoff) Variable.withInt(nowMs)],
+              )
+              .get())
+        r.read<String>('id'),
+    ];
+    var syncedTotal = 0;
+    var anyUnacked = false;
+    const chunkSize = 80;
+    for (var i = 0; i < eligible.length; i += chunkSize) {
+      final ids = eligible.sublist(i, min(i + chunkSize, eligible.length));
+      final chunk =
+          await (_db.select(_db.syncQueue)
+                ..where((t) => t.id.isIn(ids))
+                ..orderBy([(t) => OrderingTerm.asc(t.createdAtMs)]))
+              .get();
+      final batchId = _uuid.v4();
+      // The payload is JSON already: reading it only to write it again would keep the screen waiting.
+      final recordsPayload = [
+        for (final row in chunk)
+          '{"queueId":${jsonEncode(row.id)},"entityType":${jsonEncode(row.entityType)},'
+              '"entityId":${jsonEncode(row.entityId)},"operation":${jsonEncode(row.operation)},'
+              '"updatedAtMs":${row.recordUpdatedAtMs},"payload":${row.payloadJson.isEmpty ? '{}' : row.payloadJson}}',
       ];
-      var syncedTotal = 0;
-      var anyUnacked = false;
-      const chunkSize = 80;
-      for (var i = 0; i < eligible.length; i += chunkSize) {
-        final ids = eligible.sublist(i, min(i + chunkSize, eligible.length));
-        final chunk = await (_db.select(_db.syncQueue)
-              ..where((t) => t.id.isIn(ids))
-              ..orderBy([(t) => OrderingTerm.asc(t.createdAtMs)]))
-            .get();
-        final batchId = _uuid.v4();
-        // The payload is JSON already: reading it only to write it again would keep the screen waiting.
-        final recordsPayload = [
-          for (final row in chunk)
-            '{"queueId":${jsonEncode(row.id)},"entityType":${jsonEncode(row.entityType)},'
-                '"entityId":${jsonEncode(row.entityId)},"operation":${jsonEncode(row.operation)},'
-                '"updatedAtMs":${row.recordUpdatedAtMs},"payload":${row.payloadJson.isEmpty ? '{}' : row.payloadJson}}',
-        ];
 
-        if (recordsPayload.isEmpty) continue;
+      if (recordsPayload.isEmpty) continue;
 
-        final chunkIds = chunk.map((c) => c.id).toList();
-        await (_db.update(_db.syncQueue)..where((t) => t.id.isIn(chunkIds)))
-            .write(const SyncQueueCompanion(status: Value('syncing')));
-        _syncActivityController.add(true);
+      final chunkIds = chunk.map((c) => c.id).toList();
+      await (_db.update(
+        _db.syncQueue,
+      )..where((t) => t.id.isIn(chunkIds))).write(const SyncQueueCompanion(status: Value('syncing')));
+      _syncActivityController.add(true);
 
-        try {
-          final res = await _authorized(baseUrl, (token) => _postJson(
+      try {
+        final res = await _authorized(
+          baseUrl,
+          (token) => _postJson(
             uri: Uri.parse('$baseUrl/api/v1/sync/push'),
             bearerToken: token,
             maxWakeRetries: wakeRetries,
-            json: '{"syncBatchId":${jsonEncode(batchId)},"timezone":${jsonEncode(tzName)},'
+            json:
+                '{"syncBatchId":${jsonEncode(batchId)},"timezone":${jsonEncode(tzName)},'
                 '"triggerSource":${jsonEncode(triggerSource)},"records":[${recordsPayload.join(',')}]}',
-          ));
-          final acked = (res['ackedIds'] as List<dynamic>? ?? const [])
-              .map((e) => '$e')
-              .toSet();
-          // Only rows the server explicitly acknowledged are removed (an empty
-          // list means nothing was stored), and only if they were not re-queued
-          // after being sent: a newer edit made mid-push stays in the queue.
-          final removeIds = <String>[];
-          await _db.transaction(() async {
-            for (final c in chunk.where((c) => acked.contains(c.id))) {
-              final deleted = await (_db.delete(_db.syncQueue)
-                    ..where((t) => t.id.equals(c.id) & t.createdAtMs.equals(c.createdAtMs)))
-                  .go();
-              if (deleted > 0) {
-                removeIds.add(c.id);
-                await _records.confirm(c);
-              }
+          ),
+        );
+        final acked = (res['ackedIds'] as List<dynamic>? ?? const []).map((e) => '$e').toSet();
+        // Only rows the server explicitly acknowledged are removed (an empty
+        // list means nothing was stored), and only if they were not re-queued
+        // after being sent: a newer edit made mid-push stays in the queue.
+        final removeIds = <String>[];
+        await _db.transaction(() async {
+          for (final c in chunk.where((c) => acked.contains(c.id))) {
+            final deleted = await (_db.delete(
+              _db.syncQueue,
+            )..where((t) => t.id.equals(c.id) & t.createdAtMs.equals(c.createdAtMs))).go();
+            if (deleted > 0) {
+              removeIds.add(c.id);
+              await _records.confirm(c);
             }
-          });
-          syncedTotal += removeIds.length;
-          final failedById = <String, String>{
-            for (final f in (res['failed'] as List<dynamic>? ?? const []))
-              if (f is Map && f['queueId'] != null) '${f['queueId']}': '${f['error'] ?? 'rejected'}',
-          };
-          final unacked = chunk.where((c) => !acked.contains(c.id)).toList();
-          for (final item in unacked) {
-            anyUnacked = true;
-            await _markRetryBackoff(item, failedById[item.id] ?? 'Not acknowledged by server; will retry');
           }
-        } catch (e) {
-          await _db.transaction(() async {
-            for (final item in chunk) {
-              await _markRetryBackoff(item, e.toString(), serverUnreachable: e is NetworkApiFailure);
-            }
-          });
-          return (syncedTotal, e);
+        });
+        syncedTotal += removeIds.length;
+        final failedById = <String, String>{
+          for (final f in (res['failed'] as List<dynamic>? ?? const []))
+            if (f is Map && f['queueId'] != null) '${f['queueId']}': '${f['error'] ?? 'rejected'}',
+        };
+        final unacked = chunk.where((c) => !acked.contains(c.id)).toList();
+        for (final item in unacked) {
+          anyUnacked = true;
+          await _markRetryBackoff(item, failedById[item.id] ?? 'Not acknowledged by server; will retry');
         }
+      } catch (e) {
+        await _db.transaction(() async {
+          for (final item in chunk) {
+            await _markRetryBackoff(item, e.toString(), serverUnreachable: e is NetworkApiFailure);
+          }
+        });
+        return (syncedTotal, e);
       }
+    }
     return (
       syncedTotal,
       anyUnacked ? const _Refused('Some records are still waiting to sync; they will be retried.') : null,
     );
   }
 
-  Future<void> _markRetryBackoff(
-    SyncQueueData item,
-    String err, {
-    bool serverUnreachable = false,
-  }) async {
+  Future<void> _markRetryBackoff(SyncQueueData item, String err, {bool serverUnreachable = false}) async {
     final nextAttempt = item.attemptCount + 1;
     // A sleeping or unreachable server says nothing about the record: try again
     // soon. Only records the server itself refused wait for hours.
     final delaySec = serverUnreachable
         ? min(300, 10 * (1 << min(nextAttempt - 1, 5)))
         : min(6 * 3600, 60 * (1 << min(nextAttempt - 1, 9)));
-    final nextRetryMs =
-        DateTime.now().toUtc().millisecondsSinceEpoch + delaySec * 1000;
+    final nextRetryMs = DateTime.now().toUtc().millisecondsSinceEpoch + delaySec * 1000;
     await (_db.update(_db.syncQueue)..where((t) => t.id.equals(item.id))).write(
       SyncQueueCompanion(
         attemptCount: Value(nextAttempt),
@@ -1700,25 +1613,14 @@ class CloudAuthSyncService {
           SyncMetadataCompanion(
             id: const Value(AppDatabase.globalSyncMetadataId),
             lastSyncAttemptMs: Value(nowMs),
-            lastSyncError: Value(
-              error.length > 240 ? error.substring(0, 240) : error,
-            ),
+            lastSyncError: Value(error.length > 240 ? error.substring(0, 240) : error),
             updatedAtMs: Value(nowMs),
           ),
         );
   }
 
-  Future<Map<String, dynamic>> _getJson({
-    required Uri uri,
-    String? bearerToken,
-    int maxWakeRetries = 1,
-  }) {
-    return _requestJson(
-      method: 'GET',
-      uri: uri,
-      bearerToken: bearerToken,
-      maxWakeRetries: maxWakeRetries,
-    );
+  Future<Map<String, dynamic>> _getJson({required Uri uri, String? bearerToken, int maxWakeRetries = 1}) {
+    return _requestJson(method: 'GET', uri: uri, bearerToken: bearerToken, maxWakeRetries: maxWakeRetries);
   }
 
   /// Sends [body], or [json] that is written already.
@@ -1746,21 +1648,15 @@ class CloudAuthSyncService {
     int maxWakeRetries = 1,
   }) async {
     final isLocal = AppEnvConfig.isPrivateOrLocalHost(uri.host);
-    final connectTimeout = isLocal
-        ? const Duration(seconds: 8)
-        : const Duration(seconds: 25);
-    final reqTimeout = isLocal
-        ? const Duration(seconds: 15)
-        : const Duration(seconds: 55);
+    final connectTimeout = isLocal ? const Duration(seconds: 8) : const Duration(seconds: 25);
+    final reqTimeout = isLocal ? const Duration(seconds: 15) : const Duration(seconds: 55);
 
     for (var attempt = 0; attempt <= maxWakeRetries; attempt++) {
       // Kept open between requests: a new TLS handshake each time doubles the wait.
       final client = (_sharedClient ??= (_httpClientFactory ?? () => HttpClient())())
         ..connectionTimeout = connectTimeout;
       try {
-        Future<({int status, String body, Uri? redirectUri})> sendOnce(
-          Uri target,
-        ) async {
+        Future<({int status, String body, Uri? redirectUri})> sendOnce(Uri target) async {
           final req = method == 'GET'
               ? await client.getUrl(target).timeout(reqTimeout)
               : await client.postUrl(target).timeout(reqTimeout);
@@ -1776,10 +1672,7 @@ class CloudAuthSyncService {
           final res = await req.close().timeout(reqTimeout);
           final raw = await utf8.decodeStream(res).timeout(reqTimeout);
           Uri? nextTarget;
-          if (res.statusCode == 301 ||
-              res.statusCode == 302 ||
-              res.statusCode == 307 ||
-              res.statusCode == 308) {
+          if (res.statusCode == 301 || res.statusCode == 302 || res.statusCode == 307 || res.statusCode == 308) {
             final loc = res.headers.value(HttpHeaders.locationHeader);
             if (loc != null && loc.isNotEmpty) nextTarget = target.resolve(loc);
           }
@@ -1809,15 +1702,13 @@ class CloudAuthSyncService {
         }
 
         // Render free-tier cold start returns 502/503/504 briefly while waking up.
-        final isWakeStatus =
-            resp.status == 502 || resp.status == 503 || resp.status == 504;
+        final isWakeStatus = resp.status == 502 || resp.status == 503 || resp.status == 504;
         if (isWakeStatus && attempt < maxWakeRetries) {
           await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
           continue;
         }
 
-        final msg = decoded['error'] as String? ??
-            'Cloud service returned HTTP ${resp.status}.';
+        final msg = decoded['error'] as String? ?? 'Cloud service returned HTTP ${resp.status}.';
         if (resp.status == 404) throw NotFoundFailure(msg);
         if (resp.status == 429) {
           throw NetworkApiFailure(msg);
@@ -1845,9 +1736,7 @@ class CloudAuthSyncService {
           await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
           continue;
         }
-        throw const NetworkApiFailure(
-          'Cloud server is waking up or timed out. Your local data remains safely saved.',
-        );
+        throw const NetworkApiFailure('Cloud server is waking up or timed out. Your local data remains safely saved.');
       }
     }
     throw const NetworkApiFailure('Cloud request failed after wake retries.');

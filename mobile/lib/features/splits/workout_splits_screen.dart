@@ -51,11 +51,7 @@ class WorkoutSplitsScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Workout Splits'),
         actions: [
-          IconButton(
-            tooltip: 'New Split',
-            icon: const Icon(Icons.add_rounded),
-            onPressed: () => _create(context, ref),
-          ),
+          IconButton(tooltip: 'New Split', icon: const Icon(Icons.add_rounded), onPressed: () => _create(context, ref)),
         ],
       ),
       body: SafeArea(
@@ -70,11 +66,7 @@ class WorkoutSplitsScreen extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.xs),
                 AppGroup(
                   children: [
-                    AppRow(
-                      title: active.name,
-                      subtitle: splitDaysText(active),
-                      onTap: () => open(active),
-                    ),
+                    AppRow(title: active.name, subtitle: splitDaysText(active), onTap: () => open(active)),
                     for (final day in active.days)
                       if (!day.isRestDay)
                         AppRow(
@@ -92,9 +84,8 @@ class WorkoutSplitsScreen extends ConsumerWidget {
                 Text(
                   'A split says which muscles you train on which day. Choose one, and each of its days becomes a routine. '
                   'Your logged workouts always stay.',
-                  style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                  style: Theme.of(context).textTheme.bodyMedium!
+                      .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: AppSpacing.lg),
               ],
@@ -105,10 +96,7 @@ class WorkoutSplitsScreen extends ConsumerWidget {
                     if (split.id != active?.id)
                       AppRow(
                         title: split.name,
-                        subtitle: [
-                          splitDaysText(split),
-                          if (split.goal.isNotEmpty) split.goal,
-                        ].join(' · '),
+                        subtitle: [splitDaysText(split), if (split.goal.isNotEmpty) split.goal].join(' · '),
                         onTap: () => open(split),
                       ),
                   AppRow(
@@ -166,10 +154,7 @@ class _NewSplitState extends State<_NewSplit> {
           onChanged: (days) => setState(() => _days = days),
         ),
         const SizedBox(height: AppSpacing.lg),
-        AppButton(
-          label: 'Choose Exercises',
-          onPressed: () => Navigator.of(context).pop((_name.text.trim(), _days)),
-        ),
+        AppButton(label: 'Choose Exercises', onPressed: () => Navigator.of(context).pop((_name.text.trim(), _days))),
       ],
     ),
   );
@@ -213,9 +198,8 @@ class SplitDetailScreen extends ConsumerWidget {
     }
     await ref.read(routineRepositoryProvider).activateSplit(split.id);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('You follow "${split.name}" now. Its days are in your routines.')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('You follow "${split.name}" now. Its days are in your routines.')));
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref, WorkoutSplitEntity split) async {
@@ -248,9 +232,8 @@ class SplitDetailScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Edit Split',
             icon: const Icon(Icons.edit_outlined),
-            onPressed: () => Navigator.of(
-              context,
-            ).push(MaterialPageRoute<void>(builder: (_) => SplitEditorScreen(split: split))),
+            onPressed: () =>
+                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SplitEditorScreen(split: split))),
           ),
           if (!split.isBuiltIn)
             IconButton(

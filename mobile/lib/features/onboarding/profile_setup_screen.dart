@@ -18,7 +18,8 @@ DateTime? birthDateOf(UserProfileEntity? profile) => switch (profile?.dobMs) {
 
 /// Full years on [today].
 int ageOn(DateTime today, DateTime birthDate) {
-  final hadBirthday = (today.month, today.day) == (birthDate.month, birthDate.day) ||
+  final hadBirthday =
+      (today.month, today.day) == (birthDate.month, birthDate.day) ||
       today.month > birthDate.month ||
       (today.month == birthDate.month && today.day > birthDate.day);
   return today.year - birthDate.year - (hadBirthday ? 0 : 1);
@@ -48,9 +49,8 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
 
   bool get _isFirstStart => !(_profile?.onboardingCompleted ?? false);
 
-  String _heightText(int? mm) => mm == null || mm <= 0
-      ? ''
-      : UnitConverter.formatBodyLength(mm, _settings!.measurementUnit, includeUnit: false);
+  String _heightText(int? mm) =>
+      mm == null || mm <= 0 ? '' : UnitConverter.formatBodyLength(mm, _settings!.measurementUnit, includeUnit: false);
 
   String _weightText(int? grams) =>
       grams == null || grams <= 0 ? '' : UnitConverter.formatWeight(grams, _settings!.weightUnit, includeUnit: false);
@@ -177,7 +177,12 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
     final theme = Theme.of(context);
     final settings = _settings;
     final title = _isFirstStart ? 'Create Your Profile' : 'Edit Profile';
-    if (settings == null) return Scaffold(appBar: AppBar(title: Text(title)), body: const AppLoadingIndicator());
+    if (settings == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: const AppLoadingIndicator(),
+      );
+    }
 
     const decimal = TextInputType.numberWithOptions(decimal: true);
     final isMetric = settings.weightUnit == WeightUnit.kg;

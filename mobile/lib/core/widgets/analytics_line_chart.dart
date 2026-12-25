@@ -107,49 +107,32 @@ class AnalyticsGridLineChart extends StatelessWidget {
             drawVerticalLine: true,
             horizontalInterval: yInterval,
             verticalInterval: xInterval,
-            getDrawingHorizontalLine: (_) =>
-                FlLine(color: gridColor, strokeWidth: 0.9),
-            getDrawingVerticalLine: (_) =>
-                FlLine(color: gridColor, strokeWidth: 0.9),
+            getDrawingHorizontalLine: (_) => FlLine(color: gridColor, strokeWidth: 0.9),
+            getDrawingVerticalLine: (_) => FlLine(color: gridColor, strokeWidth: 0.9),
           ),
-          borderData: FlBorderData(
-            show: true,
-            border: Border.all(color: borderColor, width: 1.0),
-          ),
+          borderData: FlBorderData(show: true, border: Border.all(color: borderColor, width: 1.0)),
           lineTouchData: LineTouchData(
             handleBuiltInTouches: true,
             getTouchedSpotIndicator: (barData, spotIndexes) {
               return spotIndexes.map((idx) {
                 return TouchedSpotIndicatorData(
-                  FlLine(
-                    color: accent.withValues(alpha: 0.65),
-                    strokeWidth: 1.5,
-                    dashArray: const [4, 3],
-                  ),
+                  FlLine(color: accent.withValues(alpha: 0.65), strokeWidth: 1.5, dashArray: const [4, 3]),
                   FlDotData(
                     show: true,
-                    getDotPainter: (_, _, _, _) => FlDotCirclePainter(
-                      radius: 6,
-                      color: accent,
-                      strokeWidth: 2.2,
-                      strokeColor: scheme.surface,
-                    ),
+                    getDotPainter: (_, _, _, _) =>
+                        FlDotCirclePainter(radius: 6, color: accent, strokeWidth: 2.2, strokeColor: scheme.surface),
                   ),
                 );
               }).toList();
             },
             touchTooltipData: LineTouchTooltipData(
-              getTooltipColor: (_) => isDark
-                  ? scheme.surfaceContainerHighest
-                  : scheme.onSurface,
+              getTooltipColor: (_) => isDark ? scheme.surfaceContainerHighest : scheme.onSurface,
               tooltipBorder: BorderSide(color: accent.withValues(alpha: 0.5)),
               getTooltipItems: (spots) => spots.map((spot) {
                 final i = spot.spotIndex;
                 if (i < 0 || i >= points.length) return null;
                 final pt = points[i];
-                final titlePart = pt.tooltipTitle != null && pt.tooltipTitle!.isNotEmpty
-                    ? '${pt.tooltipTitle} • '
-                    : '';
+                final titlePart = pt.tooltipTitle != null && pt.tooltipTitle!.isNotEmpty ? '${pt.tooltipTitle} • ' : '';
                 return LineTooltipItem(
                   '${pt.formattedValue}\n$titlePart${DateFormat.MMMd().format(pt.date)}',
                   TextStyle(
@@ -163,12 +146,8 @@ class AnalyticsGridLineChart extends StatelessWidget {
             ),
           ),
           titlesData: FlTitlesData(
-            topTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false),
-            ),
-            rightTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false),
-            ),
+            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
             leftTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
@@ -183,10 +162,7 @@ class AnalyticsGridLineChart extends StatelessWidget {
                     child: Text(
                       axisLabel?.call(value * sign) ?? _compactAxisLabel(value * sign, yUnitLabel),
                       textAlign: TextAlign.right,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontFeatures: AppTypography.tabular,
-                        fontSize: 10,
-                      ),
+                      style: theme.textTheme.labelSmall?.copyWith(fontFeatures: AppTypography.tabular, fontSize: 10),
                     ),
                   );
                 },
@@ -202,19 +178,14 @@ class AnalyticsGridLineChart extends StatelessWidget {
                   if (idx < 0 || idx >= points.length || x != idx.toDouble()) {
                     return const SizedBox.shrink();
                   }
-                  if (points.length > 4 &&
-                      idx != 0 &&
-                      idx != points.length - 1 &&
-                      idx != points.length ~/ 2) {
+                  if (points.length > 4 && idx != 0 && idx != points.length - 1 && idx != points.length ~/ 2) {
                     return const SizedBox.shrink();
                   }
                   final pt = points[idx];
                   return Padding(
                     padding: const EdgeInsets.only(top: 5),
                     child: Text(
-                      pt.isHighlighted
-                          ? 'Now'
-                          : DateFormat.MMMd().format(pt.date),
+                      pt.isHighlighted ? 'Now' : DateFormat.MMMd().format(pt.date),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: pt.isHighlighted ? highlightColor : null,
                         fontWeight: pt.isHighlighted ? FontWeight.w700 : null,
@@ -234,20 +205,13 @@ class AnalyticsGridLineChart extends StatelessWidget {
               barWidth: 3.0,
               isStrokeCapRound: true,
               isStrokeJoinRound: true,
-              shadow: Shadow(
-                color: accent.withValues(alpha: 0.35),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
-              ),
+              shadow: Shadow(color: accent.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 4)),
               belowBarData: BarAreaData(
                 show: true,
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [
-                    accent.withValues(alpha: 0.22),
-                    accent.withValues(alpha: 0.01),
-                  ],
+                  colors: [accent.withValues(alpha: 0.22), accent.withValues(alpha: 0.01)],
                 ),
               ),
               dotData: FlDotData(
@@ -255,9 +219,7 @@ class AnalyticsGridLineChart extends StatelessWidget {
                 getDotPainter: (spot, _, _, idx) {
                   final pt = idx >= 0 && idx < points.length ? points[idx] : null;
                   final highlighted = pt?.isHighlighted ?? false;
-                  final baseRadius = highlighted
-                      ? 5.0
-                      : (points.length > 22 ? 2.6 : 4.0);
+                  final baseRadius = highlighted ? 5.0 : (points.length > 22 ? 2.6 : 4.0);
                   return FlDotCirclePainter(
                     radius: baseRadius,
                     color: highlighted ? highlightColor : accent,
@@ -266,11 +228,7 @@ class AnalyticsGridLineChart extends StatelessWidget {
                   );
                 },
               ),
-              spots: points
-                  .asMap()
-                  .entries
-                  .map((e) => FlSpot(e.key.toDouble(), e.value.value * sign))
-                  .toList(),
+              spots: points.asMap().entries.map((e) => FlSpot(e.key.toDouble(), e.value.value * sign)).toList(),
             ),
           ],
         ),
@@ -340,20 +298,13 @@ class AnalyticsChartCard extends StatelessWidget {
               ?trailing,
             ],
           ),
-          if (headerSlot != null) ...[
-            const SizedBox(height: AppSpacing.sm),
-            headerSlot!,
-          ],
+          if (headerSlot != null) ...[const SizedBox(height: AppSpacing.sm), headerSlot!],
           const SizedBox(height: AppSpacing.md),
           if (isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
               child: Center(
-                child: Text(
-                  emptyText,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall,
-                ),
+                child: Text(emptyText, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
               ),
             )
           else

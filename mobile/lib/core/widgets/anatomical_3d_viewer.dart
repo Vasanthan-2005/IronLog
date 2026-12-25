@@ -112,10 +112,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
   }
 
   /// Everything the native 3D view needs to draw the current state.
-  Map<String, dynamic> _nativeState(
-    AnatomyHighlight highlight,
-    AnatomyThemePalette palette,
-  ) {
+  Map<String, dynamic> _nativeState(AnatomyHighlight highlight, AnatomyThemePalette palette) {
     return {
       'bodyModel': widget.bodyModel,
       'backgroundColor': palette.studioBackgroundArgb,
@@ -262,10 +259,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
     final palette = AnatomyThemePalette.of(context);
     final useNativeFilament = StudioTexture.supported;
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.studioBackground,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-      ),
+      decoration: BoxDecoration(color: palette.studioBackground, borderRadius: BorderRadius.circular(AppRadius.lg)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.lg),
         child: Stack(
@@ -309,13 +303,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const SizedBox(
-                          width: 28,
-                          height: 28,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                          ),
-                        ),
+                        const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5)),
                         const SizedBox(height: 10),
                         Text(
                           'Loading ${widget.bodyModel == 'female' ? 'Female' : 'Male'} 3D Anatomy...',
@@ -338,9 +326,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                   padding: const EdgeInsets.all(AppSpacing.md),
                   child: Text(
                     _loadError!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.white70,
-                    ),
+                    style: theme.textTheme.bodySmall?.copyWith(color: Colors.white70),
                     textAlign: TextAlign.center,
                   ),
                 ),
@@ -351,11 +337,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
               top: 18,
               right: 170,
               child: IgnorePointer(
-                child: Text(
-                  'Drag to turn, pinch to zoom',
-                  maxLines: 2,
-                  style: theme.textTheme.bodySmall,
-                ),
+                child: Text('Drag to turn, pinch to zoom', maxLines: 2, style: theme.textTheme.bodySmall),
               ),
             ),
 
@@ -366,17 +348,9 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _StudioIconButton(
-                    icon: Icons.add_rounded,
-                    tooltip: 'Zoom in',
-                    onTap: () => _adjustZoom(0.35),
-                  ),
+                  _StudioIconButton(icon: Icons.add_rounded, tooltip: 'Zoom in', onTap: () => _adjustZoom(0.35)),
                   const SizedBox(width: 6),
-                  _StudioIconButton(
-                    icon: Icons.remove_rounded,
-                    tooltip: 'Zoom out',
-                    onTap: () => _adjustZoom(-0.35),
-                  ),
+                  _StudioIconButton(icon: Icons.remove_rounded, tooltip: 'Zoom out', onTap: () => _adjustZoom(-0.35)),
                   const SizedBox(width: 6),
                   _StudioIconButton(
                     icon: Icons.refresh_rounded,
@@ -396,16 +370,11 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                     decoration: BoxDecoration(
                       color: const Color(0xBD0A0E14),
                       borderRadius: BorderRadius.circular(AppRadius.pill),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.14),
-                      ),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -526,9 +495,7 @@ class _HeadlessAnatomyCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = AnatomyCatalog.subMuscles
-        .where((m) => (subScores[m.subKey] ?? 0) > 0.01)
-        .toList();
+    final active = AnatomyCatalog.subMuscles.where((m) => (subScores[m.subKey] ?? 0) > 0.01).toList();
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 46, 12, 50),
       child: Center(
@@ -539,10 +506,8 @@ class _HeadlessAnatomyCanvas extends StatelessWidget {
             children: [
               Text(
                 '${bodyModel == 'female' ? 'Female' : 'Male'} 3D Anatomy',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: Colors.white70,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: Theme.of(context).textTheme.labelMedium
+                    ?.copyWith(color: Colors.white70, fontWeight: FontWeight.w700),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),
@@ -581,11 +546,7 @@ class _HeadlessAnatomyCanvas extends StatelessWidget {
 }
 
 class _StudioIconButton extends StatelessWidget {
-  const _StudioIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
+  const _StudioIconButton({required this.icon, required this.tooltip, required this.onTap});
 
   final IconData icon;
   final String tooltip;
@@ -612,11 +573,7 @@ class _StudioIconButton extends StatelessWidget {
 }
 
 class _CameraPresetChip extends StatelessWidget {
-  const _CameraPresetChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+  const _CameraPresetChip({required this.label, required this.selected, required this.onTap});
 
   final String label;
   final bool selected;
@@ -632,9 +589,7 @@ class _CameraPresetChip extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
-            color: selected
-                ? const Color(0xFFFF6C1C)
-                : Colors.transparent,
+            color: selected ? const Color(0xFFFF6C1C) : Colors.transparent,
             borderRadius: BorderRadius.circular(AppRadius.pill),
           ),
           child: Text(

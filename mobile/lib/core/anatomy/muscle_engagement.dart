@@ -73,9 +73,8 @@ abstract final class MuscleEngagement {
   }
 
   /// "a|b" is one or the other, "!a" must not be there. Words match from their beginning.
-  static bool _hasWord(String text, String word) => word.startsWith('!')
-      ? !_hasWord(text, word.substring(1))
-      : word.split('|').any((w) => text.contains(' $w'));
+  static bool _hasWord(String text, String word) =>
+      word.startsWith('!') ? !_hasWord(text, word.substring(1)) : word.split('|').any((w) => text.contains(' $w'));
 
   // ---- Movements
 
@@ -191,12 +190,7 @@ abstract final class MuscleEngagement {
     'forearm_flexors': 0.3,
   };
   static final _closePulldown = {..._pulldown, 'biceps': 0.55, 'brachialis': 0.5, 'posterior_deltoid': 0.2};
-  static const _shrug = {
-    'traps_upper': 1.0,
-    'traps_mid_lower': 0.4,
-    'forearm_flexors': 0.45,
-    'lateral_deltoid': 0.1,
-  };
+  static const _shrug = {'traps_upper': 1.0, 'traps_mid_lower': 0.4, 'forearm_flexors': 0.45, 'lateral_deltoid': 0.1};
 
   static const _overheadPress = {
     'anterior_deltoid': 1.0,
@@ -235,27 +229,12 @@ abstract final class MuscleEngagement {
     'lateral_deltoid': 0.25,
   };
 
-  static const _curl = {
-    'biceps': 1.0,
-    'brachialis': 0.6,
-    'forearm_flexors': 0.35,
-    'forearm_extensors': 0.25,
-  };
-  static const _hammerCurl = {
-    'brachialis': 1.0,
-    'biceps': 0.7,
-    'forearm_extensors': 0.6,
-    'forearm_flexors': 0.25,
-  };
+  static const _curl = {'biceps': 1.0, 'brachialis': 0.6, 'forearm_flexors': 0.35, 'forearm_extensors': 0.25};
+  static const _hammerCurl = {'brachialis': 1.0, 'biceps': 0.7, 'forearm_extensors': 0.6, 'forearm_flexors': 0.25};
   static const _preacherCurl = {'biceps': 1.0, 'brachialis': 0.7, 'forearm_flexors': 0.3};
   static const _triceps = {'triceps': 1.0};
   static const _pushdown = {'triceps': 1.0, 'forearm_flexors': 0.15};
-  static const _tricepsDip = {
-    'triceps': 1.0,
-    'chest_lower': 0.65,
-    'chest_mid': 0.45,
-    'anterior_deltoid': 0.5,
-  };
+  static const _tricepsDip = {'triceps': 1.0, 'chest_lower': 0.65, 'chest_mid': 0.45, 'anterior_deltoid': 0.5};
   static const _wristCurl = {'forearm_flexors': 1.0};
 
   static const _squat = {
@@ -279,12 +258,7 @@ abstract final class MuscleEngagement {
     'hamstrings': 0.2,
     'soleus': 0.2,
   };
-  static const _legPress = {
-    'quadriceps': 1.0,
-    'gluteus_maximus': 0.6,
-    'adductors': 0.5,
-    'hamstrings': 0.25,
-  };
+  static const _legPress = {'quadriceps': 1.0, 'gluteus_maximus': 0.6, 'adductors': 0.5, 'hamstrings': 0.25};
   static const _lunge = {
     'quadriceps': 1.0,
     'gluteus_maximus': 0.8,
@@ -316,11 +290,7 @@ abstract final class MuscleEngagement {
   static const _calfRaise = {'gastrocnemius': 1.0, 'soleus': 0.65};
 
   static const _crunch = {'rectus_abdominis': 1.0, 'obliques': 0.35};
-  static const _hangingRaise = {
-    'rectus_abdominis': 1.0,
-    'obliques': 0.5,
-    'forearm_flexors': 0.35,
-  };
+  static const _hangingRaise = {'rectus_abdominis': 1.0, 'obliques': 0.5, 'forearm_flexors': 0.35};
 
   static const _run = {
     'gastrocnemius': 1.0,
@@ -369,13 +339,7 @@ abstract final class MuscleEngagement {
     8: {..._fly, 'chest_lower': 0.85, 'chest_upper': 0.4, 'anterior_deltoid': 0.3},
     10: {..._bench, 'triceps': 0.5},
     11: _fly,
-    13: {
-      'chest_lower': 1.0,
-      'chest_mid': 0.75,
-      'chest_upper': 0.2,
-      'triceps': 0.7,
-      'anterior_deltoid': 0.5,
-    },
+    13: {'chest_lower': 1.0, 'chest_mid': 0.75, 'chest_upper': 0.2, 'triceps': 0.7, 'anterior_deltoid': 0.5},
     15: _pushUp,
     160: {..._bench, 'chest_lower': 0.7, 'chest_upper': 0.5, 'triceps': 0.6, 'anterior_deltoid': 0.4},
     170: {..._bench, 'triceps': 0.5, 'anterior_deltoid': 0.45},
@@ -385,14 +349,7 @@ abstract final class MuscleEngagement {
     303: {..._inclineFly, 'biceps': 0.2},
     304: _inclinePress,
     305: {..._pushUp, 'chest_lower': 0.9, 'chest_upper': 0.35, 'triceps': 0.5, 'anterior_deltoid': 0.4},
-    306: {
-      'chest_lower': 1.0,
-      'chest_mid': 0.9,
-      'chest_upper': 0.3,
-      'lats': 0.6,
-      'triceps': 0.3,
-      'rotator_cuff': 0.25,
-    },
+    306: {'chest_lower': 1.0, 'chest_mid': 0.9, 'chest_upper': 0.3, 'lats': 0.6, 'triceps': 0.3, 'rotator_cuff': 0.25},
 
     // Back
     16: _deadlift,
@@ -499,13 +456,7 @@ abstract final class MuscleEngagement {
     332: _preacherCurl,
 
     // Triceps
-    59: {
-      'triceps': 1.0,
-      'chest_mid': 0.65,
-      'chest_lower': 0.5,
-      'chest_upper': 0.4,
-      'anterior_deltoid': 0.5,
-    },
+    59: {'triceps': 1.0, 'chest_mid': 0.65, 'chest_lower': 0.5, 'chest_upper': 0.4, 'anterior_deltoid': 0.5},
     60: _pushdown,
     61: _pushdown,
     63: _triceps,
@@ -637,21 +588,9 @@ abstract final class MuscleEngagement {
     130: _hangingRaise,
     131: {..._hangingRaise, 'obliques': 0.45},
     132: {..._crunch, 'obliques': 0.4},
-    133: {
-      'rectus_abdominis': 1.0,
-      'obliques': 0.55,
-      'lats': 0.4,
-      'triceps': 0.2,
-      'anterior_deltoid': 0.2,
-    },
+    133: {'rectus_abdominis': 1.0, 'obliques': 0.55, 'lats': 0.4, 'triceps': 0.2, 'anterior_deltoid': 0.2},
     135: {'rectus_abdominis': 1.0, 'obliques': 0.6, 'anterior_deltoid': 0.2, 'quadriceps': 0.15},
-    136: {
-      'obliques': 1.0,
-      'gluteus_medius': 0.5,
-      'rectus_abdominis': 0.45,
-      'lower_back': 0.3,
-      'lateral_deltoid': 0.2,
-    },
+    136: {'obliques': 1.0, 'gluteus_medius': 0.5, 'rectus_abdominis': 0.45, 'lower_back': 0.3, 'lateral_deltoid': 0.2},
     140: {'obliques': 1.0, 'rectus_abdominis': 0.6},
     141: {'rectus_abdominis': 1.0, 'obliques': 0.8},
     216: _crunch,
@@ -659,20 +598,8 @@ abstract final class MuscleEngagement {
     381: {..._crunch, 'obliques': 0.4, 'quadriceps': 0.2},
     382: {..._crunch, 'obliques': 0.45},
     383: {..._crunch, 'obliques': 0.4, 'quadriceps': 0.2},
-    384: {
-      'rectus_abdominis': 1.0,
-      'obliques': 0.6,
-      'quadriceps': 0.35,
-      'anterior_deltoid': 0.3,
-      'triceps': 0.2,
-    },
-    385: {
-      'obliques': 1.0,
-      'rectus_abdominis': 0.6,
-      'anterior_deltoid': 0.2,
-      'lats': 0.2,
-      'gluteus_maximus': 0.15,
-    },
+    384: {'rectus_abdominis': 1.0, 'obliques': 0.6, 'quadriceps': 0.35, 'anterior_deltoid': 0.3, 'triceps': 0.2},
+    385: {'obliques': 1.0, 'rectus_abdominis': 0.6, 'anterior_deltoid': 0.2, 'lats': 0.2, 'gluteus_maximus': 0.15},
     386: {'obliques': 1.0, 'rectus_abdominis': 0.6, 'anterior_deltoid': 0.15},
     387: {'rectus_abdominis': 1.0, 'obliques': 0.5},
     388: {'rectus_abdominis': 1.0, 'obliques': 0.4, 'quadriceps': 0.2},

@@ -59,12 +59,7 @@ class AnatomyTap {
 /// A light copy of the 3D body that knows the muscle of every triangle. It finds
 /// the muscle under the finger without asking the graphics driver.
 class AnatomyTouchModel {
-  AnatomyTouchModel._(
-    this._names,
-    this._positions,
-    this._corners,
-    this._regions,
-  );
+  AnatomyTouchModel._(this._names, this._positions, this._corners, this._regions);
 
   static final Map<String, Future<AnatomyTouchModel?>> _loading = {};
 
@@ -72,9 +67,7 @@ class AnatomyTouchModel {
     final name = bodyModel == 'female' ? 'female' : 'male';
     return _loading.putIfAbsent(name, () async {
       try {
-        return AnatomyTouchModel.parse(
-          await rootBundle.load('assets/anatomy/${name}_touch.bin'),
-        );
+        return AnatomyTouchModel.parse(await rootBundle.load('assets/anatomy/${name}_touch.bin'));
       } catch (_) {
         _loading.removeWhere((key, _) => key == name);
         return null;
@@ -90,19 +83,13 @@ class AnatomyTouchModel {
     final nameCount = data.getUint16(6, Endian.little);
     final pointCount = data.getUint32(8, Endian.little);
     final triangleCount = data.getUint32(12, Endian.little);
-    final origin = [
-      for (var i = 0; i < 3; i++) data.getFloat32(16 + i * 4, Endian.little),
-    ];
+    final origin = [for (var i = 0; i < 3; i++) data.getFloat32(16 + i * 4, Endian.little)];
     final scale = data.getFloat32(28, Endian.little);
     var at = 32;
     final names = <String>[];
     for (var i = 0; i < nameCount; i++) {
       final length = data.getUint8(at);
-      names.add(
-        ascii.decode(
-          data.buffer.asUint8List(data.offsetInBytes + at + 1, length),
-        ),
-      );
+      names.add(ascii.decode(data.buffer.asUint8List(data.offsetInBytes + at + 1, length)));
       at += 1 + length;
     }
     final positions = Float64List(pointCount * 3);
@@ -113,9 +100,7 @@ class AnatomyTouchModel {
     for (var i = 0; i < corners.length; i++, at += 2) {
       corners[i] = data.getUint16(at, Endian.little);
     }
-    final regions = Uint8List.fromList(
-      data.buffer.asUint8List(data.offsetInBytes + at, triangleCount),
-    );
+    final regions = Uint8List.fromList(data.buffer.asUint8List(data.offsetInBytes + at, triangleCount));
     return AnatomyTouchModel._(names, positions, corners, regions);
   }
 
@@ -160,8 +145,7 @@ class AnatomyTouchModel {
     final right = [cy, 0.0, -sy];
     final up = [-sy * sp, cp, -cy * sp];
     final half = math.tan(tap.fovY * math.pi / 360);
-    final u =
-        (2 * (tap.x + dx) / tap.width - 1) * half * tap.width / tap.height;
+    final u = (2 * (tap.x + dx) / tap.width - 1) * half * tap.width / tap.height;
     final v = (1 - 2 * (tap.y + dy) / tap.height) * half;
 
     final ox = tap.focus[0] + tap.distance * view[0];

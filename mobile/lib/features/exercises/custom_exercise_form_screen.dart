@@ -22,12 +22,10 @@ class CustomExerciseFormScreen extends ConsumerStatefulWidget {
   final String? exerciseId;
 
   @override
-  ConsumerState<CustomExerciseFormScreen> createState() =>
-      _CustomExerciseFormScreenState();
+  ConsumerState<CustomExerciseFormScreen> createState() => _CustomExerciseFormScreenState();
 }
 
-class _CustomExerciseFormScreenState
-    extends ConsumerState<CustomExerciseFormScreen> {
+class _CustomExerciseFormScreenState extends ConsumerState<CustomExerciseFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
@@ -58,9 +56,7 @@ class _CustomExerciseFormScreenState
   }
 
   Future<void> _loadExisting() async {
-    final detail = await ref
-        .read(exerciseRepositoryProvider)
-        .getExerciseDetail(widget.exerciseId!);
+    final detail = await ref.read(exerciseRepositoryProvider).getExerciseDetail(widget.exerciseId!);
     final settings = await ref.read(settingsRepositoryProvider).getSettings();
     final ex = detail.exercise;
     if (!mounted) return;
@@ -68,10 +64,7 @@ class _CustomExerciseFormScreenState
       _nameCtrl.text = ex.name;
       _descCtrl.text = ex.description;
       _instCtrl.text = ex.instructions;
-      _incCtrl.text = UnitConverter.gramsToWeight(
-        ex.defaultIncrementGrams,
-        settings.weightUnit,
-      ).toStringAsFixed(1);
+      _incCtrl.text = UnitConverter.gramsToWeight(ex.defaultIncrementGrams, settings.weightUnit).toStringAsFixed(1);
       _equipment = ex.equipment;
       _exerciseType = ex.exerciseType;
       _resistanceMode = ex.resistanceMode;
@@ -84,9 +77,7 @@ class _CustomExerciseFormScreenState
         ..clear()
         ..addAll(ex.secondaryMuscleIds);
       final asset = detail.mediaAssetPath;
-      if (asset != null &&
-          !asset.startsWith('rig://') &&
-          !asset.startsWith('generated://')) {
+      if (asset != null && !asset.startsWith('rig://') && !asset.startsWith('generated://')) {
         _uploadedImagePath = asset;
       }
       _loaded = true;
@@ -96,12 +87,7 @@ class _CustomExerciseFormScreenState
   Future<void> _pickImage(ImageSource source) async {
     try {
       final picker = ImagePicker();
-      final picked = await picker.pickImage(
-        source: source,
-        maxWidth: 1080,
-        maxHeight: 1080,
-        imageQuality: 85,
-      );
+      final picked = await picker.pickImage(source: source, maxWidth: 1080, maxHeight: 1080, imageQuality: 85);
       if (picked == null) return;
 
       final docsDir = await getApplicationDocumentsDirectory();
@@ -109,9 +95,7 @@ class _CustomExerciseFormScreenState
       if (!await mediaDir.exists()) {
         await mediaDir.create(recursive: true);
       }
-      final ext = p.extension(picked.path).isEmpty
-          ? '.jpg'
-          : p.extension(picked.path);
+      final ext = p.extension(picked.path).isEmpty ? '.jpg' : p.extension(picked.path);
       final dest = p.join(mediaDir.path, '${const Uuid().v4()}$ext');
       await File(picked.path).copy(dest);
 
@@ -122,8 +106,7 @@ class _CustomExerciseFormScreenState
       });
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('This picture could not be opened.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This picture could not be opened.')));
     }
   }
 
@@ -141,9 +124,7 @@ class _CustomExerciseFormScreenState
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (_primaryMuscleId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Choose the main muscle.')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Choose the main muscle.')));
       return;
     }
 
@@ -151,14 +132,9 @@ class _CustomExerciseFormScreenState
     try {
       final settings = await ref.read(settingsRepositoryProvider).getSettings();
       final incVal = parseDecimalInput(_incCtrl.text) ?? 2.5;
-      final incGrams = UnitConverter.weightToGrams(
-        incVal <= 0 ? 2.5 : incVal,
-        settings.weightUnit,
-      );
+      final incGrams = UnitConverter.weightToGrams(incVal <= 0 ? 2.5 : incVal, settings.weightUnit);
       final bwPct = int.tryParse(_bwFactorCtrl.text.trim());
-      final bwFactorBps = (bwPct != null && bwPct > 0 && bwPct <= 200)
-          ? bwPct * 100
-          : null;
+      final bwFactorBps = (bwPct != null && bwPct > 0 && bwPct <= 200) ? bwPct * 100 : null;
 
       final repo = ref.read(exerciseRepositoryProvider);
       if (isEditing) {
@@ -199,8 +175,7 @@ class _CustomExerciseFormScreenState
       Navigator.of(context).pop(true);
     } on AppFailure catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -221,9 +196,7 @@ class _CustomExerciseFormScreenState
 
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(isEditing ? 'Edit Exercise' : 'New Exercise'),
-      ),
+      appBar: AppBar(title: Text(isEditing ? 'Edit Exercise' : 'New Exercise')),
       body: SafeArea(
         child: Form(
           key: _formKey,
@@ -236,9 +209,7 @@ class _CustomExerciseFormScreenState
                 exercise: _uploadedImagePath == null
                     ? ExerciseEntity(
                         id: widget.exerciseId ?? 'preview-custom',
-                        name: _nameCtrl.text.trim().isEmpty
-                            ? 'Custom Exercise'
-                            : _nameCtrl.text.trim(),
+                        name: _nameCtrl.text.trim().isEmpty ? 'Custom Exercise' : _nameCtrl.text.trim(),
                         equipment: _equipment,
                         primaryMuscleId: _primaryMuscleId ?? '',
                         primaryMuscleSlug: muscles
@@ -279,10 +250,7 @@ class _CustomExerciseFormScreenState
                         _uploadedImagePath = null;
                         _clearExistingImage = true;
                       }),
-                      icon: Icon(
-                        Icons.delete_outline,
-                        color: theme.colorScheme.error,
-                      ),
+                      icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
                     ),
                   ],
                 ],
@@ -291,20 +259,14 @@ class _CustomExerciseFormScreenState
               AppTextField(
                 controller: _nameCtrl,
                 label: 'Name',
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Enter a name'
-                    : null,
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
               ),
               const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<ExerciseType>(
                 initialValue: _exerciseType,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'What You Log'),
-                items: ExerciseType.values
-                    .map(
-                      (t) => DropdownMenuItem(value: t, child: Text(t.label)),
-                    )
-                    .toList(),
+                items: ExerciseType.values.map((t) => DropdownMenuItem(value: t, child: Text(t.label))).toList(),
                 onChanged: (v) {
                   if (v != null) setState(() => _exerciseType = v);
                 },
@@ -314,11 +276,7 @@ class _CustomExerciseFormScreenState
                 initialValue: _equipment,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Equipment'),
-                items: EquipmentType.values
-                    .map(
-                      (e) => DropdownMenuItem(value: e, child: Text(e.label)),
-                    )
-                    .toList(),
+                items: EquipmentType.values.map((e) => DropdownMenuItem(value: e, child: Text(e.label))).toList(),
                 onChanged: (v) {
                   if (v != null) setState(() => _equipment = v);
                 },
@@ -343,17 +301,12 @@ class _CustomExerciseFormScreenState
                 }).toList(),
               ),
               const SizedBox(height: AppSpacing.md),
-              Text(
-                'Other Muscles',
-                style: theme.textTheme.titleSmall,
-              ),
+              Text('Other Muscles', style: theme.textTheme.titleSmall),
               const SizedBox(height: AppSpacing.xs),
               Wrap(
                 spacing: AppSpacing.xs,
                 runSpacing: AppSpacing.xs,
-                children: muscles.where((m) => m.id != _primaryMuscleId).map((
-                  m,
-                ) {
+                children: muscles.where((m) => m.id != _primaryMuscleId).map((m) {
                   final selected = _secondaryMuscleIds.contains(m.id);
                   return AppChip(
                     label: m.name,
@@ -374,25 +327,16 @@ class _CustomExerciseFormScreenState
               DropdownButtonFormField<ResistanceCalculationMode?>(
                 initialValue: _resistanceMode,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'How the Weight Is Counted',
-                ),
+                decoration: const InputDecoration(labelText: 'How the Weight Is Counted'),
                 items: [
-                  const DropdownMenuItem<ResistanceCalculationMode?>(
-                    value: null,
-                    child: Text('Automatic'),
-                  ),
+                  const DropdownMenuItem<ResistanceCalculationMode?>(value: null, child: Text('Automatic')),
                   ...ResistanceCalculationMode.values.map(
-                    (m) => DropdownMenuItem<ResistanceCalculationMode?>(
-                      value: m,
-                      child: Text(m.label),
-                    ),
+                    (m) => DropdownMenuItem<ResistanceCalculationMode?>(value: m, child: Text(m.label)),
                   ),
                 ],
                 onChanged: (v) => setState(() => _resistanceMode = v),
               ),
-              if (_resistanceMode?.usesBodyweight == true ||
-                  _exerciseType == ExerciseType.bodyweightReps) ...[
+              if (_resistanceMode?.usesBodyweight == true || _exerciseType == ExerciseType.bodyweightReps) ...[
                 const SizedBox(height: AppSpacing.sm),
                 AppTextField(
                   controller: _bwFactorCtrl,
@@ -404,9 +348,7 @@ class _CustomExerciseFormScreenState
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('One Side at a Time'),
-                subtitle: const Text(
-                  'For exercises with one arm or one leg',
-                ),
+                subtitle: const Text('For exercises with one arm or one leg'),
                 value: _isUnilateral,
                 onChanged: (v) => setState(() => _isUnilateral = v),
               ),
@@ -414,36 +356,18 @@ class _CustomExerciseFormScreenState
               AppTextField(
                 controller: _incCtrl,
                 label: 'Add when it gets easy (${weightUnit.label})',
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
               ),
               const SizedBox(height: AppSpacing.md),
-              AppTextField(
-                controller: _descCtrl,
-                label: 'Description',
-                maxLines: 2,
-              ),
+              AppTextField(controller: _descCtrl, label: 'Description', maxLines: 2),
               const SizedBox(height: AppSpacing.md),
-              AppTextField(
-                controller: _instCtrl,
-                label: 'How to do it',
-                maxLines: 3,
-              ),
+              AppTextField(controller: _instCtrl, label: 'How to do it', maxLines: 3),
               if (!isEditing) ...[
                 const SizedBox(height: AppSpacing.md),
-                AppTextField(
-                  controller: _noteCtrl,
-                  label: 'Your note',
-                  maxLines: 2,
-                ),
+                AppTextField(controller: _noteCtrl, label: 'Your note', maxLines: 2),
               ],
               const SizedBox(height: AppSpacing.xl),
-              AppButton(
-                label: isEditing ? 'Save Changes' : 'Create Exercise',
-                isLoading: _saving,
-                onPressed: _submit,
-              ),
+              AppButton(label: isEditing ? 'Save Changes' : 'Create Exercise', isLoading: _saving, onPressed: _submit),
             ],
           ),
         ),

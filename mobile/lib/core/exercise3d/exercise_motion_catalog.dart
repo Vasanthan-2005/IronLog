@@ -71,9 +71,7 @@ class ExerciseMotion {
         offset: raw['o'] as int,
         // A close-up gives its middle and half its height
         view: Float64List.fromList(
-          zoom == null
-              ? numbers(raw['box'])
-              : [zoom[0], zoom[1], zoom[2], zoom[3] * 0.45, zoom[3], zoom[3] * 0.45],
+          zoom == null ? numbers(raw['box']) : [zoom[0], zoom[1], zoom[2], zoom[3] * 0.45, zoom[3], zoom[3] * 0.45],
         ),
         ground: (raw['ground'] as num?)?.toDouble() ?? 0,
       );
@@ -93,8 +91,7 @@ class ExerciseMotion {
       cues: List.unmodifiable(cues),
       isBarefoot: json['barefoot'] == true,
       takes: {
-        for (final model in const ['male', 'female'])
-          model: take(json[model] as Map<String, dynamic>),
+        for (final model in const ['male', 'female']) model: take(json[model] as Map<String, dynamic>),
       },
     );
   }
@@ -176,9 +173,7 @@ class ExerciseMotionCatalog {
       pieces: List.unmodifiable((json['pieces'] as List).cast<String>()),
       pieceBoxes: {
         for (final e in (json['boxes'] as Map<String, dynamic>).entries)
-          e.key: Float64List.fromList([
-            for (final v in e.value as List) (v as num).toDouble(),
-          ]),
+          e.key: Float64List.fromList([for (final v in e.value as List) (v as num).toDouble()]),
       },
       motions: {
         for (final e in (json['moves'] as Map<String, dynamic>).entries)

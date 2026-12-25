@@ -29,11 +29,7 @@ void main() {
         name: 'Day $back',
         minutes: 30,
         exercises: {
-          exercise: [
-            const SeedSet(20, 10, type: 'warmup'),
-            SeedSet(kg, 5),
-            const SeedSet(200, 5, isCompleted: false),
-          ],
+          exercise: [const SeedSet(20, 10, type: 'warmup'), SeedSet(kg, 5), const SeedSet(200, 5, isCompleted: false)],
         },
       );
     }
@@ -49,9 +45,8 @@ void main() {
     );
   }
 
-  String value(WidgetTester tester, String label) => tester
-      .widget<StatTile>(find.byWidgetPredicate((w) => w is StatTile && w.label == label))
-      .value;
+  String value(WidgetTester tester, String label) =>
+      tester.widget<StatTile>(find.byWidgetPredicate((w) => w is StatTile && w.label == label)).value;
 
   testWidgets('today, this week and this month count exactly their own workouts', (tester) async {
     final now = DateTime.now();
@@ -101,8 +96,14 @@ void main() {
     await app.tap(tester, find.text('Month').first);
     double top(String text) => tester.getTopLeft(find.text(text).first).dy;
     final order = [
-      'Muscle activation', 'Calories burned', 'Volume per day', 'Muscle groups', 'Strength', 'Weekly consistency',
-      'Your progress', 'More statistics',
+      'Muscle activation',
+      'Calories burned',
+      'Volume per day',
+      'Muscle groups',
+      'Strength',
+      'Weekly consistency',
+      'Your progress',
+      'More statistics',
     ].map(top).toList();
     expect(order, List.of(order)..sort());
     expect(find.byType(AnatomicalBodyMap), findsOneWidget);
@@ -161,11 +162,7 @@ void main() {
   });
 
   testWidgets('years of workouts are shown on every page without an error', (tester) async {
-    await app.open(
-      tester,
-      '/statistics',
-      seed: () => seedTraining(app.db, now: DateTime.now()),
-    );
+    await app.open(tester, '/statistics', seed: () => seedTraining(app.db, now: DateTime.now()));
     Future<void> scrollThrough(String page) async {
       final list = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down);
       for (var i = 0; i < 14 && list.evaluate().isNotEmpty; i++) {

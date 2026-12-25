@@ -124,9 +124,7 @@ class MonthlyReportDashboardView extends StatelessWidget {
               if (report.totalReps > 0) _Metric.reps: [for (var d = 1; d <= days; d++) reps[d] ?? 0],
             },
             labels: [for (var d = 1; d <= days; d++) '$d'],
-            names: [
-              for (var d = 1; d <= days; d++) formatDay(DateTime(month.year, month.month, d), now: now),
-            ],
+            names: [for (var d = 1; d <= days; d++) formatDay(DateTime(month.year, month.month, d), now: now)],
             weightUnit: weightUnit,
           ),
           _gap,
@@ -441,7 +439,9 @@ class _ReportChartState extends State<_ReportChart> {
       value: _text(_selected == null ? values.reduce((a, b) => a + b) : values[_selected!]),
       caption: _selected == null ? 'In total' : widget.names[_selected!],
       chart: ColumnChart(
-        columns: [for (final v in numbers) [v]],
+        columns: [
+          for (final v in numbers) [v],
+        ],
         colors: const [AppColors.gym],
         labels: widget.labels,
         semantics: [
@@ -459,12 +459,7 @@ class _ReportChartState extends State<_ReportChart> {
 
 /// The days of the month with a workout.
 class _CalendarCard extends StatelessWidget {
-  const _CalendarCard({
-    required this.month,
-    required this.trained,
-    required this.now,
-    required this.weekStartDay,
-  });
+  const _CalendarCard({required this.month, required this.trained, required this.now, required this.weekStartDay});
 
   final DateTime month;
   final Set<int> trained;
@@ -563,12 +558,7 @@ class _CalendarCard extends StatelessWidget {
 }
 
 class _MusclesCard extends StatelessWidget {
-  const _MusclesCard({
-    required this.bodyModel,
-    required this.muscles,
-    required this.anatomy,
-    required this.unit,
-  });
+  const _MusclesCard({required this.bodyModel, required this.muscles, required this.anatomy, required this.unit});
 
   final String bodyModel;
   final List<MuscleDistributionEntry> muscles;
@@ -587,12 +577,7 @@ class _MusclesCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const _CardTitle('Muscles'),
-          AnatomicalBodyMap(
-            bodyModel: bodyModel,
-            profile: anatomy,
-            weightUnit: unit,
-            height: 290,
-          ),
+          AnatomicalBodyMap(bodyModel: bodyModel, profile: anatomy, weightUnit: unit, height: 290),
           const MuscleLevelLegend(isOnMap: true),
           _gap,
           for (final m in sorted.take(8))
@@ -650,7 +635,9 @@ class _ExerciseRow extends StatelessWidget {
             ),
             const SizedBox(width: AppSpacing.sm),
             Text(
-              e.totalVolumeGramReps > 0 ? formatVolume(e.totalVolumeGramReps, units.weight) : countOf(e.totalReps, 'rep'),
+              e.totalVolumeGramReps > 0
+                  ? formatVolume(e.totalVolumeGramReps, units.weight)
+                  : countOf(e.totalReps, 'rep'),
               style: AppTypography.metric(context, size: 14),
             ),
           ],

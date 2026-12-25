@@ -123,8 +123,7 @@ class _ActivityFormScreenState extends ConsumerState<ActivityFormScreen> {
   LengthUnit get _unit => _chosenUnit ?? lengthUnitOf(_type, _setting, poolLengthMm: _poolMm);
 
   /// Pace or speed, whichever is shown; null when the activity has neither.
-  ActivityRate? get _rate =>
-      _type.profile.rates.contains(_chosenRate) ? _chosenRate : _type.profile.rates.firstOrNull;
+  ActivityRate? get _rate => _type.profile.rates.contains(_chosenRate) ? _chosenRate : _type.profile.rates.firstOrNull;
   LengthUnit _rateUnit(ActivityRate rate) => rateUnitOf(rate, _unit, _setting);
 
   _Field _field(String key) => _fields[key] ??= _Field();
@@ -275,8 +274,10 @@ class _ActivityFormScreenState extends ConsumerState<ActivityFormScreen> {
 
   /// From now on these values are converted with the unit instead of keeping their
   /// number.
-  void _keepMeaning(Iterable<ActivityInput> inputs) =>
-      _filled.addAll([for (final input in inputs) if (_read(input) != null) input]);
+  void _keepMeaning(Iterable<ActivityInput> inputs) => _filled.addAll([
+    for (final input in inputs)
+      if (_read(input) != null) input,
+  ]);
 
   /// After the unit changed: a number that was typed now counts in the new unit, one
   /// the app wrote is converted.
@@ -354,8 +355,7 @@ class _ActivityFormScreenState extends ConsumerState<ActivityFormScreen> {
     final a = widget.existing;
     final start = _start;
     // The exact start stays until the day or the time is changed.
-    final isSameStart =
-        a != null && a.hasStartTime && a.day == _day && start == TimeOfDay.fromDateTime(a.startedLocal);
+    final isSameStart = a != null && a.hasStartTime && a.day == _day && start == TimeOfDay.fromDateTime(a.startedLocal);
     final started = DateTime(_day.year, _day.month, _day.day, start?.hour ?? 12, start?.minute ?? 0);
     return ActivityLogEntity(
       id: a?.id ?? '',
@@ -401,9 +401,8 @@ class _ActivityFormScreenState extends ConsumerState<ActivityFormScreen> {
     ].length;
   }
 
-  bool _isUnderMore(ActivityPart part) => part == ActivityPart.name
-      ? !_type.isCustom
-      : _type.profile.more.any((field) => _partOf(field) == part);
+  bool _isUnderMore(ActivityPart part) =>
+      part == ActivityPart.name ? !_type.isCustom : _type.profile.more.any((field) => _partOf(field) == part);
 
   static ActivityPart _partOf(ActivityField field) => switch (field) {
     ActivityField.distance => ActivityPart.distance,
@@ -509,9 +508,8 @@ class _ActivityFormScreenState extends ConsumerState<ActivityFormScreen> {
   }
 
   Future<void> _pickType() async {
-    final subject = await Navigator.of(context).push<ActivitySubject>(
-      MaterialPageRoute(builder: (_) => const ActivityPickerScreen(choosing: true)),
-    );
+    final subject = await Navigator.of(context)
+        .push<ActivitySubject>(MaterialPageRoute(builder: (_) => const ActivityPickerScreen(choosing: true)));
     if (subject != null && mounted) _changeType(subject);
   }
 
@@ -744,7 +742,11 @@ class _ActivityFormScreenState extends ConsumerState<ActivityFormScreen> {
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [title, const SizedBox(height: AppSpacing.xs), body],
+              children: [
+                title,
+                const SizedBox(height: AppSpacing.xs),
+                body,
+              ],
             ),
     );
   }
@@ -999,19 +1001,41 @@ class _ActivityFormScreenState extends ConsumerState<ActivityFormScreen> {
       ),
     ),
     ActivityField.steps => _detail(
-      ActivityPart.steps, _steps, 'Steps', 'steps', Icons.directions_walk_rounded, digits: 7,
+      ActivityPart.steps,
+      _steps,
+      'Steps',
+      'steps',
+      Icons.directions_walk_rounded,
+      digits: 7,
     ),
     ActivityField.cadence => _detail(
-      ActivityPart.cadence, _cadence, 'Average cadence', _type.profile.cadenceUnit, Icons.sync_rounded,
+      ActivityPart.cadence,
+      _cadence,
+      'Average cadence',
+      _type.profile.cadenceUnit,
+      Icons.sync_rounded,
     ),
     ActivityField.heartRate => _detail(
-      ActivityPart.heartRate, _heartRate, 'Average heart rate', 'bpm', Icons.favorite_border_rounded,
+      ActivityPart.heartRate,
+      _heartRate,
+      'Average heart rate',
+      'bpm',
+      Icons.favorite_border_rounded,
     ),
     ActivityField.maxHeartRate => _detail(
-      ActivityPart.maxHeartRate, _maxHeartRate, 'Maximum heart rate', 'bpm', Icons.favorite_rounded,
+      ActivityPart.maxHeartRate,
+      _maxHeartRate,
+      'Maximum heart rate',
+      'bpm',
+      Icons.favorite_rounded,
     ),
     ActivityField.calories => _detail(
-      ActivityPart.calories, _calories, 'Calories burned', 'kcal', Icons.local_fire_department_outlined, digits: 5,
+      ActivityPart.calories,
+      _calories,
+      'Calories burned',
+      'kcal',
+      Icons.local_fire_department_outlined,
+      digits: 5,
     ),
   };
 
@@ -1134,9 +1158,7 @@ class _ActivityFormScreenState extends ConsumerState<ActivityFormScreen> {
                 children: [
                   Text('More details (optional)', style: theme.textTheme.titleSmall),
                   Text(
-                    filled > 0 && !_showMore
-                        ? '$filled filled in'
-                        : '${names[0].toUpperCase()}${names.substring(1)}',
+                    filled > 0 && !_showMore ? '$filled filled in' : '${names[0].toUpperCase()}${names.substring(1)}',
                     style: theme.textTheme.bodySmall,
                   ),
                 ],
@@ -1275,7 +1297,10 @@ class _ActivityFormScreenState extends ConsumerState<ActivityFormScreen> {
                     child: Row(
                       children: [
                         if (wide)
-                          Expanded(flex: 2, child: SingleChildScrollView(padding: padding, child: _header())),
+                          Expanded(
+                            flex: 2,
+                            child: SingleChildScrollView(padding: padding, child: _header()),
+                          ),
                         Expanded(flex: 3, child: form),
                       ],
                     ),

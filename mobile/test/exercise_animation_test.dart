@@ -57,10 +57,7 @@ void main() {
         final media = ExerciseAnimationRegistry.resolve(e.key);
         expect(media.format, e.value, reason: e.key);
       }
-      expect(
-        ExerciseAnimationRegistry.resolve('/data/user/0/app/photo.jpg').isLocalFile,
-        isTrue,
-      );
+      expect(ExerciseAnimationRegistry.resolve('/data/user/0/app/photo.jpg').isLocalFile, isTrue);
     });
   });
 
@@ -85,10 +82,7 @@ void main() {
     });
 
     testWidgets('an exercise the user made shows a similar movement and says so', (tester) async {
-      await show(
-        tester,
-        ExerciseAnimation(exercise: _custom('Custom Bay Squat', EquipmentType.barbell, 'quadriceps')),
-      );
+      await show(tester, ExerciseAnimation(exercise: _custom('Custom Bay Squat', EquipmentType.barbell, 'quadriceps')));
       final player = tester.widget<ExerciseMotionPlayer>(find.byType(ExerciseMotionPlayer));
       expect(player.motion.name, contains('Squat'));
       expect(player.motion.equipment, 'barbell');
@@ -125,10 +119,7 @@ void main() {
               exerciseId: 'custom-uuid-1',
               exerciseName: 'Zottman Curl',
             ),
-            const ExerciseIllustration(
-              equipment: EquipmentType.barbell,
-              exerciseType: ExerciseType.weightedReps,
-            ),
+            const ExerciseIllustration(equipment: EquipmentType.barbell, exerciseType: ExerciseType.weightedReps),
           ],
         ),
       );
@@ -141,79 +132,68 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets(
-      'preloads 3D anatomy assets and renders interactive Z-Anatomy AnatomicalBodyMap (male & female)',
-      (WidgetTester tester) async {
-        await tester.runAsync(AnatomyFigure.load);
+    testWidgets('preloads 3D anatomy assets and renders interactive Z-Anatomy AnatomicalBodyMap (male & female)', (
+      WidgetTester tester,
+    ) async {
+      await tester.runAsync(AnatomyFigure.load);
 
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: AnatomicalBodyMap(
-                  bodyModel: 'male',
-                  muscleIntensity: {
-                    'chest': 1.0,
-                    'back': 0.7,
-                    'quadriceps': 0.5,
-                  },
-                ),
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AnatomicalBodyMap(
+                bodyModel: 'male',
+                muscleIntensity: {'chest': 1.0, 'back': 0.7, 'quadriceps': 0.5},
               ),
             ),
           ),
-        );
+        ),
+      );
 
-        await tester.pump(const Duration(milliseconds: 120));
-        // Inline widget shows side-by-side Front & Back figures (not direct 3D).
-        expect(find.text('Front'), findsOneWidget);
-        expect(find.text('Back'), findsOneWidget);
-        expect(find.text('Male 3D Anatomy'), findsNothing);
-        expect(find.text('Open in 3D'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 120));
+      // Inline widget shows side-by-side Front & Back figures (not direct 3D).
+      expect(find.text('Front'), findsOneWidget);
+      expect(find.text('Back'), findsOneWidget);
+      expect(find.text('Male 3D Anatomy'), findsNothing);
+      expect(find.text('Open in 3D'), findsOneWidget);
 
-        // Tapping anatomy opens the full 360-degree 3D modal.
-        await tester.tap(find.text('Open in 3D'));
-        await tester.pump(const Duration(milliseconds: 250));
-        expect(find.text('3D Muscular Anatomy'), findsOneWidget);
-        expect(find.text('Left'), findsOneWidget);
-        expect(find.text('Right'), findsOneWidget);
-        expect(find.text('Male 3D Anatomy'), findsOneWidget);
-        expect(find.textContaining('Mid Chest'), findsWidgets);
+      // Tapping anatomy opens the full 360-degree 3D modal.
+      await tester.tap(find.text('Open in 3D'));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('3D Muscular Anatomy'), findsOneWidget);
+      expect(find.text('Left'), findsOneWidget);
+      expect(find.text('Right'), findsOneWidget);
+      expect(find.text('Male 3D Anatomy'), findsOneWidget);
+      expect(find.textContaining('Mid Chest'), findsWidgets);
 
-        await tester.tap(find.textContaining('Mid Chest').first);
-        await tester.pump();
-        expect(
-          find.text('Mid Chest (Sternocostal Pectoralis)'),
-          findsOneWidget,
-        );
-        expect(find.text('Very high'), findsWidgets);
-        expect(find.byTooltip('Clear selection'), findsOneWidget);
+      await tester.tap(find.textContaining('Mid Chest').first);
+      await tester.pump();
+      expect(find.text('Mid Chest (Sternocostal Pectoralis)'), findsOneWidget);
+      expect(find.text('Very high'), findsWidgets);
+      expect(find.byTooltip('Clear selection'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Close'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('3D Muscular Anatomy'), findsNothing);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('3D Muscular Anatomy'), findsNothing);
 
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: AnatomicalBodyMap(
-                  bodyModel: 'female',
-                  muscleIntensity: {'glutes': 1.0},
-                ),
-              ),
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AnatomicalBodyMap(bodyModel: 'female', muscleIntensity: {'glutes': 1.0}),
             ),
           ),
-        );
-        await tester.pump(const Duration(milliseconds: 120));
-        expect(find.text('Open in 3D'), findsOneWidget);
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.text('Open in 3D'), findsOneWidget);
 
-        await tester.tap(find.text('Open in 3D'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
-        expect(find.text('Female 3D Anatomy'), findsOneWidget);
-      },
-    );
+      await tester.tap(find.text('Open in 3D'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Female 3D Anatomy'), findsOneWidget);
+    });
 
     testWidgets('a tapped muscle on the 2D map is the one that 3D shows', (tester) async {
       await tester.runAsync(AnatomyFigure.load);

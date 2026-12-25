@@ -54,7 +54,10 @@ void main() {
         // Only now: nothing to compare with.
         _session(ago(2), [_lift('Curl', 'biceps', kg: 40)]),
       ]);
-      expect({for (final t in insights.trends) t.name: (t.change * 100).round()}, {'Pull-Up': 25, 'Bench': 10, 'Squat': -6});
+      expect(
+        {for (final t in insights.trends) t.name: (t.change * 100).round()},
+        {'Pull-Up': 25, 'Bench': 10, 'Squat': -6},
+      );
       expect(insights.up.map((t) => t.name), ['Pull-Up', 'Bench']);
       expect(insights.down.map((t) => t.name), ['Squat']);
       expect({for (final m in insights.improving) m.name: (m.change * 100).round()}, {'Back': 25, 'Chest': 10});
@@ -117,7 +120,9 @@ void main() {
     });
 
     test('has nothing to compare with in the first weeks', () {
-      final insights = of([for (final d in [1, 3, 5, 8, 10, 13]) _session(ago(d), const [])]);
+      final insights = of([
+        for (final d in [1, 3, 5, 8, 10, 13]) _session(ago(d), const []),
+      ]);
       expect(insights.sessionsPerWeek, 3);
       expect(insights.sessionsPerWeekBefore, isNull);
     });
@@ -137,8 +142,12 @@ void main() {
       for (final d in [2, 5, 9, 12, 16, 21, 23, 24]) DateTime(2026, 12, d): const TrainingDay(gym: 1),
       DateTime(2026, 12, 25): const TrainingDay(gym: 1), // not in question today
     };
-    ({int done, int goal}) of(StatsRange range, {int back = 0}) =>
-        goalOf(StatsPeriod.of(range, now: now, back: back), days, now: now, weeklyGoal: 4);
+    ({int done, int goal}) of(StatsRange range, {int back = 0}) => goalOf(
+      StatsPeriod.of(range, now: now, back: back),
+      days,
+      now: now,
+      weeklyGoal: 4,
+    );
 
     test('is that of the whole week, also for a day in it', () {
       expect(of(StatsRange.week), (done: 4, goal: 4));

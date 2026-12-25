@@ -69,9 +69,8 @@ class _ProgressCameraPageState extends State<ProgressCameraPage> {
     } on CameraException {
       if (!mounted) return;
       setState(() => _isTaking = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('The photo could not be taken. Please try again.')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('The photo could not be taken. Please try again.')));
     }
   }
 

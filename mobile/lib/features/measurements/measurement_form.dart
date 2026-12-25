@@ -33,19 +33,9 @@ class _MeasurementFormState extends ConsumerState<_MeasurementForm> {
     (null, [BodyMetric.weight, BodyMetric.bodyFat]),
     (
       'Torso',
-      [
-        BodyMetric.chest,
-        BodyMetric.waist,
-        BodyMetric.shoulders,
-        BodyMetric.abdomen,
-        BodyMetric.hips,
-        BodyMetric.neck,
-      ],
+      [BodyMetric.chest, BodyMetric.waist, BodyMetric.shoulders, BodyMetric.abdomen, BodyMetric.hips, BodyMetric.neck],
     ),
-    (
-      'Arms',
-      [BodyMetric.leftBiceps, BodyMetric.rightBiceps, BodyMetric.leftForearm, BodyMetric.rightForearm],
-    ),
+    ('Arms', [BodyMetric.leftBiceps, BodyMetric.rightBiceps, BodyMetric.leftForearm, BodyMetric.rightForearm]),
     ('Legs', [BodyMetric.leftThigh, BodyMetric.rightThigh, BodyMetric.leftCalf, BodyMetric.rightCalf]),
   ];
 
@@ -192,10 +182,7 @@ class _MeasurementFormState extends ConsumerState<_MeasurementForm> {
             ],
             AppTextField(controller: _notes, label: 'Notes', maxLines: 2),
             const SizedBox(height: AppSpacing.md),
-            if (_error != null) ...[
-              FormNotice(_error!, kind: NoticeKind.error),
-              const SizedBox(height: AppSpacing.md),
-            ],
+            if (_error != null) ...[FormNotice(_error!, kind: NoticeKind.error), const SizedBox(height: AppSpacing.md)],
             AppButton(label: 'Save', isLoading: _isSaving, onPressed: _save),
           ],
         ),

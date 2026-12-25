@@ -21,8 +21,7 @@ import 'package:ironlog/domain/services/training_calculators.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
-  String idByName(String name) =>
-      ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == name).id;
+  String idByName(String name) => ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == name).id;
 
   group('Universal Exercise Calculation Engine', () {
     test('covers all built-in exercises with deduplicated muscle roles', () {
@@ -40,11 +39,7 @@ void main() {
           isTrue,
           reason: '${ex.name} (${ex.id}) must have explicit catalog profile',
         );
-        final allMuscleIds = [
-          profile.primaryMuscleId,
-          ...profile.secondaryMuscleIds,
-          ...profile.stabilizerMuscleIds,
-        ];
+        final allMuscleIds = [profile.primaryMuscleId, ...profile.secondaryMuscleIds, ...profile.stabilizerMuscleIds];
         expect(
           allMuscleIds.toSet().length,
           allMuscleIds.length,
@@ -54,9 +49,7 @@ void main() {
 
       // Machines/cables with unknown mechanical ratios flag optional config
       // rather than fabricating hidden leverage multipliers.
-      final legPress = ExerciseCalculationEngine.builtInProfilesById[
-        idByName('45-Degree Leg Press')
-      ]!;
+      final legPress = ExerciseCalculationEngine.builtInProfilesById[idByName('45-Degree Leg Press')]!;
       expect(legPress.resistanceMode, ResistanceCalculationMode.machineWithRatio);
       expect(legPress.ratioKnown, isFalse);
       expect(legPress.requiresConfiguration, isTrue);
@@ -65,9 +58,7 @@ void main() {
 
     test('computes barbell, dumbbell pair, and unilateral loads accurately without double-counting', () {
       // 1. Barbell Bench Press: external = effective = 100kg x 5 = 500kg
-      final bench = ExerciseCalculationEngine.builtInProfilesById[
-        idByName('Barbell Bench Press')
-      ]!;
+      final bench = ExerciseCalculationEngine.builtInProfilesById[idByName('Barbell Bench Press')]!;
       final benchSet = ExerciseCalculationEngine.calculateSet(
         profile: bench,
         set: const WorkoutSetEntity(
@@ -85,9 +76,7 @@ void main() {
       expect(benchSet.estimatedEffectiveVolumeGramReps, 500000);
 
       // 2. Dumbbell Bench Press: per-hand 20kg x 2 = 40kg combined; combined mode = 1x
-      final dbBench = ExerciseCalculationEngine.builtInProfilesById[
-        idByName('Dumbbell Bench Press')
-      ]!;
+      final dbBench = ExerciseCalculationEngine.builtInProfilesById[idByName('Dumbbell Bench Press')]!;
       final dbPerHand = ExerciseCalculationEngine.calculateSet(
         profile: dbBench,
         loadInputMode: LoadInputMode.perHand,
@@ -105,9 +94,7 @@ void main() {
       expect(dbPerHand.externalVolumeGramReps, 400000);
 
       // 3. Unilateral Dumbbell Row must NEVER double weight even if perHand mode passed
-      final dbRow = ExerciseCalculationEngine.builtInProfilesById[
-        idByName('Dumbbell Row')
-      ]!;
+      final dbRow = ExerciseCalculationEngine.builtInProfilesById[idByName('Dumbbell Row')]!;
       expect(dbRow.isUnilateral, isTrue);
       final uniRes = ExerciseCalculationEngine.calculateSet(
         profile: dbRow,
@@ -129,19 +116,11 @@ void main() {
       const bw80 = 80000;
 
       // Standard Push-Up (65% of 80 kg = 52 kg)
-      final pushUp = ExerciseCalculationEngine.builtInProfilesById[
-        idByName('Push-Up')
-      ]!;
+      final pushUp = ExerciseCalculationEngine.builtInProfilesById[idByName('Push-Up')]!;
       final pushRes = ExerciseCalculationEngine.calculateSet(
         profile: pushUp,
         bodyweightGrams: bw80,
-        set: const WorkoutSetEntity(
-          id: 'p1',
-          workoutExerciseId: 'we',
-          sortOrder: 0,
-          reps: 15,
-          isCompleted: true,
-        ),
+        set: const WorkoutSetEntity(id: 'p1', workoutExerciseId: 'we', sortOrder: 0, reps: 15, isCompleted: true),
       );
       expect(pushRes.externalLoadGrams, 0);
       expect(pushRes.estimatedEffectiveLoadGrams, 52000);
@@ -169,9 +148,7 @@ void main() {
       expect(decline.bodyweightFactor, closeTo(0.75, 0.001));
 
       // Pull-Up + 10 kg belt -> external 10 kg, effective 90 kg (no double-count)
-      final pullUp = ExerciseCalculationEngine.builtInProfilesById[
-        idByName('Pull-Up')
-      ]!;
+      final pullUp = ExerciseCalculationEngine.builtInProfilesById[idByName('Pull-Up')]!;
       final weightedPull = ExerciseCalculationEngine.calculateSet(
         profile: pullUp,
         bodyweightGrams: bw80,
@@ -190,9 +167,7 @@ void main() {
       expect(weightedPull.estimatedEffectiveVolumeGramReps, 720000);
 
       // Assisted Pull-Up with 25 kg counterweight -> 55 kg effective; 90 kg assistance -> clamped to 0 + warning
-      final assisted = ExerciseCalculationEngine.builtInProfilesById[
-        idByName('Assisted Pull-Up')
-      ]!;
+      final assisted = ExerciseCalculationEngine.builtInProfilesById[idByName('Assisted Pull-Up')]!;
       final assistedOk = ExerciseCalculationEngine.calculateSet(
         profile: assisted,
         bodyweightGrams: bw80,
@@ -246,12 +221,8 @@ void main() {
     });
 
     test('handles warm-ups, failure/drop/partial sets, isometrics & muscle contributions', () {
-      final pushUp = ExerciseCalculationEngine.builtInProfilesById[
-        idByName('Push-Up')
-      ]!;
-      final plank = ExerciseCalculationEngine.builtInProfilesById[
-        idByName('Forearm Plank')
-      ]!;
+      final pushUp = ExerciseCalculationEngine.builtInProfilesById[idByName('Push-Up')]!;
+      final plank = ExerciseCalculationEngine.builtInProfilesById[idByName('Forearm Plank')]!;
 
       final workoutSummary = ExerciseCalculationEngine.calculateWorkout(
         bodyweightGrams: 70000,
@@ -334,12 +305,9 @@ void main() {
       // Triceps (Push-Up secondary): 2.5 * 0.5 = 1.25 indirect
       // Shoulders (Push-Up secondary + Plank secondary): 1.25 + 0.5 = 1.75 indirect
       // Core (Plank primary 1.0 direct; Push-Up stabilizer 3 exposures)
-      final chestBucket =
-          workoutSummary.muscleStimulation[ExerciseSeedCatalog.mgChest]!;
-      final tricepsBucket =
-          workoutSummary.muscleStimulation[ExerciseSeedCatalog.mgTriceps]!;
-      final coreBucket =
-          workoutSummary.muscleStimulation[ExerciseSeedCatalog.mgCore]!;
+      final chestBucket = workoutSummary.muscleStimulation[ExerciseSeedCatalog.mgChest]!;
+      final tricepsBucket = workoutSummary.muscleStimulation[ExerciseSeedCatalog.mgTriceps]!;
+      final coreBucket = workoutSummary.muscleStimulation[ExerciseSeedCatalog.mgCore]!;
       expect(chestBucket.directSets, closeTo(2.5, 0.001));
       expect(chestBucket.indirectSets, 0.0);
       expect(tricepsBucket.directSets, 0.0);
@@ -385,13 +353,7 @@ void main() {
         exerciseType: ExerciseType.duration,
         calculationMode: ResistanceCalculationMode.isometricDuration,
         previousWorkingSets: const [
-          WorkoutSetEntity(
-            id: 'p1',
-            workoutExerciseId: 'we',
-            sortOrder: 0,
-            durationSeconds: 45,
-            isCompleted: true,
-          ),
+          WorkoutSetEntity(id: 'p1', workoutExerciseId: 'we', sortOrder: 0, durationSeconds: 45, isCompleted: true),
         ],
         targetSetCount: 2,
         minTargetReps: 1,
@@ -415,20 +377,13 @@ void main() {
       final analytics = AnalyticsService(db);
 
       final initialProfile = await settingsRepo.ensureProfile();
-      await settingsRepo.saveProfile(
-        initialProfile.copyWith(currentWeightGrams: 70000),
-      );
+      await settingsRepo.saveProfile(initialProfile.copyWith(currentWeightGrams: 70000));
 
       // Workout 1 at 70 kg BW -> Push-Up 70 * 0.65 * 10 = 455 kg est. effective
       final pushUpId = idByName('Push-Up');
       final w1 = await workoutRepo.startEmptyWorkout(name: 'Session at 70kg');
-      final we1 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w1.workout.id,
-        exerciseId: pushUpId,
-      );
-      await workoutRepo.updateSet(
-        we1.sets.first.copyWith(reps: () => 10, isCompleted: true),
-      );
+      final we1 = await workoutRepo.addExerciseToWorkout(workoutId: w1.workout.id, exerciseId: pushUpId);
+      await workoutRepo.updateSet(we1.sets.first.copyWith(reps: () => 10, isCompleted: true));
       final summary1 = await workoutRepo.finishWorkout(w1.workout.id);
       expect(summary1.workout.bodyweightGramsSnapshot, 70000);
       expect(summary1.estimatedEffectiveVolumeGramReps, 455000);
@@ -453,30 +408,20 @@ void main() {
 
       // Workout 2 uses new 80 kg BW -> 80 * 0.65 * 10 = 520 kg est. effective
       final w2 = await workoutRepo.startEmptyWorkout(name: 'Session at 80kg');
-      final we2 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w2.workout.id,
-        exerciseId: pushUpId,
-      );
-      await workoutRepo.updateSet(
-        we2.sets.first.copyWith(reps: () => 10, isCompleted: true),
-      );
+      final we2 = await workoutRepo.addExerciseToWorkout(workoutId: w2.workout.id, exerciseId: pushUpId);
+      await workoutRepo.updateSet(we2.sets.first.copyWith(reps: () => 10, isCompleted: true));
       final summary2 = await workoutRepo.finishWorkout(w2.workout.id);
       expect(summary2.workout.bodyweightGramsSnapshot, 80000);
       expect(summary2.estimatedEffectiveVolumeGramReps, 520000);
 
       // Reject negative weights in repository cleanly
       await expectLater(
-        () => workoutRepo.updateSet(
-          we2.sets.first.copyWith(weightGrams: () => -1000),
-        ),
+        () => workoutRepo.updateSet(we2.sets.first.copyWith(weightGrams: () => -1000)),
         throwsA(isA<ValidationFailure>()),
       );
 
       // Dashboard combined effective volume = 455,000 + 520,000 = 975,000
-      final statsAll = await analytics.getDashboardStats(
-        range: TimeFilterRange.sevenDays,
-        todayOnly: true,
-      );
+      final statsAll = await analytics.getDashboardStats(range: TimeFilterRange.sevenDays, todayOnly: true);
       expect(statsAll.totalWorkouts, 2);
       expect(statsAll.estimatedEffectiveVolumeGramReps, 975000);
       expect(statsAll.externalWorkingVolumeGramReps, 0);
@@ -663,20 +608,10 @@ void main() {
       final opener = AppDatabase(raw);
       try {
         await opener.customSelect('SELECT COUNT(*) FROM exercises;').get();
-        final exCols = await opener
-            .customSelect('PRAGMA table_info(exercises);')
-            .get();
-        final wsCols = await opener
-            .customSelect('PRAGMA table_info(workout_sets);')
-            .get();
-        expect(
-          exCols.any((r) => r.read<String>('name') == 'resistance_mode'),
-          isTrue,
-        );
-        expect(
-          wsCols.any((r) => r.read<String>('name') == 'assistance_grams'),
-          isTrue,
-        );
+        final exCols = await opener.customSelect('PRAGMA table_info(exercises);').get();
+        final wsCols = await opener.customSelect('PRAGMA table_info(workout_sets);').get();
+        expect(exCols.any((r) => r.read<String>('name') == 'resistance_mode'), isTrue);
+        expect(wsCols.any((r) => r.read<String>('name') == 'assistance_grams'), isTrue);
       } finally {
         await opener.close();
         if (await tempDir.exists()) {
@@ -691,10 +626,7 @@ void main() {
       final analytics = AnalyticsService(db);
       final backupRepo = BackupRepositoryImpl(db, prRepo, analytics);
       final payload = await backupRepo.exportFullJsonBackup();
-      final res = await backupRepo.importFullJsonBackup(
-        payload,
-        confirmedOverwrite: true,
-      );
+      final res = await backupRepo.importFullJsonBackup(payload, confirmedOverwrite: true);
       expect(res.importedRecords['exercises'], ExerciseSeedCatalog.exercises.length);
     });
   });
@@ -715,37 +647,18 @@ void main() {
 
       // Session 1: Plank 45s + 60s (=105s, PR 60s), Dead Hang 30s + 40s (=70s, PR 40s), Jump Rope 120s
       final w1 = await workoutRepo.startEmptyWorkout(name: 'Core & Holds 1');
-      final wePlank1 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w1.workout.id,
-        exerciseId: plankId,
-      );
+      final wePlank1 = await workoutRepo.addExerciseToWorkout(workoutId: w1.workout.id, exerciseId: plankId);
       final sPlank1b = await workoutRepo.addSet(wePlank1.id);
-      await workoutRepo.updateSet(
-        wePlank1.sets.first.copyWith(durationSeconds: () => 45, isCompleted: true),
-      );
-      await workoutRepo.updateSet(
-        sPlank1b.copyWith(durationSeconds: () => 60, isCompleted: true),
-      );
+      await workoutRepo.updateSet(wePlank1.sets.first.copyWith(durationSeconds: () => 45, isCompleted: true));
+      await workoutRepo.updateSet(sPlank1b.copyWith(durationSeconds: () => 60, isCompleted: true));
 
-      final weHang1 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w1.workout.id,
-        exerciseId: hangId,
-      );
+      final weHang1 = await workoutRepo.addExerciseToWorkout(workoutId: w1.workout.id, exerciseId: hangId);
       final sHang1b = await workoutRepo.addSet(weHang1.id);
-      await workoutRepo.updateSet(
-        weHang1.sets.first.copyWith(durationSeconds: () => 30, isCompleted: true),
-      );
-      await workoutRepo.updateSet(
-        sHang1b.copyWith(durationSeconds: () => 40, isCompleted: true),
-      );
+      await workoutRepo.updateSet(weHang1.sets.first.copyWith(durationSeconds: () => 30, isCompleted: true));
+      await workoutRepo.updateSet(sHang1b.copyWith(durationSeconds: () => 40, isCompleted: true));
 
-      final weRope1 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w1.workout.id,
-        exerciseId: jumpRopeId,
-      );
-      await workoutRepo.updateSet(
-        weRope1.sets.first.copyWith(durationSeconds: () => 120, isCompleted: true),
-      );
+      final weRope1 = await workoutRepo.addExerciseToWorkout(workoutId: w1.workout.id, exerciseId: jumpRopeId);
+      await workoutRepo.updateSet(weRope1.sets.first.copyWith(durationSeconds: () => 120, isCompleted: true));
 
       final summary1 = await workoutRepo.finishWorkout(w1.workout.id);
       // Duration exercises NEVER produce kg tonnage volume
@@ -755,9 +668,7 @@ void main() {
       expect(summary1.totalDurationVolumeSeconds, 295);
       expect(summary1.durationExerciseSetCount, 5);
 
-      final plankSummaryLine = summary1.exercises.firstWhere(
-        (e) => e.exerciseId == plankId,
-      );
+      final plankSummaryLine = summary1.exercises.firstWhere((e) => e.exerciseId == plankId);
       expect(plankSummaryLine.totalDurationSeconds, 105);
       expect(plankSummaryLine.bestDurationSeconds, 60);
 
@@ -778,18 +689,10 @@ void main() {
 
       // Session 2: Forearm Plank 90s set -> updates longestDuration PR to 90s
       final w2 = await workoutRepo.startEmptyWorkout(name: 'Core & Holds 2');
-      final wePlank2 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w2.workout.id,
-        exerciseId: plankId,
-      );
-      await workoutRepo.updateSet(
-        wePlank2.sets.first.copyWith(durationSeconds: () => 90, isCompleted: true),
-      );
+      final wePlank2 = await workoutRepo.addExerciseToWorkout(workoutId: w2.workout.id, exerciseId: plankId);
+      await workoutRepo.updateSet(wePlank2.sets.first.copyWith(durationSeconds: () => 90, isCompleted: true));
       final summary2 = await workoutRepo.finishWorkout(w2.workout.id);
-      expect(
-        summary2.newRecords.singleWhere((r) => r.exerciseId == plankId).valuePrimary,
-        90,
-      );
+      expect(summary2.newRecords.singleWhere((r) => r.exerciseId == plankId).valuePrimary, 90);
 
       // Exercise Detail & Analytics accumulate duration consistently with 0 kg
       final plankDetail = await exRepo.getExerciseDetail(plankId);
@@ -807,12 +710,7 @@ void main() {
       // Editing historical completed duration set recalculates longest-hold PR
       final w2Detail = await workoutRepo.getWorkoutDetail(w2.workout.id);
       final editedEx = w2Detail.exercises.single.copyWith(
-        sets: [
-          w2Detail.exercises.single.sets.first.copyWith(
-            durationSeconds: () => 110,
-            isCompleted: true,
-          ),
-        ],
+        sets: [w2Detail.exercises.single.sets.first.copyWith(durationSeconds: () => 110, isCompleted: true)],
       );
       await workoutRepo.saveEditedCompletedWorkout(
         WorkoutDetailEntity(workout: w2Detail.workout, exercises: [editedEx]),
@@ -821,57 +719,53 @@ void main() {
       expect(updatedPrs.first.valuePrimary, 110);
     });
 
-    test('resolves historical bodyweight workout volume when profile weight is added afterwards without duplicating', () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+    test(
+      'resolves historical bodyweight workout volume when profile weight is added afterwards without duplicating',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
 
-      final settingsRepo = SettingsRepositoryImpl(db);
-      final prRepo = PersonalRecordRepositoryImpl(db);
-      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
-      final exRepo = ExerciseRepositoryImpl(db);
-      final analytics = AnalyticsService(db);
+        final settingsRepo = SettingsRepositoryImpl(db);
+        final prRepo = PersonalRecordRepositoryImpl(db);
+        final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+        final exRepo = ExerciseRepositoryImpl(db);
+        final analytics = AnalyticsService(db);
 
-      final pushUpId = idByName('Push-Up');
+        final pushUpId = idByName('Push-Up');
 
-      // Log historical workout BEFORE entering profile bodyweight
-      final w = await workoutRepo.startEmptyWorkout(name: 'No-BW Pushups');
-      final we = await workoutRepo.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: pushUpId,
-      );
-      final s2 = await workoutRepo.addSet(we.id);
-      await workoutRepo.updateSet(
-        we.sets.first.copyWith(reps: () => 10, isCompleted: true),
-      );
-      await workoutRepo.updateSet(
-        s2.copyWith(reps: () => 10, isCompleted: true),
-      );
-      await workoutRepo.finishWorkout(w.workout.id);
+        // Log historical workout BEFORE entering profile bodyweight
+        final w = await workoutRepo.startEmptyWorkout(name: 'No-BW Pushups');
+        final we = await workoutRepo.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: pushUpId);
+        final s2 = await workoutRepo.addSet(we.id);
+        await workoutRepo.updateSet(we.sets.first.copyWith(reps: () => 10, isCompleted: true));
+        await workoutRepo.updateSet(s2.copyWith(reps: () => 10, isCompleted: true));
+        await workoutRepo.finishWorkout(w.workout.id);
 
-      // Now user adds 75 kg bodyweight in Profile Settings
-      final profile = await settingsRepo.ensureProfile();
-      await settingsRepo.saveProfile(profile.copyWith(currentWeightGrams: 75000));
+        // Now user adds 75 kg bodyweight in Profile Settings
+        final profile = await settingsRepo.ensureProfile();
+        await settingsRepo.saveProfile(profile.copyWith(currentWeightGrams: 75000));
 
-      // 75 kg * 0.65 * 20 reps = 975 kg (975,000 g-reps) everywhere without double-counting!
-      final detail = await workoutRepo.getWorkoutDetail(w.workout.id);
-      expect(detail.workout.bodyweightGramsSnapshot, 75000);
-      expect(detail.totalVolumeGramReps, 975000);
+        // 75 kg * 0.65 * 20 reps = 975 kg (975,000 g-reps) everywhere without double-counting!
+        final detail = await workoutRepo.getWorkoutDetail(w.workout.id);
+        expect(detail.workout.bodyweightGramsSnapshot, 75000);
+        expect(detail.totalVolumeGramReps, 975000);
 
-      final summary = await workoutRepo.getWorkoutSummary(w.workout.id);
-      expect(summary.totalVolumeGramReps, 975000);
-      expect(summary.exercises.single.totalVolumeGramReps, 975000);
+        final summary = await workoutRepo.getWorkoutSummary(w.workout.id);
+        expect(summary.totalVolumeGramReps, 975000);
+        expect(summary.exercises.single.totalVolumeGramReps, 975000);
 
-      final metrics = await workoutRepo.getCompletedWorkoutHistoryMetrics([w.workout.id]);
-      expect(metrics[w.workout.id]!.totalVolumeGramReps, 975000);
-      expect(metrics[w.workout.id]!.completedSetCount, 2);
+        final metrics = await workoutRepo.getCompletedWorkoutHistoryMetrics([w.workout.id]);
+        expect(metrics[w.workout.id]!.totalVolumeGramReps, 975000);
+        expect(metrics[w.workout.id]!.completedSetCount, 2);
 
-      final exDetail = await exRepo.getExerciseDetail(pushUpId);
-      expect(exDetail.totalVolumeGramReps, 975000);
-      expect(exDetail.totalReps, 20);
+        final exDetail = await exRepo.getExerciseDetail(pushUpId);
+        expect(exDetail.totalVolumeGramReps, 975000);
+        expect(exDetail.totalReps, 20);
 
-      final stats = await analytics.getDashboardStats(range: TimeFilterRange.allTime);
-      expect(stats.totalVolumeGramReps, 975000);
-      expect(stats.estimatedEffectiveVolumeGramReps, 975000);
-    });
+        final stats = await analytics.getDashboardStats(range: TimeFilterRange.allTime);
+        expect(stats.totalVolumeGramReps, 975000);
+        expect(stats.estimatedEffectiveVolumeGramReps, 975000);
+      },
+    );
   });
 }

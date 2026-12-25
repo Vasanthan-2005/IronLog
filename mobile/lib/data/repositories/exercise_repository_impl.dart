@@ -34,9 +34,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
 
   @override
   Stream<List<MuscleGroupEntity>> watchMuscleGroups() {
-    return (_db.select(
-      _db.muscleGroups,
-    )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).watch().map(
+    return (_db.select(_db.muscleGroups)..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).watch().map(
       (rows) => rows
           .map(
             (r) => MuscleGroupEntity(
@@ -54,14 +52,10 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
   @override
   Stream<List<ExerciseEntity>> watchExercises(ExerciseFilter filter) {
     final query = _db.select(_db.exercises).join([
-      innerJoin(
-        _db.muscleGroups,
-        _db.muscleGroups.id.equalsExp(_db.exercises.primaryMuscleId),
-      ),
+      innerJoin(_db.muscleGroups, _db.muscleGroups.id.equalsExp(_db.exercises.primaryMuscleId)),
       leftOuterJoin(
         _db.exerciseMedia,
-        _db.exerciseMedia.exerciseId.equalsExp(_db.exercises.id) &
-            _db.exerciseMedia.sortOrder.equals(0),
+        _db.exerciseMedia.exerciseId.equalsExp(_db.exercises.id) & _db.exerciseMedia.sortOrder.equals(0),
       ),
     ]);
 
@@ -75,9 +69,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       query.where(_db.exercises.equipment.equals(filter.equipment!.dbValue));
     }
     if (filter.exerciseType != null) {
-      query.where(
-        _db.exercises.exerciseType.equals(filter.exerciseType!.dbValue),
-      );
+      query.where(_db.exercises.exerciseType.equals(filter.exerciseType!.dbValue));
     }
     if (filter.favoritesOnly) {
       query.where(_db.exercises.isFavorite.equals(true));
@@ -124,9 +116,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           primaryMuscleName: mg.name,
           primaryMuscleSlug: mg.slug,
           mediaAssetPath: media?.assetPath,
-          resistanceMode: ResistanceCalculationMode.fromDbOrNull(
-            ex.resistanceMode,
-          ),
+          resistanceMode: ResistanceCalculationMode.fromDbOrNull(ex.resistanceMode),
           bodyweightFactorBps: ex.bodyweightFactorBps,
           resistanceRatioBps: ex.resistanceRatioBps,
           machineBaseWeightGrams: ex.machineBaseWeightGrams,
@@ -174,33 +164,22 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         archivedAtMs: r.readNullable<int>('archived_at_ms'),
         primaryMuscleName: r.read<String>('mg_name'),
         primaryMuscleSlug: r.read<String>('mg_slug'),
-        resistanceMode: ResistanceCalculationMode.fromDbOrNull(
-          r.readNullable<String>('resistance_mode'),
-        ),
+        resistanceMode: ResistanceCalculationMode.fromDbOrNull(r.readNullable<String>('resistance_mode')),
         bodyweightFactorBps: r.readNullable<int>('bodyweight_factor_bps'),
         resistanceRatioBps: r.readNullable<int>('resistance_ratio_bps'),
-        machineBaseWeightGrams: r.readNullable<int>(
-          'machine_base_weight_grams',
-        ),
-        isUnilateral: r.readNullable<int>('is_unilateral') == null
-            ? null
-            : r.read<int>('is_unilateral') == 1,
-        supportsPerHandPair:
-            r.readNullable<int>('supports_per_hand_pair') == null
+        machineBaseWeightGrams: r.readNullable<int>('machine_base_weight_grams'),
+        isUnilateral: r.readNullable<int>('is_unilateral') == null ? null : r.read<int>('is_unilateral') == 1,
+        supportsPerHandPair: r.readNullable<int>('supports_per_hand_pair') == null
             ? null
             : r.read<int>('supports_per_hand_pair') == 1,
-        stabilizerMuscleIds: _decodeStringListJson(
-          r.readNullable<String>('stabilizer_muscle_ids_json'),
-        ),
+        stabilizerMuscleIds: _decodeStringListJson(r.readNullable<String>('stabilizer_muscle_ids_json')),
       );
     }).toList();
   }
 
   @override
   Future<ExerciseDetailEntity> getExerciseDetail(String exerciseId) async {
-    final exRow = await (_db.select(
-      _db.exercises,
-    )..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
+    final exRow = await (_db.select(_db.exercises)..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
     if (exRow == null) {
       throw NotFoundFailure('Exercise not found: $exerciseId');
     }
@@ -209,19 +188,9 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       _db.muscleGroups,
     )..where((t) => t.id.equals(exRow.primaryMuscleId))).getSingle();
 
-    final secondaryJoin =
-        await (_db.select(_db.exerciseMuscles).join([
-              innerJoin(
-                _db.muscleGroups,
-                _db.muscleGroups.id.equalsExp(
-                  _db.exerciseMuscles.muscleGroupId,
-                ),
-              ),
-            ])..where(
-              _db.exerciseMuscles.exerciseId.equals(exerciseId) &
-                  _db.exerciseMuscles.role.equals('secondary'),
-            ))
-            .get();
+    final secondaryJoin = await (_db.select(_db.exerciseMuscles).join([
+      innerJoin(_db.muscleGroups, _db.muscleGroups.id.equalsExp(_db.exerciseMuscles.muscleGroupId)),
+    ])..where(_db.exerciseMuscles.exerciseId.equals(exerciseId) & _db.exerciseMuscles.role.equals('secondary'))).get();
 
     final secondaryMuscles = secondaryJoin.map((row) {
       final mg = row.readTable(_db.muscleGroups);
@@ -237,10 +206,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     final notesRows =
         await (_db.select(_db.exerciseNotes)
               ..where((t) => t.exerciseId.equals(exerciseId))
-              ..orderBy([
-                (t) => OrderingTerm.desc(t.isPinned),
-                (t) => OrderingTerm.desc(t.updatedAtMs),
-              ]))
+              ..orderBy([(t) => OrderingTerm.desc(t.isPinned), (t) => OrderingTerm.desc(t.updatedAtMs)]))
             .get();
 
     final notes = notesRows
@@ -336,12 +302,9 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       final resModeSnap = row.readNullable<String>('resistance_mode_snapshot');
       final bwBpsSnap = row.readNullable<int>('bodyweight_factor_bps_snapshot');
       final ratioBpsSnap = row.readNullable<int>('resistance_ratio_bps_snapshot');
-      final baseGramsSnap =
-          row.readNullable<int>('machine_base_weight_grams_snapshot');
+      final baseGramsSnap = row.readNullable<int>('machine_base_weight_grams_snapshot');
       final uniSnapInt = row.readNullable<int>('is_unilateral_snapshot');
-      final loadMode = LoadInputMode.fromDb(
-        row.readNullable<String>('load_input_mode') ?? 'combined_total',
-      );
+      final loadMode = LoadInputMode.fromDb(row.readNullable<String>('load_input_mode') ?? 'combined_total');
 
       final profile = ExerciseCalculationEngine.resolveProfile(
         exerciseId: exRow.id,
@@ -356,28 +319,18 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
             ResistanceCalculationMode.fromDbOrNull(exRow.resistanceMode),
         bodyweightFactorOverride: bwBpsSnap != null
             ? bwBpsSnap / 10000.0
-            : (exRow.bodyweightFactorBps != null
-                  ? exRow.bodyweightFactorBps! / 10000.0
-                  : null),
+            : (exRow.bodyweightFactorBps != null ? exRow.bodyweightFactorBps! / 10000.0 : null),
         resistanceRatioOverride: ratioBpsSnap != null
             ? ratioBpsSnap / 10000.0
-            : (exRow.resistanceRatioBps != null
-                  ? exRow.resistanceRatioBps! / 10000.0
-                  : null),
-        machineBaseWeightGramsOverride:
-            baseGramsSnap ?? exRow.machineBaseWeightGrams,
-        isUnilateralOverride: uniSnapInt == null
-            ? exRow.isUnilateral
-            : uniSnapInt == 1,
+            : (exRow.resistanceRatioBps != null ? exRow.resistanceRatioBps! / 10000.0 : null),
+        machineBaseWeightGramsOverride: baseGramsSnap ?? exRow.machineBaseWeightGrams,
+        isUnilateralOverride: uniSnapInt == null ? exRow.isUnilateral : uniSnapInt == 1,
         supportsPerHandPairInputOverride: exRow.supportsPerHandPair,
       );
 
-      final pairMult =
-          (loadMode == LoadInputMode.perHand &&
-                  profile.supportsPerHandPairInput &&
-                  !profile.isUnilateral)
-              ? 2
-              : 1;
+      final pairMult = (loadMode == LoadInputMode.perHand && profile.supportsPerHandPairInput && !profile.isUnilateral)
+          ? 2
+          : 1;
 
       final sortOrder = row.read<int>('sort_order');
       final setType = SetType.fromDb(row.read<String>('set_type'));
@@ -410,12 +363,9 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
 
       final isWeightedVolType =
           exerciseType == ExerciseType.weightedReps ||
-          profile.resistanceMode ==
-              ResistanceCalculationMode.bodyweightPlusExternal;
+          profile.resistanceMode == ResistanceCalculationMode.bodyweightPlusExternal;
       final rawExtSetVol = calc.externalLoadGrams * calc.reps;
-      final rawEffSetVol =
-          (calc.estimatedEffectiveLoadGrams ?? calc.externalLoadGrams) *
-          calc.reps;
+      final rawEffSetVol = (calc.estimatedEffectiveLoadGrams ?? calc.externalLoadGrams) * calc.reps;
       final legacySetVol = profile.isDurationBased
           ? 0
           : (profile.dependsOnBodyweight
@@ -426,10 +376,9 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       estEffectiveVolume += calc.estimatedEffectiveVolumeGramReps;
       bodyweightVolume += calc.bodyweightVolumeGramReps;
       totalIsoDuration += calc.isometricDurationSeconds;
-      final setCompletedDur =
-          (profile.isDurationBased || exerciseType == ExerciseType.duration)
-              ? (dur ?? 0)
-              : calc.isometricDurationSeconds;
+      final setCompletedDur = (profile.isDurationBased || exerciseType == ExerciseType.duration)
+          ? (dur ?? 0)
+          : calc.isometricDurationSeconds;
       totalDurationSec += setCompletedDur;
       totalReps += reps ?? 0;
 
@@ -442,11 +391,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           heaviestWeight = effWeight;
         }
         final est = !profile.isDurationBased
-            ? UnitConverter.calculateEstimated1RmGrams(
-                exerciseType: exerciseType,
-                weightGrams: effWeight,
-                reps: reps,
-              )
+            ? UnitConverter.calculateEstimated1RmGrams(exerciseType: exerciseType, weightGrams: effWeight, reps: reps)
             : null;
         if (est != null && (best1Rm == null || est > best1Rm)) {
           best1Rm = est;
@@ -455,10 +400,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           bestSetVolume = legacySetVol;
           bestSetWeight = effWeight;
           bestSetReps = reps;
-        } else if (bestSetWeight == null &&
-            effWeight != null &&
-            reps != null &&
-            !profile.isDurationBased) {
+        } else if (bestSetWeight == null && effWeight != null && reps != null && !profile.isDurationBased) {
           bestSetWeight = effWeight;
           bestSetReps = reps;
         } else if (profile.exerciseType.tracksReps &&
@@ -466,25 +408,17 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
             (reps ?? 0) > (bestSetReps ?? 0)) {
           bestSetReps = reps;
         }
-        if (dur != null &&
-            dur > 0 &&
-            (bestDuration == null || dur > bestDuration)) {
+        if (dur != null && dur > 0 && (bestDuration == null || dur > bestDuration)) {
           bestDuration = dur;
         }
-        if (dist != null &&
-            dist > 0 &&
-            (bestDistance == null || dist > bestDistance)) {
+        if (dist != null && dist > 0 && (bestDistance == null || dist > bestDistance)) {
           bestDistance = dist;
         }
       }
 
       final bucket = grouped.putIfAbsent(
         workoutId,
-        () => _MutableHistoryBucket(
-          workoutId: workoutId,
-          workoutName: workoutName,
-          performedAtMs: startedAt,
-        ),
+        () => _MutableHistoryBucket(workoutId: workoutId, workoutName: workoutName, performedAtMs: startedAt),
       );
       bucket.totalVolume += legacySetVol;
       bucket.extWorkingVolume += calc.externalVolumeGramReps;
@@ -493,9 +427,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       bucket.isoDuration += calc.isometricDurationSeconds;
       bucket.totalDuration += setCompletedDur;
       bucket.totalReps += reps ?? 0;
-      if (dur != null &&
-          dur > 0 &&
-          (bucket.bestDuration == null || dur > bucket.bestDuration!)) {
+      if (dur != null && dur > 0 && (bucket.bestDuration == null || dur > bucket.bestDuration!)) {
         bucket.bestDuration = dur;
       }
       bucket.sets.add(
@@ -548,9 +480,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         primaryMuscleSlug: primaryMg.slug,
         secondaryMuscleIds: secIds,
         mediaAssetPath: mediaRow?.assetPath,
-        resistanceMode: ResistanceCalculationMode.fromDbOrNull(
-          exRow.resistanceMode,
-        ),
+        resistanceMode: ResistanceCalculationMode.fromDbOrNull(exRow.resistanceMode),
         bodyweightFactorBps: exRow.bodyweightFactorBps,
         resistanceRatioBps: exRow.resistanceRatioBps,
         machineBaseWeightGrams: exRow.machineBaseWeightGrams,
@@ -606,9 +536,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     if (defaultIncrementGrams <= 0) {
       throw const ValidationFailure('Progression increment must be positive.');
     }
-    final mg = await (_db.select(
-      _db.muscleGroups,
-    )..where((t) => t.id.equals(primaryMuscleId))).getSingleOrNull();
+    final mg = await (_db.select(_db.muscleGroups)..where((t) => t.id.equals(primaryMuscleId))).getSingleOrNull();
     if (mg == null) {
       throw const ValidationFailure('Invalid primary muscle group.');
     }
@@ -619,9 +547,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     final cleanImg = imagePath?.trim();
     final hasImg = cleanImg != null && cleanImg.isNotEmpty;
-    final storedAsset = hasImg
-        ? cleanImg
-        : ExerciseAnimationRegistry.rigUriForExercise(id);
+    final storedAsset = hasImg ? cleanImg : ExerciseAnimationRegistry.rigUriForExercise(id);
 
     await _db.transaction(() async {
       await _db
@@ -649,11 +575,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
               stabilizerMuscleIdsJson: Value(
                 jsonEncode(
                   stabilizerMuscleIds
-                      .where(
-                        (s) =>
-                            s != primaryMuscleId &&
-                            !secondaryMuscleIds.contains(s),
-                      )
+                      .where((s) => s != primaryMuscleId && !secondaryMuscleIds.contains(s))
                       .toSet()
                       .toList(),
                 ),
@@ -676,11 +598,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           await _db
               .into(_db.exerciseMuscles)
               .insert(
-                ExerciseMusclesCompanion.insert(
-                  exerciseId: id,
-                  muscleGroupId: sec,
-                  role: const Value('secondary'),
-                ),
+                ExerciseMusclesCompanion.insert(exerciseId: id, muscleGroupId: sec, role: const Value('secondary')),
                 mode: InsertMode.insertOrIgnore,
               );
         }
@@ -730,9 +648,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       updatedAtMs: now,
       primaryMuscleName: mg.name,
       primaryMuscleSlug: mg.slug,
-      secondaryMuscleIds: secondaryMuscleIds
-          .where((s) => s != primaryMuscleId)
-          .toList(),
+      secondaryMuscleIds: secondaryMuscleIds.where((s) => s != primaryMuscleId).toList(),
       mediaAssetPath: storedAsset,
       resistanceMode: resistanceMode,
       bodyweightFactorBps: bodyweightFactorBps,
@@ -750,11 +666,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     // Sync can bring the same name from two devices, so there may be several.
     final taken =
         await (_db.select(_db.exercises)
-              ..where(
-                (t) =>
-                    t.name.lower().equals(name.toLowerCase()) &
-                    t.archivedAtMs.isNull(),
-              )
+              ..where((t) => t.name.lower().equals(name.toLowerCase()) & t.archivedAtMs.isNull())
               ..limit(1))
             .get();
     if (taken.isNotEmpty) {
@@ -787,9 +699,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     if (trimmed.isEmpty) {
       throw const ValidationFailure('Exercise name cannot be empty.');
     }
-    final existing = await (_db.select(
-      _db.exercises,
-    )..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
+    final existing = await (_db.select(_db.exercises)..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
     if (existing == null) {
       throw NotFoundFailure('Exercise not found: $exerciseId');
     }
@@ -802,18 +712,14 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       await _ensureNameIsFree(trimmed);
     }
 
-    final mg = await (_db.select(
-      _db.muscleGroups,
-    )..where((t) => t.id.equals(primaryMuscleId))).getSingleOrNull();
+    final mg = await (_db.select(_db.muscleGroups)..where((t) => t.id.equals(primaryMuscleId))).getSingleOrNull();
     if (mg == null) {
       throw const ValidationFailure('Invalid primary muscle group.');
     }
 
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
-      await (_db.update(
-        _db.exercises,
-      )..where((t) => t.id.equals(exerciseId))).write(
+      await (_db.update(_db.exercises)..where((t) => t.id.equals(exerciseId))).write(
         ExercisesCompanion(
           name: Value(trimmed),
           description: Value(description.trim()),
@@ -831,10 +737,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
           stabilizerMuscleIdsJson: Value(
             jsonEncode(
               stabilizerMuscleIds
-                  .where(
-                    (s) =>
-                        s != primaryMuscleId && !secondaryMuscleIds.contains(s),
-                  )
+                  .where((s) => s != primaryMuscleId && !secondaryMuscleIds.contains(s))
                   .toSet()
                   .toList(),
             ),
@@ -843,9 +746,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
         ),
       );
 
-      await (_db.delete(
-        _db.exerciseMuscles,
-      )..where((t) => t.exerciseId.equals(exerciseId))).go();
+      await (_db.delete(_db.exerciseMuscles)..where((t) => t.exerciseId.equals(exerciseId))).go();
 
       await _db
           .into(_db.exerciseMuscles)
@@ -879,9 +780,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
                 id: 'media-$exerciseId',
                 exerciseId: exerciseId,
                 mediaType: 'anatomical_rig',
-                assetPath: ExerciseAnimationRegistry.rigUriForExercise(
-                  exerciseId,
-                ),
+                assetPath: ExerciseAnimationRegistry.rigUriForExercise(exerciseId),
                 caption: Value('$trimmed form guide'),
                 sortOrder: const Value(0),
               ),
@@ -925,9 +824,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
       archivedAtMs: existing.archivedAtMs,
       primaryMuscleName: mg.name,
       primaryMuscleSlug: mg.slug,
-      secondaryMuscleIds: secondaryMuscleIds
-          .where((s) => s != primaryMuscleId)
-          .toList(),
+      secondaryMuscleIds: secondaryMuscleIds.where((s) => s != primaryMuscleId).toList(),
       mediaAssetPath: mediaRow?.assetPath,
       resistanceMode: resistanceMode,
       bodyweightFactorBps: bodyweightFactorBps,
@@ -951,29 +848,19 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
     bool? isUnilateral,
     bool? supportsPerHandPair,
   }) async {
-    final existing = await (_db.select(
-      _db.exercises,
-    )..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
+    final existing = await (_db.select(_db.exercises)..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
     if (existing == null) {
       throw NotFoundFailure('Exercise not found: $exerciseId');
     }
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-    await (_db.update(
-      _db.exercises,
-    )..where((t) => t.id.equals(exerciseId))).write(
+    await (_db.update(_db.exercises)..where((t) => t.id.equals(exerciseId))).write(
       ExercisesCompanion(
-        resistanceMode: resistanceMode != null
-            ? Value(resistanceMode.dbValue)
-            : const Value.absent(),
+        resistanceMode: resistanceMode != null ? Value(resistanceMode.dbValue) : const Value.absent(),
         bodyweightFactorBps: Value(bodyweightFactorBps),
         resistanceRatioBps: Value(resistanceRatioBps),
         machineBaseWeightGrams: Value(machineBaseWeightGrams),
-        isUnilateral: isUnilateral != null
-            ? Value(isUnilateral)
-            : const Value.absent(),
-        supportsPerHandPair: supportsPerHandPair != null
-            ? Value(supportsPerHandPair)
-            : const Value.absent(),
+        isUnilateral: isUnilateral != null ? Value(isUnilateral) : const Value.absent(),
+        supportsPerHandPair: supportsPerHandPair != null ? Value(supportsPerHandPair) : const Value.absent(),
         updatedAtMs: Value(now),
       ),
     );
@@ -981,22 +868,18 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
 
   /// The full record is read from the tables, so nothing about it can be left out.
   Future<void> _queueForCloud() async {
-    final session = await (_db.select(_db.authSessions)
-          ..where((t) => t.id.equals(AppDatabase.currentSessionId)))
-        .getSingleOrNull();
+    final session = await (_db.select(
+      _db.authSessions,
+    )..where((t) => t.id.equals(AppDatabase.currentSessionId))).getSingleOrNull();
     final owner = session?.userId ?? await _db.getLastActiveUserId();
     if (owner != null && owner.isNotEmpty) await CloudRecordSync(_db).queueChanges(owner);
   }
 
   @override
   Future<void> toggleFavorite(String exerciseId) async {
-    final row = await (_db.select(
-      _db.exercises,
-    )..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
+    final row = await (_db.select(_db.exercises)..where((t) => t.id.equals(exerciseId))).getSingleOrNull();
     if (row == null) return;
-    await (_db.update(
-      _db.exercises,
-    )..where((t) => t.id.equals(exerciseId))).write(
+    await (_db.update(_db.exercises)..where((t) => t.id.equals(exerciseId))).write(
       ExercisesCompanion(
         isFavorite: Value(!row.isFavorite),
         updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
@@ -1007,9 +890,7 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
   @override
   Future<void> archiveExercise(String exerciseId) async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-    await (_db.update(
-      _db.exercises,
-    )..where((t) => t.id.equals(exerciseId))).write(
+    await (_db.update(_db.exercises)..where((t) => t.id.equals(exerciseId))).write(
       ExercisesCompanion(archivedAtMs: Value(now), updatedAtMs: Value(now)),
     );
   }
@@ -1017,22 +898,13 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
   @override
   Future<void> unarchiveExercise(String exerciseId) async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-    await (_db.update(
-      _db.exercises,
-    )..where((t) => t.id.equals(exerciseId))).write(
-      ExercisesCompanion(
-        archivedAtMs: const Value(null),
-        updatedAtMs: Value(now),
-      ),
+    await (_db.update(_db.exercises)..where((t) => t.id.equals(exerciseId))).write(
+      ExercisesCompanion(archivedAtMs: const Value(null), updatedAtMs: Value(now)),
     );
   }
 
   @override
-  Future<void> addExerciseNote({
-    required String exerciseId,
-    required String note,
-    bool isPinned = false,
-  }) async {
+  Future<void> addExerciseNote({required String exerciseId, required String note, bool isPinned = false}) async {
     final trimmed = note.trim();
     if (trimmed.isEmpty) {
       throw const ValidationFailure('Note cannot be empty.');
@@ -1054,13 +926,9 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
 
   @override
   Future<void> togglePinExerciseNote(String noteId) async {
-    final row = await (_db.select(
-      _db.exerciseNotes,
-    )..where((t) => t.id.equals(noteId))).getSingleOrNull();
+    final row = await (_db.select(_db.exerciseNotes)..where((t) => t.id.equals(noteId))).getSingleOrNull();
     if (row == null) return;
-    await (_db.update(
-      _db.exerciseNotes,
-    )..where((t) => t.id.equals(noteId))).write(
+    await (_db.update(_db.exerciseNotes)..where((t) => t.id.equals(noteId))).write(
       ExerciseNotesCompanion(
         isPinned: Value(!row.isPinned),
         updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
@@ -1070,18 +938,12 @@ class ExerciseRepositoryImpl implements ExerciseRepository {
 
   @override
   Future<void> deleteExerciseNote(String noteId) async {
-    await (_db.delete(
-      _db.exerciseNotes,
-    )..where((t) => t.id.equals(noteId))).go();
+    await (_db.delete(_db.exerciseNotes)..where((t) => t.id.equals(noteId))).go();
   }
 }
 
 class _MutableHistoryBucket {
-  _MutableHistoryBucket({
-    required this.workoutId,
-    required this.workoutName,
-    required this.performedAtMs,
-  });
+  _MutableHistoryBucket({required this.workoutId, required this.workoutName, required this.performedAtMs});
 
   final String workoutId;
   final String workoutName;

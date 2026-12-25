@@ -7,11 +7,8 @@ import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/data/seed/routine_split_templates.dart';
 
 /// Creates a folder with a routine for each training day of the week.
-Future<void> showSplitBuilder(BuildContext context) => AppBottomSheet.show<void>(
-  context: context,
-  title: 'Routines for a Week',
-  builder: (_) => const _SplitBuilder(),
-);
+Future<void> showSplitBuilder(BuildContext context) =>
+    AppBottomSheet.show<void>(context: context, title: 'Routines for a Week', builder: (_) => const _SplitBuilder());
 
 class _SplitBuilder extends ConsumerStatefulWidget {
   const _SplitBuilder();
@@ -28,7 +25,10 @@ class _SplitBuilderState extends ConsumerState<_SplitBuilder> {
   bool _hasExercises = true;
   bool _isSaving = false;
 
-  List<SplitDayTemplate> get _trainingDays => [for (final day in _template.days) if (!day.isRestDay) day];
+  List<SplitDayTemplate> get _trainingDays => [
+    for (final day in _template.days)
+      if (!day.isRestDay) day,
+  ];
 
   @override
   void initState() {
@@ -134,11 +134,7 @@ class _SplitBuilderState extends ConsumerState<_SplitBuilder> {
             ),
           ],
           const SizedBox(height: AppSpacing.lg),
-          AppButton(
-            label: 'Create ${countOf(_dayCount, 'Routine')}',
-            isLoading: _isSaving,
-            onPressed: _create,
-          ),
+          AppButton(label: 'Create ${countOf(_dayCount, 'Routine')}', isLoading: _isSaving, onPressed: _create),
         ],
       ),
     );

@@ -40,7 +40,9 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
             ),
           ),
         ),
-        Expanded(child: StatisticsDashboard(scope: _scope, onChanged: _setScope)),
+        Expanded(
+          child: StatisticsDashboard(scope: _scope, onChanged: _setScope),
+        ),
       ],
     ),
   );
@@ -66,7 +68,10 @@ class _ExerciseStatisticsScreenState extends ConsumerState<ExerciseStatisticsScr
       context,
       _scope,
       muscles: ref.read(muscleGroupsProvider).value ?? const [],
-      equipment: {for (final s in sessions) for (final e in s.exercises) e.equipment},
+      equipment: {
+        for (final s in sessions)
+          for (final e in s.exercises) e.equipment,
+      },
     );
     if (chosen != null && mounted) _setScope(chosen);
   }

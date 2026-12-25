@@ -19,8 +19,7 @@ class WorkoutSummaryScreen extends ConsumerStatefulWidget {
   final WorkoutSummaryResult summary;
 
   @override
-  ConsumerState<WorkoutSummaryScreen> createState() =>
-      _WorkoutSummaryScreenState();
+  ConsumerState<WorkoutSummaryScreen> createState() => _WorkoutSummaryScreenState();
 }
 
 class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
@@ -56,12 +55,14 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
         dedupKey: '${uncelebrated.id}_summary',
       );
     });
-    ref.read(feedbackServiceProvider).playPrAchievementChime(
-      soundEnabled: settings?.prSoundEnabled ?? true,
-      soundKey: settings?.prSoundKey ?? 'champion',
-      volumePercent: settings?.prSoundVolume ?? 85,
-      hapticEnabled: settings?.hapticFeedback ?? true,
-    );
+    ref
+        .read(feedbackServiceProvider)
+        .playPrAchievementChime(
+          soundEnabled: settings?.prSoundEnabled ?? true,
+          soundKey: settings?.prSoundKey ?? 'champion',
+          volumePercent: settings?.prSoundVolume ?? 85,
+          hapticEnabled: settings?.hapticFeedback ?? true,
+        );
   }
 
   Future<void> _updateOriginalRoutine() async {
@@ -78,15 +79,10 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
 
     await ref
         .read(workoutRepositoryProvider)
-        .updateRoutineFromWorkout(
-          routineId: routineId,
-          workoutId: widget.summary.workout.id,
-        );
+        .updateRoutineFromWorkout(routineId: routineId, workoutId: widget.summary.workout.id);
     if (!mounted) return;
     setState(() => _routineUpdated = true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('The routine is updated.')),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The routine is updated.')));
   }
 
   /// What was good about this workout.
@@ -155,10 +151,7 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
                 for (final text in _highlights(summary, units.weight)) Text(text, style: theme.textTheme.bodyLarge),
                 const SizedBox(height: AppSpacing.md),
                 WorkoutFacts(summary),
-                if (hasRecords) ...[
-                  const SizedBox(height: AppSpacing.lg),
-                  WorkoutRecords(summary.newRecords),
-                ],
+                if (hasRecords) ...[const SizedBox(height: AppSpacing.lg), WorkoutRecords(summary.newRecords)],
                 if (summary.exercises.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.lg),
                   AppGroup(

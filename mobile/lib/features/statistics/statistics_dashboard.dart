@@ -67,13 +67,8 @@ class StatisticsDashboard extends ConsumerWidget {
     final isDay = scope.range == StatsRange.today;
     final isMonth = scope.range == StatsRange.month;
 
-    TrainingReport reportOf(StatsPeriod period) => TrainingReport.of(
-      sessions: sessions,
-      activities: activities,
-      period: period,
-      now: now,
-      weeklyGoal: weeklyGoal,
-    );
+    TrainingReport reportOf(StatsPeriod period) =>
+        TrainingReport.of(sessions: sessions, activities: activities, period: period, now: now, weeklyGoal: weeklyGoal);
     final report = reportOf(period);
     final within = sessions.where((s) => period.contains(s.day)).toList();
     final days = trainingDays(sessions, activities);
@@ -164,12 +159,7 @@ class StatisticsDashboard extends ConsumerWidget {
               WeeklyConsistencyCard(
                 weeks: weeks,
                 now: now,
-                consistency: TrainingConsistency.of(
-                  days,
-                  now: now,
-                  weeklyGoal: weeklyGoal,
-                  weekStartDay: weekStartDay,
-                ),
+                consistency: TrainingConsistency.of(days, now: now, weeklyGoal: weeklyGoal, weekStartDay: weekStartDay),
               ),
             ],
             BodyWeightCard(
@@ -660,8 +650,7 @@ class _RecordsCardState extends ConsumerState<RecordsCard> {
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
-          if (records.isEmpty)
-            Text('No new records in this time.', style: theme.textTheme.bodySmall),
+          if (records.isEmpty) Text('No new records in this time.', style: theme.textTheme.bodySmall),
           RecordRows(records: _showAll ? records : records.take(3).toList(), units: widget.units),
           if (records.length > 3)
             Align(

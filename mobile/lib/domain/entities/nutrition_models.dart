@@ -16,13 +16,7 @@ class MealSlot implements Comparable<MealSlot> {
   String get label => 'Meal $number';
 
   /// Foods that were saved when the meals still had names keep their place in the day.
-  static const Map<String, int> _named = {
-    'breakfast': 1,
-    'lunch': 2,
-    'evening_snacks': 3,
-    'snacks': 3,
-    'dinner': 4,
-  };
+  static const Map<String, int> _named = {'breakfast': 1, 'lunch': 2, 'evening_snacks': 3, 'snacks': 3, 'dinner': 4};
 
   static MealSlot fromDb(String value) {
     final text = value.toLowerCase().trim();
@@ -72,11 +66,10 @@ enum FoodMeasurementUnit {
   final String shortLabel;
   final String displayLabel;
 
-  static FoodMeasurementUnit fromDb(String value) =>
-      FoodMeasurementUnit.values.firstWhere(
-        (e) => e.dbValue == value.toLowerCase().trim(),
-        orElse: () => FoodMeasurementUnit.serving,
-      );
+  static FoodMeasurementUnit fromDb(String value) => FoodMeasurementUnit.values.firstWhere(
+    (e) => e.dbValue == value.toLowerCase().trim(),
+    orElse: () => FoodMeasurementUnit.serving,
+  );
 }
 
 /// Origin of a persisted nutrition entry.
@@ -91,10 +84,7 @@ enum FoodEntrySource {
   final String label;
 
   static FoodEntrySource fromDb(String value) =>
-      FoodEntrySource.values.firstWhere(
-        (e) => e.dbValue == value,
-        orElse: () => FoodEntrySource.manualCustom,
-      );
+      FoodEntrySource.values.firstWhere((e) => e.dbValue == value, orElse: () => FoodEntrySource.manualCustom);
 }
 
 /// Visual uncertainty level returned by AI portion & food detection.
@@ -184,9 +174,7 @@ class NutritionTargetsEntity {
       carbsGrams: carbsGrams ?? this.carbsGrams,
       fatGrams: fatGrams ?? this.fatGrams,
       fiberGrams: fiberGrams ?? this.fiberGrams,
-      nutritionApiBaseUrl: nutritionApiBaseUrl != null
-          ? nutritionApiBaseUrl()
-          : this.nutritionApiBaseUrl,
+      nutritionApiBaseUrl: nutritionApiBaseUrl != null ? nutritionApiBaseUrl() : this.nutritionApiBaseUrl,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
   }
@@ -262,13 +250,10 @@ class FoodCatalogItem {
   /// Foods that are easily mistaken for this one on a photo.
   final List<String> looksLike;
 
-  FoodNutritionDataType get effectiveDataType =>
-      isCustom ? FoodNutritionDataType.userCustom : dataType;
+  FoodNutritionDataType get effectiveDataType => isCustom ? FoodNutritionDataType.userCustom : dataType;
 
   List<FoodMeasurementUnit> get supportedUnits {
-    final base = isLiquid
-        ? FoodMeasurementUnit.ml
-        : FoodMeasurementUnit.grams;
+    final base = isLiquid ? FoodMeasurementUnit.ml : FoodMeasurementUnit.grams;
     final units = <FoodMeasurementUnit>[
       if (gramsPerUnit.containsKey(defaultUnit)) defaultUnit,
       base,
@@ -278,18 +263,12 @@ class FoodCatalogItem {
   }
 
   /// Resolves equivalent grams/ml for [quantity] in [unit], optionally using [customGramsPerUnit].
-  double gramsFor(
-    double quantity,
-    FoodMeasurementUnit unit, {
-    double? customGramsPerUnit,
-  }) {
+  double gramsFor(double quantity, FoodMeasurementUnit unit, {double? customGramsPerUnit}) {
     if (quantity <= 0) return 0;
     if (unit == FoodMeasurementUnit.grams || unit == FoodMeasurementUnit.ml) {
       return quantity;
     }
-    final override = (customGramsPerUnit != null && customGramsPerUnit > 0)
-        ? customGramsPerUnit
-        : null;
+    final override = (customGramsPerUnit != null && customGramsPerUnit > 0) ? customGramsPerUnit : null;
     final perUnit =
         override ??
         gramsPerUnit[unit] ??
@@ -299,11 +278,7 @@ class FoodCatalogItem {
   }
 
   /// Calculates rounded macro breakdown for [quantity] of [unit].
-  MacroBreakdown calculateMacros(
-    double quantity,
-    FoodMeasurementUnit unit, {
-    double? customGramsPerUnit,
-  }) {
+  MacroBreakdown calculateMacros(double quantity, FoodMeasurementUnit unit, {double? customGramsPerUnit}) {
     final g = gramsFor(quantity, unit, customGramsPerUnit: customGramsPerUnit);
     final factor = g / 100.0;
     double r1(double v) => (v * 10).roundToDouble() / 10.0;
@@ -401,9 +376,7 @@ class FoodEntryEntity {
       foodName: foodName ?? this.foodName,
       quantity: quantity ?? this.quantity,
       unit: unit ?? this.unit,
-      estimatedGrams: estimatedGrams != null
-          ? estimatedGrams()
-          : this.estimatedGrams,
+      estimatedGrams: estimatedGrams != null ? estimatedGrams() : this.estimatedGrams,
       caloriesKcal: caloriesKcal ?? this.caloriesKcal,
       proteinGrams: proteinGrams ?? this.proteinGrams,
       carbsGrams: carbsGrams ?? this.carbsGrams,
@@ -412,9 +385,7 @@ class FoodEntryEntity {
       source: source ?? this.source,
       isEstimated: isEstimated ?? this.isEstimated,
       confidence: confidence != null ? confidence() : this.confidence,
-      uncertaintyNote: uncertaintyNote != null
-          ? uncertaintyNote()
-          : this.uncertaintyNote,
+      uncertaintyNote: uncertaintyNote != null ? uncertaintyNote() : this.uncertaintyNote,
       aiRequestKey: aiRequestKey != null ? aiRequestKey() : this.aiRequestKey,
       notes: notes ?? this.notes,
       createdAtMs: createdAtMs,
@@ -453,9 +424,7 @@ class DailyNutritionSummary {
   /// The meals to show: the usual ones, and as many more as were used.
   List<MealSlot> get meals {
     final highest = entriesByMeal.keys.fold(0, (most, meal) => meal.number > most ? meal.number : most);
-    return [
-      for (var n = 1; n <= (highest > MealSlot.usualCount ? highest : MealSlot.usualCount); n++) MealSlot(n),
-    ];
+    return [for (var n = 1; n <= (highest > MealSlot.usualCount ? highest : MealSlot.usualCount); n++) MealSlot(n)];
   }
 }
 
@@ -630,9 +599,7 @@ class VisionAnalyzedFoodItem {
       name: name ?? this.name,
       quantity: quantity ?? this.quantity,
       unit: unit ?? this.unit,
-      estimatedGrams: estimatedGrams != null
-          ? estimatedGrams()
-          : this.estimatedGrams,
+      estimatedGrams: estimatedGrams != null ? estimatedGrams() : this.estimatedGrams,
       caloriesKcal: caloriesKcal ?? this.caloriesKcal,
       proteinGrams: proteinGrams ?? this.proteinGrams,
       carbsGrams: carbsGrams ?? this.carbsGrams,
@@ -640,12 +607,8 @@ class VisionAnalyzedFoodItem {
       fiberGrams: fiberGrams != null ? fiberGrams() : this.fiberGrams,
       confidence: confidence ?? this.confidence,
       visualBasis: visualBasis != null ? visualBasis() : this.visualBasis,
-      referenceSource: referenceSource != null
-          ? referenceSource()
-          : this.referenceSource,
-      uncertaintyNote: uncertaintyNote != null
-          ? uncertaintyNote()
-          : this.uncertaintyNote,
+      referenceSource: referenceSource != null ? referenceSource() : this.referenceSource,
+      uncertaintyNote: uncertaintyNote != null ? uncertaintyNote() : this.uncertaintyNote,
       foodId: foodId != null ? foodId() : this.foodId,
       caloriesLow: caloriesRange != null ? caloriesRange()?.low : caloriesLow,
       caloriesHigh: caloriesRange != null ? caloriesRange()?.high : caloriesHigh,
@@ -654,10 +617,7 @@ class VisionAnalyzedFoodItem {
     );
   }
 
-  factory VisionAnalyzedFoodItem.fromJson(
-    Map<String, dynamic> json, {
-    required String fallbackId,
-  }) {
+  factory VisionAnalyzedFoodItem.fromJson(Map<String, dynamic> json, {required String fallbackId}) {
     double asNum(Object? v, [double def = 0]) {
       if (v is num) return v < 0 ? 0.0 : v.toDouble();
       if (v is String) {
@@ -684,18 +644,14 @@ class VisionAnalyzedFoodItem {
       tempId: (json['id'] as String?) ?? fallbackId,
       name: ((json['name'] as String?) ?? 'Unknown Food').trim(),
       quantity: qty <= 0 ? 1.0 : qty,
-      unit: FoodMeasurementUnit.fromDb(
-        (json['unit'] as String?) ?? 'serving',
-      ),
+      unit: FoodMeasurementUnit.fromDb((json['unit'] as String?) ?? 'serving'),
       estimatedGrams: optNum(json['estimatedGrams']),
       caloriesKcal: asNum(json['caloriesKcal']),
       proteinGrams: asNum(json['proteinGrams']),
       carbsGrams: asNum(json['carbsGrams']),
       fatGrams: asNum(json['fatGrams']),
       fiberGrams: optNum(json['fiberGrams']),
-      confidence:
-          EstimateConfidence.fromDbOrNull(json['confidence'] as String?) ??
-          EstimateConfidence.medium,
+      confidence: EstimateConfidence.fromDbOrNull(json['confidence'] as String?) ?? EstimateConfidence.medium,
       visualBasis: (rawBasis != null && rawBasis.isNotEmpty) ? rawBasis : null,
       referenceSource: (rawRef != null && rawRef.isNotEmpty) ? rawRef : null,
       uncertaintyNote: (json['uncertaintyNote'] as String?)?.trim(),
@@ -729,33 +685,22 @@ class VisionAnalysisResult {
   final String modelProvider;
   final int analyzedAtMs;
 
-  factory VisionAnalysisResult.fromJson(
-    Map<String, dynamic> json, {
-    required String requestId,
-  }) {
+  factory VisionAnalysisResult.fromJson(Map<String, dynamic> json, {required String requestId}) {
     final rawItems = (json['items'] as List<dynamic>? ?? const []);
     final items = <VisionAnalyzedFoodItem>[];
     for (var i = 0; i < rawItems.length; i++) {
       final raw = rawItems[i];
       if (raw is Map<String, dynamic>) {
-        items.add(
-          VisionAnalyzedFoodItem.fromJson(raw, fallbackId: '$requestId-$i'),
-        );
+        items.add(VisionAnalyzedFoodItem.fromJson(raw, fallbackId: '$requestId-$i'));
       } else if (raw is Map) {
-        items.add(
-          VisionAnalyzedFoodItem.fromJson(
-            raw.map((k, v) => MapEntry('$k', v)),
-            fallbackId: '$requestId-$i',
-          ),
-        );
+        items.add(VisionAnalyzedFoodItem.fromJson(raw.map((k, v) => MapEntry('$k', v)), fallbackId: '$requestId-$i'));
       }
     }
     final rawNotes = (json['uncertaintyNotes'] as List<dynamic>? ?? const [])
         .map((e) => '$e'.trim())
         .where((e) => e.isNotEmpty)
         .toList();
-    final disclaimer =
-        (json['estimateDisclaimer'] as String?)?.trim().isNotEmpty == true
+    final disclaimer = (json['estimateDisclaimer'] as String?)?.trim().isNotEmpty == true
         ? (json['estimateDisclaimer'] as String).trim()
         : 'AI estimates: visual portion sizes, hidden oil/ghee, and cooking methods are approximate. Review and adjust before saving.';
 
@@ -765,9 +710,7 @@ class VisionAnalysisResult {
       estimateDisclaimer: disclaimer,
       uncertaintyNotes: rawNotes,
       modelProvider: (json['provider'] as String?) ?? 'vision-backend',
-      analyzedAtMs:
-          (json['analyzedAtMs'] as int?) ??
-          DateTime.now().toUtc().millisecondsSinceEpoch,
+      analyzedAtMs: (json['analyzedAtMs'] as int?) ?? DateTime.now().toUtc().millisecondsSinceEpoch,
     );
   }
 }

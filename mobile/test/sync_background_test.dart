@@ -59,9 +59,14 @@ void main() {
     final db = await phone();
     final bench = await exerciseIdOf(db, 'Barbell Bench Press');
     for (var i = 0; i < workouts; i++) {
-      await insertWorkout(db, id: 'w$i', start: DateTime(2026, 6).add(Duration(days: i)), exercises: {
-        bench: [SeedSet(60.0 + i, 8), SeedSet(60.0 + i, 7)],
-      });
+      await insertWorkout(
+        db,
+        id: 'w$i',
+        start: DateTime(2026, 6).add(Duration(days: i)),
+        exercises: {
+          bench: [SeedSet(60.0 + i, 8), SeedSet(60.0 + i, 7)],
+        },
+      );
       await db.customInsert(
         'INSERT INTO activity_logs (id, kind, activity_type, name, started_at_ms, date_key, duration_seconds, created_at_ms, updated_at_ms) '
         "VALUES ('a$i', 'cardio', 'running', 'Running', ${1796000000000 + i}, '2026-12-01', 1800, 1796000000000, 1796000000000);",
@@ -93,26 +98,40 @@ void main() {
       final snapshot = await cloud(60);
       final db = await phone();
       final sync = CloudRecordSync(db);
-      final applied = sync.applySnapshot(snapshot, userId: 'usr_1', restoring: true, documentsPath: Directory.systemTemp.path);
+      final applied = sync.applySnapshot(
+        snapshot,
+        userId: 'usr_1',
+        restoring: true,
+        documentsPath: Directory.systemTemp.path,
+      );
 
       // The user changes the first activity and the first workout as soon as they are there.
       while (await count(db, 'workouts') == 0) {
         await Future<void>.delayed(const Duration(milliseconds: 1));
       }
       expect(await count(db, 'workouts'), lessThan(60), reason: 'the app can be used before everything has arrived');
-      await db.customUpdate("UPDATE activity_logs SET notes = 'mine', updated_at_ms = updated_at_ms + 5 WHERE id = 'a0';");
+      await db.customUpdate(
+        "UPDATE activity_logs SET notes = 'mine', updated_at_ms = updated_at_ms + 5 WHERE id = 'a0';",
+      );
       final edited = DateTime.now().millisecondsSinceEpoch;
       await db.customUpdate("UPDATE workouts SET notes = 'mine', updated_at_ms = $edited WHERE id = 'w0';");
       await applied;
 
       expect((await count(db, 'workouts'), await count(db, 'activity_logs')), (60, 60));
       expect((await db.getPullState()).cursorMs, 77);
-      final notes = await db.customSelect("SELECT notes FROM workouts WHERE id = 'w0' UNION ALL SELECT notes FROM activity_logs WHERE id = 'a0';").get();
+      final notes = await db
+          .customSelect(
+            "SELECT notes FROM workouts WHERE id = 'w0' UNION ALL SELECT notes FROM activity_logs WHERE id = 'a0';",
+          )
+          .get();
       expect([for (final n in notes) n.read<String>('notes')], ['mine', 'mine']);
       await sync.queueChanges('usr_1');
       expect(await waiting(db), containsAll(['activity::a0', 'workout::w0']));
-      expect((await waiting(db)).where((id) => id.startsWith('workout::') || id.startsWith('activity::')), hasLength(2),
-        reason: 'what the cloud sent is not sent back');
+      expect(
+        (await waiting(db)).where((id) => id.startsWith('workout::') || id.startsWith('activity::')),
+        hasLength(2),
+        reason: 'what the cloud sent is not sent back',
+      );
     });
 
     test('an interrupted restore goes on with the next sync', () async {
@@ -124,7 +143,15 @@ void main() {
           sync.applySnapshot(what, userId: 'usr_1', restoring: true, documentsPath: Directory.systemTemp.path);
 
       // The app is closed in the middle; here a row without an id stops it.
-      await expectLater(apply({...snapshot, 'foodEntries': [{'id': null, 'updatedAtMs': 5}]}), throwsA(anything));
+      await expectLater(
+        apply({
+          ...snapshot,
+          'foodEntries': [
+            {'id': null, 'updatedAtMs': 5},
+          ],
+        }),
+        throwsA(anything),
+      );
       expect(await count(db, 'workouts'), 12, reason: 'what had arrived stays');
       final state = await db.getPullState();
       expect((state.cursorMs, state.restorePending), (0, true), reason: 'the rest is asked for again');
@@ -141,7 +168,15 @@ void main() {
       final sync = CloudRecordSync(db);
       Future<void> apply(_Row what) =>
           sync.applySnapshot(what, userId: 'usr_1', restoring: false, documentsPath: Directory.systemTemp.path);
-      await expectLater(apply({...snapshot, 'foodEntries': [{'id': null, 'updatedAtMs': 5}]}), throwsA(anything));
+      await expectLater(
+        apply({
+          ...snapshot,
+          'foodEntries': [
+            {'id': null, 'updatedAtMs': 5},
+          ],
+        }),
+        throwsA(anything),
+      );
       expect(await count(db, 'personal_records'), 0);
       await apply(snapshot);
       expect(await count(db, 'personal_records'), greaterThan(0));
@@ -152,13 +187,23 @@ void main() {
     final db = await phone();
     final bench = await exerciseIdOf(db, 'Barbell Bench Press');
     for (var i = 0; i < 40; i++) {
-      await insertWorkout(db, id: 'w$i', start: DateTime(2026, 6).add(Duration(days: i)), exercises: {bench: const [SeedSet(60, 8)]});
+      await insertWorkout(
+        db,
+        id: 'w$i',
+        start: DateTime(2026, 6).add(Duration(days: i)),
+        exercises: {
+          bench: const [SeedSet(60, 8)],
+        },
+      );
     }
     var done = false;
     final queueing = CloudRecordSync(db).queueChanges('usr_1').whenComplete(() => done = true);
     var between = 0;
     while (!done) {
-      await db.customUpdate('UPDATE workout_sets SET reps = 9 WHERE workout_exercise_id = ?;', variables: [Variable.withString('w0-0')]);
+      await db.customUpdate(
+        'UPDATE workout_sets SET reps = 9 WHERE workout_exercise_id = ?;',
+        variables: [Variable.withString('w0-0')],
+      );
       between++;
     }
     expect(await queueing, greaterThanOrEqualTo(40));
@@ -181,7 +226,8 @@ void main() {
         final Object answer;
         if (path.contains('/auth/')) {
           answer = {
-            'accessToken': 'tok', 'refreshToken': 'ref',
+            'accessToken': 'tok',
+            'refreshToken': 'ref',
             'expiresAtMs': DateTime.now().millisecondsSinceEpoch + 3600000,
             'user': {'userId': 'usr_1', 'email': 'a@b.io', 'displayName': 'A', 'role': 'user'},
           };

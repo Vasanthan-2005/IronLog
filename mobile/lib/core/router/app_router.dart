@@ -62,11 +62,8 @@ GoRouter createIronLogRouter({
         ? null
         : (context, state) async {
             final loc = state.matchedLocation;
-            final isPublic = loc == '/splash' ||
-                loc == '/login' ||
-                loc == '/forgot-password';
-            final hasSession = authService.authStatusListenable.value ??
-                await authService.ensureSessionStatusLoaded();
+            final isPublic = loc == '/splash' || loc == '/login' || loc == '/forgot-password';
+            final hasSession = authService.authStatusListenable.value ?? await authService.ensureSessionStatusLoaded();
             if (!hasSession && !isPublic) {
               return '/login';
             }
@@ -78,56 +75,28 @@ GoRouter createIronLogRouter({
     routes: [
       GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
-      GoRoute(
-        path: '/forgot-password',
-        builder: (_, _) => const ForgotPasswordScreen(),
-      ),
+      GoRoute(path: '/forgot-password', builder: (_, _) => const ForgotPasswordScreen()),
       GoRoute(path: '/onboarding', builder: (_, _) => const OnboardingScreen()),
-      GoRoute(
-        path: '/profile-setup',
-        builder: (_, _) => const ProfileSetupScreen(),
-      ),
+      GoRoute(path: '/profile-setup', builder: (_, _) => const ProfileSetupScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
           return MainShellScreen(navigationShell: navigationShell);
         },
         branches: [
           StatefulShellBranch(
-            routes: [
-              GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
-            ],
+            routes: [GoRoute(path: '/home', builder: (_, _) => const HomeScreen())],
           ),
           StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/workouts',
-                builder: (_, _) => const WorkoutsRoutinesScreen(),
-              ),
-            ],
+            routes: [GoRoute(path: '/workouts', builder: (_, _) => const WorkoutsRoutinesScreen())],
           ),
           StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/history',
-                builder: (_, _) => const HistoryScreen(),
-              ),
-            ],
+            routes: [GoRoute(path: '/history', builder: (_, _) => const HistoryScreen())],
           ),
           StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/statistics',
-                builder: (_, _) => const StatisticsScreen(),
-              ),
-            ],
+            routes: [GoRoute(path: '/statistics', builder: (_, _) => const StatisticsScreen())],
           ),
           StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/profile',
-                builder: (_, _) => const ProfileScreen(),
-              ),
-            ],
+            routes: [GoRoute(path: '/profile', builder: (_, _) => const ProfileScreen())],
           ),
         ],
       ),
@@ -144,36 +113,28 @@ GoRouter createIronLogRouter({
       GoRoute(
         path: '/exercises/:id',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (_, state) =>
-            ExerciseDetailScreen(exerciseId: state.pathParameters['id']!),
+        builder: (_, state) => ExerciseDetailScreen(exerciseId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/exercises/:id/edit',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (_, state) =>
-            CustomExerciseFormScreen(exerciseId: state.pathParameters['id']),
+        builder: (_, state) => CustomExerciseFormScreen(exerciseId: state.pathParameters['id']),
       ),
       GoRoute(
         path: '/routines/create',
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, _) => const RoutineBuilderScreen(),
       ),
-      GoRoute(
-        path: '/splits',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (_, _) => const WorkoutSplitsScreen(),
-      ),
+      GoRoute(path: '/splits', parentNavigatorKey: rootNavigatorKey, builder: (_, _) => const WorkoutSplitsScreen()),
       GoRoute(
         path: '/routines/:id',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (_, state) =>
-            RoutineDetailScreen(routineId: state.pathParameters['id']!),
+        builder: (_, state) => RoutineDetailScreen(routineId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/routines/:id/edit',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (_, state) =>
-            RoutineBuilderScreen(routineId: state.pathParameters['id']),
+        builder: (_, state) => RoutineBuilderScreen(routineId: state.pathParameters['id']),
       ),
       GoRoute(
         path: '/workout/active',
@@ -190,14 +151,12 @@ GoRouter createIronLogRouter({
       GoRoute(
         path: '/history/:id',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (_, state) =>
-            WorkoutDetailScreen(workoutId: state.pathParameters['id']!),
+        builder: (_, state) => WorkoutDetailScreen(workoutId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/history/:id/edit',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (_, state) =>
-            EditCompletedWorkoutScreen(workoutId: state.pathParameters['id']!),
+        builder: (_, state) => EditCompletedWorkoutScreen(workoutId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/measurements',
@@ -251,11 +210,7 @@ GoRouter createIronLogRouter({
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, _) => const ReportsScreen(),
       ),
-      GoRoute(
-        path: '/calendar',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (_, _) => const GymCalendarScreen(),
-      ),
+      GoRoute(path: '/calendar', parentNavigatorKey: rootNavigatorKey, builder: (_, _) => const GymCalendarScreen()),
       GoRoute(
         path: '/nutrition',
         parentNavigatorKey: rootNavigatorKey,
@@ -266,11 +221,8 @@ GoRouter createIronLogRouter({
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, state) {
           final extra = state.extra is Map ? state.extra as Map : const {};
-          final dateKey =
-              extra['dateKey'] as String? ?? nutritionDateKey(DateTime.now());
-          final meal = extra['meal'] is MealSlot
-              ? extra['meal'] as MealSlot
-              : MealSlot.first;
+          final dateKey = extra['dateKey'] as String? ?? nutritionDateKey(DateTime.now());
+          final meal = extra['meal'] is MealSlot ? extra['meal'] as MealSlot : MealSlot.first;
           final existingEntry = extra['existingEntry'] is FoodEntryEntity
               ? extra['existingEntry'] as FoodEntryEntity
               : null;
@@ -288,40 +240,25 @@ GoRouter createIronLogRouter({
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, state) {
           final extra = state.extra is Map ? state.extra as Map : const {};
-          final dateKey =
-              extra['dateKey'] as String? ?? nutritionDateKey(DateTime.now());
-          final meal = extra['meal'] is MealSlot
-              ? extra['meal'] as MealSlot
-              : MealSlot.first;
+          final dateKey = extra['dateKey'] as String? ?? nutritionDateKey(DateTime.now());
+          final meal = extra['meal'] is MealSlot ? extra['meal'] as MealSlot : MealSlot.first;
           return FoodPhotoAnalysisScreen(dateKey: dateKey, initialMeal: meal);
         },
       ),
-      GoRoute(
-        path: '/settings',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (_, _) => const SettingsScreen(),
-      ),
+      GoRoute(path: '/settings', parentNavigatorKey: rootNavigatorKey, builder: (_, _) => const SettingsScreen()),
       GoRoute(
         path: '/settings/category/:id',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (_, state) =>
-            SettingsCategoryScreen(categoryId: state.pathParameters['id']!),
+        builder: (_, state) => SettingsCategoryScreen(categoryId: state.pathParameters['id']!),
       ),
-      GoRoute(
-        path: '/settings/backup',
-        parentNavigatorKey: rootNavigatorKey,
-        builder: (_, _) => const BackupScreen(),
-      ),
+      GoRoute(path: '/settings/backup', parentNavigatorKey: rootNavigatorKey, builder: (_, _) => const BackupScreen()),
     ],
   );
 }
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final authService = ref.read(cloudAuthSyncServiceProvider);
-  final router = createIronLogRouter(
-    authService: authService,
-    enforceAuth: true,
-  );
+  final router = createIronLogRouter(authService: authService, enforceAuth: true);
   ref.onDispose(router.dispose);
   return router;
 });

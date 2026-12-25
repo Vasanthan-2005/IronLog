@@ -27,12 +27,8 @@ import 'package:ironlog/features/workouts/workout_summary_screen.dart';
 import 'package:ironlog/main.dart';
 
 final _bench = ExerciseSeedCatalog.exercises.first.id;
-final _running = ExerciseSeedCatalog.exercises
-    .firstWhere((e) => e.exerciseType.tracksDistance)
-    .id;
-final _pushUp = ExerciseSeedCatalog.exercises
-    .firstWhere((e) => e.exerciseType == ExerciseType.bodyweightReps)
-    .id;
+final _running = ExerciseSeedCatalog.exercises.firstWhere((e) => e.exerciseType.tracksDistance).id;
+final _pushUp = ExerciseSeedCatalog.exercises.firstWhere((e) => e.exerciseType == ExerciseType.bodyweightReps).id;
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -51,19 +47,13 @@ void main() {
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 5; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 40)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
       await tester.pump(const Duration(milliseconds: 250));
     }
   }
 
   /// Seeds, then opens what [seed] returns.
-  Future<void> open(
-    WidgetTester tester,
-    Future<String> Function() seed, {
-    Object? extra,
-  }) async {
+  Future<void> open(WidgetTester tester, Future<String> Function() seed, {Object? extra}) async {
     tester.view.physicalSize = const Size(420, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -71,10 +61,7 @@ void main() {
     router = createIronLogRouter(initialLocation: '/history');
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          cloudAuthSyncServiceProvider.overrideWithValue(sync),
-        ],
+        overrides: [appDatabaseProvider.overrideWithValue(db), cloudAuthSyncServiceProvider.overrideWithValue(sync)],
         child: IronLogApp(routerOverride: router),
       ),
     );
@@ -90,18 +77,11 @@ void main() {
     router.dispose();
   }
 
-  Future<T> run<T>(WidgetTester tester, Future<T> Function() f) async =>
-      (await tester.runAsync(f)) as T;
+  Future<T> run<T>(WidgetTester tester, Future<T> Function() f) async => (await tester.runAsync(f)) as T;
 
-  Future<String> finished(
-    String exerciseId,
-    WorkoutSetEntity Function(WorkoutSetEntity) edit,
-  ) async {
+  Future<String> finished(String exerciseId, WorkoutSetEntity Function(WorkoutSetEntity) edit) async {
     final w = await workouts.startEmptyWorkout(name: 'Session');
-    final we = await workouts.addExerciseToWorkout(
-      workoutId: w.workout.id,
-      exerciseId: exerciseId,
-    );
+    final we = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: exerciseId);
     await workouts.updateSet(edit(we.sets.first).copyWith(isCompleted: true));
     await workouts.finishWorkout(w.workout.id);
     return w.workout.id;
@@ -113,10 +93,7 @@ void main() {
     testWidgets('saving without touching the duration keeps the seconds', (tester) async {
       late String id;
       await open(tester, () async {
-        id = await finished(
-          _bench,
-          (s) => s.copyWith(weightGrams: () => 80000, reps: () => 5),
-        );
+        id = await finished(_bench, (s) => s.copyWith(weightGrams: () => 80000, reps: () => 5));
         await workouts.updateWorkoutMeta(workoutId: id, durationSeconds: 1234);
         return '/history/$id/edit';
       });
@@ -133,13 +110,7 @@ void main() {
     testWidgets('a distance can be corrected', (tester) async {
       late String id;
       await open(tester, () async {
-        id = await finished(
-          _running,
-          (s) => s.copyWith(
-            distanceMm: () => 5000000,
-            durationSeconds: () => 1800,
-          ),
-        );
+        id = await finished(_running, (s) => s.copyWith(distanceMm: () => 5000000, durationSeconds: () => 1800));
         return '/history/$id/edit';
       });
       await tester.enterText(labelled('km').first, '6');
@@ -156,9 +127,7 @@ void main() {
       await open(tester, () async {
         id = await finished(_pushUp, (s) => s.copyWith(reps: () => 10));
         await workouts.updateWorkoutBodyweightSnapshot(id, 80000);
-        await db.customStatement(
-          'UPDATE user_profiles SET current_weight_grams = 100000',
-        );
+        await db.customStatement('UPDATE user_profiles SET current_weight_grams = 100000');
         volume = (await workouts.getWorkoutDetail(id)).totalVolumeGramReps;
         return '/history/$id/edit';
       });
@@ -177,10 +146,7 @@ void main() {
   group('records', () {
     testWidgets('a 1RM is a weight, not a weight times grams', (tester) async {
       await open(tester, () async {
-        final id = await finished(
-          _bench,
-          (s) => s.copyWith(weightGrams: () => 100000, reps: () => 5),
-        );
+        final id = await finished(_bench, (s) => s.copyWith(weightGrams: () => 100000, reps: () => 5));
         return '/history/$id';
       });
       expect(find.textContaining('100000'), findsNothing);
@@ -193,14 +159,9 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final summary = await run(tester, () async {
-        final id = await finished(
-          _running,
-          (s) => s.copyWith(distanceMm: () => 5000000),
-        );
+        final id = await finished(_running, (s) => s.copyWith(distanceMm: () => 5000000));
         final s = await workouts.getWorkoutSummary(id);
-        s.newRecords.removeWhere(
-          (r) => r.recordType != PersonalRecordType.greatestDistance,
-        );
+        s.newRecords.removeWhere((r) => r.recordType != PersonalRecordType.greatestDistance);
         return s;
       });
       expect(summary.newRecords, hasLength(1));
@@ -212,15 +173,9 @@ void main() {
 
     test('a workout opened again shows what changed meanwhile', () async {
       final container = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          cloudAuthSyncServiceProvider.overrideWithValue(sync),
-        ],
+        overrides: [appDatabaseProvider.overrideWithValue(db), cloudAuthSyncServiceProvider.overrideWithValue(sync)],
       );
-      final id = await finished(
-        _bench,
-        (s) => s.copyWith(weightGrams: () => 80000, reps: () => 5),
-      );
+      final id = await finished(_bench, (s) => s.copyWith(weightGrams: () => 80000, reps: () => 5));
       Future<String> visit() async {
         final sub = container.listen(workoutDetailProvider(id), (_, _) {});
         final d = await container.read(workoutDetailProvider(id).future);
@@ -261,29 +216,14 @@ void main() {
     }
 
     const sets = [
-      RoutineSetEntity(
-        id: 's1',
-        routineExerciseId: 're',
-        sortOrder: 0,
-        targetWeightGrams: 60000,
-        targetReps: 5,
-      ),
-      RoutineSetEntity(
-        id: 's2',
-        routineExerciseId: 're',
-        sortOrder: 1,
-        targetWeightGrams: 70000,
-        targetReps: 5,
-      ),
+      RoutineSetEntity(id: 's1', routineExerciseId: 're', sortOrder: 0, targetWeightGrams: 60000, targetReps: 5),
+      RoutineSetEntity(id: 's2', routineExerciseId: 're', sortOrder: 1, targetWeightGrams: 70000, targetReps: 5),
     ];
 
     testWidgets('an exercise note survives the buttons of its card', (tester) async {
       late String id;
       await open(tester, () async => '/routines/${id = await bench(sets)}/edit');
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Note, for example "pause at the bottom"'),
-        'pause',
-      );
+      await tester.enterText(find.widgetWithText(TextField, 'Note, for example "pause at the bottom"'), 'pause');
       await tester.tap(find.byTooltip('More rest').first);
       await tester.pump();
       await tester.tap(find.text('Save'));
@@ -330,11 +270,7 @@ void main() {
       await routines.deleteRoutine(active.days.single.linkedRoutineId!);
       return '/splits';
     });
-    await tester.dragUntilVisible(
-      find.text('My split'),
-      find.byType(Scrollable).first,
-      const Offset(0, -400),
-    );
+    await tester.dragUntilVisible(find.text('My split'), find.byType(Scrollable).first, const Offset(0, -400));
     await settle(tester);
     await tester.tap(find.text('My split').last);
     await settle(tester);

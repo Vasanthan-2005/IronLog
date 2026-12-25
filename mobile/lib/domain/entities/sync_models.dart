@@ -29,8 +29,7 @@ class AuthSessionEntity {
   final int updatedAtMs;
 
   bool isAccessTokenExpired({int bufferMs = 60000}) {
-    return DateTime.now().toUtc().millisecondsSinceEpoch + bufferMs >=
-        expiresAtMs;
+    return DateTime.now().toUtc().millisecondsSinceEpoch + bufferMs >= expiresAtMs;
   }
 
   AuthSessionEntity copyWith({
@@ -117,8 +116,7 @@ class SyncStatusSnapshot {
     if (pendingCount > 0) {
       return CloudSyncVisualState.savedLocally;
     }
-    if (lastSyncError != null &&
-        lastSyncError!.trim().isNotEmpty) {
+    if (lastSyncError != null && lastSyncError!.trim().isNotEmpty) {
       return CloudSyncVisualState.syncFailed;
     }
     if (lastSuccessfulSyncMs != null) {

@@ -42,24 +42,17 @@ abstract final class TrainingCalculators {
     int maxTargetDurationSeconds = 60,
     int durationIncrementSeconds = 5,
   }) {
-    final completed = previousWorkingSets
-        .where((s) => s.isCompleted && s.setType != SetType.warmup)
-        .toList();
+    final completed = previousWorkingSets.where((s) => s.isCompleted && s.setType != SetType.warmup).toList();
 
     final modality = switch (calculationMode) {
-      ResistanceCalculationMode.assistedBodyweight =>
-        OverloadModality.assistedBodyweight,
+      ResistanceCalculationMode.assistedBodyweight => OverloadModality.assistedBodyweight,
       ResistanceCalculationMode.isometricDuration => OverloadModality.isometricHold,
       ResistanceCalculationMode.bodyweightPercent ||
-      ResistanceCalculationMode.bodyweightPlusExternal =>
-        OverloadModality.bodyweightRepsAndLoad,
+      ResistanceCalculationMode.bodyweightPlusExternal => OverloadModality.bodyweightRepsAndLoad,
       ResistanceCalculationMode.cardioOrDistance => OverloadModality.cardioDistance,
-      _ when exerciseType == ExerciseType.assistedBodyweight =>
-        OverloadModality.assistedBodyweight,
-      _ when exerciseType == ExerciseType.duration =>
-        OverloadModality.isometricHold,
-      _ when exerciseType == ExerciseType.bodyweightReps =>
-        OverloadModality.bodyweightRepsAndLoad,
+      _ when exerciseType == ExerciseType.assistedBodyweight => OverloadModality.assistedBodyweight,
+      _ when exerciseType == ExerciseType.duration => OverloadModality.isometricHold,
+      _ when exerciseType == ExerciseType.bodyweightReps => OverloadModality.bodyweightRepsAndLoad,
       _ when isUnilateral => OverloadModality.unilateralPerSide,
       _ => OverloadModality.weightedStrength,
     };
@@ -78,12 +71,8 @@ abstract final class TrainingCalculators {
 
     // 1. Isometric progression -> Duration & Added Resistance
     if (modality == OverloadModality.isometricHold) {
-      final bestHold = considered
-          .map((s) => s.durationSeconds ?? 0)
-          .reduce((a, b) => a > b ? a : b);
-      final baseLoad = considered
-          .map((s) => s.weightGrams ?? 0)
-          .reduce((a, b) => a > b ? a : b);
+      final bestHold = considered.map((s) => s.durationSeconds ?? 0).reduce((a, b) => a > b ? a : b);
+      final baseLoad = considered.map((s) => s.weightGrams ?? 0).reduce((a, b) => a > b ? a : b);
       final hitDurationTarget =
           considered.length >= targetSetCount &&
           considered.every((s) => (s.durationSeconds ?? 0) >= maxTargetDurationSeconds);
@@ -118,13 +107,11 @@ abstract final class TrainingCalculators {
           .map((s) => s.assistanceGrams ?? s.weightGrams ?? 0)
           .reduce((a, b) => a < b ? a : b);
       final hitRepTarget =
-          considered.length >= targetSetCount &&
-          considered.every((s) => (s.reps ?? 0) >= maxTargetReps);
+          considered.length >= targetSetCount && considered.every((s) => (s.reps ?? 0) >= maxTargetReps);
       if (hitRepTarget && baselineAssist > 0) {
-        final nextAssist =
-            (baselineAssist - progressionIncrementGrams) < 0
-                ? 0
-                : baselineAssist - progressionIncrementGrams;
+        final nextAssist = (baselineAssist - progressionIncrementGrams) < 0
+            ? 0
+            : baselineAssist - progressionIncrementGrams;
         return OverloadRecommendation(
           shouldIncrease: true,
           recommendedWeightGrams: nextAssist,
@@ -150,20 +137,12 @@ abstract final class TrainingCalculators {
     }
 
     // 3. Bodyweight reps & optional added load
-    if (modality == OverloadModality.bodyweightRepsAndLoad ||
-        exerciseType != ExerciseType.weightedReps) {
-      final baselineAdded = considered
-          .map((s) => s.weightGrams ?? 0)
-          .reduce((a, b) => a > b ? a : b);
-      final allHitTop =
-          completed.length >= targetSetCount &&
-          considered.every((s) => (s.reps ?? 0) >= maxTargetReps);
+    if (modality == OverloadModality.bodyweightRepsAndLoad || exerciseType != ExerciseType.weightedReps) {
+      final baselineAdded = considered.map((s) => s.weightGrams ?? 0).reduce((a, b) => a > b ? a : b);
+      final allHitTop = completed.length >= targetSetCount && considered.every((s) => (s.reps ?? 0) >= maxTargetReps);
       return OverloadRecommendation(
         shouldIncrease: allHitTop,
-        recommendedWeightGrams:
-            allHitTop
-                ? baselineAdded + progressionIncrementGrams
-                : baselineAdded,
+        recommendedWeightGrams: allHitTop ? baselineAdded + progressionIncrementGrams : baselineAdded,
         recommendedReps: allHitTop ? minTargetReps : maxTargetReps,
         modality: modality,
         isUnilateral: isUnilateral,
@@ -174,9 +153,7 @@ abstract final class TrainingCalculators {
     }
 
     // 4. Weighted strength / Unilateral per-side
-    final baselineWeight = considered
-        .map((s) => s.weightGrams ?? 0)
-        .reduce((a, b) => a > b ? a : b);
+    final baselineWeight = considered.map((s) => s.weightGrams ?? 0).reduce((a, b) => a > b ? a : b);
     final sideNote = isUnilateral ? ' (per side)' : '';
 
     if (considered.length < targetSetCount) {
@@ -190,12 +167,8 @@ abstract final class TrainingCalculators {
       );
     }
 
-    final allSetsAtTopWeight = considered.every(
-      (s) => (s.weightGrams ?? 0) >= baselineWeight,
-    );
-    final allSetsHitCeiling = considered.every(
-      (s) => (s.reps ?? 0) >= maxTargetReps,
-    );
+    final allSetsAtTopWeight = considered.every((s) => (s.weightGrams ?? 0) >= baselineWeight);
+    final allSetsHitCeiling = considered.every((s) => (s.reps ?? 0) >= maxTargetReps);
 
     if (allSetsAtTopWeight && allSetsHitCeiling) {
       final nextWeight = baselineWeight + progressionIncrementGrams;
@@ -205,14 +178,11 @@ abstract final class TrainingCalculators {
         recommendedReps: minTargetReps,
         modality: modality,
         isUnilateral: isUnilateral,
-        reason:
-            'All $targetSetCount sets reached $maxTargetReps reps — increase load$sideNote.',
+        reason: 'All $targetSetCount sets reached $maxTargetReps reps — increase load$sideNote.',
       );
     }
 
-    final minCompletedReps = considered
-        .map((s) => s.reps ?? 0)
-        .reduce((a, b) => a < b ? a : b);
+    final minCompletedReps = considered.map((s) => s.reps ?? 0).reduce((a, b) => a < b ? a : b);
     if (minCompletedReps < minTargetReps) {
       return OverloadRecommendation(
         shouldIncrease: false,
@@ -231,8 +201,7 @@ abstract final class TrainingCalculators {
       recommendedReps: maxTargetReps,
       modality: modality,
       isUnilateral: isUnilateral,
-      reason:
-          'Maintain weight$sideNote until all $targetSetCount sets reach $maxTargetReps reps.',
+      reason: 'Maintain weight$sideNote until all $targetSetCount sets reach $maxTargetReps reps.',
     );
   }
 
@@ -253,21 +222,19 @@ abstract final class TrainingCalculators {
         lower.contains('leg press');
 
     return switch (ex.exerciseType) {
-      ExerciseType.weightedReps when isMajorCompound =>
-        const ExercisePrescription(
-          setsLabel: '3–4 sets',
-          repsLabel: '6–10 reps',
-          restLabel: '120–180s rest',
-          focusTag: 'Primary Strength & Hypertrophy',
-        ),
+      ExerciseType.weightedReps when isMajorCompound => const ExercisePrescription(
+        setsLabel: '3–4 sets',
+        repsLabel: '6–10 reps',
+        restLabel: '120–180s rest',
+        focusTag: 'Primary Strength & Hypertrophy',
+      ),
       ExerciseType.weightedReps => const ExercisePrescription(
         setsLabel: '3–4 sets',
         repsLabel: '10–15 reps',
         restLabel: '60–90s rest',
         focusTag: 'Controlled Hypertrophy',
       ),
-      ExerciseType.bodyweightReps ||
-      ExerciseType.assistedBodyweight => const ExercisePrescription(
+      ExerciseType.bodyweightReps || ExerciseType.assistedBodyweight => const ExercisePrescription(
         setsLabel: '3–4 sets',
         repsLabel: '8–15 reps',
         restLabel: '90–120s rest',
@@ -323,8 +290,7 @@ abstract final class TrainingCalculators {
       return RestExerciseCategory.abdominal;
     }
 
-    if (exerciseType == ExerciseType.cardio ||
-        exerciseType == ExerciseType.distance) {
+    if (exerciseType == ExerciseType.cardio || exerciseType == ExerciseType.distance) {
       return RestExerciseCategory.isolation;
     }
 
@@ -359,17 +325,11 @@ abstract final class TrainingCalculators {
     final isHeavySpinalOrBilateralBarbell =
         (lower.contains('deadlift') && !lower.contains('curl')) ||
         lower.contains('squat') &&
-            (equipment == EquipmentType.barbell ||
-                equipment == EquipmentType.trapBar ||
-                lower.contains('barbell')) ||
-        (lower.contains('bench press') &&
-            equipment == EquipmentType.barbell) ||
-        (lower.contains('overhead press') &&
-            equipment == EquipmentType.barbell) ||
-        (lower.contains('military press') &&
-            equipment == EquipmentType.barbell) ||
-        (lower.contains('bent over row') &&
-            equipment == EquipmentType.barbell) ||
+            (equipment == EquipmentType.barbell || equipment == EquipmentType.trapBar || lower.contains('barbell')) ||
+        (lower.contains('bench press') && equipment == EquipmentType.barbell) ||
+        (lower.contains('overhead press') && equipment == EquipmentType.barbell) ||
+        (lower.contains('military press') && equipment == EquipmentType.barbell) ||
+        (lower.contains('bent over row') && equipment == EquipmentType.barbell) ||
         lower.contains('pendlay') ||
         lower.contains('t-bar row') ||
         lower.contains('rack pull') ||
@@ -422,49 +382,43 @@ abstract final class TrainingCalculators {
 
     var seconds = switch (category) {
       RestExerciseCategory.heavyCompound => switch (true) {
-        _ when lower.contains('deadlift') && !lower.contains('romanian') =>
-          isStrengthReps ? 270 : 240,
+        _ when lower.contains('deadlift') && !lower.contains('romanian') => isStrengthReps ? 270 : 240,
         _ when lower.contains('squat') => isStrengthReps ? 240 : 210,
         _ when isStrengthReps => 210,
         _ => 180,
       },
       RestExerciseCategory.compoundHypertrophy => switch (true) {
         _ when lower.contains('lunge') || lower.contains('split squat') => 150,
-        _ when lower.contains('pull-up') ||
-            lower.contains('pull up') ||
-            lower.contains('chin-up') ||
-            lower.contains('chin up') ||
-            lower.contains('dip') => 150,
+        _
+            when lower.contains('pull-up') ||
+                lower.contains('pull up') ||
+                lower.contains('chin-up') ||
+                lower.contains('chin up') ||
+                lower.contains('dip') =>
+          150,
         _ when isStrengthReps => 165,
         _ => 135,
       },
       RestExerciseCategory.machineCompound => switch (true) {
-        _ when lower.contains('leg press') || lower.contains('hack squat') =>
-          135,
+        _ when lower.contains('leg press') || lower.contains('hack squat') => 135,
         _ when lower.contains('smith') => 120,
         _ => 105,
       },
       RestExerciseCategory.isolation => switch (true) {
-        _ when (primaryMuscleSlug ?? '').toLowerCase() == 'calves' ||
-            (primaryMuscleSlug ?? '').toLowerCase() == 'forearms' => 60,
-        _ when lower.contains('lateral raise') ||
-            lower.contains('face pull') ||
-            lower.contains('reverse fly') => 65,
-        _ when lower.contains('leg curl') ||
-            lower.contains('leg extension') ||
-            lower.contains('fly') => 90,
+        _
+            when (primaryMuscleSlug ?? '').toLowerCase() == 'calves' ||
+                (primaryMuscleSlug ?? '').toLowerCase() == 'forearms' =>
+          60,
+        _ when lower.contains('lateral raise') || lower.contains('face pull') || lower.contains('reverse fly') => 65,
+        _ when lower.contains('leg curl') || lower.contains('leg extension') || lower.contains('fly') => 90,
         _ => 75,
       },
-      RestExerciseCategory.abdominal =>
-        (lower.contains('plank') || exerciseType == ExerciseType.duration)
-            ? 50
-            : 60,
+      RestExerciseCategory.abdominal => (lower.contains('plank') || exerciseType == ExerciseType.duration) ? 50 : 60,
       RestExerciseCategory.superset => 30,
     };
 
     if (isMetabolicReps &&
-        (category == RestExerciseCategory.heavyCompound ||
-            category == RestExerciseCategory.compoundHypertrophy)) {
+        (category == RestExerciseCategory.heavyCompound || category == RestExerciseCategory.compoundHypertrophy)) {
       seconds -= 15;
     }
 
@@ -475,9 +429,7 @@ abstract final class TrainingCalculators {
   /// - Every exercise defaults to 3 structured sets.
   /// - Weighted and bodyweight rep exercises default to 12, 10, 8 reps.
   /// - Timed/isometric exercises default to 3 sets of 30s (never forced onto 12/10/8 reps).
-  static List<({int? reps, int? durationSeconds})> buildDefaultSetSpecs(
-    ExerciseType exerciseType,
-  ) {
+  static List<({int? reps, int? durationSeconds})> buildDefaultSetSpecs(ExerciseType exerciseType) {
     if (exerciseType == ExerciseType.duration) {
       return const [
         (reps: null, durationSeconds: 30),

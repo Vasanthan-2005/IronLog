@@ -134,10 +134,8 @@ class ThemeVariantPalette {
 }
 
 abstract final class AppTheme {
-  static ThemeData get darkTheme =>
-      darkThemeFor(AppThemeVariant.obsidianOrange);
-  static ThemeData get lightTheme =>
-      lightThemeFor(AppThemeVariant.obsidianOrange);
+  static ThemeData get darkTheme => darkThemeFor(AppThemeVariant.obsidianOrange);
+  static ThemeData get lightTheme => lightThemeFor(AppThemeVariant.obsidianOrange);
 
   static ThemeData darkThemeFor(AppThemeVariant variant) =>
       _buildTheme(Brightness.dark, ThemeVariantPalette.of(variant));
@@ -145,33 +143,20 @@ abstract final class AppTheme {
   static ThemeData lightThemeFor(AppThemeVariant variant) =>
       _buildTheme(Brightness.light, ThemeVariantPalette.of(variant));
 
-  static ThemeData _buildTheme(
-    Brightness brightness,
-    ThemeVariantPalette palette,
-  ) {
+  static ThemeData _buildTheme(Brightness brightness, ThemeVariantPalette palette) {
     final isDark = brightness == Brightness.dark;
     final accent = isDark ? palette.darkAccent : palette.lightAccent;
     final onAccent = isDark ? palette.onDarkAccent : palette.onLightAccent;
     final accentSoft = accent.withValues(alpha: isDark ? 0.16 : 0.12);
-    final accentContainerText = isDark
-        ? Color.lerp(accent, Colors.white, 0.35)!
-        : accent;
+    final accentContainerText = isDark ? Color.lerp(accent, Colors.white, 0.35)! : accent;
 
     final bg = isDark ? palette.darkBackground : AppColors.lightBackground;
     final surface = isDark ? palette.darkSurface : AppColors.lightSurface;
-    final elevated = isDark
-        ? palette.darkSurfaceElevated
-        : AppColors.lightSurfaceElevated;
-    final highest = isDark
-        ? palette.darkSurfaceHighest
-        : AppColors.lightSurfaceHighest;
+    final elevated = isDark ? palette.darkSurfaceElevated : AppColors.lightSurfaceElevated;
+    final highest = isDark ? palette.darkSurfaceHighest : AppColors.lightSurfaceHighest;
     final border = isDark ? palette.darkBorder : AppColors.lightBorder;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final textPrimary = isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+    final textSecondary = isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     final colorScheme = ColorScheme(
       brightness: brightness,
@@ -212,14 +197,8 @@ abstract final class AppTheme {
         centerTitle: false,
         titleTextStyle: text.headlineSmall!.copyWith(fontSize: 19, fontWeight: FontWeight.w800),
         systemOverlayStyle: isDark
-            ? SystemUiOverlayStyle.light.copyWith(
-                statusBarColor: Colors.transparent,
-                systemNavigationBarColor: surface,
-              )
-            : SystemUiOverlayStyle.dark.copyWith(
-                statusBarColor: Colors.transparent,
-                systemNavigationBarColor: surface,
-              ),
+            ? SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: surface)
+            : SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: surface),
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
@@ -256,10 +235,7 @@ abstract final class AppTheme {
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
-          return IconThemeData(
-            size: selected ? 23 : 21,
-            color: selected ? accent : textSecondary,
-          );
+          return IconThemeData(size: selected ? 23 : 21, color: selected ? accent : textSecondary);
         }),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -297,9 +273,7 @@ abstract final class AppTheme {
             (states) => states.contains(WidgetState.selected) ? onAccent : textSecondary,
           ),
           side: WidgetStatePropertyAll(BorderSide(color: border)),
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sm)),
-          ),
+          shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sm))),
           textStyle: WidgetStatePropertyAll(text.labelLarge!.copyWith(fontSize: 13)),
         ),
       ),
@@ -319,9 +293,7 @@ abstract final class AppTheme {
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-        ),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl))),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: elevated,
@@ -347,10 +319,7 @@ abstract final class AppTheme {
         fillColor: elevated,
         hintStyle: text.bodyMedium!.copyWith(color: textSecondary),
         labelStyle: text.bodyMedium!.copyWith(color: textSecondary),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.sm),
           borderSide: BorderSide(color: border),

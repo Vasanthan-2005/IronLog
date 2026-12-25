@@ -40,10 +40,14 @@ WorkoutPhaseActivityEntity _phase(String workoutId, WorkoutPhase phase, String n
 /// Just finished, or some time on [day].
 ActivityLogEntity _activity(ActivityType type, {String name = '', DateTime? day, int seconds = 1800, int? meters}) =>
     ActivityLogEntity(
-      id: '', type: type, name: name,
+      id: '',
+      type: type,
+      name: name,
       startedAtMs: DateTime.now().subtract(Duration(seconds: seconds)).millisecondsSinceEpoch,
-      hasStartTime: day == null, dateKey: day == null ? '' : day.toIso8601String().substring(0, 10),
-      durationSeconds: seconds, distanceMeters: meters,
+      hasStartTime: day == null,
+      dateKey: day == null ? '' : day.toIso8601String().substring(0, 10),
+      durationSeconds: seconds,
+      distanceMeters: meters,
     );
 
 void main() {
@@ -64,7 +68,9 @@ void main() {
     for (final c in ['pull_cursor_ms', 'last_pull_at_ms', 'restore_pending']) {
       await db.customStatement('ALTER TABLE sync_metadata DROP COLUMN $c;');
     }
-    await db.customStatement("DELETE FROM exercises WHERE id >= '10000000-0000-4000-8000-000000000300' AND is_custom = 0;");
+    await db.customStatement(
+      "DELETE FROM exercises WHERE id >= '10000000-0000-4000-8000-000000000300' AND is_custom = 0;",
+    );
     await db.customStatement('PRAGMA user_version = 14;');
     await db.close();
 
@@ -126,7 +132,9 @@ void main() {
 
   group('exercise catalogue', () {
     test('has no duplicates, and a calculation for every entry', () {
-      final names = [for (final e in ExerciseSeedCatalog.exercises) e.name.toLowerCase().replaceAll(RegExp('[^a-z]'), '')];
+      final names = [
+        for (final e in ExerciseSeedCatalog.exercises) e.name.toLowerCase().replaceAll(RegExp('[^a-z]'), ''),
+      ];
       expect(names.toSet(), hasLength(names.length));
       expect({for (final e in ExerciseSeedCatalog.exercises) e.id}, hasLength(names.length));
       for (final e in ExerciseSeedCatalog.exercises) {
@@ -139,20 +147,62 @@ void main() {
       addTearDown(db.close);
       final repo = ExerciseRepositoryImpl(db);
       for (final q in [
-        'barbell bench press', 'incline dumbbell press', 'decline bench press', 'cable fly', 'pec deck', 'chest press machine',
-        'lat pulldown', 'seated cable row', 'chest supported row', 't-bar row', 'hyperextension', 'back extension',
-        'straight arm pulldown', 'shoulder press machine', 'dumbbell shoulder press', 'lateral raises', 'front raises',
-        'reverse pec deck', 'face pulls', 'preacher curls', 'hammer curls', 'cable curls', 'concentration curls',
-        'triceps pushdown', 'overhead cable triceps extension', 'skull crushers', 'wrist curls', 'reverse wrist curls',
-        'behind the back wrist curls', 'reverse curls', 'forearm roller', 'forearm training machine', 'wrist curl machine',
-        'leg press', 'hack squat', 'leg extension', 'leg curl', 'seated leg curl', 'standing calf raises',
-        'seated calf raises', 'hip thrust', 'glute kickback', 'cable crunch', 'hanging leg raises', 'ab crunch machine',
-        'planks', 'russian twists', 'ab wheel',
+        'barbell bench press',
+        'incline dumbbell press',
+        'decline bench press',
+        'cable fly',
+        'pec deck',
+        'chest press machine',
+        'lat pulldown',
+        'seated cable row',
+        'chest supported row',
+        't-bar row',
+        'hyperextension',
+        'back extension',
+        'straight arm pulldown',
+        'shoulder press machine',
+        'dumbbell shoulder press',
+        'lateral raises',
+        'front raises',
+        'reverse pec deck',
+        'face pulls',
+        'preacher curls',
+        'hammer curls',
+        'cable curls',
+        'concentration curls',
+        'triceps pushdown',
+        'overhead cable triceps extension',
+        'skull crushers',
+        'wrist curls',
+        'reverse wrist curls',
+        'behind the back wrist curls',
+        'reverse curls',
+        'forearm roller',
+        'forearm training machine',
+        'wrist curl machine',
+        'leg press',
+        'hack squat',
+        'leg extension',
+        'leg curl',
+        'seated leg curl',
+        'standing calf raises',
+        'seated calf raises',
+        'hip thrust',
+        'glute kickback',
+        'cable crunch',
+        'hanging leg raises',
+        'ab crunch machine',
+        'planks',
+        'russian twists',
+        'ab wheel',
       ]) {
         final found = await repo.watchExercises(ExerciseFilter(query: q)).first;
         expect(found, isNotEmpty, reason: q);
       }
-      expect((await repo.watchExercises(const ExerciseFilter(query: 'wrist curl machine')).first).first.name, 'Wrist Curl Machine');
+      expect(
+        (await repo.watchExercises(const ExerciseFilter(query: 'wrist curl machine')).first).first.name,
+        'Wrist Curl Machine',
+      );
       final all = await repo.watchExercises(const ExerciseFilter()).first;
       expect(all.where((e) => e.name == 'Warm Up' || e.name == 'Walking'), isEmpty);
     });
@@ -166,7 +216,10 @@ void main() {
     expect((run.name, run.paceSecondsPerKm), ('Running', 360));
     expect((await repo.saveActivity(_activity(ActivityType.badminton, meters: 900))).distanceMeters, isNull);
     await expectLater(repo.saveActivity(_activity(ActivityType.otherSport)), throwsA(isA<ValidationFailure>()));
-    await expectLater(repo.saveActivity(_activity(ActivityType.running, seconds: 0)), throwsA(isA<ValidationFailure>()));
+    await expectLater(
+      repo.saveActivity(_activity(ActivityType.running, seconds: 0)),
+      throwsA(isA<ValidationFailure>()),
+    );
     expect((await repo.saveActivity(_activity(ActivityType.otherSport, name: 'Kabaddi'))).kind, ActivityKind.sport);
     await repo.deleteActivity(run.id);
     expect(await repo.watchActivities().first, hasLength(2));
@@ -205,23 +258,30 @@ void main() {
       tester.view.physicalSize = const Size(400, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final router = GoRouter(routes: [
-        GoRoute(path: '/', builder: (_, _) => home),
-        GoRoute(path: '/activities/log', builder: (_, _) => const ActivityPickerScreen()),
-        GoRoute(
-          path: '/activities/log/:type',
-          builder: (_, s) => ActivityFormScreen(type: ActivityType.byId(s.pathParameters['type']!)!),
-        ),
-        GoRoute(path: '/activities/:id', builder: (_, s) => ActivityDetailScreen(activityId: s.pathParameters['id']!)),
-        GoRoute(path: '/history/:id', builder: (_, s) => Scaffold(body: Text('workout ${s.pathParameters['id']}'))),
-      ]);
-      await tester.pumpWidget(ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          cloudAuthSyncServiceProvider.overrideWithValue(sync),
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => home),
+          GoRoute(path: '/activities/log', builder: (_, _) => const ActivityPickerScreen()),
+          GoRoute(
+            path: '/activities/log/:type',
+            builder: (_, s) => ActivityFormScreen(type: ActivityType.byId(s.pathParameters['type']!)!),
+          ),
+          GoRoute(
+            path: '/activities/:id',
+            builder: (_, s) => ActivityDetailScreen(activityId: s.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: '/history/:id',
+            builder: (_, s) => Scaffold(body: Text('workout ${s.pathParameters['id']}')),
+          ),
         ],
-        child: MaterialApp.router(routerConfig: router),
-      ));
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db), cloudAuthSyncServiceProvider.overrideWithValue(sync)],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await settle(tester);
     }
 
@@ -237,9 +297,12 @@ void main() {
     }
 
     testWidgets('the form offers fields that fit the activity and saves it', (tester) async {
-      await open(tester, Builder(
-        builder: (context) => TextButton(onPressed: () => context.push('/activities/log'), child: const Text('log')),
-      ));
+      await open(
+        tester,
+        Builder(
+          builder: (context) => TextButton(onPressed: () => context.push('/activities/log'), child: const Text('log')),
+        ),
+      );
       await tester.tap(find.text('log'));
       await settle(tester);
       await tester.tap(find.widgetWithText(InkWell, 'Running'));
@@ -264,7 +327,10 @@ void main() {
       await settle(tester);
       expect(find.byType(ActivityFormScreen), findsNothing);
       final saved = await tester.runAsync(() => ActivityRepositoryImpl(db).watchActivities().first);
-      expect((saved!.single.type, saved.single.durationSeconds, saved.single.caloriesKcal), (ActivityType.badminton, 2700, 300));
+      expect(
+        (saved!.single.type, saved.single.durationSeconds, saved.single.caloriesKcal),
+        (ActivityType.badminton, 2700, 300),
+      );
       await close(tester);
     });
 
@@ -287,9 +353,11 @@ void main() {
       }
       final cell = find.byKey(ValueKey('gym_cal_day_${now.year}_${now.month}_${now.day}'));
       await tester.ensureVisible(cell);
-      final box = tester.widget<AnimatedContainer>(
-        find.descendant(of: cell, matching: find.byType(AnimatedContainer)).first,
-      ).decoration! as BoxDecoration;
+      final box =
+          tester
+                  .widget<AnimatedContainer>(find.descendant(of: cell, matching: find.byType(AnimatedContainer)).first)
+                  .decoration!
+              as BoxDecoration;
       expect(box.gradient!.colors.toSet(), {AppColors.gym, AppColors.cardio, AppColors.sport});
       // Today is selected when the calendar opens; tapping it closes and opens the day.
       await tester.tap(cell);
@@ -300,9 +368,10 @@ void main() {
       for (final name in ['Leg day', 'Lunch run', 'Club night']) {
         expect(find.text(name), findsWidgets, reason: name);
       }
-      final icons = tester.widgetList<Icon>(
-        find.descendant(of: find.byType(TrainingDayCard), matching: find.byType(Icon)),
-      ).map((i) => i.color).toSet();
+      final icons = tester
+          .widgetList<Icon>(find.descendant(of: find.byType(TrainingDayCard), matching: find.byType(Icon)))
+          .map((i) => i.color)
+          .toSet();
       expect(icons, containsAll([AppColors.gym, AppColors.cardio, AppColors.sport]));
 
       final entry = find.descendant(of: find.byType(TrainingDayCard), matching: find.text('Club night'));

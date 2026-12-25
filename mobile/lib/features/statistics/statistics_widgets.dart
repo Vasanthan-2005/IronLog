@@ -85,7 +85,10 @@ class StatsLegendItem extends StatelessWidget {
           const SizedBox(width: 6),
           Text(label, style: theme.textTheme.bodySmall),
           const SizedBox(width: 4),
-          Text(value, style: theme.textTheme.bodySmall!.copyWith(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w700)),
+          Text(
+            value,
+            style: theme.textTheme.bodySmall!.copyWith(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w700),
+          ),
         ],
       ),
     );
@@ -211,18 +214,12 @@ class RecordRows extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(r.exerciseName, style: theme.textTheme.titleSmall),
-                        Text(
-                          '${r.recordType.label} · ${formatDay(dayOfRecord(r))}',
-                          style: theme.textTheme.bodySmall,
-                        ),
+                        Text('${r.recordType.label} · ${formatDay(dayOfRecord(r))}', style: theme.textTheme.bodySmall),
                       ],
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
-                  Text(
-                    recordText(r.recordType, r.valuePrimary, units),
-                    style: AppTypography.metric(context, size: 16),
-                  ),
+                  Text(recordText(r.recordType, r.valuePrimary, units), style: AppTypography.metric(context, size: 16)),
                 ],
               ),
             ),

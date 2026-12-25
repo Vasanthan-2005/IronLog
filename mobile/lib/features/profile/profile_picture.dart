@@ -135,7 +135,9 @@ Future<void> changeProfilePicture(BuildContext context, WidgetRef ref) async {
   } catch (e, stack) {
     FlutterError.reportError(FlutterErrorDetails(exception: e, stack: stack, library: 'photos'));
     messenger.showSnackBar(
-      const SnackBar(content: Text('The picture could not be changed. Check that IronLog may use the camera and photos.')),
+      const SnackBar(
+        content: Text('The picture could not be changed. Check that IronLog may use the camera and photos.'),
+      ),
     );
   }
 }

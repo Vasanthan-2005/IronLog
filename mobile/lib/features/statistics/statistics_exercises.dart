@@ -210,10 +210,7 @@ class _SelectedExercise extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(exercise.name, style: theme.textTheme.titleLarge),
-                Text(
-                  '${exercise.primaryMuscleName} · ${exercise.equipment.label}',
-                  style: theme.textTheme.bodySmall,
-                ),
+                Text('${exercise.primaryMuscleName} · ${exercise.equipment.label}', style: theme.textTheme.bodySmall),
               ],
             ),
           ),

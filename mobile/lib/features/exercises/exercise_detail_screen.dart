@@ -159,11 +159,7 @@ class _ExerciseDetailScreenState extends ConsumerState<ExerciseDetailScreen> {
             padding: const EdgeInsets.only(left: AppSpacing.md, bottom: AppSpacing.md),
             child: SizedBox(
               height: height,
-              child: _demonstration(
-                detail,
-                height: height - ExerciseMotionPlayer.pinnedControlsHeight,
-                collapse: 0,
-              ),
+              child: _demonstration(detail, height: height - ExerciseMotionPlayer.pinnedControlsHeight, collapse: 0),
             ),
           ),
         ),
@@ -270,10 +266,7 @@ class _StageHeader extends SliverPersistentHeaderDelegate {
             if (stage != null) Expanded(child: stage!(collapse)) else const Spacer(),
             SizedBox(
               height: _sectionsHeight,
-              child: MediaQuery.withClampedTextScaling(
-                maxScaleFactor: 1.3,
-                child: Center(child: sections),
-              ),
+              child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: Center(child: sections)),
             ),
           ],
         ),

@@ -158,12 +158,7 @@ void main() {
         expect(bench.phaseAt(p), greaterThanOrEqualTo(last));
         last = bench.phaseAt(p);
       }
-      expect(bench.cues.map((c) => c.text), [
-        'Arms extended',
-        'Lower to the chest',
-        'Pause',
-        'Press up',
-      ]);
+      expect(bench.cues.map((c) => c.text), ['Arms extended', 'Lower to the chest', 'Pause', 'Press up']);
       expect(bench.cueIndexAt(0), 0);
       expect(bench.cueIndexAt(bench.endMark + 0.001), 2);
       expect(bench.cueIndexAt(0.99), 3);
@@ -216,11 +211,7 @@ void main() {
       expect(strength['anterior_deltoid'], inExclusiveRange(0.3, 0.6));
 
       // Values of the exercise itself win over those of the movement
-      final own = MotionMuscles.of(
-        _catalog.motions['1']!,
-        primaryMuscle: 'triceps',
-        secondaryMuscles: const ['chest'],
-      );
+      final own = MotionMuscles.of(_catalog.motions['1']!, primaryMuscle: 'triceps', secondaryMuscles: const ['chest']);
       expect(own.primary, 'triceps');
       expect(own.secondary, ['chest']);
     });
@@ -249,9 +240,7 @@ void main() {
               child: Scaffold(
                 body: ListView(
                   padding: const EdgeInsets.all(16),
-                  children: [
-                    ExerciseMotionPlayer(catalog: _catalog, motion: _catalog.motions[key]!, exact: exact),
-                  ],
+                  children: [ExerciseMotionPlayer(catalog: _catalog, motion: _catalog.motions[key]!, exact: exact)],
                 ),
               ),
             ),
@@ -261,8 +250,7 @@ void main() {
       await tester.pump();
     }
 
-    double phase(WidgetTester tester) =>
-        tester.widget<ExercisePicture>(find.byType(ExercisePicture).first).phase;
+    double phase(WidgetTester tester) => tester.widget<ExercisePicture>(find.byType(ExercisePicture).first).phase;
 
     testWidgets('plays, pauses, slows down and replays', (tester) async {
       await show(tester);

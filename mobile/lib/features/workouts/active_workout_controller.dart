@@ -12,11 +12,7 @@ import 'package:ironlog/domain/services/training_calculators.dart';
 
 @immutable
 class SetToggleResult {
-  const SetToggleResult({
-    this.scrollToExerciseId,
-    this.encouragementMessage,
-    this.prAchieved,
-  });
+  const SetToggleResult({this.scrollToExerciseId, this.encouragementMessage, this.prAchieved});
 
   final String? scrollToExerciseId;
   final String? encouragementMessage;
@@ -62,10 +58,7 @@ class WorkoutInteractionCoordinator {
   }) async {
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
     final nextCompleted = !set.isCompleted;
-    final updated = set.copyWith(
-      isCompleted: nextCompleted,
-      completedAtMs: () => nextCompleted ? nowMs : null,
-    );
+    final updated = set.copyWith(isCompleted: nextCompleted, completedAtMs: () => nextCompleted ? nowMs : null);
 
     await _repo.updateSet(updated);
 
@@ -87,11 +80,7 @@ class WorkoutInteractionCoordinator {
     // Detect live volume / weight / set-count milestone against previous session.
     final milestone = prAchieved != null
         ? 'New PR on ${prAchieved.exerciseName}: ${prAchieved.valueLabel}!'
-        : _detectMilestone(
-            exercise: exercise,
-            completedSet: updated,
-            weightUnit: weightUnit,
-          );
+        : _detectMilestone(exercise: exercise, completedSet: updated, weightUnit: weightUnit);
     if (prAchieved != null) {
       unawaited(
         _feedback.playPrAchievementChime(
@@ -113,19 +102,13 @@ class WorkoutInteractionCoordinator {
         setIndex >= 0 &&
         setIndex + 1 < exercise.sets.length &&
         exercise.sets[setIndex + 1].setType == SetType.dropSet) {
-      return SetToggleResult(
-        encouragementMessage: milestone,
-        prAchieved: prAchieved,
-      );
+      return SetToggleResult(encouragementMessage: milestone, prAchieved: prAchieved);
     }
 
     // Superset progression: move straight to paired incomplete exercise within round.
     if (exercise.supersetGroupId != null) {
-      final group =
-          detail.exercises
-              .where((e) => e.supersetGroupId == exercise.supersetGroupId)
-              .toList()
-            ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      final group = detail.exercises.where((e) => e.supersetGroupId == exercise.supersetGroupId).toList()
+        ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
       final currentIdx = group.indexWhere((e) => e.id == exercise.id);
       if (currentIdx >= 0 && group.length >= 2) {
@@ -149,35 +132,27 @@ class WorkoutInteractionCoordinator {
 
     // Start persisted wall-clock rest timer when enabled.
     if (restTimerEnabled) {
-      final hasMoreSetsInExercise = exercise.sets.any(
-        (s) => s.id != updated.id && !s.isCompleted,
-      );
+      final hasMoreSetsInExercise = exercise.sets.any((s) => s.id != updated.id && !s.isCompleted);
       WorkoutExerciseEntity? nextIncompleteExercise;
       for (final candidate in detail.exercises) {
-        if (candidate.id != exercise.id &&
-            candidate.sets.any((s) => !s.isCompleted)) {
+        if (candidate.id != exercise.id && candidate.sets.any((s) => !s.isCompleted)) {
           nextIncompleteExercise = candidate;
           break;
         }
       }
-      final isTransition =
-          !hasMoreSetsInExercise && nextIncompleteExercise != null;
+      final isTransition = !hasMoreSetsInExercise && nextIncompleteExercise != null;
 
-      int recommendedRest({int? reps}) =>
-          TrainingCalculators.recommendRestSeconds(
-            exerciseName: exercise.exerciseName,
-            equipment: exercise.equipment,
-            exerciseType: exercise.exerciseType,
-            primaryMuscleSlug: exercise.primaryMuscleSlug,
-            reps: reps,
-          );
+      int recommendedRest({int? reps}) => TrainingCalculators.recommendRestSeconds(
+        exerciseName: exercise.exerciseName,
+        equipment: exercise.equipment,
+        exerciseType: exercise.exerciseType,
+        primaryMuscleSlug: exercise.primaryMuscleSlug,
+        reps: reps,
+      );
       // The card starts with the recommendation; anything else on it is a rest
       // time the user chose for this exercise, which wins over the automatic one.
-      final hasOwnRest =
-          exercise.restSeconds > 0 && exercise.restSeconds != recommendedRest();
-      final autoRecommendedSetRest = hasOwnRest
-          ? exercise.restSeconds
-          : recommendedRest(reps: updated.reps);
+      final hasOwnRest = exercise.restSeconds > 0 && exercise.restSeconds != recommendedRest();
+      final autoRecommendedSetRest = hasOwnRest ? exercise.restSeconds : recommendedRest(reps: updated.reps);
 
       final int restDur;
       if (isTransition) {
@@ -189,18 +164,14 @@ class WorkoutInteractionCoordinator {
       } else if (restTimerMode == RestTimerMode.auto) {
         restDur = autoRecommendedSetRest;
       } else {
-        restDur = exercise.restSeconds > 0
-            ? exercise.restSeconds
-            : defaultRestSeconds;
+        restDur = exercise.restSeconds > 0 ? exercise.restSeconds : defaultRestSeconds;
       }
 
       if (restDur > 0) {
         await startRestTimer(
           workoutId: detail.workout.id,
           durationSeconds: restDur,
-          exerciseName: isTransition
-              ? 'Next: ${nextIncompleteExercise.exerciseName}'
-              : exercise.exerciseName,
+          exerciseName: isTransition ? 'Next: ${nextIncompleteExercise.exerciseName}' : exercise.exerciseName,
           exerciseId: isTransition ? '__muscle_transition__' : exercise.id,
           soundEnabled: soundEnabled,
           hapticEnabled: hapticEnabled,
@@ -212,10 +183,7 @@ class WorkoutInteractionCoordinator {
       }
     }
 
-    return SetToggleResult(
-      encouragementMessage: milestone,
-      prAchieved: prAchieved,
-    );
+    return SetToggleResult(encouragementMessage: milestone, prAchieved: prAchieved);
   }
 
   Future<PrCelebrationPayload?> _detectGenuineLivePr({
@@ -235,14 +203,11 @@ class WorkoutInteractionCoordinator {
     var priorBestDuration = 0;
     for (final rec in priorRecords) {
       if (rec.workoutId == workoutId) continue;
-      if (rec.recordType == PersonalRecordType.heaviestWeight &&
-          rec.valuePrimary > priorBestWeight) {
+      if (rec.recordType == PersonalRecordType.heaviestWeight && rec.valuePrimary > priorBestWeight) {
         priorBestWeight = rec.valuePrimary;
-      } else if (rec.recordType == PersonalRecordType.bestReps &&
-          rec.valuePrimary > priorBestReps) {
+      } else if (rec.recordType == PersonalRecordType.bestReps && rec.valuePrimary > priorBestReps) {
         priorBestReps = rec.valuePrimary;
-      } else if (rec.recordType == PersonalRecordType.longestDuration &&
-          rec.valuePrimary > priorBestDuration) {
+      } else if (rec.recordType == PersonalRecordType.longestDuration && rec.valuePrimary > priorBestDuration) {
         priorBestDuration = rec.valuePrimary;
       }
     }
@@ -286,10 +251,7 @@ class WorkoutInteractionCoordinator {
       );
     }
 
-    if (exType.tracksWeight &&
-        priorBestWeight > 0 &&
-        wg > priorBestWeight &&
-        wg > sessionOtherWeight) {
+    if (exType.tracksWeight && priorBestWeight > 0 && wg > priorBestWeight && wg > sessionOtherWeight) {
       final key = '$workoutId:${exercise.exerciseId}:heaviest_weight:$wg';
       WorkoutFeedbackService.markPrCelebrated(key);
       final repsSuffix = reps > 0 ? ' × $reps' : '';
@@ -301,10 +263,7 @@ class WorkoutInteractionCoordinator {
       );
     }
 
-    if (exType.isBodyweight &&
-        priorBestReps > 0 &&
-        reps > priorBestReps &&
-        reps > sessionOtherReps) {
+    if (exType.isBodyweight && priorBestReps > 0 && reps > priorBestReps && reps > sessionOtherReps) {
       final key = '$workoutId:${exercise.exerciseId}:best_reps:$reps';
       WorkoutFeedbackService.markPrCelebrated(key);
       return PrCelebrationPayload(
@@ -321,9 +280,7 @@ class WorkoutInteractionCoordinator {
   /// 2 when the entered weight is per dumbbell and both hands lift.
   int _pairMultiplier(WorkoutExerciseEntity exercise) {
     final profile = exercise.calculationProfile;
-    return exercise.loadInputMode == LoadInputMode.perHand &&
-            profile.supportsPerHandPairInput &&
-            !profile.isUnilateral
+    return exercise.loadInputMode == LoadInputMode.perHand && profile.supportsPerHandPairInput && !profile.isUnilateral
         ? 2
         : 1;
   }
@@ -351,22 +308,15 @@ class WorkoutInteractionCoordinator {
     final newRunningVol = prevRunningVol + thisSetVol;
     final newCompletedCount = prevCompletedCount + 1;
 
-    if (exercise.previousBestWeightGrams > 0 &&
-        effWeight > exercise.previousBestWeightGrams) {
-      final gain = UnitConverter.formatWeight(
-        effWeight - exercise.previousBestWeightGrams,
-        weightUnit,
-      );
+    if (exercise.previousBestWeightGrams > 0 && effWeight > exercise.previousBestWeightGrams) {
+      final gain = UnitConverter.formatWeight(effWeight - exercise.previousBestWeightGrams, weightUnit);
       return 'Heavier Weight! +$gain over previous best on ${exercise.exerciseName}';
     }
 
     if (exercise.previousSessionVolumeGramReps > 0 &&
         prevRunningVol <= exercise.previousSessionVolumeGramReps &&
         newRunningVol > exercise.previousSessionVolumeGramReps) {
-      final delta = UnitConverter.formatWeight(
-        newRunningVol - exercise.previousSessionVolumeGramReps,
-        weightUnit,
-      );
+      final delta = UnitConverter.formatWeight(newRunningVol - exercise.previousSessionVolumeGramReps, weightUnit);
       return 'New Volume High! +$delta total volume on ${exercise.exerciseName}';
     }
 

@@ -52,17 +52,12 @@ final routineRepositoryProvider = Provider<RoutineRepository>((ref) {
   return RoutineRepositoryImpl(ref.watch(appDatabaseProvider));
 });
 
-final personalRecordRepositoryProvider = Provider<PersonalRecordRepository>((
-  ref,
-) {
+final personalRecordRepositoryProvider = Provider<PersonalRecordRepository>((ref) {
   return PersonalRecordRepositoryImpl(ref.watch(appDatabaseProvider));
 });
 
 final workoutRepositoryProvider = Provider<WorkoutRepository>((ref) {
-  return WorkoutRepositoryImpl(
-    ref.watch(appDatabaseProvider),
-    ref.watch(personalRecordRepositoryProvider),
-  );
+  return WorkoutRepositoryImpl(ref.watch(appDatabaseProvider), ref.watch(personalRecordRepositoryProvider));
 });
 
 final measurementRepositoryProvider = Provider<MeasurementRepository>((ref) {
@@ -105,9 +100,7 @@ final activityLogsProvider = StreamProvider<List<ActivityLogEntity>>(
 );
 
 /// Watched by providers that keep a result, so it never outlives the account.
-final currentUserIdProvider = Provider<String?>(
-  (ref) => ref.watch(authSessionProvider).asData?.value?.userId,
-);
+final currentUserIdProvider = Provider<String?>((ref) => ref.watch(authSessionProvider).asData?.value?.userId);
 
 final authSessionProvider = StreamProvider<AuthSessionEntity?>((ref) {
   return ref.watch(cloudAuthSyncServiceProvider).watchCurrentSession();
@@ -221,15 +214,16 @@ final personalRecordsProvider = FutureProvider<List<RecentPersonalRecord>>((ref)
 });
 
 /// The first day of the week, once it is known.
-Future<int> _weekStartDay(Ref ref) =>
-    ref.watch(userSettingsProvider.selectAsync((settings) => settings.weekStartDay));
+Future<int> _weekStartDay(Ref ref) => ref.watch(userSettingsProvider.selectAsync((settings) => settings.weekStartDay));
 
-final monthlyReportProvider = FutureProvider.autoDispose
-    .family<MonthlyReportSummary, ({int year, int month})>((ref, at) async {
-      final analytics = ref.watch(analyticsServiceProvider);
-      await ref.watch(trainingRevisionProvider.future);
-      return analytics.getMonthlyReport(year: at.year, month: at.month);
-    });
+final monthlyReportProvider = FutureProvider.autoDispose.family<MonthlyReportSummary, ({int year, int month})>((
+  ref,
+  at,
+) async {
+  final analytics = ref.watch(analyticsServiceProvider);
+  await ref.watch(trainingRevisionProvider.future);
+  return analytics.getMonthlyReport(year: at.year, month: at.month);
+});
 
 final yearlyReportProvider = FutureProvider.autoDispose.family<YearlyReportSummary, int>((ref, year) async {
   final analytics = ref.watch(analyticsServiceProvider);
@@ -250,7 +244,12 @@ final archivedRoutinesProvider = StreamProvider.autoDispose<List<RoutineEntity>>
   return ref
       .watch(routineRepositoryProvider)
       .watchRoutines(includeArchived: true)
-      .map((routines) => [for (final r in routines) if (r.isArchived) r]);
+      .map(
+        (routines) => [
+          for (final r in routines)
+            if (r.isArchived) r,
+        ],
+      );
 });
 
 final workoutSplitsProvider = StreamProvider<List<WorkoutSplitEntity>>((ref) {
@@ -282,9 +281,7 @@ final splitRoutinesProvider = Provider<List<RoutineEntity>>((ref) {
   return [...days.skip(last + 1), ...days.take(last + 1)];
 });
 
-final bodyMeasurementsProvider = StreamProvider<List<BodyMeasurementEntity>>((
-  ref,
-) {
+final bodyMeasurementsProvider = StreamProvider<List<BodyMeasurementEntity>>((ref) {
   return ref.watch(measurementRepositoryProvider).watchMeasurements();
 });
 
@@ -300,7 +297,6 @@ final customFoodsProvider = StreamProvider<List<FoodCatalogItem>>((ref) {
   return ref.watch(nutritionRepositoryProvider).watchCustomFoods();
 });
 
-final dailyNutritionSummaryProvider =
-    StreamProvider.family<DailyNutritionSummary, String>((ref, dateKey) {
-      return ref.watch(nutritionRepositoryProvider).watchDailySummary(dateKey);
-    });
+final dailyNutritionSummaryProvider = StreamProvider.family<DailyNutritionSummary, String>((ref, dateKey) {
+  return ref.watch(nutritionRepositoryProvider).watchDailySummary(dateKey);
+});

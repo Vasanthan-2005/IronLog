@@ -93,8 +93,7 @@ class ExerciseMotionPlayer extends StatefulWidget {
   State<ExerciseMotionPlayer> createState() => _ExerciseMotionPlayerState();
 }
 
-class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
-    with SingleTickerProviderStateMixin {
+class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer> with SingleTickerProviderStateMixin {
   /// Seconds to wait for the 3D scene before pictures take its place.
   static const _patience = Duration(seconds: 20);
 
@@ -405,10 +404,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
         if (widget.fullscreen)
           Expanded(child: stage)
         else
-          SizedBox(
-            height: math.min(widget.stageHeight, math.max(180, screenHeight * 0.62)),
-            child: stage,
-          ),
+          SizedBox(height: math.min(widget.stageHeight, math.max(180, screenHeight * 0.62)), child: stage),
         const SizedBox(height: AppSpacing.xs),
         _buildControls(context),
         if (widget.showLegend && !muscles.isEmpty) ...[
@@ -417,10 +413,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
         ],
         if (!widget.exact) ...[
           const SizedBox(height: AppSpacing.xs),
-          Text(
-            'Similar movement shown: ${_motion.name}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          Text('Similar movement shown: ${_motion.name}', style: Theme.of(context).textTheme.bodySmall),
         ],
       ],
     );
@@ -434,10 +427,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.lg),
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: palette.studioBackground,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-        ),
+        decoration: BoxDecoration(color: palette.studioBackground, borderRadius: BorderRadius.circular(AppRadius.lg)),
         position: DecorationPosition.background,
         child: Stack(
           fit: StackFit.expand,
@@ -447,11 +437,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
                   ? FittedBox(
                       fit: BoxFit.fitHeight,
                       clipBehavior: Clip.hardEdge,
-                      child: SizedBox(
-                        width: width,
-                        height: widget.stageHeight,
-                        child: _buildScene(context),
-                      ),
+                      child: SizedBox(width: width, height: widget.stageHeight, child: _buildScene(context)),
                     )
                   : _buildScene(context),
             // Also covers the scene until it is there, so there is always something to see.
@@ -480,24 +466,19 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
             // Without the scene a tap still pauses and plays the pictures.
             Semantics(
               image: true,
-              label: '3D demonstration of ${widget.exerciseName ?? _motion.name}, '
+              label:
+                  '3D demonstration of ${widget.exerciseName ?? _motion.name}, '
                   '${_bodyModel == 'female' ? 'female' : 'male'} athlete',
               child: _useScene
                   ? null
-                  : GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTap: () => _setPlaying(!_playing),
-                    ),
+                  : GestureDetector(behavior: HitTestBehavior.translucent, onTap: () => _setPlaying(!_playing)),
             ),
             if (_useScene && !_sceneReady)
               const Align(
                 alignment: Alignment.topCenter,
                 child: Padding(
                   padding: EdgeInsets.only(top: 14),
-                  child: SizedBox.square(
-                    dimension: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2.4),
-                  ),
+                  child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)),
                 ),
               ),
             if (small)
@@ -515,10 +496,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
                 top: 10,
                 start: 10,
                 child: _Segments<String>(
-                  options: const [
-                    ('male', 'Male', 'Male athlete'),
-                    ('female', 'Female', 'Female athlete'),
-                  ],
+                  options: const [('male', 'Male', 'Male athlete'), ('female', 'Female', 'Female athlete')],
                   selected: _bodyModel,
                   onSelected: _setModel,
                   onStage: true,
@@ -538,11 +516,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
                     ),
                   if (!widget.fullscreen) ...[
                     const SizedBox(width: 6),
-                    _StageButton(
-                      icon: Icons.open_in_full_rounded,
-                      tooltip: 'Full screen',
-                      onTap: _openFullscreen,
-                    ),
+                    _StageButton(icon: Icons.open_in_full_rounded, tooltip: 'Full screen', onTap: _openFullscreen),
                   ],
                 ],
               ),
@@ -574,12 +548,7 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
 
   Widget _buildScene(BuildContext context) => StudioTexture(
     kind: 'motion',
-    params: () => {
-      ..._sceneState(),
-      'playing': _playing,
-      'speed': _speed,
-      'position': _position.value,
-    },
+    params: () => {..._sceneState(), 'playing': _playing, 'speed': _speed, 'position': _position.value},
     onCreated: _onSceneCreated,
     onMessage: _onSceneMessage,
     onFailed: _sceneMissing,
@@ -600,7 +569,9 @@ class _ExerciseMotionPlayerState extends State<ExerciseMotionPlayer>
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: _buildStage(context, folded: folded, width: constraints.maxWidth)),
+            Expanded(
+              child: _buildStage(context, folded: folded, width: constraints.maxWidth),
+            ),
             if (controls > 0)
               SizedBox(
                 height: controls,
@@ -680,11 +651,7 @@ class _SpeedButton extends StatelessWidget {
   final double speed;
   final ValueChanged<double> onSelected;
 
-  static const _speeds = [
-    (1.0, '1×', 'Normal speed'),
-    (0.5, '½×', 'Half speed'),
-    (0.25, '¼×', 'Quarter speed'),
-  ];
+  static const _speeds = [(1.0, '1×', 'Normal speed'), (0.5, '½×', 'Half speed'), (0.25, '¼×', 'Quarter speed')];
 
   @override
   Widget build(BuildContext context) {
@@ -695,10 +662,7 @@ class _SpeedButton extends StatelessWidget {
       message: '$description, tap for ${next.$3.toLowerCase()}',
       child: TextButton(
         onPressed: () => onSelected(next.$1),
-        style: TextButton.styleFrom(
-          minimumSize: const Size(44, 44),
-          padding: EdgeInsets.zero,
-        ),
+        style: TextButton.styleFrom(minimumSize: const Size(44, 44), padding: EdgeInsets.zero),
         child: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
       ),
     );
@@ -851,10 +815,7 @@ class _MovementTimeline extends StatelessWidget {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    Positioned(
-                      left: 0,
-                      child: _MomentLabel('Start', () => onShowMoment(0)),
-                    ),
+                    Positioned(left: 0, child: _MomentLabel('Start', () => onShowMoment(0))),
                     Positioned(
                       left: math.min(_inset + width * motion.endMark - 14, width - 20),
                       child: _MomentLabel('End', () => onShowMoment(motion.endMark + 0.001)),
@@ -885,10 +846,7 @@ class _MomentLabel extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppRadius.xs),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: Text(
-          text,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700),
-        ),
+        child: Text(text, style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700)),
       ),
     ),
   );
@@ -996,9 +954,7 @@ class _Segments<T> extends StatelessWidget {
             style: theme.textTheme.labelMedium?.copyWith(
               fontSize: onStage ? 11 : 12,
               fontWeight: FontWeight.w700,
-              color: value == selected
-                  ? scheme.onPrimary
-                  : (onStage ? Colors.white : scheme.onSurfaceVariant),
+              color: value == selected ? scheme.onPrimary : (onStage ? Colors.white : scheme.onSurfaceVariant),
             ),
           ),
         ),
@@ -1017,9 +973,7 @@ class _Segments<T> extends StatelessWidget {
         mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
         children: [
           for (final (value, label, description) in options)
-            wide
-                ? Expanded(child: choice(value, label, description))
-                : choice(value, label, description),
+            wide ? Expanded(child: choice(value, label, description)) : choice(value, label, description),
         ],
       ),
     );

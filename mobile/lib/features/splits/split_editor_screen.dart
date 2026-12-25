@@ -57,10 +57,7 @@ class _SplitEditorScreenState extends ConsumerState<SplitEditorScreen> {
     );
     if (ids == null || ids.isEmpty || !mounted) return;
     final known = ref.read(splitExerciseNamesProvider).value ?? const <String, ExerciseEntity>{};
-    _setExercises(day, [
-      ..._days[day].exercises,
-      for (final id in ids) _presetOf(id, known[id]),
-    ]);
+    _setExercises(day, [..._days[day].exercises, for (final id in ids) _presetOf(id, known[id])]);
   }
 
   static SplitExercisePreset _presetOf(String id, ExerciseEntity? exercise) => SplitExercisePreset(
@@ -224,11 +221,7 @@ class _SplitEditorScreenState extends ConsumerState<SplitEditorScreen> {
                 (
                   'Make It a Training Day',
                   () => _change(
-                    () => _days[index] = SplitDayTemplate(
-                      dayName: 'Day ${index + 1}',
-                      notes: '',
-                      exercises: const [],
-                    ),
+                    () => _days[index] = SplitDayTemplate(dayName: 'Day ${index + 1}', notes: '', exercises: const []),
                   ),
                 )
               else

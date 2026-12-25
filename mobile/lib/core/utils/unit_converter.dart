@@ -30,11 +30,7 @@ abstract final class UnitConverter {
     };
   }
 
-  static String formatWeight(
-    int grams,
-    WeightUnit unit, {
-    bool includeUnit = true,
-  }) {
+  static String formatWeight(int grams, WeightUnit unit, {bool includeUnit = true}) {
     final val = gramsToWeight(grams, unit);
     final rounded = (val * 100).round() / 100;
     final text = _trimTrailingZeros(rounded, maxDecimals: 2);
@@ -59,16 +55,9 @@ abstract final class UnitConverter {
     };
   }
 
-  static String formatDistance(
-    int mm,
-    DistanceUnit unit, {
-    bool includeUnit = true,
-  }) {
+  static String formatDistance(int mm, DistanceUnit unit, {bool includeUnit = true}) {
     final val = mmToDistance(mm, unit);
-    final text = _trimTrailingZeros(
-      val,
-      maxDecimals: unit == DistanceUnit.m ? 0 : 2,
-    );
+    final text = _trimTrailingZeros(val, maxDecimals: unit == DistanceUnit.m ? 0 : 2);
     return includeUnit ? '$text ${unit.label}' : text;
   }
 
@@ -88,11 +77,7 @@ abstract final class UnitConverter {
     };
   }
 
-  static String formatBodyLength(
-    int mm,
-    BodyMeasurementUnit unit, {
-    bool includeUnit = true,
-  }) {
+  static String formatBodyLength(int mm, BodyMeasurementUnit unit, {bool includeUnit = true}) {
     final val = mmToBodyLength(mm, unit);
     final text = _trimTrailingZeros(val, maxDecimals: 1);
     return includeUnit ? '$text ${unit.label}' : text;
@@ -160,8 +145,6 @@ abstract final class UnitConverter {
   static String _trimTrailingZeros(double value, {required int maxDecimals}) {
     final fixed = value.toStringAsFixed(maxDecimals);
     if (!fixed.contains('.')) return fixed;
-    return fixed
-        .replaceFirst(RegExp(r'0+$'), '')
-        .replaceFirst(RegExp(r'\.$'), '');
+    return fixed.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
   }
 }

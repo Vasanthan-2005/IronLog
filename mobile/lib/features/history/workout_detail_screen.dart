@@ -185,10 +185,7 @@ class _Content extends StatelessWidget {
           const SizedBox(height: AppSpacing.lg),
           WorkoutPhaseMinutes(phase: WorkoutPhase.cooldown, activities: detail.cooldownActivities),
         ],
-        if (!summary.anatomyProfile.isEmpty) ...[
-          const SizedBox(height: AppSpacing.lg),
-          WorkoutMuscles(summary),
-        ],
+        if (!summary.anatomyProfile.isEmpty) ...[const SizedBox(height: AppSpacing.lg), WorkoutMuscles(summary)],
       ],
     );
   }
