@@ -125,6 +125,14 @@ abstract interface class RoutineRepository {
 abstract interface class WorkoutRepository {
   Stream<WorkoutDetailEntity?> watchActiveWorkout();
   Future<WorkoutDetailEntity?> getActiveWorkout();
+
+  /// Finishes the workout under way if nothing was logged in it for `WorkoutIdleRule.limit`.
+  /// Returns it, or null if there was nothing to finish. A second call does nothing.
+  Future<AutoFinishedWorkout?> finishIdleWorkout({int? nowMs});
+
+  /// The latest workout that was finished automatically, until [dismissAutoFinished] is called.
+  Stream<AutoFinishedWorkout?> watchAutoFinished();
+  Future<void> dismissAutoFinished();
   Future<WorkoutDetailEntity> startEmptyWorkout({String name = 'Workout'});
   Future<WorkoutDetailEntity> startRoutineWorkout(String routineId);
   Future<WorkoutDetailEntity> startFromPreviousWorkout(String workoutId);

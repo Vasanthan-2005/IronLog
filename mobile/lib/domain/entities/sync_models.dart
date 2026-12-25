@@ -78,7 +78,7 @@ class SyncStatusSnapshot {
     this.lastSyncAttemptMs,
     this.lastSuccessfulSyncMs,
     this.lastSyncError,
-    this.autoSyncNoonEnabled = true,
+    this.autoSyncEnabled = true,
     this.isSyncing = false,
     this.isOnline = true,
     this.isAuthenticated = true,
@@ -91,15 +91,13 @@ class SyncStatusSnapshot {
   final int? lastSyncAttemptMs;
   final int? lastSuccessfulSyncMs;
   final String? lastSyncError;
-  final bool autoSyncNoonEnabled;
+  final bool autoSyncEnabled;
   final bool isSyncing;
   final bool isOnline;
   final bool isAuthenticated;
 
   /// Signed in, but the account's cloud data has not been loaded completely yet.
   final bool restorePending;
-
-  bool get autoSyncEnabled => autoSyncNoonEnabled;
 
   int get totalPendingOrFailed => pendingCount + failedCount;
 

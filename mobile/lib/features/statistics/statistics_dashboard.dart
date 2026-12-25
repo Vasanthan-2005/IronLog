@@ -222,8 +222,9 @@ class StatisticsDashboard extends ConsumerWidget {
   }
 }
 
-/// The body with the muscles that were trained. A tap on a muscle tells what trained it.
-class _MusclesCard extends ConsumerWidget {
+/// The body from the front and from the back with the muscles that were trained. A tap on a
+/// muscle tells what trained it.
+class _MusclesCard extends ConsumerStatefulWidget {
   const _MusclesCard({required this.sessions, required this.period, required this.now, required this.first});
 
   final List<TrainingSession> sessions;
@@ -234,17 +235,57 @@ class _MusclesCard extends ConsumerWidget {
   final DateTime? first;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_MusclesCard> createState() => _MusclesCardState();
+}
+
+class _MusclesCardState extends ConsumerState<_MusclesCard> {
+  /// Kept when the period changes, to compare a muscle over time.
+  String? _selected;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final from = first != null && first!.isAfter(period.start) ? first! : period.start;
+    final _MusclesCard(:period, :now, :first) = widget;
+    final from = first != null && first.isAfter(period.start) ? first : period.start;
     final profile = muscleActivation(
-      sessions,
+      widget.sessions,
       weeks: period.range == StatsRange.today ? null : max(1, daysBetween(from, period.elapsedEnd(now)) / 7),
     );
     final bodyModel =
         ref.watch(userProfileProvider.select((p) => p.value?.gender.dbValue)) ??
         ref.watch(userSettingsProvider.select((s) => s.value?.bodyModel.dbValue)) ??
         'male';
+    final weightUnit = ref.watch(trainingUnitsProvider).weight;
+    final selected = _selected;
+    final map = AnatomicalBodyMap(
+      bodyModel: bodyModel,
+      profile: profile,
+      weightUnit: weightUnit,
+      periodLabel: periodTitle(period, now),
+      height: 420,
+      showMostTrained: true,
+      selectedSubKey: selected,
+      onSubMuscleSelected: (muscle) => setState(() => _selected = muscle == selected ? null : muscle),
+    );
+    final details = AnimatedSize(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: selected == null
+          ? const SizedBox(width: double.infinity)
+          : MuscleActivationPanel(
+              subKey: selected,
+              score: profile.subMuscleScores[selected] ?? 0,
+              profile: profile,
+              periodLabel: periodTitle(period, now),
+              weightUnit: weightUnit,
+              isOnMap: true,
+              onClose: () => setState(() => _selected = null),
+            ),
+    );
+    const legend = MuscleLevelLegend(isOnMap: true);
+    final note = Text(muscleEstimateNote, textAlign: TextAlign.center, style: theme.textTheme.bodySmall);
+
     return AppCard(
       padding: const EdgeInsets.fromLTRB(AppSpacing.sm, AppSpacing.md, AppSpacing.sm, AppSpacing.md),
       child: Column(
@@ -257,17 +298,37 @@ class _MusclesCard extends ConsumerWidget {
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: AppSpacing.sm),
-          AnatomicalBodyMap(
-            bodyModel: bodyModel,
-            profile: profile,
-            weightUnit: ref.watch(trainingUnitsProvider).weight,
-            periodLabel: periodTitle(period, now),
-            height: 380,
+          LayoutBuilder(
+            builder: (context, box) => box.maxWidth >= 640
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: map),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        flex: 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            legend,
+                            const SizedBox(height: AppSpacing.sm),
+                            if (selected == null) note else details,
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      map,
+                      legend,
+                      const SizedBox(height: AppSpacing.sm),
+                      details,
+                      if (selected == null) note,
+                    ],
+                  ),
           ),
-          const SizedBox(height: AppSpacing.sm),
-          const MuscleLevelLegend(),
-          const SizedBox(height: AppSpacing.xs),
-          Text(muscleEstimateNote, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
         ],
       ),
     );

@@ -161,7 +161,7 @@ def _(b, s):
     labels=("Dumbbells at ear height", "Press overhead", "Arms extended", "Lower with control"),
 )
 def seatedpress(b, s, thumb=OV):
-    p = sitback(b, 78)
+    p = sitback(b, 78, low=0.034 if b.g == "male" else 0.0)
     S, _o = shoulders(b, p, dir=(1, 0.05, 0.2))
     u = nrm((0.92, -0.16, 0.34))
     E = S + b.L1 * u
@@ -187,7 +187,7 @@ def seatedpress(b, s, thumb=OV):
     n=25,
 )
 def _(b, s):
-    p = sitback(b, 78)
+    p = sitback(b, 78, low=0.034 if b.g == "male" else 0.0)
     S, _o = shoulders(b, p, dir=(0, -0.4, 1))
     q = smooth(clamp(s / 0.62))
     T, _o = shoulders(b, p, dir=(0, 1, 0))
@@ -250,11 +250,11 @@ def _(b, s):
 )
 def _(b, s):
     p = hinge(b, 70, 26, over=-0.02, gaze=(0, -0.6, 1))
-    a = mix(4, 92, s) * D2R
+    a = mix(4, 97, s) * D2R
     p["arms"] = dict(
-        dir=(np.sin(a), -np.cos(a), 0.12),
-        flex=mix(18, 20, s),
-        fore=(0, -0.2, 1),
+        dir=(np.sin(a), -np.cos(a), mix(0.02, 0.0, s)),
+        flex=mix(16, 14, s),
+        fore=(0, mix(0, -1, s), mix(1, 0.35, s)),
         thumb=(0, -0.05, 1),
         reach=mix(8, -6, s),
     )
@@ -560,7 +560,7 @@ def _(b, s):
     q = 1 - s
     u = nrm(V3(-0.10, 1, mix(0.05, 0.10, q)))
     E = S + b.L1 * u
-    a = mix(3, 103, q) * D2R
+    a = mix(3, 122, q) * D2R
     d = V3(0, np.cos(a), -np.sin(a))
     L = np.sqrt(max(0.01, (b.L2 + 0.010 * k) ** 2 - (E[0] - w) ** 2))
     ax = nrm(mix((0, 1, 0), (0, 0.95, -0.30), q))
@@ -618,8 +618,8 @@ def _(b, s):
     x = max(0.152, 0.185 * k)
     p = hinge(
         b,
-        mix(0, 74, s),
-        mix(6, 24, s),
+        mix(0, 67, s),
+        mix(6, 22, s),
         z=MID + mix(0.02, 0.0, s),
         over=mix(-0.09, 0.035, s),
         gaze=(0, mix(0, -0.7, s), 1),

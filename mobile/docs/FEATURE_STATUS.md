@@ -25,4 +25,6 @@
 1. **No Connected Android Device or Emulator AVD**: `emulator.exe -list-avds` and `adb devices` returned zero devices, and no Android `system-images` directory is installed in the local SDK. Consequently:
    - `flutter test --no-pub integration_test/app_test.dart` exited with code `1` (`No supported devices connected`).
    - Live on-device verification of Android notifications, audio playback, `wakelock_plus`, `camera`, `image_picker`, `file_picker`, `share_plus`, and release APK installation has not yet been executed.
-2. **Release Signing**: `android/app/build.gradle.kts` currently uses the debug signing config for local release APK generation until a production upload keystore is provisioned.
+2. **Release Signing**: `android/app/build.gradle.kts` signs with the key named in `android/key.properties`. Without that file it uses the debug key, which is fine for testing but not for a store.
+3. **Forgotten Workouts**: the rule, the times and the check at start are tested. The Android job that ends a workout while the app is closed still has to be seen on a phone; manufacturers delay such jobs differently.
+4. **Exercise Demonstrations**: checked by eye and against measured ranges (`tools/exercise3d/AUDIT.md`), not yet by a certified coach.

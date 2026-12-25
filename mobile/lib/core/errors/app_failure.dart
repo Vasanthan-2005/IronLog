@@ -28,10 +28,6 @@ final class BackupFailure extends AppFailure {
   const BackupFailure(super.message, {super.cause});
 }
 
-final class MediaFailure extends AppFailure {
-  const MediaFailure(super.message, {super.cause});
-}
-
 final class OfflineConnectivityFailure extends AppFailure {
   const OfflineConnectivityFailure(super.message, {super.cause});
 }

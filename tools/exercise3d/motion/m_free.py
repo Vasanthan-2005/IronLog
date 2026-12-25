@@ -219,17 +219,17 @@ def shin(b, s, a=0.030, c=0.078):
 def _(b, s):
     k = b.k
     x = 0.262 * k
-    z = shin(b, s)
+    z = shin(b, s, 0.036 if b.g == "male" else 0.048)
     p0 = stand(b)
     yt = hang(b, p0, x, z)
     p = pull(
         b,
         mix(0.225, yt, s),
-        phase(s, (0, 80), (0.5, 38), (1, 6)),
+        phase(s, (0, 97), (0.5, 44), (1, 6)),
         x,
         z,
-        over=mix(0.02, -0.10, s**2),
-        gaze=(0, mix(-0.35, 0, s), 1),
+        over=mix(0.03, -0.10, s**2),
+        gaze=(0, mix(-0.2, 0, s), 1),
     )
     p["arms"] = dict(at=(x, mix(0.225, yt, s), z), thumb=OV, pole=(0.8, 0, -0.7))
     return p, {"barbell": ((0, mix(0.225, yt, s), z), I3)}
@@ -284,7 +284,7 @@ def _(b, s):
     p = pull(
         b,
         y,
-        phase(s, (0, 88), (0.5, 48), (1, 6)),
+        phase(s, (0, 102), (0.5, 52), (1, 6)),
         x,
         z,
         thumb=side["thumb"],
@@ -326,8 +326,8 @@ def rdl(b, s, x=0.262, bar=True):
     x = x * b.k
     p = hinge(
         b,
-        mix(0, 74, s),
-        mix(6, 24, s),
+        mix(0, 67, s),
+        mix(6, 22, s),
         z=MID + mix(0.02, 0.0, s),
         over=mix(-0.09, 0.035, s),
         gaze=(0, mix(0, -0.7, s), 1),
@@ -566,7 +566,7 @@ def _(b, s):
 )
 def _(b, s):
     k = b.k
-    th = 16
+    th = 16 if b.g == "male" else 11
     hip = V3(0, 0.50 * k + 0.02, 0)
     p = dict(hip=hip, pel=(th,), spine=(8,), head=(6, 0), legs=dict(at=(0.24 * k, 0.36 * k), yaw=14))
     u = nrm(V3(0.02, -0.72, 0.72))
@@ -581,7 +581,7 @@ def _(b, s):
         "preacher": (piv, RX(45)),
         "preacher_stand": (st * [0, 0, 1] + [0, 0, -0.06], I3),
         "strut": line((0, 0.60, st[2] - 0.11), piv + RX(45) @ V3(0, -0.10, 0)),
-        "stool": (V3(0, hip[1] - 0.110 * k, hip[2] - 0.02), I3),
+        "stool": (V3(0, hip[1] - 0.110 * k + (0.057 if b.g == "male" else 0.035), hip[2] - 0.02), I3),
         "strut#2": line((0, 0.10, hip[2] - 0.02), (0, hip[1] - 0.30 * k, hip[2] - 0.02)),
         "ez_bar": (c * [0, 1, 1] + RX(-a) @ V3(0, 0, 0.022), RX(-a)),
     }
@@ -598,8 +598,11 @@ piece(
 )  # low bench across, top at the origin
 
 
+SIT = dict(male=0.042, female=0.010)  # how much lower than 9.5 % of the body the hips sit, so that the body rests on the seat
+
+
 def seated(b, top=BENCH, lean=10.0, foot=0.0, w=1.2, z=0.0, yaw=8.0, **k):
-    hy = top + 0.095 * b.k
+    hy = top + 0.095 * b.k - SIT[b.g]
     return dict(
         hip=(0, hy, z),
         pel=(lean,),
@@ -611,7 +614,7 @@ def seated(b, top=BENCH, lean=10.0, foot=0.0, w=1.2, z=0.0, yaw=8.0, **k):
     )
 
 
-def wristcurl(b, s, thumb, rng, lean=36, x=0.15):
+def wristcurl(b, s, thumb, rng, lean=31, x=0.15):
     k = b.k
     p = seated(b, lean=lean, spine=(12,), head=(14, 0), z=-0.02)
     o = b.solve(p)
@@ -759,7 +762,7 @@ def _(b, s):
         p = pull(
             b,
             min(y, yt),
-            phase(q, (0, 82), (0.55, 36), (1, 20)),
+            phase(q, (0, 101), (0.55, 35), (1, 20)),
             x,
             z,
             over=mix(0.02, -0.02, q),

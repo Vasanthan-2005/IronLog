@@ -15,6 +15,8 @@ import 'package:ironlog/features/exercises/exercise_detail_screen.dart';
 import 'package:ironlog/features/exercises/exercise_library_screen.dart';
 import 'package:ironlog/main.dart';
 
+import 'support/while_running.dart';
+
 void main() {
   testWidgets(
     'Bottom navigation switches across all 5 tabs and theme switches dynamically on narrow screens',
@@ -274,7 +276,7 @@ void main() {
       final container = ProviderScope.containerOf(
         tester.element(find.byType(IronLogApp)),
       );
-      await tester.runAsync(() async {
+      await whileRunning(tester, () async {
         final workoutRepo = container.read(workoutRepositoryProvider);
         final active = await workoutRepo.startEmptyWorkout(name: 'UI Test');
         await workoutRepo.addExerciseToWorkout(
@@ -558,11 +560,11 @@ void main() {
       expect(find.textContaining('640 kg'), findsWidgets);
       final page = find.byType(Scrollable).first;
       await tester.scrollUntilVisible(find.text('Muscles Trained'), 200, scrollable: page);
-      await tester.ensureVisible(find.byTooltip('Fullscreen 3D Anatomy'));
+      await tester.ensureVisible(find.text('Open in 3D'));
       await tester.pump();
 
       // The muscles can be turned in 3D.
-      await tester.tap(find.byTooltip('Fullscreen 3D Anatomy'));
+      await tester.tap(find.text('Open in 3D'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('3D Muscular Anatomy'), findsOneWidget);

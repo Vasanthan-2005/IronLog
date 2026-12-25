@@ -97,7 +97,7 @@ class AppEnvConfig {
     return normalized;
   }
 
-  /// Loads key-value entries from `.env` (falling back to `.env.example` if `.env` is absent).
+  /// Loads key-value entries from the bundled `.env`.
   static Future<Map<String, String>> loadDotEnvAsset({AssetBundle? bundle}) {
     if (bundle != null) {
       return _readDotEnvFromBundle(bundle);
@@ -108,15 +108,12 @@ class AppEnvConfig {
   static Future<Map<String, String>> _readDotEnvFromBundle(
     AssetBundle bundle,
   ) async {
-    for (final assetKey in const ['.env', '.env.example']) {
-      try {
-        final raw = await bundle.loadString(assetKey);
-        return parseDotEnv(raw);
-      } catch (_) {
-        // Ignore missing asset or uninitialized ServicesBinding in pure unit tests.
-      }
+    try {
+      return parseDotEnv(await bundle.loadString('.env'));
+    } catch (_) {
+      // Missing asset or uninitialized ServicesBinding in pure unit tests.
+      return const <String, String>{};
     }
-    return const <String, String>{};
   }
 
   /// Returns the normalized default URL configured via `--dart-define` or `.env`.

@@ -134,10 +134,6 @@ abstract final class AnatomyTint {
   static double toLinear(double c) =>
       c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
 
-  static double toSrgb(double c) => c <= 0.0031308
-      ? c * 12.92
-      : (1.055 * math.pow(c, 1 / 2.4) - 0.055).clamp(0.0, 1.0);
-
   static double _luminosity(List<double> c) =>
       0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
 

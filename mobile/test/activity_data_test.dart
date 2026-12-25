@@ -196,7 +196,7 @@ void main() {
 
     test('keeps every entry as it was', () async {
       final db = await upgraded();
-      expect(db.schemaVersion, 16);
+      expect(db.schemaVersion, 17);
       final after = await rows(db);
       expect(after, hasLength(old.length));
       for (final (i, row) in after.indexed) {

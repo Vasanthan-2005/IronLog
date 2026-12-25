@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ironlog/core/services/idle_workout_watcher.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/utils/training_text.dart';
 import 'package:ironlog/data/database/app_database.dart';
@@ -148,6 +149,21 @@ final muscleGroupsProvider = StreamProvider<List<MuscleGroupEntity>>((ref) {
 final activeWorkoutProvider = StreamProvider<WorkoutDetailEntity?>((ref) {
   return ref.watch(workoutRepositoryProvider).watchActiveWorkout();
 });
+
+/// Looks after the workout under way: one that was forgotten is finished.
+final idleWorkoutWatcherProvider = Provider<IdleWorkoutWatcher>((ref) {
+  final watcher = IdleWorkoutWatcher(ref.watch(workoutRepositoryProvider), ref.watch(feedbackServiceProvider));
+  ref.onDispose(watcher.dispose);
+  ref.listen(activeWorkoutProvider, (_, active) {
+    if (active.hasValue) watcher.follow(active.value);
+  }, fireImmediately: true);
+  return watcher;
+});
+
+/// The workout that was finished automatically, until the user has seen it.
+final autoFinishedWorkoutProvider = StreamProvider<AutoFinishedWorkout?>(
+  (ref) => ref.watch(workoutRepositoryProvider).watchAutoFinished(),
+);
 
 final completedWorkoutsProvider = StreamProvider<List<WorkoutEntity>>((ref) {
   return ref

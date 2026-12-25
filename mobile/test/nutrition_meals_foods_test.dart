@@ -121,7 +121,7 @@ void main() {
     });
 
     test('names every food once, and look-alikes and ranges fit', () {
-      final foods = NutritionFoodCatalog.items;
+      const foods = NutritionFoodCatalog.items;
       final names = [for (final f in foods) f.name.toLowerCase()];
       expect(names.toSet().length, names.length);
       for (final food in foods) {

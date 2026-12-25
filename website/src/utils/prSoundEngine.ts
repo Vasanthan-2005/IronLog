@@ -133,12 +133,3 @@ export function playMotivationalSound(
   }
   return true;
 }
-
-export function playPrIfEnabled(
-  pref: SoundPreferenceState,
-): boolean {
-  if (!pref.prSoundEnabled || pref.prSoundVolume <= 0) return false;
-  return playMotivationalSound(pref.prSoundKey, pref.prSoundVolume, {
-    forcePreview: false,
-  });
-}

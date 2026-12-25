@@ -1,9 +1,12 @@
+import 'package:flutter/material.dart' show DateUtils;
 import 'package:intl/intl.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/domain/entities/routine_models.dart';
+import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 import 'package:ironlog/domain/services/exercise_progress.dart';
 import 'package:ironlog/domain/services/training_statistics.dart';
+import 'package:ironlog/domain/services/workout_idle_rule.dart';
 
 // How numbers and days of the training are written, everywhere in the app.
 
@@ -111,6 +114,19 @@ bool _sameYear(DateTime a, DateTime b) => a.year == b.year;
 /// "Dec 23", with the year when it is not this one.
 String formatDay(DateTime day, {DateTime? now}) =>
     (_sameYear(day, now ?? DateTime.now()) ? DateFormat.MMMd() : DateFormat.yMMMd()).format(day);
+
+/// "10:05 AM" today, "Dec 23, 10:05 PM" on any other day.
+String formatMoment(int ms, {DateTime? now}) {
+  final at = DateTime.fromMillisecondsSinceEpoch(ms);
+  final today = now ?? DateTime.now();
+  final time = DateFormat.jm().format(at);
+  return DateUtils.isSameDay(at, today) ? time : '${formatDay(at, now: today)}, $time';
+}
+
+/// Why a workout is over although nobody finished it.
+String autoFinishedText(AutoFinishedWorkout workout, {DateTime? now}) =>
+    'Nothing was logged for ${WorkoutIdleRule.limit.inMinutes} minutes, so it ended at '
+    '${formatMoment(workout.endedAtMs, now: now)}.';
 
 /// "Dec 20 – 26", "Nov 29 – Dec 5" or "Dec 29, 2025 – Jan 4, 2026".
 String formatDays(DateTime first, DateTime last, {DateTime? now}) {

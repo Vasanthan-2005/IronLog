@@ -1,7 +1,5 @@
 package com.ironlog.app
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
@@ -10,118 +8,80 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
-import java.util.Calendar
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * What the app does while it is closed: send waiting changes once there is a connection, and
+ * finish a workout that was forgotten. Both start the same Dart code without a screen.
+ */
 object DailySyncSchedulerNative {
   private const val PREFS_NAME = "ironlog_daily_sync_prefs"
   private const val KEY_AUTO_SYNC_ENABLED = "auto_sync_noon_enabled"
-  private const val KEY_SYNC_DUE_SINCE_MS = "sync_due_since_ms"
-  private const val ALARM_REQUEST_CODE = 9601
-  private const val JOB_ID = 9602
+  private const val SYNC_JOB_ID = 9602
+  const val WORKOUT_END_JOB_ID = 9603
   private const val OPEN_APP_DELAY_MS = 60_000L
-  private const val ACTION_NOON_SYNC = "com.ironlog.app.ACTION_DAILY_NOON_SYNC"
+  private const val WORKOUT_END_WINDOW_MS = 10 * 60_000L
 
   private val bgRunning = AtomicBoolean(false)
 
-  /// The open app sends its changes itself. A second engine next to it would only slow it down.
+  /** The open app sends its changes itself. A second engine next to it would only slow it down. */
   @Volatile var isAppOpen = false
 
-  fun computeNextNoonMillis(nowMs: Long = System.currentTimeMillis()): Long {
-    val cal = Calendar.getInstance().apply {
-      timeInMillis = nowMs
-      set(Calendar.HOUR_OF_DAY, 12)
-      set(Calendar.MINUTE, 0)
-      set(Calendar.SECOND, 0)
-      set(Calendar.MILLISECOND, 0)
-    }
-    if (cal.timeInMillis <= nowMs + 1000L) {
-      cal.add(Calendar.DAY_OF_YEAR, 1)
-    }
-    return cal.timeInMillis
-  }
+  private fun prefs(context: Context): SharedPreferences =
+    context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-  fun cancelLegacyNoonAlarm(context: Context) {
-    val appCtx = context.applicationContext
-    val alarmManager =
-      appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-    val pi = PendingIntent.getBroadcast(
-      appCtx,
-      ALARM_REQUEST_CODE,
-      Intent(appCtx, DailySyncAlarmReceiver::class.java).apply {
-        action = ACTION_NOON_SYNC
-      },
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-    alarmManager?.cancel(pi)
-  }
+  private fun scheduler(context: Context): JobScheduler? =
+    context.applicationContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
 
-  /// Event-driven connectivity-triggered sync: removes the fixed 12 PM schedule dependency.
+  private fun job(context: Context, id: Int) =
+    JobInfo.Builder(id, ComponentName(context.applicationContext, DailySyncJobService::class.java))
+      .setPersisted(true) // Also after a restart of the phone.
+
   fun scheduleEventSyncJob(context: Context, enabled: Boolean) {
-    val appCtx = context.applicationContext
-    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    prefs.edit().putBoolean(KEY_AUTO_SYNC_ENABLED, enabled).apply()
-    cancelLegacyNoonAlarm(appCtx)
-
+    prefs(context).edit().putBoolean(KEY_AUTO_SYNC_ENABLED, enabled).apply()
+    val scheduler = scheduler(context) ?: return
     if (!enabled) {
-      cancelConnectedJob(appCtx)
+      scheduler.cancel(SYNC_JOB_ID)
       return
     }
-
-    val scheduler =
-      appCtx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
-    val component = ComponentName(appCtx, DailySyncJobService::class.java)
-    val builder = JobInfo.Builder(JOB_ID, component)
-      .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-      .setPersisted(true)
+    val builder = job(context, SYNC_JOB_ID).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
     if (isAppOpen) builder.setMinimumLatency(OPEN_APP_DELAY_MS)
     scheduler.schedule(builder.build())
   }
 
-  fun scheduleDailyNoonSync(context: Context, enabled: Boolean) {
-    scheduleEventSyncJob(context, enabled)
+  fun scheduleEventSyncJobIfEnabled(context: Context) {
+    if (prefs(context).getBoolean(KEY_AUTO_SYNC_ENABLED, true)) scheduleEventSyncJob(context, true)
   }
 
-  fun markDueAndScheduleConnectedJob(context: Context) {
-    val appCtx = context.applicationContext
-    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    if (!prefs.getBoolean(KEY_AUTO_SYNC_ENABLED, true)) return
-
-    prefs.edit().putLong(KEY_SYNC_DUE_SINCE_MS, System.currentTimeMillis()).apply()
-    scheduleEventSyncJob(appCtx, true)
-  }
-
-  fun cancelConnectedJob(context: Context) {
-    val scheduler =
-      context.applicationContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
-    scheduler?.cancel(JOB_ID)
-  }
-
-  fun consumeDueFlagMs(context: Context): Long {
-    val prefs =
-      context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val due = prefs.getLong(KEY_SYNC_DUE_SINCE_MS, 0L)
-    if (due > 0L) {
-      prefs.edit().remove(KEY_SYNC_DUE_SINCE_MS).apply()
-    }
-    return due
-  }
-
-  fun runHeadlessDartSync(
-    context: Context,
-    onDone: (tryAgain: Boolean) -> Unit,
-  ) {
-    if (!bgRunning.compareAndSet(false, true)) {
-      onDone(false)
+  /**
+   * Looks at the workout under way at [atMs], or not any more if that is null. Android may run
+   * this later to save power; the end of the workout does not depend on when it runs.
+   */
+  fun scheduleWorkoutEndJob(context: Context, atMs: Long?) {
+    val scheduler = scheduler(context) ?: return
+    if (atMs == null) {
+      scheduler.cancel(WORKOUT_END_JOB_ID)
       return
     }
+    val delay = maxOf(0L, atMs - System.currentTimeMillis())
+    scheduler.schedule(
+      job(context, WORKOUT_END_JOB_ID)
+        .setMinimumLatency(delay)
+        .setOverrideDeadline(delay + WORKOUT_END_WINDOW_MS)
+        .build(),
+    )
+  }
+
+  /** Runs `dailySyncBackgroundMain`. False if it is running already; [onDone] is not called then. */
+  fun runHeadlessDartSync(context: Context, onDone: (tryAgain: Boolean) -> Unit): Boolean {
+    if (!bgRunning.compareAndSet(false, true)) return false
     val mainHandler = Handler(Looper.getMainLooper())
     mainHandler.post {
       var engine: FlutterEngine? = null
@@ -138,11 +98,7 @@ object DailySyncSchedulerNative {
         )
         channel.setMethodCallHandler { call, result ->
           if (call.method == "bgSyncDone") {
-            val ok = call.argument<Boolean>("ok") ?: false
             val tryAgain = call.argument<Boolean>("tryAgain") ?: false
-            if (ok) {
-              consumeDueFlagMs(context)
-            }
             result.success(null)
             bgRunning.set(false)
             onDone(tryAgain)
@@ -164,37 +120,33 @@ object DailySyncSchedulerNative {
         onDone(true)
       }
     }
+    return true
   }
 }
 
-class DailySyncAlarmReceiver : BroadcastReceiver() {
-  override fun onReceive(context: Context, intent: Intent) {
-    DailySyncSchedulerNative.markDueAndScheduleConnectedJob(context)
-  }
-}
-
+/** The scheduled workout end needs nothing here: Android keeps it over a restart itself. */
 class DailySyncBootReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
-    DailySyncSchedulerNative.cancelLegacyNoonAlarm(context)
-    val prefs = context.applicationContext.getSharedPreferences(
-      "ironlog_daily_sync_prefs",
-      Context.MODE_PRIVATE,
-    )
-    if (prefs.getBoolean("auto_sync_noon_enabled", true)) {
-      DailySyncSchedulerNative.scheduleEventSyncJob(context, true)
-    }
+    DailySyncSchedulerNative.scheduleEventSyncJobIfEnabled(context)
   }
 }
 
 class DailySyncJobService : JobService() {
   override fun onStartJob(params: JobParameters): Boolean {
     if (DailySyncSchedulerNative.isAppOpen) {
-      jobFinished(params, true) // Later, in case the app is closed before everything is sent.
+      // The open app does both itself. Later, in case it is closed before it is done.
+      jobFinished(params, true)
       return true
     }
-    DailySyncSchedulerNative.runHeadlessDartSync(applicationContext) { tryAgain ->
-      jobFinished(params, tryAgain)
+    val isWorkoutEnd = params.jobId == DailySyncSchedulerNative.WORKOUT_END_JOB_ID
+    val isStarted = DailySyncSchedulerNative.runHeadlessDartSync(applicationContext) { tryAgain ->
+      if (isWorkoutEnd && tryAgain) {
+        // The workout is finished but not sent: that waits for a connection.
+        DailySyncSchedulerNative.scheduleEventSyncJobIfEnabled(applicationContext)
+      }
+      jobFinished(params, tryAgain && !isWorkoutEnd)
     }
+    if (!isStarted) jobFinished(params, isWorkoutEnd)
     return true
   }
 

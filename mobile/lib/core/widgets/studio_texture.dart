@@ -218,6 +218,11 @@ class _StudioTextureState extends State<StudioTexture> {
     );
   }
 
+  /// Decides sooner than a scrolling page around it, whatever the phone calls a drag: a page takes
+  /// one after the slop, turning (a movement in any direction) after twice the slop.
+  DeviceGestureSettings get _sooner =>
+      DeviceGestureSettings(touchSlop: 0.45 * (MediaQuery.gestureSettingsOf(context).touchSlop ?? kTouchSlop));
+
   Map<Type, GestureRecognizerFactory> get _gestures => {
     if (widget.onTap != null)
       TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
@@ -235,8 +240,9 @@ class _StudioTextureState extends State<StudioTexture> {
     ScaleGestureRecognizer: GestureRecognizerFactoryWithHandlers<ScaleGestureRecognizer>(
       ScaleGestureRecognizer.new,
       (scale) => scale
-        // Decides sooner than a scrolling page around it, so the page stays where it is.
-        ..gestureSettings = widget.takesEveryTouch ? const DeviceGestureSettings(touchSlop: 6) : null
+        ..gestureSettings = widget.takesEveryTouch ? _sooner : MediaQuery.gestureSettingsOf(context)
+        // From where the drag is recognized: the scene does not jump by the way before that.
+        ..dragStartBehavior = DragStartBehavior.start
         ..onStart = ((details) {
           _fingers = details.pointerCount;
           _lastScale = 1;

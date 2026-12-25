@@ -788,17 +788,17 @@ void main() {
         );
         expect(find.text('Muscles Trained'), findsOneWidget);
         await tester.scrollUntilVisible(
-          find.text('Tap for Female 3D'),
+          find.text('Open in 3D'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
         expect(find.text('Front'), findsOneWidget);
         expect(find.text('Back'), findsOneWidget);
-        expect(find.text('Tap for Female 3D'), findsOneWidget);
+        expect(find.text('Open in 3D'), findsOneWidget);
 
-        await tester.ensureVisible(find.text('Tap for Female 3D'));
+        await tester.ensureVisible(find.text('Open in 3D'));
         await tester.pump();
-        await tester.tap(find.text('Tap for Female 3D'));
+        await tester.tap(find.text('Open in 3D'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text('3D Muscular Anatomy'), findsOneWidget);
@@ -1117,27 +1117,18 @@ void main() {
             .byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)
             .first;
 
+        // Front and back stand next to each other; the 3D body is a page of its own.
         await tester.scrollUntilVisible(
-          find.text('Front'),
+          find.text('Open in 3D'),
           180,
           scrollable: statsVerticalScroll,
         );
-        await tester.ensureVisible(find.text('Front'));
+        await tester.ensureVisible(find.text('Open in 3D'));
         await tester.pump();
-        await tester.tap(find.descendant(of: find.byType(AnatomicalBodyMap), matching: find.text('Back')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
-
-        final backViewer = tester.widget<Anatomical3DViewer>(
-          find.byType(Anatomical3DViewer),
-        );
-        expect(backViewer.initialViewPreset, 'back');
-
-        await tester.tap(find.byTooltip('Close'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
-
-        await tester.tap(find.text('Front'));
+        for (final side in ['Front', 'Back']) {
+          expect(find.descendant(of: find.byType(AnatomicalBodyMap), matching: find.text(side)), findsOneWidget);
+        }
+        await tester.tap(find.text('Open in 3D'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
 
@@ -1176,13 +1167,11 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: SingleChildScrollView(
-                child: Anatomical3DViewer(
-                  bodyModel: 'male',
-                  profile: profile,
-                  weightUnit: WeightUnit.kg,
-                  onSubMuscleSelected: (k) => latestSelected = k,
-                ),
+              body: Anatomical3DViewer(
+                bodyModel: 'male',
+                profile: profile,
+                weightUnit: WeightUnit.kg,
+                onSubMuscleSelected: (k) => latestSelected = k,
               ),
             ),
           ),

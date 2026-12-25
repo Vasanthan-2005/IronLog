@@ -37,9 +37,8 @@ class ExerciseIllustration extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (exerciseId == null && assetPath == null) return _symbol(context);
-    final media = ExerciseAnimationRegistry.resolve(exerciseId: exerciseId, assetPath: assetPath);
-    if (media.format != ExerciseMediaFormat.motion3d &&
-        media.format != ExerciseMediaFormat.lottieJson) {
+    final media = ExerciseAnimationRegistry.resolve(assetPath);
+    if (media.format != ExerciseMediaFormat.motion3d) {
       final pixels = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
       return _tile(
         context,

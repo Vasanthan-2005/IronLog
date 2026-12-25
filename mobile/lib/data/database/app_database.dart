@@ -56,7 +56,7 @@ class AppDatabase extends _$AppDatabase {
   static const String globalSyncMetadataId = 'global';
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   static QueryExecutor _openDefaultConnection() {
     return driftDatabase(
@@ -67,6 +67,16 @@ class AppDatabase extends _$AppDatabase {
         setup: (db) => db.execute('PRAGMA busy_timeout = 5000;'),
       ),
     );
+  }
+
+  int? _dataVersion;
+
+  /// The background job writes with a connection of its own, which the screens do not notice.
+  /// Call this on the return to the app: it lets them read again if there was such a change.
+  Future<void> noticeOtherWrites() async {
+    final version = (await customSelect('PRAGMA data_version;').getSingle()).read<int>('data_version');
+    if (_dataVersion != null && version != _dataVersion) markTablesUpdated(allTables);
+    _dataVersion = version;
   }
 
   @override
@@ -82,6 +92,8 @@ class AppDatabase extends _$AppDatabase {
         await seedInitialData();
       },
       onUpgrade: (Migrator m, int from, int to) async {
+        // Before everything else: the steps below may read workouts.
+        if (from < 17) await _ensureV17Schema(m);
         if (from < 2) {
           await _migrateV1ToV2(m);
         }
@@ -143,6 +155,7 @@ class AppDatabase extends _$AppDatabase {
         await _ensureV14Schema();
         await _ensureV15Schema(createMigrator());
         await _ensureV16Schema(createMigrator());
+        await _ensureV17Schema(createMigrator());
         if (!details.wasCreated) {
           if (details.hadUpgrade) {
             await _ensureSeedIntegrity();
@@ -589,6 +602,13 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  /// Schema v17: when something was last logged in a workout.
+  Future<void> _ensureV17Schema(Migrator m) async {
+    final existing = (await customSelect('PRAGMA table_info(workouts);').get()).map((r) => r.read<String>('name')).toSet();
+    if (existing.isEmpty || existing.contains(workouts.lastEntryAtMs.name)) return;
+    await m.addColumn(workouts, workouts.lastEntryAtMs);
+  }
+
   /// Older versions stored one number of minutes per phase. Each becomes a single
   /// activity with a fixed id, so every device creates the same one.
   Future<void> convertLegacyPhaseMinutes() async {
@@ -688,27 +708,10 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  Future<Set<String>> listDeletedEntityKeys() async {
-    await _ensureV12Schema();
-    final rows = await customSelect(
-      'SELECT id FROM deleted_tombstones;',
-    ).get();
-    return rows.map((r) => r.read<String>('id')).toSet();
-  }
-
   Future<Map<String, int>> deletedTombstoneTimes() async => {
     for (final r in await customSelect('SELECT id, deleted_at_ms FROM deleted_tombstones;').get())
       r.read<String>('id'): r.read<int>('deleted_at_ms'),
   };
-
-  Future<bool> hasDeletedTombstone(String entityType, String entityId) async {
-    await _ensureV12Schema();
-    final rows = await customSelect(
-      'SELECT 1 FROM deleted_tombstones WHERE id = ? LIMIT 1;',
-      variables: [Variable.withString('$entityType::$entityId')],
-    ).get();
-    return rows.isNotEmpty;
-  }
 
   Future<bool> hasUnclaimedLocalData() async {
     final row = await customSelect(

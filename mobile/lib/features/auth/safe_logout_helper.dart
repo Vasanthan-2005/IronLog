@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,7 +11,7 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
   final syncService = ref.read(cloudAuthSyncServiceProvider);
   if (context.mounted) {
-    showDialog<void>(
+    unawaited(showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => const PopScope(
@@ -30,7 +32,7 @@ Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
           ),
         ),
       ),
-    );
+    ));
   }
 
   final outcome = await syncService.attemptSignOutSafely();

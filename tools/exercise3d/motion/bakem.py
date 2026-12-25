@@ -243,6 +243,16 @@ CARDIO = {
     233: ["calves", "shoulders", "glutes"],
     234: ["hamstrings", "glutes", "core", "shoulders"],
     166: ["shoulders", "core", "calves"],
+    "football": ["quadriceps", "glutes", "hamstrings", "calves", "core"],
+    "basketball": ["quadriceps", "glutes", "calves", "shoulders", "triceps"],
+    "volleyball": ["shoulders", "quadriceps", "glutes", "calves", "core"],
+    "cricket": ["shoulders", "forearms", "core", "quadriceps", "glutes"],
+    "tennis": ["shoulders", "core", "forearms", "quadriceps", "calves"],
+    "badminton": ["shoulders", "forearms", "core", "quadriceps", "calves"],
+    "table_tennis": ["shoulders", "forearms", "core", "quadriceps"],
+    "skating": ["quadriceps", "glutes", "hamstrings", "calves", "core"],
+    "dancing": ["calves", "quadriceps", "glutes", "core"],
+    "other_sport": ["quadriceps", "glutes", "hamstrings", "calves", "core"],
 }
 
 

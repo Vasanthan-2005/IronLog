@@ -132,7 +132,7 @@ class _Phone {
     await body.saveMeasurement(BodyMeasurementEntity(
       id: '', measuredAtMs: now, bodyWeightGrams: 80500, waistMm: 850, createdAtMs: now, updatedAtMs: now,
     ));
-    final muscle = ExerciseSeedCatalog.mgForearms;
+    const muscle = ExerciseSeedCatalog.mgForearms;
     final photo = File(p.join(dir.path, 'one.jpg'))..writeAsBytesSync(List.generate(5000, (i) => i % 251));
     final image = File(p.join(dir.path, 'curl.jpg'))..writeAsBytesSync(List.generate(3000, (i) => i % 241));
     final custom = await exercises.createCustomExercise(

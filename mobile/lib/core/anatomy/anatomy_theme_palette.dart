@@ -15,6 +15,9 @@ class AnatomyThemePalette {
     required this.heatPeakColor,
     required this.inactiveColor,
     required this.studioBackground,
+    required this.mapBodyColor,
+    required this.mapHairColor,
+    required this.mapIdleColor,
   });
 
   final bool isDark;
@@ -24,6 +27,11 @@ class AnatomyThemePalette {
   final Color heatPeakColor;
   final Color inactiveColor;
   final Color studioBackground;
+
+  /// The 2D map: the body, the hair and the muscles that were not trained.
+  final Color mapBodyColor;
+  final Color mapHairColor;
+  final Color mapIdleColor;
 
   int get studioBackgroundArgb => studioBackground.toARGB32();
 
@@ -42,6 +50,7 @@ class AnatomyThemePalette {
 
   static AnatomyThemePalette fromColorScheme(ColorScheme scheme) {
     final isDark = scheme.brightness == Brightness.dark;
+    Color ink(double strength) => Color.lerp(scheme.surfaceContainerHigh, scheme.onSurface, strength)!;
 
     if (isDark) {
       return AnatomyThemePalette(
@@ -57,17 +66,23 @@ class AnatomyThemePalette {
           const Color(0xFF090E18),
           0.58,
         )!,
+        mapBodyColor: ink(0.14),
+        mapHairColor: ink(0.24),
+        mapIdleColor: ink(0.36),
       );
     }
 
-    return const AnatomyThemePalette(
+    return AnatomyThemePalette(
       isDark: false,
-      heatLowColor: Color(0xFFF59E0B),
-      heatMidColor: Color(0xFFEA580C),
-      heatHighColor: Color(0xFFDC2626),
-      heatPeakColor: Color(0xFF9F1239),
-      inactiveColor: Color(0xFFCDC7BE),
-      studioBackground: Color(0xFFDFD8D2), // as behind the 2D map
+      heatLowColor: const Color(0xFFF59E0B),
+      heatMidColor: const Color(0xFFEA580C),
+      heatHighColor: const Color(0xFFDC2626),
+      heatPeakColor: const Color(0xFF9F1239),
+      inactiveColor: const Color(0xFFCDC7BE),
+      studioBackground: const Color(0xFFDFD8D2),
+      mapBodyColor: ink(0.13),
+      mapHairColor: ink(0.36),
+      mapIdleColor: ink(0.28),
     );
   }
 
@@ -76,6 +91,9 @@ class AnatomyThemePalette {
     final overlay = overlayColorForScore(score);
     return overlay == null ? inactiveColor : AnatomyTint.swatch(overlay);
   }
+
+  /// The color of a muscle on the 2D map.
+  Color mapColorForScore(double score) => overlayColorForScore(score) == null ? mapIdleColor : colorForScore(score);
 
   /// Where the colours of the scale lie: in the middle of low, moderate and high, and at the end.
   static const _stops = [0.12, 0.45, 0.74, 1.0];

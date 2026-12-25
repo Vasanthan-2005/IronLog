@@ -7,7 +7,7 @@ import pv
 from human import *
 from moves import MOVES, solve
 
-ALL = "m_free,m_db,m_bw,m_cables,m_machines,m_cardio,m_walk"
+ALL = "m_free,m_db,m_bw,m_cables,m_machines,m_cardio,m_walk,m_sport"
 ang = lambda a, b: np.degrees(np.arccos(np.clip(nrm(np.asarray(a, float)) @ nrm(np.asarray(b, float)), -1, 1)))
 UNIT = dict(
     el="elbow bend", kn="knee bend", hp="hip bend", th="thigh below level", se="upper arm from the trunk", fv="forearm off upright", tr="trunk off upright", bh="upper arm behind the trunk"
@@ -96,16 +96,16 @@ SPEC = {
     363: "knL@0=80..115 thL@0<=12 kn@1<=22 tr@0.5<=35",
     396: "el@0>=120 th@0.42<=8 kn@0.42=105..135 el@0.76<=15",
     # --- hinges and pulls from the floor: long arms, flat back, hips and knees straight at the top
-    16: "el@0<=12 el@0.5<=12 el@1<=12 kn@0=50..95 tr@0=50..80 kn@1<=12 hp@1<=20",
+    16: "el@0<=12 el@0.5<=12 el@1<=12 kn@0=80..110 tr@0=45..67 th@0=5..35 kn@1<=12 hp@1<=20",
     360: "el@0<=12 el@0.5<=12 el@1<=12 kn@0=70..105 tr@0=35..62 tr@1<=12",
-    361: "el@0<=12 el@0.5<=12 el@1<=12 kn@0=65..98 tr@0=40..75 kn@1<=12",
+    361: "el@0<=12 el@0.5<=12 el@1<=12 kn@0=80..115 tr@0=40..62 th@0=-3..30 kn@1<=12",
     315: "el@0<=12 el@0.5<=12 el@1<=12 kn@0=15..50 kn@1<=12 hp@1<=20",
-    96: "el@0<=12 el@0.5<=12 el@1<=12 kn@1=12..32 hp@1=85..125 kn@0<=12",
-    97: "el@0<=12 el@0.5<=12 el@1<=12 kn@1=12..32 hp@1=85..125 kn@0<=12",
+    96: "el@0<=12 el@0.5<=12 el@1<=12 kn@1=12..32 hp@1=85..115 tr@1=60..80 kn@0<=12",
+    97: "el@0<=12 el@0.5<=12 el@1<=12 kn@1=12..32 hp@1=85..115 tr@1=60..80 kn@0<=12",
     362: "kn@1=12..35 tr@1=55..85 kn@0<=15",
     369: "el@0<=15 kn@0=15..45 tr@0=50..85 hp@1<=20 kn@1<=15",
     106: "el@0<=16 el@1<=16 tr@0=45..75 kn@0=20..50 hp@1<=20 se@1=75..100",
-    395: "el@0<=12 el@0.2<=12 kn@0=60..95 kn@0.31<=30 kn@0.78=35..90 el@1=115..150 se@1>=60 kn@1<=20",
+    395: "el@0<=12 el@0.2<=12 kn@0=80..110 tr@0=45..65 kn@0.31<=30 kn@0.78=35..90 el@1=115..150 se@1>=60 kn@1<=20",
     108: "hp@1<=22 kn@1=78..105 th@1=-12..12",
     109: "hp@1<=20 kn@1=80..115",
     370: "hp@1<=22 kn@1=78..108",
@@ -144,7 +144,7 @@ SPEC = {
     37: "se@1=78..98 se@0<=25",
     38: "el@1<=20 se@1=80..110",
     322: "el@1<=26 se@1=80..105",
-    40: "el@0=5..25 el@1=5..25 tr@0=60..90 se@1=80..102",
+    40: "el@0=5..25 el@1=5..25 tr@0=60..90 se@1=80..102 fv@1=70..90",
     323: "el@0<=30 el@1<=25 se@1=78..100",
     39: "el@0<=45 el@1<=30 se@1=70..95",
     161: "el@0<=15 se@1=70..95",
@@ -169,7 +169,7 @@ SPEC = {
     61: "el@0=85..115 el@1<=22 se@0<=40 se@1<=30",
     340: "elL@0=85..115 elL@1<=15 seL@0<=35",
     63: "el@0=95..130 el@1<=15 se@0>=140 se@1>=140",
-    64: "el@0=95..130 el@1<=18 se@0>=155 se@1>=155",
+    64: "el@0=115..140 el@1<=18 se@0>=155 se@1>=155",
     66: "elL@0=75..105 elL@1<=12",
     343: "el@0=75..105 el@1<=12 tr@0=50..85",
     # --- forearms and grip
@@ -237,6 +237,17 @@ SPEC = {
     233: "el@0.5<=28 se@0.5>=140",
     234: "knL@0=80..115 thL@0<=10",
     "swimming": "hp@0<=20 kn@0.25<=30",
+    # --- sports: the ready position, the moment of the hit, the finish
+    "football": "knR@0.38=60..120 knL@0.445=15..50 tr@0.445<=20 hpR@0.6>=45",
+    "basketball": "knL@0=40..90 knR@0=40..90 tr@0=20..50 elR@0.17=40..110",
+    "volleyball": "elL@0<=20 elR@0<=20 seL@0=55..100 seR@0=55..100 knL@0.5=50..100",
+    "tennis": "kn@0=30..75 elR@0.42=10..75 kn@0.42=30..75 tr@0.42<=30",
+    "badminton": "elR@0.40<=40 seR@0.40>=125 tr@0.40<=25 kn@0=20..60",
+    "table_tennis": "kn@0=40..85 tr@0=20..50 elR@0.44=60..120 kn@0.44=40..85",
+    "cricket": "kn@0=30..70 tr@0=25..55 knL@0.5=40..90 tr@0.5=25..60 seR@0.26<=45",
+    "skating": "knL@0.05=45..90 knR@0.55=45..90 tr@0.05=35..60 knL@0.62<=30 knR@0.12<=30",
+    "dancing": "kn@0=30..80 tr@0<=20 tr@0.5<=20",
+    "other_sport": "kn@0=45..90 tr@0=25..50 kn@0.5=45..90 tr@0.5=25..50",
 }
 
 

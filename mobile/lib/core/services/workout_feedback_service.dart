@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:ironlog/core/utils/training_text.dart';
+import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 class WorkoutFeedbackService {
-  WorkoutFeedbackService({this.onNotificationTap});
+  /// Called with what the tapped notification stands for.
+  void Function(String? payload)? onNotificationTap;
 
-  final void Function(String? payload)? onNotificationTap;
   final FlutterLocalNotificationsPlugin _notifications =
       FlutterLocalNotificationsPlugin();
 
@@ -17,6 +19,7 @@ class WorkoutFeedbackService {
   static const int restTimerNotificationId = 4101;
   static const int activeWorkoutNotificationId = 4102;
   static const int prNotificationId = 4103;
+  static const int autoFinishedNotificationId = 4104;
   static const String openActiveWorkoutPayload = 'open_active_workout';
 
   static const MethodChannel _hapticChannel = MethodChannel(
@@ -228,6 +231,29 @@ class WorkoutFeedbackService {
     } catch (_) {}
   }
 
+  /// Tells someone who is not in the app that a forgotten workout was finished.
+  Future<void> showAutoFinishedNotification(AutoFinishedWorkout workout) async {
+    if (!_initialized) await initialize();
+    try {
+      await _notifications.show(
+        id: autoFinishedNotificationId,
+        title: '${workout.name} finished',
+        body: autoFinishedText(workout),
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'ironlog_auto_finished',
+            'Finished Workouts',
+            channelDescription: 'Tells you when a workout was finished automatically',
+            importance: Importance.low,
+            priority: Priority.low,
+          ),
+        ),
+      );
+    } catch (_) {
+      // Without the permission there is no notification; the app shows it at the next start.
+    }
+  }
+
   Future<void> playRestAlert({
     required bool soundEnabled,
     required String soundKey,
@@ -360,28 +386,6 @@ class WorkoutFeedbackService {
       pattern,
       fallback: () => HapticFeedback.heavyImpact(),
     );
-  }
-
-  Future<void> testRestNotification({
-    required bool soundEnabled,
-    required bool vibrateEnabled,
-    required String soundKey,
-    required String vibratePattern,
-    required int volumePercent,
-  }) async {
-    if (_isAndroid) {
-      try {
-        await _restTimerChannel.invokeMethod<void>('testNotification', {
-          'exerciseName': 'Bench Press',
-          'soundEnabled': soundEnabled,
-          'vibrateEnabled': vibrateEnabled,
-          'soundKey': soundKey,
-          'vibratePattern': vibratePattern,
-          'volume': volumePercent.clamp(0, 100),
-        });
-        return;
-      } catch (_) {}
-    }
   }
 
   Future<void> _vibrate(

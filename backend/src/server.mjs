@@ -149,6 +149,7 @@ export function createNutritionBackendServer({
   clientAppToken = process.env.CLIENT_APP_TOKEN || '',
   allowedOrigins = process.env.ALLOWED_ORIGINS || '*',
   maxImageBytes = DEFAULT_MAX_IMAGE_BYTES,
+  maxAnalysesPerHour = 60,
   jwtSecret = process.env.JWT_SECRET || '',
   adminJwtSecret = process.env.ADMIN_JWT_SECRET || '',
   myverseIdPublicKey = process.env.MYVERSE_ID_PUBLIC_KEY || '',
@@ -160,6 +161,19 @@ export function createNutritionBackendServer({
   const idempotencyCache = new Map();
   const resetRateLimiter = createRateLimiter({ maxAttempts: 5, windowMs: 15 * 60 * 1000 });
   const authRateLimiter = createRateLimiter({ maxAttempts: 25, windowMs: 15 * 60 * 1000 });
+  const adminRateLimiter = createRateLimiter({ maxAttempts: 10, windowMs: 15 * 60 * 1000 });
+  const registerRateLimiter = createRateLimiter({ maxAttempts: 40, windowMs: 15 * 60 * 1000 });
+  // Every analysis costs quota of the vision service, and people without an account may use it too.
+  const analysisRateLimiter = createRateLimiter({ maxAttempts: maxAnalysesPerHour, windowMs: 60 * 60 * 1000 });
+
+  /** Answers 429 and returns true when `key` has used up its attempts. */
+  function isLimited(limiter, key, message, res, origin) {
+    const { allowed, retryAfterSec } = limiter.check(key);
+    if (allowed) return false;
+    const wait = retryAfterSec < 90 ? `${retryAfterSec} seconds` : `${Math.ceil(retryAfterSec / 60)} minutes`;
+    sendJson(res, 429, { error: `${message} Try again in ${wait}.`, code: 'RATE_LIMITED', retryAfterSec }, origin);
+    return true;
+  }
 
   function pruneExpiredCache() {
     const now = Date.now();
@@ -384,6 +398,7 @@ export function createNutritionBackendServer({
           return;
         }
 
+        if (isLimited(registerRateLimiter, getClientIp(req), 'Too many new accounts from this connection.', res, origin)) return;
         const passwordHash = hashPassword(password);
         const user = await cloudStore.registerUser({ email, passwordHash, displayName });
         const refreshToken = await cloudStore.issueRefreshToken(user.userId);
@@ -820,6 +835,8 @@ export function createNutritionBackendServer({
       // Administrator Auth & Real MongoDB-Backed Analytics APIs (RBAC Isolated)
       // -----------------------------------------------------------------------
       if (req.method === 'POST' && url.pathname === '/api/v1/admin/login') {
+        const ip = getClientIp(req);
+        if (isLimited(adminRateLimiter, ip, 'Too many login attempts.', res, origin)) return;
         const body = await readJsonBody(req, 16 * 1024);
         const ok = verifyAdminCredentials({
           email: body.email,
@@ -832,6 +849,7 @@ export function createNutritionBackendServer({
           sendJson(res, 401, { error: 'Invalid administrator credentials.' }, origin);
           return;
         }
+        adminRateLimiter.reset(ip);
         const refreshToken = await cloudStore.issueAdminRefreshToken(adminEmail);
         sendJson(res, 200, issueAdminSession(adminEmail, refreshToken), origin);
         return;
@@ -993,6 +1011,7 @@ export function createNutritionBackendServer({
 
         let cached = idempotencyCache.get(dedupKey);
         if (!cached) {
+          if (isLimited(analysisRateLimiter, getClientIp(req), 'That was a lot of photos in one hour.', res, origin)) return;
           const promise = analyzeFn({
             imageBase64,
             mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
@@ -1025,15 +1044,25 @@ export function createNutritionBackendServer({
 
       sendJson(res, 404, { error: 'Endpoint not found.' }, origin);
     } catch (err) {
-      const status = Number(err?.statusCode) || 500;
-      const code = err?.code || 'INTERNAL_ERROR';
+      const status = Number(err?.statusCode) || (err instanceof URIError ? 400 : 500);
+      if (err?.statusCode) {
+        sendJson(res, status, { error: err.message || 'Internal server error.', code: err.code || 'INTERNAL_ERROR' }, origin);
+        return;
+      }
+      // Not expected: the details belong in the log, not in the answer.
+      if (status === 500 && process.env.NODE_ENV !== 'test') {
+        console.error(`[server] ${req.method} ${String(req.url).split('?')[0]}:`, err);
+      }
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
       sendJson(
         res,
         status,
-        {
-          error: err?.message || 'Internal server error.',
-          code,
-        },
+        status === 400
+          ? { error: 'Invalid address.', code: 'BAD_REQUEST' }
+          : { error: 'The server could not finish this. Please try again.', code: 'INTERNAL_ERROR' },
         origin,
       );
     }
@@ -1069,6 +1098,11 @@ if (isEntrypoint) {
       process.exit(1);
     }
     throw err;
+  });
+  // The host stops the old server when a new version starts: finish what is being answered.
+  process.once('SIGTERM', () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 20_000).unref();
   });
   server.listen(port, host, () => {
     const visionReady = Boolean(

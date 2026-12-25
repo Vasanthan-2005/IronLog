@@ -6,10 +6,6 @@ import 'package:ironlog/core/config/app_env_config.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 
-/// Compiled optional backend base URL (`--dart-define=IRONLOG_API_BASE_URL=https://...`).
-/// Zero API keys or secret credentials exist anywhere in client code.
-const String kCompiledNutritionApiBaseUrl = kCompiledApiBaseUrl;
-
 /// Abstraction enabling deterministic unit/widget testing alongside real
 /// server-routed AI vision requests.
 abstract interface class NutritionVisionClient {

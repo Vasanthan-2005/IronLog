@@ -924,7 +924,7 @@ def _(b, s):
 def _(b, s):
     k = b.k
     a = np.cos(2 * np.pi * s)
-    H = V3(0, FL + 0.098 * k, 0)
+    H = V3(0, FL + 0.098 * k - (0.030 if b.g == "male" else 0.004), 0)
     p = dict(
         hip=H,
         pel=(-43, 0, 3 * a),
@@ -934,7 +934,7 @@ def _(b, s):
     )
     o = b.solve(dict(p, arms=dict(dir=(0, -0.3, 1), flex=60)))
     G, P = o["chest"]
-    c = P + G @ V3(0.02 * k * a, (-0.030 - 0.085 * a * a) * k, 0.380 * k)
+    c = P + G @ V3(0.02 * k * a, (-0.030 - (0.058 if b.g == "male" else 0.085) * a * a) * k, 0.380 * k)
     p["gaze"] = nrm(V3(0.55 * a, -0.05, 1))
     q = b.hw * 0 + 0.105
     R = G @ I3

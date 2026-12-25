@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/anatomy/anatomy_figure.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/exercise3d/exercise_motion_catalog.dart';
+import 'package:ironlog/core/widgets/anatomical_3d_viewer.dart';
 import 'package:ironlog/core/widgets/anatomy_heatmap.dart';
 import 'package:ironlog/core/widgets/exercise_animation.dart';
 import 'package:ironlog/core/widgets/exercise_illustration.dart';
@@ -15,20 +15,14 @@ import 'package:ironlog/core/widgets/exercise_picture.dart';
 import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
-import 'package:lottie/lottie.dart';
 
 class _InMemoryTestAssetBundle extends CachingAssetBundle {
-  static const String _minimalLottie =
-      '{"v":"5.7.4","fr":30,"ip":0,"op":30,"w":100,"h":100,"nm":"TestPulse","ddd":0,"assets":[],"layers":[]}';
+  /// One white pixel
+  static const String _gif = 'R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=';
 
   @override
-  Future<ByteData> load(String key) async {
-    if (key.endsWith('.json')) {
-      final bytes = utf8.encode(_minimalLottie);
-      return ByteData.view(Uint8List.fromList(bytes).buffer);
-    }
-    return rootBundle.load(key);
-  }
+  Future<ByteData> load(String key) async =>
+      key == 'test/pulse.gif' ? ByteData.sublistView(base64Decode(_gif)) : rootBundle.load(key);
 }
 
 String _idOf(String name) => ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == name).id;
@@ -49,7 +43,8 @@ void main() {
   group('Exercise media', () {
     test('own files win, everything else is a 3D demonstration', () {
       const cases = {
-        'assets/animations/bench.json': ExerciseMediaFormat.lottieJson,
+        // Animations of early versions, no longer part of the app
+        'assets/animations/bench.json': ExerciseMediaFormat.motion3d,
         'assets/animations/curl.gif': ExerciseMediaFormat.gif,
         'assets/animations/squat.webp': ExerciseMediaFormat.webp,
         '/data/user/0/app/photo.jpg': ExerciseMediaFormat.staticImage,
@@ -59,22 +54,13 @@ void main() {
       };
       for (final e in cases.entries) {
         expect(ExerciseAnimationRegistry.detectFormat(e.key), e.value, reason: e.key);
-        final media = ExerciseAnimationRegistry.resolve(exerciseId: 'x', assetPath: e.key);
+        final media = ExerciseAnimationRegistry.resolve(e.key);
         expect(media.format, e.value, reason: e.key);
       }
       expect(
-        ExerciseAnimationRegistry.resolve(assetPath: '/data/user/0/app/photo.jpg').isLocalFile,
+        ExerciseAnimationRegistry.resolve('/data/user/0/app/photo.jpg').isLocalFile,
         isTrue,
       );
-    });
-
-    test('a file can be registered for an exercise', () {
-      const id = 'synthetic-lottie-override-id';
-      ExerciseAnimationRegistry.registerAssetOverride(id, 'assets/animations/custom_pulse.json');
-      addTearDown(() => ExerciseAnimationRegistry.removeAssetOverride(id));
-      final media = ExerciseAnimationRegistry.resolve(exerciseId: id);
-      expect(media.format, ExerciseMediaFormat.lottieJson);
-      expect(media.path, 'assets/animations/custom_pulse.json');
     });
   });
 
@@ -114,11 +100,11 @@ void main() {
         tester,
         DefaultAssetBundle(
           bundle: _InMemoryTestAssetBundle(),
-          child: const ExerciseAnimation(assetPath: 'test/pulse.json', height: 180),
+          child: const ExerciseAnimation(assetPath: 'test/pulse.gif', height: 180),
         ),
       );
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.byType(Lottie), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
       expect(find.byType(ExerciseMotionPlayer), findsNothing);
     });
 
@@ -158,21 +144,12 @@ void main() {
     testWidgets(
       'preloads 3D anatomy assets and renders interactive Z-Anatomy AnatomicalBodyMap (male & female)',
       (WidgetTester tester) async {
-        for (final model in ['male', 'female']) {
-          for (final front in [true, false]) {
-            final figure = await tester.runAsync(
-              () => AnatomyFigure.load(model, front: front),
-            );
-            expect(figure, isNotNull);
-            expect(AnatomyFigure.peek(model, front: front), figure);
-          }
-        }
+        await tester.runAsync(AnatomyFigure.load);
 
         await tester.pumpWidget(
           const MaterialApp(
             home: Scaffold(
-              body: SizedBox(
-                height: 460,
+              body: SingleChildScrollView(
                 child: AnatomicalBodyMap(
                   bodyModel: 'male',
                   muscleIntensity: {
@@ -191,10 +168,10 @@ void main() {
         expect(find.text('Front'), findsOneWidget);
         expect(find.text('Back'), findsOneWidget);
         expect(find.text('Male 3D Anatomy'), findsNothing);
-        expect(find.text('Tap for Male 3D'), findsOneWidget);
+        expect(find.text('Open in 3D'), findsOneWidget);
 
         // Tapping anatomy opens the full 360-degree 3D modal.
-        await tester.tap(find.text('Tap for Male 3D'));
+        await tester.tap(find.text('Open in 3D'));
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text('3D Muscular Anatomy'), findsOneWidget);
         expect(find.text('Left'), findsOneWidget);
@@ -219,8 +196,7 @@ void main() {
         await tester.pumpWidget(
           const MaterialApp(
             home: Scaffold(
-              body: SizedBox(
-                height: 460,
+              body: SingleChildScrollView(
                 child: AnatomicalBodyMap(
                   bodyModel: 'female',
                   muscleIntensity: {'glutes': 1.0},
@@ -230,78 +206,64 @@ void main() {
           ),
         );
         await tester.pump(const Duration(milliseconds: 120));
-        expect(find.text('Tap for Female 3D'), findsOneWidget);
+        expect(find.text('Open in 3D'), findsOneWidget);
 
-        await tester.tap(find.text('Front').first);
+        await tester.tap(find.text('Open in 3D'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text('Female 3D Anatomy'), findsOneWidget);
       },
     );
 
-    testWidgets('a tapped muscle on the 2D map is the one that 3D shows', (
-      tester,
-    ) async {
-      for (final model in ['male', 'female']) {
-        for (final front in [true, false]) {
-          await tester.runAsync(() => AnatomyFigure.load(model, front: front));
-        }
-        final opened = <(String?, String)>[];
-        final selected = <String?>[];
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: SizedBox(
+    testWidgets('a tapped muscle on the 2D map is the one that 3D shows', (tester) async {
+      await tester.runAsync(AnatomyFigure.load);
+      final figures = find.byWidgetPredicate((w) => w is CustomPaint && '${w.painter.runtimeType}' == '_BodyPainter');
+      Future<void> tapAt(int side, double x, double y) async {
+        final box = tester.getRect(figures.at(side));
+        expect(box.height / box.width, closeTo(AnatomyFigure.size.height / AnatomyFigure.size.width, 0.02));
+        await tester.tapAt(box.topLeft + Offset(x * box.width, y * box.height));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      Widget map(String model, {ValueChanged<String?>? onSelected}) => MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Align(
+              child: SizedBox(
                 width: 390,
                 child: AnatomicalBodyMap(
-                  key: ValueKey(model),
                   bodyModel: model,
+                  height: 400,
                   muscleIntensity: const {'quadriceps': 1.0, 'back': 0.5},
-                  onOpen3DViewModal: (muscle, view) =>
-                      opened.add((muscle, view)),
-                  onSubMuscleSelected: selected.add,
+                  onSubMuscleSelected: onSelected,
                 ),
               ),
             ),
           ),
-        );
-        final figures = find.byWidgetPredicate(
-          (w) =>
-              w is CustomPaint &&
-              '${w.painter.runtimeType}' == '_FigurePainter',
-        );
-        // The engine colours the pictures outside the test clock.
-        for (var i = 0; i < 100 && figures.evaluate().length < 2; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-          await tester.pump();
-        }
-        await tester.pumpAndSettle();
-        expect(figures, findsNWidgets(2));
-        Future<void> tapAt(int side, double x, double y) async {
-          final figure = AnatomyFigure.peek(model, front: side == 0)!;
-          final box = tester.getRect(figures.at(side));
-          final height = math.min(
-            box.height,
-            box.width * figure.height / figure.width,
-          );
-          final width = height * figure.width / figure.height;
-          await tester.tapAt(
-            box.center + Offset((x - 0.5) * width, (y - 0.5) * height),
-          );
-          await tester.pump(const Duration(milliseconds: 300));
-        }
+        ),
+      );
 
+      for (final model in ['male', 'female']) {
+        // Selected in place
+        final selected = <String?>[];
+        await tester.pumpWidget(map(model, onSelected: selected.add));
+        expect(figures, findsNWidgets(2));
         await tapAt(0, 0.38, 0.655); // the front of the thigh
-        await tapAt(1, 0.5 - 0.09, 0.53); // the buttock
+        await tapAt(1, 0.5 - 0.09, 0.49); // the buttock
         await tapAt(0, 0.5, 0.05); // the head
-        expect(opened, [
-          ('quadriceps', 'front'),
-          ('gluteus_maximus', 'back'),
-          (null, 'front'),
-        ]);
-        expect(selected, ['quadriceps', 'gluteus_maximus']);
+        expect(selected, ['quadriceps', 'gluteus_maximus', null]);
+        expect(find.text('3D Muscular Anatomy'), findsNothing);
+
+        // Or opened in 3D
+        await tester.pumpWidget(map(model));
+        await tapAt(0, 0.38, 0.655);
+        final viewer = tester.widget<Anatomical3DViewer>(find.byType(Anatomical3DViewer));
+        expect(viewer.selectedSubKey, 'quadriceps');
+        expect(viewer.initialViewPreset, 'front');
+        expect(viewer.bodyModel, model);
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
       }
     });
   });

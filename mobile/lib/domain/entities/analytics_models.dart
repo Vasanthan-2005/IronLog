@@ -57,7 +57,6 @@ class MuscleDistributionEntry {
   final int isometricDurationSeconds;
 
   double get effectiveTotalSets => directSets + indirectSets;
-  double get weeklyEffectiveTotalSets => weeklyDirectSets + weeklyIndirectSets;
 }
 
 @immutable

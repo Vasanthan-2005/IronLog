@@ -5,6 +5,12 @@ All notable changes to IRONLOG will be documented in this file.
 ## [Unreleased] - 2026-12-25
 
 ### Added
+- A workout without a new entry for 25 minutes ends by itself, 5 minutes after the last entry, also when the app is closed. A message says so.
+- Statistics shows the body as two separate figures, front and back, with a legend. A tap on a muscle or its name shows the details.
+- Every sport has a picture and an animated demonstration.
+- `tools/exercise3d/AUDIT.md`: the result for each of the 182 demonstrations.
+- The server limits photo analyses, sign-ups and admin sign-ins per caller.
+- Releases can be signed with an own key (`android/key.properties`).
 - Statistics is one dashboard for today, this week (at first) or this month: muscle activation, numbers, charts and what they mean for the training.
 - A tap on a muscle of the 3D body shows how much it was trained, with which exercises and why it has its colour.
 - Meals are numbered, and a day can have any number of them.
@@ -14,6 +20,7 @@ All notable changes to IRONLOG will be documented in this file.
 - `tools/exercise3d/motion/technique.py` measures every demonstration against ranges for good technique; the result is in `TECHNIQUE.md`.
 
 ### Changed
+- 29 exercise demonstrations corrected, among them the conventional and Romanian deadlifts, the power clean and the bent-over rear delt fly.
 - Exercise demonstrations: positions, joint angles and range of motion corrected where the check found them outside the ranges.
 - The 3D and 2D body have shading that follows the shape of each muscle, with the same borders and colours in both.
 - Gym is green everywhere, cardio blue, sports orange.
@@ -25,6 +32,8 @@ All notable changes to IRONLOG will be documented in this file.
 - Android no longer starts a second engine for the upload while the app is open.
 
 ### Fixed
+- The 3D body flickered and jumped while its page was scrolled.
+- The server no longer answers with the inner text of an unexpected error.
 - Changing the unit of a food found on a photo from pieces to grams multiplied its calories. It now stays the same food with the same weight.
 - The food list and its search show cooked rice, dal and meat before the raw ones, which have up to three times the calories.
 - Without a connection the app tried again every second. It now waits longer each time and sends as soon as the connection is back.
@@ -32,6 +41,8 @@ All notable changes to IRONLOG will be documented in this file.
 
 ### Removed
 - The warm-up calculator.
+- Code, pictures and sounds that nothing used, and the packages lottie, just_audio, timezone, cupertino_icons, freezed, json_serializable, riverpod_generator and mocktail.
+- Unencrypted connections of the Android part of the app.
 
 ## [Unreleased] - 2026-12-24
 

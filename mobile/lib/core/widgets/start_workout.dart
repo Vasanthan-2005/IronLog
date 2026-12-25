@@ -78,7 +78,9 @@ Future<void> _start(
   start.isBusy = true;
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
-    final active = await ref.read(workoutRepositoryProvider).getActiveWorkout();
+    final workouts = ref.read(workoutRepositoryProvider);
+    await workouts.finishIdleWorkout(); // One that was forgotten is not in progress any more.
+    final active = await workouts.getActiveWorkout();
     if (active == null) {
       if (!await begin()) return;
     } else if (isRunning != null && !isRunning(active.workout.routineId)) {

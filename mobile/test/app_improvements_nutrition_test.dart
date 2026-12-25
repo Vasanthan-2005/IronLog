@@ -34,7 +34,10 @@ import 'package:ironlog/features/nutrition/nutrition_dashboard_screen.dart';
 import 'package:ironlog/features/profile/profile_screen.dart';
 import 'package:ironlog/features/workouts/active_workout_screen.dart';
 import 'package:ironlog/main.dart';
+
 import 'package:path/path.dart' as p;
+
+import 'support/while_running.dart';
 
 class _FakeNutritionVisionClient implements NutritionVisionClient {
   _FakeNutritionVisionClient({
@@ -544,7 +547,7 @@ void main() {
         );
         late String we1Id;
         late String we2Id;
-        await tester.runAsync(() async {
+        await whileRunning(tester, () async {
           final repo = container.read(workoutRepositoryProvider);
           final active = await repo.startEmptyWorkout(name: 'Drag & Nav Test');
           activeWorkoutId = active.workout.id;
@@ -1318,7 +1321,7 @@ void main() {
     test(
       'every food item passes schema, source metadata, macro consistency, search & separation rules',
       () {
-        final items = NutritionFoodCatalog.items;
+        const items = NutritionFoodCatalog.items;
         expect(items.length, greaterThan(350));
 
         final ids = <String>{};
@@ -1478,7 +1481,7 @@ void main() {
         final todayKey = nutritionDateKey(DateTime.now());
         final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
         // Historical entry referencing legacy combined ID
-        final pantryItem = VisionAnalyzedFoodItem(
+        const pantryItem = VisionAnalyzedFoodItem(
           tempId: 'v-grams',
           name: 'Grilled Chicken Breast',
           quantity: 1,

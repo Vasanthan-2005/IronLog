@@ -312,3 +312,59 @@ test('analyzeFoodPhotoWithGemini uses high-res thinking budget and falls back cl
   assert.equal(res.totals.caloriesKcal, 8);
 });
 
+
+test('limits photo analyses and logins per caller, and answers repeated requests from memory', async () => {
+  let calls = 0;
+  const analyzeFn = async ({ requestId }) => {
+    calls++;
+    return { requestId, items: [] };
+  };
+  const { server, baseUrl } = await startTestServer({
+    analyzeFn,
+    maxAnalysesPerHour: 2,
+    adminEmail: 'admin@test.local',
+    adminPassword: 'correct-horse',
+    adminJwtSecret: 'test-admin-secret-0123456789',
+  });
+  const post = (path, body, ip) =>
+    fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ip },
+      body: JSON.stringify(body),
+    });
+  const photo = (requestId, ip) =>
+    post('/api/v1/nutrition/analyze-image', { requestId, imageBase64: 'AAAA', mimeType: 'image/jpeg' }, ip);
+  try {
+    assert.equal((await photo('a', '1.1.1.1')).status, 200);
+    assert.equal((await photo('b', '1.1.1.1')).status, 200);
+    const refused = await photo('c', '1.1.1.1');
+    assert.equal(refused.status, 429);
+    assert.match((await refused.json()).error, /Try again in \d+ minutes/);
+    assert.equal((await photo('b', '1.1.1.1')).status, 200, 'the same photo again costs nothing');
+    assert.equal((await photo('c', '2.2.2.2')).status, 200, 'other people are not affected');
+    assert.equal(calls, 3);
+
+    const login = (password, ip) => post('/api/v1/admin/login', { email: 'admin@test.local', password }, ip);
+    for (let i = 0; i < 10; i++) assert.equal((await login('wrong', '3.3.3.3')).status, 401);
+    assert.equal((await login('correct-horse', '3.3.3.3')).status, 429);
+  } finally {
+    server.close();
+  }
+});
+
+test('unexpected errors do not reveal internal details', async () => {
+  const { server, baseUrl } = await startTestServer({
+    searchFn: async () => {
+      throw new Error('connect ECONNREFUSED db-host.internal:27017');
+    },
+  });
+  try {
+    const res = await fetch(`${baseUrl}/api/v1/nutrition/foods/search?q=rice`);
+    assert.equal(res.status, 500);
+    const text = await res.text();
+    assert.equal(text.includes('db-host'), false);
+    assert.equal(JSON.parse(text).code, 'INTERNAL_ERROR');
+  } finally {
+    server.close();
+  }
+});

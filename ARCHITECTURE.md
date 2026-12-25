@@ -4,7 +4,7 @@ IRONLOG is organized into three clean top-level directories:
 
 - **Backend API (`backend/`)**: Dependency-lean Node.js HTTP service (`src/server.mjs`, `src/cloud_store.mjs`, `src/security.mjs`, `src/vision_analyzer.mjs`) deployed on Render (`render.yaml` -> `rootDir: backend`) backed by MongoDB Atlas & Gemini Vision.
 - **Mobile App (`mobile/`)**: Offline-first Flutter + Android native Filament 3D anatomy tracker (`mobile/lib/`, `mobile/android/`, `mobile/assets/`, `mobile/test/`, `mobile/pubspec.yaml`) powered by Drift (SQLite) and background cloud sync.
-- **Website (`website/`)**: React 19 + Vite + Three.js (`website/src/`, `website/vercel.json`) telemetry dashboard and interactive 3D anatomy explorer. It uses the app's 3D models from `mobile/assets/anatomy/`; `website/src/utils/anatomyTint.ts` is a port of the app's colours.
+- **Website (`website/`)**: React 19 + Vite + Three.js (`website/src/`, `website/vercel.json`) telemetry dashboard and interactive 3D anatomy explorer. It uses the app's 3D models from `mobile/assets/anatomy/` and has its own pictures in `website/public/anatomy/`; `website/src/utils/anatomyTint.ts` is a port of the app's colours.
 
 Inside `mobile/lib/`, the Flutter app uses a **feature-first, layered architecture** enforcing clean separation across presentation, domain, data, and core layers.
 
@@ -19,12 +19,12 @@ lib/
 │   ├── errors/          # Typed AppFailure hierarchy (Database, Validation, NotFound, Backup, Media)
 │   ├── providers/       # Riverpod DI graph & core streams (app_providers.dart, completedWorkoutsProvider)
 │   ├── router/          # GoRouter StatefulShellRoute + nested/modal routes (app_router.dart)
-│   ├── services/        # WorkoutFeedbackService (local notifications, WAV audio, wakelock, set & milestone haptics)
-│   ├── theme/           # AppColors, ThemeVariantPalette (8 two-color palettes), AppSpacing, AppRadius, AppElevation, AppTypography, AppTheme
+│   ├── services/        # WorkoutFeedbackService (local notifications, sounds, wakelock, set & milestone haptics), IdleWorkoutWatcher
+│   ├── theme/           # AppColors, ThemeVariantPalette (8 two-color palettes), AppSpacing, AppRadius, AppTypography, AppTheme
 │   ├── utils/           # UnitConverter (grams, mm, bps, tenths, Epley 1RM, volume)
-│   └── widgets/         # ExerciseMotionPlayer (3D demonstration), ExercisePicture, ExerciseAnimation, AppButton, AppIconButton, AppCard, AppTextField, AppChip, AppBottomSheet, AppDialog, AnatomicalBodyMap (3D front/back atlas)
+│   └── widgets/         # ExerciseMotionPlayer (3D demonstration), ExercisePicture, ExerciseAnimation, AppButton, AppIconButton, AppCard, AppTextField, AppChip, AppBottomSheet, AppDialog, AnatomicalBodyMap (2D, front and back as two views)
 ├── data/
-│   ├── database/        # AppDatabase (21 Drift tables, v1->v2->v3->v4->v5 migration, PRAGMA foreign_keys = ON)
+│   ├── database/        # AppDatabase (30 Drift tables, schema v17, PRAGMA foreign_keys = ON), workout_rows (stored sets and exercises as the app calculates with them)
 │   ├── repositories/    # Drift repository implementations & AnalyticsService
 │   └── seed/            # ExerciseSeedCatalog (12 muscle groups, 169 exercises, tags) & RoutineSplitTemplates (1–7 day splits)
 ├── domain/
@@ -52,6 +52,7 @@ lib/
 - **Persistence**: All mutations go through repository classes backed by Drift transactions.
 - **Fixed-Precision Units**: Weights are persisted in grams (`int`), distances/body lengths in millimeters (`int`), body fat in basis points (`int`), and RPE in tenths (`int`) to eliminate binary floating-point equality issues.
 - **Timestamp-Driven Timers**: Active workout elapsed duration and rest timer countdowns are derived from persisted UTC epoch timestamps (`startedAtMs`, `pausedAtMs`, `accumulatedPausedMs`, `activeTimerStartedAtMs`) rather than in-memory counters.
+- **Forgotten Workouts**: `workouts.last_entry_at_ms` is written with each entry. `workout_idle_rule.dart` alone decides: 25 minutes without an entry end the workout 5 minutes after the last one. The open app checks with a timer and when it comes back to the front; a job of Android (`DailySyncSchedulerNative.kt`) does it while the app is closed. Finishing is one transaction that only an active workout passes, so two checks at once finish it once. A set that is saved after the end still counts. A workout without a finished set is discarded, not put into the history.
 - **Historical Isolation**: `WorkoutExercises` stores snapshots (`exerciseNameSnapshot`, `exerciseTypeSnapshot`, `equipmentSnapshot`, `primaryMuscleIdSnapshot`) and `Workouts.routineId` uses `KeyAction.setNull`, ensuring historical workouts remain immutable when routines or custom exercises change.
 
 ## 3D Exercise Demonstrations
@@ -59,7 +60,7 @@ lib/
 Each exercise is a small recording, not a model or a video of its own:
 
 - `mobile/assets/exercise3d/athlete_{male,female}.glb`: two rigged athletes with one material per muscle. The still bodies of the anatomy view are in `assets/anatomy/`.
-- `gym/*.glb`: about 200 pieces of equipment, shared by all exercises.
+- `gym/*.glb`: about 230 pieces of equipment, shared by all exercises and sports.
 - `motions.bin` and `motions.json`: joint angles and equipment positions of every movement for both athletes, plus timing, cues, camera and muscles. Keys are the last digits of the exercise id, or a name such as `swimming`.
 - `pictures/<key>_<m|f>.webp`: start position (left half) and end position (right half) for lists.
 
