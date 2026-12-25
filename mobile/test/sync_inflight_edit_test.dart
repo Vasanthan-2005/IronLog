@@ -21,20 +21,20 @@ class _Direct extends HttpOverrides {
 }
 
 FoodEntryEntity _food(String id, double calories, int updatedAtMs) => FoodEntryEntity(
-      id: id,
-      loggedDateKey: '2026-12-19',
-      loggedAtMs: 1796780000000,
-      mealSlot: MealSlot.first,
-      foodName: 'Oats',
-      quantity: 1,
-      unit: FoodMeasurementUnit.values.first,
-      caloriesKcal: calories,
-      proteinGrams: 10,
-      carbsGrams: 50,
-      fatGrams: 5,
-      createdAtMs: 1796780000000,
-      updatedAtMs: updatedAtMs,
-    );
+  id: id,
+  loggedDateKey: '2026-12-19',
+  loggedAtMs: 1796780000000,
+  mealSlot: MealSlot.first,
+  foodName: 'Oats',
+  quantity: 1,
+  unit: FoodMeasurementUnit.values.first,
+  caloriesKcal: calories,
+  proteinGrams: 10,
+  carbsGrams: 50,
+  fatGrams: 5,
+  createdAtMs: 1796780000000,
+  updatedAtMs: updatedAtMs,
+);
 
 void main() {
   late HttpServer server;
@@ -66,7 +66,17 @@ void main() {
           'user': {'userId': 'usr_1', 'email': 'a@b.io', 'displayName': 'A', 'role': 'user'},
         };
       } else if (req.uri.path.endsWith('/sync/pull')) {
-        response = {'ok': true, 'profile': {}, 'nutritionTargets': {}, 'settings': {}, 'workouts': [], 'exercises': [], 'bodyMeasurements': [], 'foodEntries': [], 'tombstones': []};
+        response = {
+          'ok': true,
+          'profile': {},
+          'nutritionTargets': {},
+          'settings': {},
+          'workouts': [],
+          'exercises': [],
+          'bodyMeasurements': [],
+          'foodEntries': [],
+          'tombstones': [],
+        };
       } else if (req.uri.path.endsWith('/sync/push')) {
         connections.add(req.connectionInfo!.remotePort);
         if (pushStatus != 200) {
@@ -97,10 +107,16 @@ void main() {
     addTearDown(db.close);
     final svc = CloudAuthSyncService(
       db,
-      connectivityProbe: () async => true, documentsPath: () async => Directory.systemTemp.path,
+      connectivityProbe: () async => true,
+      documentsPath: () async => Directory.systemTemp.path,
       httpClientFactory: () => HttpOverrides.runWithHttpOverrides(() => HttpClient(), _Direct()),
     );
-    await svc.registerAccount(email: 'a@b.io', password: 'Password#123', displayName: 'A', customBackendUrl: backendUrl);
+    await svc.registerAccount(
+      email: 'a@b.io',
+      password: 'Password#123',
+      displayName: 'A',
+      customBackendUrl: backendUrl,
+    );
     await svc.runDueSyncIfNeeded(forceImmediate: true, customBackendUrl: backendUrl); // drain the login baseline
     pushed.clear();
     return (db, svc, NutritionRepositoryImpl(db));
@@ -134,7 +150,8 @@ void main() {
 
   test('records of another account on this phone are neither sent, counted nor marked failed', () async {
     final (db, svc, nutrition) = await signedInDevice();
-    await SyncOutboxWriter(db).enqueueMapped(userId: 'usr_other', entityType: 'food_entry', entityId: 'theirs', payload: {'id': 'theirs'});
+    await SyncOutboxWriter(db)
+        .enqueueMapped(userId: 'usr_other', entityType: 'food_entry', entityId: 'theirs', payload: {'id': 'theirs'});
     expect((await svc.getSyncStatus()).totalPendingOrFailed, 0, reason: 'not "queued" for the signed-in account');
 
     await nutrition.addFoodEntry(_food('mine', 200, 1796780000002));
@@ -158,7 +175,11 @@ void main() {
     final row = await (db.select(db.syncQueue)..where((t) => t.id.equals('food_entry::f3'))).getSingle();
     final wait = row.nextRetryAtMs - DateTime.now().millisecondsSinceEpoch;
     expect(wait, lessThanOrEqualTo(5 * 60 * 1000));
-    expect((await svc.listSyncQueueItems()).single.status, 'failed', reason: 'not "syncing" while nothing is being sent');
+    expect(
+      (await svc.listSyncQueueItems()).single.status,
+      'failed',
+      reason: 'not "syncing" while nothing is being sent',
+    );
 
     pushStatus = 200;
     final notDue = await svc.runDueSyncIfNeeded(customBackendUrl: backendUrl);

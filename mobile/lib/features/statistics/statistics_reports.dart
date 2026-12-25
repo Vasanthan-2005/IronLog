@@ -33,9 +33,7 @@ class _StatisticsReportsState extends ConsumerState<StatisticsReports> with Auto
     final settings = ref.watch(userSettingsProvider).value;
     final unit = settings?.weightUnit ?? WeightUnit.kg;
     final bodyModel =
-        ref.watch(userProfileProvider.select((p) => p.value?.gender.dbValue)) ??
-        settings?.bodyModel.dbValue ??
-        'male';
+        ref.watch(userProfileProvider.select((p) => p.value?.gender.dbValue)) ?? settings?.bodyModel.dbValue ?? 'male';
     return Column(
       children: [
         Padding(
@@ -68,8 +66,7 @@ class _StatisticsReportsState extends ConsumerState<StatisticsReports> with Auto
               : AsyncContent<MonthlyReportSummary>(
                   key: const ValueKey('monthly'),
                   value: ref.watch(monthlyReportProvider((year: _month.year, month: _month.month))),
-                  onRetry: () =>
-                      ref.invalidate(monthlyReportProvider((year: _month.year, month: _month.month))),
+                  onRetry: () => ref.invalidate(monthlyReportProvider((year: _month.year, month: _month.month))),
                   errorMessage: 'The report could not be worked out.',
                   builder: (context, report) => MonthlyReportDashboardView(
                     report: report,

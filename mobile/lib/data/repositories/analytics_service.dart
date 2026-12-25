@@ -38,13 +38,7 @@ class AnalyticsService {
                 COALESCE(SUM(measured_at_ms / 1000), 0) FROM body_measurements) AS measurements,
         (SELECT COALESCE(MAX(current_weight_grams), 0) FROM user_profiles) AS body_weight;
       ''',
-        readsFrom: {
-          _db.workouts,
-          _db.personalRecords,
-          _db.exercises,
-          _db.bodyMeasurements,
-          _db.userProfiles,
-        },
+        readsFrom: {_db.workouts, _db.personalRecords, _db.exercises, _db.bodyMeasurements, _db.userProfiles},
       )
       .watchSingle()
       .map((row) => Object.hashAll(row.data.values))
@@ -67,11 +61,7 @@ class AnalyticsService {
     final exercisesByWorkout = <String, List<WorkoutExercise>>{};
     final exerciseRows =
         await (_db.select(_db.workoutExercises).join([
-                innerJoin(
-                  _db.workouts,
-                  _db.workouts.id.equalsExp(_db.workoutExercises.workoutId),
-                  useColumns: false,
-                ),
+                innerJoin(_db.workouts, _db.workouts.id.equalsExp(_db.workoutExercises.workoutId), useColumns: false),
               ])
               ..where(completed)
               ..orderBy([OrderingTerm.asc(_db.workoutExercises.sortOrder)]))
@@ -89,11 +79,7 @@ class AnalyticsService {
                   _db.workoutExercises.id.equalsExp(_db.workoutSets.workoutExerciseId),
                   useColumns: false,
                 ),
-                innerJoin(
-                  _db.workouts,
-                  _db.workouts.id.equalsExp(_db.workoutExercises.workoutId),
-                  useColumns: false,
-                ),
+                innerJoin(_db.workouts, _db.workouts.id.equalsExp(_db.workoutExercises.workoutId), useColumns: false),
               ])
               ..where(completed & _db.workoutSets.isCompleted.equals(true))
               ..orderBy([OrderingTerm.asc(_db.workoutSets.sortOrder)]))
@@ -241,9 +227,7 @@ class AnalyticsService {
     int? startMs;
     int? endMs;
     if (todayOnly) {
-      startMs = DateTime(now.year, now.month, now.day)
-          .toUtc()
-          .millisecondsSinceEpoch;
+      startMs = DateTime(now.year, now.month, now.day).toUtc().millisecondsSinceEpoch;
       endMs = nowMs;
     } else if (range == TimeFilterRange.custom) {
       startMs = customStartMs;
@@ -253,15 +237,11 @@ class AnalyticsService {
       startMs = weekStartMs;
       endMs = weekOffset == 0 ? nowMs : weekEndMs;
     } else if (range.days != null) {
-      startMs = now
-          .subtract(Duration(days: range.days!))
-          .toUtc()
-          .millisecondsSinceEpoch;
+      startMs = now.subtract(Duration(days: range.days!)).toUtc().millisecondsSinceEpoch;
       endMs = nowMs;
     }
 
-    final hasEntityFilter =
-        exerciseId != null || muscleGroupId != null || equipment != null;
+    final hasEntityFilter = exerciseId != null || muscleGroupId != null || equipment != null;
 
     // 1. Load reference metadata (muscle groups, exercise calculation configs, links).
     final references = await _loadReferences();
@@ -290,17 +270,11 @@ class AnalyticsService {
 
     final workoutIdsNeeded = <String>{};
     for (final w in workoutRows) {
-      final inSelected =
-          (startMs == null || w.startedAtMs >= startMs) &&
-          (endMs == null || w.startedAtMs <= endMs);
+      final inSelected = (startMs == null || w.startedAtMs >= startMs) && (endMs == null || w.startedAtMs <= endMs);
       final inWeek = w.startedAtMs >= startOfWeekMs && w.startedAtMs <= weekEndMs;
-      final inPrevWeek =
-          w.startedAtMs >= prevWeekStartMs && w.startedAtMs <= prevWeekEndMs;
+      final inPrevWeek = w.startedAtMs >= prevWeekStartMs && w.startedAtMs <= prevWeekEndMs;
       final inPrevPeriod =
-          prevStartMs != null &&
-          prevEndMs != null &&
-          w.startedAtMs >= prevStartMs &&
-          w.startedAtMs <= prevEndMs;
+          prevStartMs != null && prevEndMs != null && w.startedAtMs >= prevStartMs && w.startedAtMs <= prevEndMs;
       if (inSelected || inWeek || inPrevPeriod || inPrevWeek) {
         workoutIdsNeeded.add(w.id);
       }
@@ -330,13 +304,9 @@ class AnalyticsService {
       }
     }
 
-    bool matchesEntityFilter(
-      WorkoutExercise we,
-      ExerciseCalculationProfile profile,
-    ) {
+    bool matchesEntityFilter(WorkoutExercise we, ExerciseCalculationProfile profile) {
       if (exerciseId != null && we.exerciseId != exerciseId) return false;
-      if (equipment != null &&
-          EquipmentType.fromDb(we.equipmentSnapshot) != equipment) {
+      if (equipment != null && EquipmentType.fromDb(we.equipmentSnapshot) != equipment) {
         return false;
       }
       if (muscleGroupId != null) {
@@ -405,15 +375,10 @@ class AnalyticsService {
 
       if (!workoutIdsNeeded.contains(w.id)) continue;
 
-      final inSelected =
-          (startMs == null || w.startedAtMs >= startMs) &&
-          (endMs == null || w.startedAtMs <= endMs);
+      final inSelected = (startMs == null || w.startedAtMs >= startMs) && (endMs == null || w.startedAtMs <= endMs);
       final inWeek = w.startedAtMs >= startOfWeekMs && w.startedAtMs <= weekEndMs;
       final inPrevPeriod =
-          prevStartMs != null &&
-          prevEndMs != null &&
-          w.startedAtMs >= prevStartMs &&
-          w.startedAtMs <= prevEndMs;
+          prevStartMs != null && prevEndMs != null && w.startedAtMs >= prevStartMs && w.startedAtMs <= prevEndMs;
 
       if (hasEntityFilter && matchingWe.isEmpty) continue;
 
@@ -471,32 +436,21 @@ class AnalyticsService {
         }
 
         // Accumulate muscle credits (direct 1.0, indirect 0.5, stabilizer exposure without double-counting).
-        void addMuscleBucket(
-          Map<String, _PeriodMuscleBucket> target,
-          String workoutId,
-        ) {
+        void addMuscleBucket(Map<String, _PeriodMuscleBucket> target, String workoutId) {
           if (exSummary.workingSetCount <= 0) return;
           for (final c in prof.contributions) {
-            final bucket = target.putIfAbsent(
-              c.muscleId,
-              () => _PeriodMuscleBucket(muscleId: c.muscleId),
-            );
+            final bucket = target.putIfAbsent(c.muscleId, () => _PeriodMuscleBucket(muscleId: c.muscleId));
             switch (c.role) {
               case MuscleContributionRole.primary:
                 bucket.sessionIds.add(workoutId);
                 bucket.primarySets += exSummary.workingSetCount;
-                bucket.directSets +=
-                    exSummary.totalWorkingSetCredit * c.setCredit;
-                bucket.externalVol +=
-                    (legacyExVol > 0 ? legacyExVol : exSummary.externalVolumeGramReps);
+                bucket.directSets += exSummary.totalWorkingSetCredit * c.setCredit;
+                bucket.externalVol += (legacyExVol > 0 ? legacyExVol : exSummary.externalVolumeGramReps);
                 bucket.estEffVol += exSummary.estimatedEffectiveVolumeGramReps;
                 bucket.isometricSeconds += exSummary.isometricDurationSeconds;
               case MuscleContributionRole.secondary:
-                bucket.indirectSets +=
-                    exSummary.totalWorkingSetCredit * c.setCredit;
-                bucket.estEffVol +=
-                    (exSummary.estimatedEffectiveVolumeGramReps * c.volumeCredit)
-                        .round();
+                bucket.indirectSets += exSummary.totalWorkingSetCredit * c.setCredit;
+                bucket.estEffVol += (exSummary.estimatedEffectiveVolumeGramReps * c.volumeCredit).round();
               case MuscleContributionRole.stabilizer:
                 bucket.stabilizerExposures += exSummary.workingSetCount;
             }
@@ -526,8 +480,7 @@ class AnalyticsService {
           exBucket.isoDuration += exSummary.isometricDurationSeconds;
           if (prof.isDurationBased) {
             exBucket.totalDurationSec += exSummary.totalDurationSeconds;
-            if (exSummary.bestDurationSeconds >
-                (exBucket.bestDurationSec ?? 0)) {
+            if (exSummary.bestDurationSeconds > (exBucket.bestDurationSec ?? 0)) {
               exBucket.bestDurationSec = exSummary.bestDurationSeconds;
             }
           }
@@ -537,10 +490,8 @@ class AnalyticsService {
           }
           if (exSummary.peakEstimatedEffectiveLoadGrams != null &&
               (exBucket.bestEffectiveLoad == null ||
-                  exSummary.peakEstimatedEffectiveLoadGrams! >
-                      exBucket.bestEffectiveLoad!)) {
-            exBucket.bestEffectiveLoad =
-                exSummary.peakEstimatedEffectiveLoadGrams;
+                  exSummary.peakEstimatedEffectiveLoadGrams! > exBucket.bestEffectiveLoad!)) {
+            exBucket.bestEffectiveLoad = exSummary.peakEstimatedEffectiveLoadGrams;
           }
           if (exSummary.completedSetCount > 0) {
             exBucket.sessionSnapshots.add(
@@ -555,10 +506,7 @@ class AnalyticsService {
                 minAssistanceGrams: setEntities
                     .where((s) => s.isCompleted && s.setType.isWorkingSet)
                     .map((s) => s.assistanceGrams ?? s.weightGrams ?? 0)
-                    .fold<int?>(
-                      null,
-                      (prev, val) => prev == null || val < prev ? val : prev,
-                    ),
+                    .fold<int?>(null, (prev, val) => prev == null || val < prev ? val : prev),
               ),
             );
           }
@@ -571,8 +519,7 @@ class AnalyticsService {
         }
 
         if (inPrevPeriod) {
-          prevMgVolById[prof.primaryMuscleId] =
-              (prevMgVolById[prof.primaryMuscleId] ?? 0) + legacyExVol;
+          prevMgVolById[prof.primaryMuscleId] = (prevMgVolById[prof.primaryMuscleId] ?? 0) + legacyExVol;
         }
       }
 
@@ -590,20 +537,8 @@ class AnalyticsService {
         totalDurationVolumeSec += wDurVolSec;
         totalDurationExSetCount += wDurExSets;
 
-        volumeSeries.add(
-          AnalyticsTimePoint(
-            timestampMs: w.startedAtMs,
-            value: wLegacyVol,
-            label: w.name,
-          ),
-        );
-        estEffVolumeSeries.add(
-          AnalyticsTimePoint(
-            timestampMs: w.startedAtMs,
-            value: wEstEffVol,
-            label: w.name,
-          ),
-        );
+        volumeSeries.add(AnalyticsTimePoint(timestampMs: w.startedAtMs, value: wLegacyVol, label: w.name));
+        estEffVolumeSeries.add(AnalyticsTimePoint(timestampMs: w.startedAtMs, value: wEstEffVol, label: w.name));
         isometricDurationSeries.add(
           AnalyticsTimePoint(
             timestampMs: w.startedAtMs,
@@ -611,37 +546,13 @@ class AnalyticsService {
             label: w.name,
           ),
         );
-        setsSeries.add(
-          AnalyticsTimePoint(
-            timestampMs: w.startedAtMs,
-            value: wCompletedSets,
-            label: w.name,
-          ),
-        );
-        repsSeries.add(
-          AnalyticsTimePoint(
-            timestampMs: w.startedAtMs,
-            value: wReps,
-            label: w.name,
-          ),
-        );
-        durationSeries.add(
-          AnalyticsTimePoint(
-            timestampMs: w.startedAtMs,
-            value: w.durationSeconds,
-            label: w.name,
-          ),
-        );
+        setsSeries.add(AnalyticsTimePoint(timestampMs: w.startedAtMs, value: wCompletedSets, label: w.name));
+        repsSeries.add(AnalyticsTimePoint(timestampMs: w.startedAtMs, value: wReps, label: w.name));
+        durationSeries.add(AnalyticsTimePoint(timestampMs: w.startedAtMs, value: w.durationSeconds, label: w.name));
 
-        final localStart = DateTime.fromMillisecondsSinceEpoch(
-          w.startedAtMs,
-          isUtc: true,
-        ).toLocal();
-        final wkStartMs = _startOfWeek(localStart, weekStartDay)
-            .toUtc()
-            .millisecondsSinceEpoch;
-        freqByWeekStartMs[wkStartMs] =
-            (freqByWeekStartMs[wkStartMs] ?? 0) + 1;
+        final localStart = DateTime.fromMillisecondsSinceEpoch(w.startedAtMs, isUtc: true).toLocal();
+        final wkStartMs = _startOfWeek(localStart, weekStartDay).toUtc().millisecondsSinceEpoch;
+        freqByWeekStartMs[wkStartMs] = (freqByWeekStartMs[wkStartMs] ?? 0) + 1;
       }
 
       if (inWeek) {
@@ -660,9 +571,7 @@ class AnalyticsService {
       }
     }
 
-    final avgDur = matchedWorkoutCount == 0
-        ? 0
-        : (sumDurationSeconds / matchedWorkoutCount).round();
+    final avgDur = matchedWorkoutCount == 0 ? 0 : (sumDurationSeconds / matchedWorkoutCount).round();
     final (currentStreak, longestStreak) = _computeWeeklyStreaks(
       allStreakTimestamps,
       weekStartDay: weekStartDay,
@@ -670,11 +579,7 @@ class AnalyticsService {
     );
 
     final frequencySeries =
-        freqByWeekStartMs.entries
-            .map(
-              (e) => AnalyticsTimePoint(timestampMs: e.key, value: e.value),
-            )
-            .toList()
+        freqByWeekStartMs.entries.map((e) => AnalyticsTimePoint(timestampMs: e.key, value: e.value)).toList()
           ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
 
     // Build sorted MuscleDistributionEntry lists (period & rolling 7d).
@@ -717,46 +622,35 @@ class AnalyticsService {
           });
 
     final weeklyMuscleStats =
-        mgRows
-            .where((mg) => mg.slug != 'cardio' && mg.slug != 'cardio_mobility')
-            .map(toMgEntry)
-            .toList()
-          ..sort((a, b) {
-            final cmpWk = b.weeklySetCount.compareTo(a.weeklySetCount);
-            if (cmpWk != 0) return cmpWk;
-            final cmpSet = b.setCount.compareTo(a.setCount);
-            if (cmpSet != 0) return cmpSet;
-            return b.weeklyVolumeGramReps.compareTo(a.weeklyVolumeGramReps);
-          });
+        mgRows.where((mg) => mg.slug != 'cardio' && mg.slug != 'cardio_mobility').map(toMgEntry).toList()..sort((a, b) {
+          final cmpWk = b.weeklySetCount.compareTo(a.weeklySetCount);
+          if (cmpWk != 0) return cmpWk;
+          final cmpSet = b.setCount.compareTo(a.setCount);
+          if (cmpSet != 0) return cmpSet;
+          return b.weeklyVolumeGramReps.compareTo(a.weeklyVolumeGramReps);
+        });
 
     final frequentlyTrainedMuscles = muscleDistribution.take(4).toList();
     final undertrainedMuscles = matchedWorkoutCount == 0
         ? const <MuscleDistributionEntry>[]
-        : (weeklyMuscleStats
-              .where((m) => m.weeklySetCount < 4)
-              .toList()
-            ..sort((a, b) {
-              final cmpWk = a.weeklySetCount.compareTo(b.weeklySetCount);
-              if (cmpWk != 0) return cmpWk;
-              return a.setCount.compareTo(b.setCount);
-            }))
-            .take(5)
-            .toList();
+        : (weeklyMuscleStats.where((m) => m.weeklySetCount < 4).toList()..sort((a, b) {
+                final cmpWk = a.weeklySetCount.compareTo(b.weeklySetCount);
+                if (cmpWk != 0) return cmpWk;
+                return a.setCount.compareTo(b.setCount);
+              }))
+              .take(5)
+              .toList();
 
-    final topExercises =
-        exAccum.values.map((e) => e.toTopExerciseStat()).toList()..sort((a, b) {
-          final cmpWk = b.workoutCount.compareTo(a.workoutCount);
-          if (cmpWk != 0) return cmpWk;
-          final cmpVol = b.estimatedEffectiveVolumeGramReps.compareTo(
-            a.estimatedEffectiveVolumeGramReps,
-          );
-          if (cmpVol != 0) return cmpVol;
-          final cmpDur = b.totalDurationSeconds.compareTo(
-            a.totalDurationSeconds,
-          );
-          if (cmpDur != 0) return cmpDur;
-          return b.isometricDurationSeconds.compareTo(a.isometricDurationSeconds);
-        });
+    final topExercises = exAccum.values.map((e) => e.toTopExerciseStat()).toList()
+      ..sort((a, b) {
+        final cmpWk = b.workoutCount.compareTo(a.workoutCount);
+        if (cmpWk != 0) return cmpWk;
+        final cmpVol = b.estimatedEffectiveVolumeGramReps.compareTo(a.estimatedEffectiveVolumeGramReps);
+        if (cmpVol != 0) return cmpVol;
+        final cmpDur = b.totalDurationSeconds.compareTo(a.totalDurationSeconds);
+        if (cmpDur != 0) return cmpDur;
+        return b.isometricDurationSeconds.compareTo(a.isometricDurationSeconds);
+      });
 
     // PRs matching timeframe & entity filter cleanly.
     final prWhere = <String>[];
@@ -805,17 +699,13 @@ class AnalyticsService {
       ORDER BY pr.achieved_at_ms DESC
       LIMIT 15;
       ''', variables: prVars).get();
-    final recentRecords = prListRows
-        .map(
-          _recordOf,
-        )
-        .toList();
+    final recentRecords = prListRows.map(_recordOf).toList();
 
     // Counted with everything lifted before, so it is the same here and on the statistics page.
     final shown = [
       for (final s in await loadTrainingSessions())
-        if (s.exercises.where((e) => shownExercises.contains((s.id, e.exerciseId))).toList()
-            case final exercises when exercises.isNotEmpty)
+        if (s.exercises.where((e) => shownExercises.contains((s.id, e.exerciseId))).toList() case final exercises
+            when exercises.isNotEmpty)
           TrainingSession(id: s.id, name: s.name, startedAt: s.startedAt, exercises: exercises),
     ];
     final firstShown = startMs ?? shown.firstOrNull?.startedAt.millisecondsSinceEpoch ?? nowMs;
@@ -871,23 +761,14 @@ class AnalyticsService {
         .customSelect("SELECT MIN(started_at_ms) AS first FROM workouts WHERE status = 'completed';")
         .getSingle();
     final first = row.readNullable<int>('first');
-    return first != null &&
-        period.before(now, since: DateTime.fromMillisecondsSinceEpoch(first)) != null;
+    return first != null && period.before(now, since: DateTime.fromMillisecondsSinceEpoch(first)) != null;
   }
 
   /// The month and what it is compared with: the month before, and while this one is still
   /// running only as many days of it as have passed.
-  Future<MonthlyReportSummary> getMonthlyReport({
-    required int year,
-    required int month,
-    DateTime? now,
-  }) async {
+  Future<MonthlyReportSummary> getMonthlyReport({required int year, required int month, DateTime? now}) async {
     final today = now ?? DateTime.now();
-    final period = StatsPeriod.of(
-      StatsRange.month,
-      now: today,
-      back: (today.year - year) * 12 + today.month - month,
-    );
+    final period = StatsPeriod.of(StatsRange.month, now: today, back: (today.year - year) * 12 + today.month - month);
     final before = period.before(today)!;
     final isComparable = await _isComparable(period, today);
     final startMs = period.start.millisecondsSinceEpoch;
@@ -895,11 +776,7 @@ class AnalyticsService {
     final prevStartMs = before.start.millisecondsSinceEpoch;
     final prevEndMs = before.end.millisecondsSinceEpoch - 1;
 
-    final stats = await getDashboardStats(
-      range: TimeFilterRange.custom,
-      customStartMs: startMs,
-      customEndMs: endMs,
-    );
+    final stats = await getDashboardStats(range: TimeFilterRange.custom, customStartMs: startMs, customEndMs: endMs);
 
     final prevStats = await getDashboardStats(
       range: TimeFilterRange.custom,
@@ -953,12 +830,7 @@ class AnalyticsService {
 
     final activeDays =
         dayRows
-            .map(
-              (r) => DateTime.fromMillisecondsSinceEpoch(
-                r.read<int>('started_at_ms'),
-                isUtc: true,
-              ).toLocal().day,
-            )
+            .map((r) => DateTime.fromMillisecondsSinceEpoch(r.read<int>('started_at_ms'), isUtc: true).toLocal().day)
             .toSet()
             .toList()
           ..sort();
@@ -990,11 +862,7 @@ class AnalyticsService {
   }
 
   /// The year and what it is compared with, by the same rule as for a month.
-  Future<YearlyReportSummary> getYearlyReport(
-    int year, {
-    int weekStartDay = 7,
-    DateTime? now,
-  }) async {
+  Future<YearlyReportSummary> getYearlyReport(int year, {int weekStartDay = 7, DateTime? now}) async {
     final today = now ?? DateTime.now();
     final period = StatsPeriod.of(StatsRange.year, now: today, back: today.year - year);
     final before = period.before(today)!;
@@ -1004,11 +872,7 @@ class AnalyticsService {
     final prevStartMs = before.start.millisecondsSinceEpoch;
     final prevEndMs = before.end.millisecondsSinceEpoch - 1;
 
-    final stats = await getDashboardStats(
-      range: TimeFilterRange.custom,
-      customStartMs: startMs,
-      customEndMs: endMs,
-    );
+    final stats = await getDashboardStats(range: TimeFilterRange.custom, customStartMs: startMs, customEndMs: endMs);
 
     final prevYearStats = await getDashboardStats(
       range: TimeFilterRange.custom,
@@ -1040,10 +904,7 @@ class AnalyticsService {
 
     final monthPrCounts = <int, int>{};
     for (final r in prRows) {
-      final m = DateTime.fromMillisecondsSinceEpoch(
-        r.read<int>('achieved_at_ms'),
-        isUtc: true,
-      ).toLocal().month;
+      final m = DateTime.fromMillisecondsSinceEpoch(r.read<int>('achieved_at_ms'), isUtc: true).toLocal().month;
       monthPrCounts[m] = (monthPrCounts[m] ?? 0) + 1;
     }
 
@@ -1062,36 +923,24 @@ class AnalyticsService {
     final monthWorkouts = <int, int>{};
     final activeDayKeys = <String>{};
     for (final r in dateRows) {
-      final dt = DateTime.fromMillisecondsSinceEpoch(
-        r.read<int>('started_at_ms'),
-        isUtc: true,
-      ).toLocal();
+      final dt = DateTime.fromMillisecondsSinceEpoch(r.read<int>('started_at_ms'), isUtc: true).toLocal();
       monthWorkouts[dt.month] = (monthWorkouts[dt.month] ?? 0) + 1;
       activeDayKeys.add('${dt.year}-${dt.month}-${dt.day}');
     }
 
     final monthVolumes = <int, int>{};
     for (final pt in stats.volumeSeries) {
-      final m = DateTime.fromMillisecondsSinceEpoch(
-        pt.timestampMs,
-        isUtc: true,
-      ).toLocal().month;
+      final m = DateTime.fromMillisecondsSinceEpoch(pt.timestampMs, isUtc: true).toLocal().month;
       monthVolumes[m] = (monthVolumes[m] ?? 0) + pt.value;
     }
     final monthSets = <int, int>{};
     for (final pt in stats.setsSeries) {
-      final m = DateTime.fromMillisecondsSinceEpoch(
-        pt.timestampMs,
-        isUtc: true,
-      ).toLocal().month;
+      final m = DateTime.fromMillisecondsSinceEpoch(pt.timestampMs, isUtc: true).toLocal().month;
       monthSets[m] = (monthSets[m] ?? 0) + pt.value;
     }
     final monthReps = <int, int>{};
     for (final pt in stats.repsSeries) {
-      final m = DateTime.fromMillisecondsSinceEpoch(
-        pt.timestampMs,
-        isUtc: true,
-      ).toLocal().month;
+      final m = DateTime.fromMillisecondsSinceEpoch(pt.timestampMs, isUtc: true).toLocal().month;
       monthReps[m] = (monthReps[m] ?? 0) + pt.value;
     }
 
@@ -1163,12 +1012,9 @@ class AnalyticsService {
 
 /// The exercises and muscles as they are now, to complete what a workout has stored of them.
 class _References {
-  _References({
-    required this.muscleGroups,
-    required List<Exercise> exercises,
-    required List<ExerciseMuscle> links,
-  }) : muscleGroupById = {for (final m in muscleGroups) m.id: m},
-       _exercises = {for (final e in exercises) e.id: e} {
+  _References({required this.muscleGroups, required List<Exercise> exercises, required List<ExerciseMuscle> links})
+    : muscleGroupById = {for (final m in muscleGroups) m.id: m},
+      _exercises = {for (final e in exercises) e.id: e} {
     for (final e in exercises) {
       if (e.stabilizerMuscleIdsJson.isEmpty) continue;
       try {
@@ -1282,9 +1128,7 @@ class _ExerciseAccumBucket {
         if (pA != null && lA != null && lA != pA) {
           final diffKg = ((pA - lA) / 1000.0).abs().toStringAsFixed(1);
           progPositive = lA < pA;
-          progNote = lA < pA
-              ? '-$diffKg kg assistance'
-              : '+$diffKg kg assistance';
+          progNote = lA < pA ? '-$diffKg kg assistance' : '+$diffKg kg assistance';
         }
       } else if (resistanceMode == ResistanceCalculationMode.isometricDuration ||
           exerciseType == ExerciseType.duration) {
@@ -1309,8 +1153,7 @@ class _ExerciseAccumBucket {
         if (wDelta != 0) {
           progPositive = wDelta > 0;
           final sign = wDelta > 0 ? '+' : '-';
-          progNote =
-              '$sign${(wDelta.abs() / 1000.0).toStringAsFixed(1)} kg top set';
+          progNote = '$sign${(wDelta.abs() / 1000.0).toStringAsFixed(1)} kg top set';
         } else if (rDelta != 0) {
           progPositive = rDelta > 0;
           progNote = rDelta > 0 ? '+$rDelta reps' : '$rDelta reps';
@@ -1342,4 +1185,3 @@ class _ExerciseAccumBucket {
     );
   }
 }
-

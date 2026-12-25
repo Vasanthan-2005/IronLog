@@ -37,8 +37,7 @@ class PrCelebrationOverlay extends StatefulWidget {
   State<PrCelebrationOverlay> createState() => _PrCelebrationOverlayState();
 }
 
-class _PrCelebrationOverlayState extends State<PrCelebrationOverlay>
-    with TickerProviderStateMixin {
+class _PrCelebrationOverlayState extends State<PrCelebrationOverlay> with TickerProviderStateMixin {
   late final AnimationController _entranceCtrl;
   late final AnimationController _particleCtrl;
   Timer? _autoDismissTimer;
@@ -47,14 +46,8 @@ class _PrCelebrationOverlayState extends State<PrCelebrationOverlay>
   @override
   void initState() {
     super.initState();
-    _entranceCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 520),
-    )..forward();
-    _particleCtrl = AnimationController(
-      vsync: this,
-      duration: widget.duration,
-    )..forward();
+    _entranceCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 520))..forward();
+    _particleCtrl = AnimationController(vsync: this, duration: widget.duration)..forward();
     _autoDismissTimer = Timer(widget.duration, _finish);
   }
 
@@ -81,10 +74,7 @@ class _PrCelebrationOverlayState extends State<PrCelebrationOverlay>
       child: IgnorePointer(
         ignoring: true,
         child: FadeTransition(
-          opacity: CurvedAnimation(
-            parent: _entranceCtrl,
-            curve: Curves.easeOut,
-          ),
+          opacity: CurvedAnimation(parent: _entranceCtrl, curve: Curves.easeOut),
           child: Container(
             color: Colors.black.withValues(alpha: 0.56),
             child: Stack(
@@ -94,20 +84,15 @@ class _PrCelebrationOverlayState extends State<PrCelebrationOverlay>
                   child: AnimatedBuilder(
                     animation: _particleCtrl,
                     builder: (_, _) => CustomPaint(
-                      painter: _PrBurstPainter(
-                        progress: _particleCtrl.value,
-                        primaryColor: scheme.primary,
-                      ),
+                      painter: _PrBurstPainter(progress: _particleCtrl.value, primaryColor: scheme.primary),
                     ),
                   ),
                 ),
                 ScaleTransition(
-                  scale: Tween<double>(begin: 0.72, end: 1.0).animate(
-                    CurvedAnimation(
-                      parent: _entranceCtrl,
-                      curve: Curves.elasticOut,
-                    ),
-                  ),
+                  scale: Tween<double>(
+                    begin: 0.72,
+                    end: 1.0,
+                  ).animate(CurvedAnimation(parent: _entranceCtrl, curve: Curves.elasticOut)),
                   child: Container(
                     margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
                     padding: const EdgeInsets.fromLTRB(26, 28, 26, 22),
@@ -119,10 +104,7 @@ class _PrCelebrationOverlayState extends State<PrCelebrationOverlay>
                         end: Alignment.bottomRight,
                         colors: [Color(0xFF1F1612), Color(0xFF0E121B)],
                       ),
-                      border: Border.all(
-                        color: const Color(0xFFF59E0B).withValues(alpha: 0.75),
-                        width: 1.8,
-                      ),
+                      border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.75), width: 1.8),
                       boxShadow: [
                         BoxShadow(
                           color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
@@ -140,37 +122,21 @@ class _PrCelebrationOverlayState extends State<PrCelebrationOverlay>
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             gradient: const RadialGradient(
-                              colors: [
-                                Color(0xFFFDE047),
-                                Color(0xFFF59E0B),
-                                Color(0xFFB45309),
-                              ],
+                              colors: [Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xFFB45309)],
                             ),
                             boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFFF59E0B).withValues(alpha: 0.48),
-                                blurRadius: 22,
-                              ),
+                              BoxShadow(color: const Color(0xFFF59E0B).withValues(alpha: 0.48), blurRadius: 22),
                             ],
                           ),
-                          child: const Icon(
-                            Icons.emoji_events_rounded,
-                            size: 42,
-                            color: Color(0xFF1F1612),
-                          ),
+                          child: const Icon(Icons.emoji_events_rounded, size: 42, color: Color(0xFF1F1612)),
                         ),
                         const SizedBox(height: AppSpacing.md),
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                           decoration: BoxDecoration(
                             color: const Color(0xFFF59E0B).withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
-                            ),
+                            border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.45)),
                           ),
                           child: Text(
                             widget.payload.recordTypeLabel.toUpperCase(),
@@ -194,18 +160,16 @@ class _PrCelebrationOverlayState extends State<PrCelebrationOverlay>
                         Text(
                           'Achieved on ${widget.payload.exerciseName}',
                           textAlign: TextAlign.center,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: Colors.white70,
-                          ),
+                          style: theme.textTheme.titleMedium?.copyWith(color: Colors.white70),
                         ),
                         const SizedBox(height: AppSpacing.md),
                         Text(
                           widget.payload.valueLabel,
                           textAlign: TextAlign.center,
-                          style: AppTypography.metric(context, size: 28).copyWith(
-                            color: const Color(0xFFFBBF24),
-                            fontWeight: FontWeight.w900,
-                          ),
+                          style: AppTypography.metric(
+                            context,
+                            size: 28,
+                          ).copyWith(color: const Color(0xFFFBBF24), fontWeight: FontWeight.w900),
                         ),
                         const SizedBox(height: AppSpacing.md),
                         ClipRRect(
@@ -234,10 +198,7 @@ class _PrCelebrationOverlayState extends State<PrCelebrationOverlay>
 }
 
 class _PrBurstPainter extends CustomPainter {
-  _PrBurstPainter({
-    required this.progress,
-    required this.primaryColor,
-  });
+  _PrBurstPainter({required this.progress, required this.primaryColor});
 
   final double progress;
   final Color primaryColor;
@@ -264,9 +225,7 @@ class _PrBurstPainter extends CustomPainter {
     }
 
     const particleCount = 26;
-    final fade = progress < 0.72
-        ? 1.0
-        : ((1.0 - progress) / 0.28).clamp(0.0, 1.0);
+    final fade = progress < 0.72 ? 1.0 : ((1.0 - progress) / 0.28).clamp(0.0, 1.0);
     for (var i = 0; i < particleCount; i++) {
       final angle = (2 * math.pi * i / particleCount) + (i.isEven ? 0.08 : -0.05);
       final speed = 110.0 + (i % 5) * 34.0;
@@ -282,6 +241,5 @@ class _PrBurstPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _PrBurstPainter oldDelegate) =>
-      oldDelegate.progress != progress;
+  bool shouldRepaint(covariant _PrBurstPainter oldDelegate) => oldDelegate.progress != progress;
 }

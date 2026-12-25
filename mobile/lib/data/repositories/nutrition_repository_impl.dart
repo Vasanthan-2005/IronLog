@@ -16,38 +16,33 @@ class NutritionRepositoryImpl implements NutritionRepository {
   static const _uuid = Uuid();
 
   Future<NutritionTarget> _ensureTargetRow() async {
-    final existing =
-        await (_db.select(_db.nutritionTargets)
-              ..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId)))
-            .getSingleOrNull();
+    final existing = await (_db.select(
+      _db.nutritionTargets,
+    )..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId))).getSingleOrNull();
     if (existing != null) return existing;
 
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db
         .into(_db.nutritionTargets)
         .insert(
-          NutritionTargetsCompanion.insert(
-            id: AppDatabase.defaultNutritionTargetsId,
-            updatedAtMs: now,
-          ),
+          NutritionTargetsCompanion.insert(id: AppDatabase.defaultNutritionTargetsId, updatedAtMs: now),
           mode: InsertMode.insertOrIgnore,
         );
-    return (_db.select(_db.nutritionTargets)
-          ..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId)))
-        .getSingle();
+    return (_db.select(
+      _db.nutritionTargets,
+    )..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId))).getSingle();
   }
 
-  NutritionTargetsEntity _mapTarget(NutritionTarget row) =>
-      NutritionTargetsEntity(
-        id: row.id,
-        caloriesKcal: row.caloriesKcal,
-        proteinGrams: row.proteinGrams,
-        carbsGrams: row.carbsGrams,
-        fatGrams: row.fatGrams,
-        fiberGrams: row.fiberGrams,
-        nutritionApiBaseUrl: row.nutritionApiBaseUrl,
-        updatedAtMs: row.updatedAtMs,
-      );
+  NutritionTargetsEntity _mapTarget(NutritionTarget row) => NutritionTargetsEntity(
+    id: row.id,
+    caloriesKcal: row.caloriesKcal,
+    proteinGrams: row.proteinGrams,
+    carbsGrams: row.carbsGrams,
+    fatGrams: row.fatGrams,
+    fiberGrams: row.fiberGrams,
+    nutritionApiBaseUrl: row.nutritionApiBaseUrl,
+    updatedAtMs: row.updatedAtMs,
+  );
 
   FoodEntryEntity _mapEntry(FoodEntry row) => FoodEntryEntity(
     id: row.id,
@@ -106,11 +101,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
     );
   }
 
-  DailyNutritionSummary _buildSummary(
-    String dateKey,
-    NutritionTargetsEntity targets,
-    List<FoodEntryEntity> entries,
-  ) {
+  DailyNutritionSummary _buildSummary(String dateKey, NutritionTargetsEntity targets, List<FoodEntryEntity> entries) {
     final byMeal = <MealSlot, List<FoodEntryEntity>>{};
     var totalCal = 0.0;
     var totalProt = 0.0;
@@ -156,21 +147,18 @@ class NutritionRepositoryImpl implements NutritionRepository {
         e.carbsGrams < 0 ||
         e.fatGrams < 0 ||
         (e.fiberGrams != null && e.fiberGrams! < 0)) {
-      throw const ValidationFailure(
-        'Calories and macronutrients cannot be negative.',
-      );
+      throw const ValidationFailure('Calories and macronutrients cannot be negative.');
     }
   }
 
   @override
   Stream<NutritionTargetsEntity> watchNutritionTargets() {
-    return (_db.select(_db.nutritionTargets)
-          ..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId)))
-        .watchSingleOrNull()
-        .asyncMap((row) async {
-          if (row == null) return getNutritionTargets();
-          return _mapTarget(row);
-        });
+    return (_db.select(
+      _db.nutritionTargets,
+    )..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId))).watchSingleOrNull().asyncMap((row) async {
+      if (row == null) return getNutritionTargets();
+      return _mapTarget(row);
+    });
   }
 
   @override
@@ -190,21 +178,17 @@ class NutritionRepositoryImpl implements NutritionRepository {
     await _ensureTargetRow();
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     final rawUrl = targets.nutritionApiBaseUrl?.trim();
-    await (_db.update(_db.nutritionTargets)
-          ..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId)))
-        .write(
-          NutritionTargetsCompanion(
-            caloriesKcal: Value(targets.caloriesKcal),
-            proteinGrams: Value(targets.proteinGrams),
-            carbsGrams: Value(targets.carbsGrams),
-            fatGrams: Value(targets.fatGrams),
-            fiberGrams: Value(targets.fiberGrams),
-            nutritionApiBaseUrl: Value(
-              rawUrl == null || rawUrl.isEmpty ? null : rawUrl,
-            ),
-            updatedAtMs: Value(now),
-          ),
-        );
+    await (_db.update(_db.nutritionTargets)..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId))).write(
+      NutritionTargetsCompanion(
+        caloriesKcal: Value(targets.caloriesKcal),
+        proteinGrams: Value(targets.proteinGrams),
+        carbsGrams: Value(targets.carbsGrams),
+        fatGrams: Value(targets.fatGrams),
+        fiberGrams: Value(targets.fiberGrams),
+        nutritionApiBaseUrl: Value(rawUrl == null || rawUrl.isEmpty ? null : rawUrl),
+        updatedAtMs: Value(now),
+      ),
+    );
     final updatedTargets = await getNutritionTargets();
     await SyncOutboxWriter(_db).enqueueUpsert(
       entityType: 'nutrition_targets',
@@ -232,10 +216,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
     final rows =
         await (_db.select(_db.foodEntries)
               ..where((t) => t.loggedDateKey.equals(dateKey))
-              ..orderBy([
-                (t) => OrderingTerm.asc(t.loggedAtMs),
-                (t) => OrderingTerm.asc(t.createdAtMs),
-              ]))
+              ..orderBy([(t) => OrderingTerm.asc(t.loggedAtMs), (t) => OrderingTerm.asc(t.createdAtMs)]))
             .get();
     return _buildSummary(dateKey, targets, rows.map(_mapEntry).toList());
   }
@@ -244,25 +225,14 @@ class NutritionRepositoryImpl implements NutritionRepository {
   Stream<List<FoodCatalogItem>> watchCustomFoods() {
     return (_db.select(
       _db.customFoods,
-    )..orderBy([(t) => OrderingTerm.asc(t.name)])).watch().map(
-      (rows) => rows.map(_mapCustomFood).toList(),
-    );
+    )..orderBy([(t) => OrderingTerm.asc(t.name)])).watch().map((rows) => rows.map(_mapCustomFood).toList());
   }
 
   @override
-  Future<List<FoodCatalogItem>> searchFoods(
-    String query, {
-    String? category,
-  }) async {
-    final customRows = await (_db.select(
-      _db.customFoods,
-    )..orderBy([(t) => OrderingTerm.asc(t.name)])).get();
+  Future<List<FoodCatalogItem>> searchFoods(String query, {String? category}) async {
+    final customRows = await (_db.select(_db.customFoods)..orderBy([(t) => OrderingTerm.asc(t.name)])).get();
     final customs = customRows.map(_mapCustomFood).toList();
-    return NutritionFoodCatalog.search(
-      query,
-      category: category,
-      customFoods: customs,
-    );
+    return NutritionFoodCatalog.search(query, category: category, customFoods: customs);
   }
 
   @override
@@ -281,9 +251,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
 
     final id = item.id.isEmpty ? _uuid.v4() : item.id;
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-    final unitMapJson = jsonEncode({
-      for (final e in item.gramsPerUnit.entries) e.key.dbValue: e.value,
-    });
+    final unitMapJson = jsonEncode({for (final e in item.gramsPerUnit.entries) e.key.dbValue: e.value});
 
     await _db
         .into(_db.customFoods)
@@ -304,17 +272,13 @@ class NutritionRepositoryImpl implements NutritionRepository {
           ),
         );
 
-    final row = await (_db.select(
-      _db.customFoods,
-    )..where((t) => t.id.equals(id))).getSingle();
+    final row = await (_db.select(_db.customFoods)..where((t) => t.id.equals(id))).getSingle();
     return _mapCustomFood(row);
   }
 
   @override
   Future<void> deleteCustomFood(String foodId) async {
-    await (_db.delete(
-      _db.customFoods,
-    )..where((t) => t.id.equals(foodId))).go();
+    await (_db.delete(_db.customFoods)..where((t) => t.id.equals(foodId))).go();
   }
 
   @override
@@ -324,15 +288,16 @@ class NutritionRepositoryImpl implements NutritionRepository {
     final id = entry.id.isEmpty ? _uuid.v4() : entry.id;
 
     if (entry.aiRequestKey != null && entry.aiRequestKey!.isNotEmpty) {
-      final duplicate = await (_db.select(_db.foodEntries)
-            ..where(
-              (t) =>
-                  t.aiRequestKey.equals(entry.aiRequestKey!) &
-                  t.loggedDateKey.equals(entry.loggedDateKey) &
-                  t.foodName.equals(entry.foodName.trim()),
-            )
-            ..limit(1))
-          .getSingleOrNull();
+      final duplicate =
+          await (_db.select(_db.foodEntries)
+                ..where(
+                  (t) =>
+                      t.aiRequestKey.equals(entry.aiRequestKey!) &
+                      t.loggedDateKey.equals(entry.loggedDateKey) &
+                      t.foodName.equals(entry.foodName.trim()),
+                )
+                ..limit(1))
+              .getSingleOrNull();
       if (duplicate != null) {
         return _mapEntry(duplicate);
       }
@@ -367,9 +332,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
           ),
         );
 
-    final row = await (_db.select(
-      _db.foodEntries,
-    )..where((t) => t.id.equals(id))).getSingle();
+    final row = await (_db.select(_db.foodEntries)..where((t) => t.id.equals(id))).getSingle();
     final created = _mapEntry(row);
     await SyncOutboxWriter(_db).enqueueUpsert(
       entityType: 'food_entry',
@@ -392,9 +355,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
 
     return _db.transaction(() async {
       // Idempotency guard: prevent duplicate entries from repeated API retries or taps.
-      final existing = await (_db.select(
-        _db.foodEntries,
-      )..where((t) => t.aiRequestKey.equals(requestId))).get();
+      final existing = await (_db.select(_db.foodEntries)..where((t) => t.aiRequestKey.equals(requestId))).get();
       if (existing.isNotEmpty) {
         return existing.map(_mapEntry).toList();
       }
@@ -432,9 +393,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
                 updatedAtMs: now,
               ),
             );
-        final row = await (_db.select(
-          _db.foodEntries,
-        )..where((t) => t.id.equals(id))).getSingle();
+        final row = await (_db.select(_db.foodEntries)..where((t) => t.id.equals(id))).getSingle();
         final mapped = _mapEntry(row);
         created.add(mapped);
         await SyncOutboxWriter(_db).enqueueUpsert(
@@ -452,9 +411,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
   Future<FoodEntryEntity> updateFoodEntry(FoodEntryEntity entry) async {
     _validateEntry(entry);
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-    await (_db.update(
-      _db.foodEntries,
-    )..where((t) => t.id.equals(entry.id))).write(
+    await (_db.update(_db.foodEntries)..where((t) => t.id.equals(entry.id))).write(
       FoodEntriesCompanion(
         loggedDateKey: Value(entry.loggedDateKey),
         loggedAtMs: Value(entry.loggedAtMs),
@@ -477,9 +434,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
         updatedAtMs: Value(now),
       ),
     );
-    final row = await (_db.select(
-      _db.foodEntries,
-    )..where((t) => t.id.equals(entry.id))).getSingle();
+    final row = await (_db.select(_db.foodEntries)..where((t) => t.id.equals(entry.id))).getSingle();
     final updated = _mapEntry(row);
     await SyncOutboxWriter(_db).enqueueUpsert(
       entityType: 'food_entry',
@@ -492,12 +447,7 @@ class NutritionRepositoryImpl implements NutritionRepository {
 
   @override
   Future<void> deleteFoodEntry(String entryId) async {
-    await (_db.delete(
-      _db.foodEntries,
-    )..where((t) => t.id.equals(entryId))).go();
-    await SyncOutboxWriter(_db).enqueueDelete(
-      entityType: 'food_entry',
-      entityId: entryId,
-    );
+    await (_db.delete(_db.foodEntries)..where((t) => t.id.equals(entryId))).go();
+    await SyncOutboxWriter(_db).enqueueDelete(entityType: 'food_entry', entityId: entryId);
   }
 }

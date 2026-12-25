@@ -7,17 +7,14 @@ import 'package:ironlog/domain/services/training_statistics.dart';
 
 var _next = 0;
 
-TrainingSession _session(
-  DateTime at, {
-  int minutes = 60,
-  List<SessionExercise> exercises = const [],
-}) => TrainingSession(
-  id: 's${_next++}',
-  name: 'Workout',
-  startedAt: at,
-  durationSeconds: minutes * 60,
-  exercises: exercises,
-);
+TrainingSession _session(DateTime at, {int minutes = 60, List<SessionExercise> exercises = const []}) =>
+    TrainingSession(
+      id: 's${_next++}',
+      name: 'Workout',
+      startedAt: at,
+      durationSeconds: minutes * 60,
+      exercises: exercises,
+    );
 
 SessionExercise _exercise(
   String id,
@@ -45,8 +42,7 @@ ActivityLogEntity _activity(DateTime at, {ActivityType type = ActivityType.runni
       type: type,
       name: type.label,
       startedAtMs: at.millisecondsSinceEpoch,
-      dateKey:
-          '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}',
+      dateKey: '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}',
       durationSeconds: minutes * 60,
       createdAtMs: at.millisecondsSinceEpoch,
     );
@@ -76,7 +72,11 @@ void main() {
     test('step back without a gap or an overlap', () {
       for (final range in StatsRange.values.where((r) => r.canStep)) {
         for (var back = 1; back <= 14; back++) {
-          expect(of(range, back: back).end, of(range, back: back - 1).start, reason: '$range $back');
+          expect(
+            of(range, back: back).end,
+            of(range, back: back - 1).start,
+            reason: '$range $back',
+          );
         }
       }
       expect(of(StatsRange.month, back: 12).start, DateTime(2025, 12));
@@ -193,15 +193,17 @@ void main() {
       for (final range in StatsRange.values) {
         final report = TrainingReport.of(
           sessions: sessions,
-          period: StatsPeriod.of(range, now: now, first: sessions.last.day, customStart: DateTime(2026, 8, 5), customEnd: DateTime(2026, 11, 3)),
+          period: StatsPeriod.of(
+            range,
+            now: now,
+            first: sessions.last.day,
+            customStart: DateTime(2026, 8, 5),
+            customEnd: DateTime(2026, 11, 3),
+          ),
           now: now,
         );
         expect(report.totals.workouts, greaterThan(0), reason: '$range');
-        expect(
-          report.columns.fold(0, (sum, c) => sum + c.strength.workouts),
-          report.totals.workouts,
-          reason: '$range',
-        );
+        expect(report.columns.fold(0, (sum, c) => sum + c.strength.workouts), report.totals.workouts, reason: '$range');
         expect(
           report.columns.fold(0, (sum, c) => sum + c.strength.volumeGramReps),
           report.totals.volumeGramReps,
@@ -216,7 +218,9 @@ void main() {
     test('workouts per week counts from the first training and never less than a week', () {
       final start = DateTime(2026, 12, 11); // two weeks ago
       final report = TrainingReport.of(
-        sessions: [for (final day in [11, 13, 16, 18, 21, 23]) _session(DateTime(2026, 12, day, 8))],
+        sessions: [
+          for (final day in [11, 13, 16, 18, 21, 23]) _session(DateTime(2026, 12, day, 8)),
+        ],
         period: StatsPeriod.of(StatsRange.year, now: now),
         now: now,
       );
@@ -344,8 +348,7 @@ void main() {
   group('Regularity', () {
     test('streaks count weeks in a row and allow the running week to be empty', () {
       DateTime weeksAgo(int n) => DateTime(2026, 12, 24 - 7 * n);
-      ({int current, int longest}) of(List<int> ago) =>
-          weekStreaks([for (final n in ago) weeksAgo(n)], now: now);
+      ({int current, int longest}) of(List<int> ago) => weekStreaks([for (final n in ago) weeksAgo(n)], now: now);
       expect(of([]), (current: 0, longest: 0));
       expect(of([0]), (current: 1, longest: 1));
       expect(of([1, 2, 3]), (current: 3, longest: 3));

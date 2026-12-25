@@ -43,7 +43,8 @@ void main() {
 
     test('every demonstrated movement has shares', () {
       final moves =
-          (jsonDecode(File('assets/exercise3d/motions.json').readAsStringSync()) as Map)['moves'] as Map<String, dynamic>;
+          (jsonDecode(File('assets/exercise3d/motions.json').readAsStringSync()) as Map)['moves']
+              as Map<String, dynamic>;
       for (final MapEntry(:key, :value) in moves.entries) {
         final shares = MuscleEngagement.ofMovement(key);
         expect(shares, isNotNull, reason: '$key ${(value as Map)['name']}');
@@ -68,13 +69,12 @@ void main() {
     });
 
     test('own exercises are recognized by their name, or follow the chosen muscles', () {
-      Map<String, double> own(String name, String primary, [List<String> secondary = const []]) =>
-          MuscleEngagement.of(
-            exerciseId: 'my-own',
-            name: name,
-            primaryMuscleSlug: primary,
-            secondaryMuscleSlugs: secondary,
-          );
+      Map<String, double> own(String name, String primary, [List<String> secondary = const []]) => MuscleEngagement.of(
+        exerciseId: 'my-own',
+        name: name,
+        primaryMuscleSlug: primary,
+        secondaryMuscleSlugs: secondary,
+      );
       expect(own('DB Incline Press', 'chest')['chest_upper'], 1);
       expect(own('Seated leg curls', 'hamstrings')['hamstrings'], 1);
       expect(own('Hammer curls', 'biceps')['brachialis'], 1);
@@ -111,10 +111,7 @@ void main() {
         before = score;
       }
       // Four times the sets in four weeks is the same training.
-      expect(
-        AnatomyCatalog.activationScore(40, weeks: 4),
-        closeTo(AnatomyCatalog.activationScore(10, weeks: 1), 1e-9),
-      );
+      expect(AnatomyCatalog.activationScore(40, weeks: 4), closeTo(AnatomyCatalog.activationScore(10, weeks: 1), 1e-9));
       // Six sets in one workout are a lot for one day, but not for a week.
       expect(AnatomyActivationTier.fromScore(AnatomyCatalog.activationScore(6)), AnatomyActivationTier.high);
       expect(week(6), AnatomyActivationTier.moderate);
@@ -139,12 +136,7 @@ void main() {
         for (final (i, (type, kg, reps)) in sets.indexed) {
           final set = i < we.sets.length ? we.sets[i] : await workouts.addSet(we.id);
           await workouts.updateSet(
-            set.copyWith(
-              setType: type,
-              weightGrams: () => (kg * 1000).round(),
-              reps: () => reps,
-              isCompleted: true,
-            ),
+            set.copyWith(setType: type, weightGrams: () => (kg * 1000).round(), reps: () => reps, isCompleted: true),
           );
         }
       }

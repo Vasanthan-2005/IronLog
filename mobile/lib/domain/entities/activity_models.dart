@@ -89,9 +89,7 @@ enum ActivityKind {
 }
 
 /// Optional measurements; duration, date and notes are always available.
-enum ActivityField {
-  distance, poolLength, laps, elevation, steps, cadence, heartRate, maxHeartRate, calories,
-}
+enum ActivityField { distance, poolLength, laps, elevation, steps, cadence, heartRate, maxHeartRate, calories }
 
 /// The usual ways to say how fast an activity was. None of them is stored: they
 /// follow from distance and duration.
@@ -253,15 +251,8 @@ class ActivityProfile {
     maxKmh: 60,
     cadenceUnit: 'strides/min',
   );
-  static const stairs = ActivityProfile(
-    essential: [ActivityField.steps],
-    more: [ActivityField.elevation, ..._body],
-  );
-  static const skate = ActivityProfile(
-    essential: [ActivityField.distance],
-    rates: [ActivityRate.speed],
-    maxKmh: 60,
-  );
+  static const stairs = ActivityProfile(essential: [ActivityField.steps], more: [ActivityField.elevation, ..._body]);
+  static const skate = ActivityProfile(essential: [ActivityField.distance], rates: [ActivityRate.speed], maxKmh: 60);
   static const anyCardio = ActivityProfile(
     essential: [ActivityField.distance],
     more: [ActivityField.elevation, ActivityField.steps, ..._body],
@@ -276,30 +267,71 @@ class ActivityProfile {
 /// The ids are stored and synced: they never change, new ones are only added.
 enum ActivityType {
   running('running', 'Running', ActivityGroup.running, ActivityProfile.run, 'run'),
-  outdoorRunning('outdoor_running', 'Outdoor Running', ActivityGroup.running, ActivityProfile.run, 'run road street park'),
-  treadmillRunning('treadmill_running', 'Treadmill Running', ActivityGroup.running, ActivityProfile.treadmillRun,
-      'run indoor machine'),
+  outdoorRunning(
+    'outdoor_running',
+    'Outdoor Running',
+    ActivityGroup.running,
+    ActivityProfile.run,
+    'run road street park',
+  ),
+  treadmillRunning(
+    'treadmill_running',
+    'Treadmill Running',
+    ActivityGroup.running,
+    ActivityProfile.treadmillRun,
+    'run indoor machine',
+  ),
   trailRunning('trail_running', 'Trail Running', ActivityGroup.running, ActivityProfile.trailRun, 'run mountain hill'),
   jogging('jogging', 'Jogging', ActivityGroup.running, ActivityProfile.run, 'run jog'),
   walking('walking', 'Walking', ActivityGroup.walking, ActivityProfile.walk, 'walk stroll'),
   outdoorWalking('outdoor_walking', 'Outdoor Walking', ActivityGroup.walking, ActivityProfile.walk, 'walk stroll park'),
-  treadmillWalking('treadmill_walking', 'Treadmill Walking', ActivityGroup.walking, ActivityProfile.treadmillWalk,
-      'walk indoor machine'),
+  treadmillWalking(
+    'treadmill_walking',
+    'Treadmill Walking',
+    ActivityGroup.walking,
+    ActivityProfile.treadmillWalk,
+    'walk indoor machine',
+  ),
   hiking('hiking', 'Hiking', ActivityGroup.walking, ActivityProfile.hike, 'hike trek trekking mountain'),
   cycling('cycling', 'Cycling', ActivityGroup.cycling, ActivityProfile.ride, 'bike bicycle ride cycle'),
-  outdoorCycling('outdoor_cycling', 'Outdoor Cycling', ActivityGroup.cycling, ActivityProfile.ride,
-      'bike bicycle ride cycle road'),
-  indoorCycling('indoor_cycling', 'Indoor Cycling', ActivityGroup.cycling, ActivityProfile.indoorRide,
-      'bike bicycle spinning spin cycle stationary exercise machine'),
-  mountainBiking('mountain_biking', 'Mountain Biking', ActivityGroup.cycling, ActivityProfile.mountainRide,
-      'bike bicycle ride mtb trail cycle'),
+  outdoorCycling(
+    'outdoor_cycling',
+    'Outdoor Cycling',
+    ActivityGroup.cycling,
+    ActivityProfile.ride,
+    'bike bicycle ride cycle road',
+  ),
+  indoorCycling(
+    'indoor_cycling',
+    'Indoor Cycling',
+    ActivityGroup.cycling,
+    ActivityProfile.indoorRide,
+    'bike bicycle spinning spin cycle stationary exercise machine',
+  ),
+  mountainBiking(
+    'mountain_biking',
+    'Mountain Biking',
+    ActivityGroup.cycling,
+    ActivityProfile.mountainRide,
+    'bike bicycle ride mtb trail cycle',
+  ),
   swimming('swimming', 'Swimming', ActivityGroup.swimming, ActivityProfile.poolSwim, 'swim'),
   poolSwimming('pool_swimming', 'Pool Swimming', ActivityGroup.swimming, ActivityProfile.poolSwim, 'swim laps lengths'),
-  openWaterSwimming('open_water_swimming', 'Open Water Swimming', ActivityGroup.swimming, ActivityProfile.openSwim,
-      'swim sea lake river ocean'),
+  openWaterSwimming(
+    'open_water_swimming',
+    'Open Water Swimming',
+    ActivityGroup.swimming,
+    ActivityProfile.openSwim,
+    'swim sea lake river ocean',
+  ),
   elliptical('elliptical', 'Elliptical', ActivityGroup.machines, ActivityProfile.ellipse, 'cross trainer machine'),
-  stairClimbing('stair_climbing', 'Stair Climbing', ActivityGroup.machines, ActivityProfile.stairs,
-      'stairs stepper stairmaster climber machine'),
+  stairClimbing(
+    'stair_climbing',
+    'Stair Climbing',
+    ActivityGroup.machines,
+    ActivityProfile.stairs,
+    'stairs stepper stairmaster climber machine',
+  ),
   rowing('rowing', 'Rowing', ActivityGroup.machines, ActivityProfile.row, 'row rower erg machine boat'),
   jumpRope('jump_rope', 'Jump Rope', ActivityGroup.other, ActivityProfile.timed, 'skipping skip'),
   hiit('hiit', 'HIIT', ActivityGroup.other, ActivityProfile.timed, 'interval training circuit tabata'),

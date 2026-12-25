@@ -53,14 +53,9 @@ class HistoryFilterNotifier extends Notifier<WorkoutHistoryFilter> {
   void clear() => state = const WorkoutHistoryFilter();
 }
 
-final historyFilterProvider =
-    NotifierProvider<HistoryFilterNotifier, WorkoutHistoryFilter>(
-      HistoryFilterNotifier.new,
-    );
+final historyFilterProvider = NotifierProvider<HistoryFilterNotifier, WorkoutHistoryFilter>(HistoryFilterNotifier.new);
 
-final filteredHistoryWorkoutsProvider = StreamProvider<List<WorkoutEntity>>((
-  ref,
-) {
+final filteredHistoryWorkoutsProvider = StreamProvider<List<WorkoutEntity>>((ref) {
   final filter = ref.watch(historyFilterProvider);
   return ref.watch(workoutRepositoryProvider).watchCompletedWorkouts(filter);
 });
@@ -114,10 +109,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   /// in the typing.
   void _search(String text) {
     _searchDelay?.cancel();
-    _searchDelay = Timer(
-      const Duration(milliseconds: 250),
-      () => _filter.setQuery(text),
-    );
+    _searchDelay = Timer(const Duration(milliseconds: 250), () => _filter.setQuery(text));
   }
 
   void _showDays(_Period period, [DateTimeRange? days]) {
@@ -368,9 +360,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   Widget _filters(double side, WorkoutHistoryFilter filter, List<ActivityLogEntity> ofKind, String summary) {
     final muscles = ref.watch(muscleGroupsProvider).asData?.value ?? const [];
     final kind = _kind;
-    final subjects = kind == null || kind == TrainingKind.gym ? const <ActivitySubject>[] : [
-      for (final s in activitySubjects(ofKind)) s.subject,
-    ];
+    final subjects = kind == null || kind == TrainingKind.gym
+        ? const <ActivitySubject>[]
+        : [for (final s in activitySubjects(ofKind)) s.subject];
     Widget row(List<Widget> chips) => Padding(
       padding: EdgeInsets.symmetric(horizontal: side - AppSpacing.md),
       child: SingleChildScrollView(

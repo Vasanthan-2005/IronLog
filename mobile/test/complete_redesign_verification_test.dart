@@ -42,15 +42,9 @@ void main() {
       final prRepo = PersonalRecordRepositoryImpl(db);
       final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
 
-      final benchId = ExerciseSeedCatalog.exercises
-          .firstWhere((e) => e.name == 'Barbell Bench Press')
-          .id;
-      final pushUpId = ExerciseSeedCatalog.exercises
-          .firstWhere((e) => e.name == 'Push-Up')
-          .id;
-      final plankId = ExerciseSeedCatalog.exercises
-          .firstWhere((e) => e.name == 'Forearm Plank')
-          .id;
+      final benchId = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Barbell Bench Press').id;
+      final pushUpId = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Push-Up').id;
+      final plankId = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Forearm Plank').id;
 
       // Session 1: Initial creation & complete with custom reps/duration + warm-up/cool-down
       final w1 = await workoutRepo.startEmptyWorkout(name: 'Day 1 Session');
@@ -58,22 +52,13 @@ void main() {
         await workoutRepo.setPhaseMinutes(w1.workout.id, phase, minutes);
       }
 
-      final bench1 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w1.workout.id,
-        exerciseId: benchId,
-      );
+      final bench1 = await workoutRepo.addExerciseToWorkout(workoutId: w1.workout.id, exerciseId: benchId);
       expect(bench1.sets.map((s) => s.reps).toList(), [12, 10, 8]);
 
-      final push1 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w1.workout.id,
-        exerciseId: pushUpId,
-      );
+      final push1 = await workoutRepo.addExerciseToWorkout(workoutId: w1.workout.id, exerciseId: pushUpId);
       expect(push1.sets.map((s) => s.reps).toList(), [12, 10, 8]);
 
-      final plank1 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w1.workout.id,
-        exerciseId: plankId,
-      );
+      final plank1 = await workoutRepo.addExerciseToWorkout(workoutId: w1.workout.id, exerciseId: plankId);
       expect(plank1.sets.map((s) => s.durationSeconds).toList(), [30, 30, 30]);
 
       // Complete all sets with customized values
@@ -122,23 +107,14 @@ void main() {
 
       // Session 2: Weighted gets strict [12,10,8] + prior weights; BW & Timed retain last reps/duration!
       final w2 = await workoutRepo.startEmptyWorkout(name: 'Day 2 Session');
-      final bench2 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w2.workout.id,
-        exerciseId: benchId,
-      );
+      final bench2 = await workoutRepo.addExerciseToWorkout(workoutId: w2.workout.id, exerciseId: benchId);
       expect(bench2.sets.map((s) => s.weightGrams).toList(), [60000, 70000, 75000]);
       expect(bench2.sets.map((s) => s.reps).toList(), [12, 10, 8]);
 
-      final push2 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w2.workout.id,
-        exerciseId: pushUpId,
-      );
+      final push2 = await workoutRepo.addExerciseToWorkout(workoutId: w2.workout.id, exerciseId: pushUpId);
       expect(push2.sets.map((s) => s.reps).toList(), [24, 20, 16]);
 
-      final plank2 = await workoutRepo.addExerciseToWorkout(
-        workoutId: w2.workout.id,
-        exerciseId: plankId,
-      );
+      final plank2 = await workoutRepo.addExerciseToWorkout(workoutId: w2.workout.id, exerciseId: plankId);
       expect(plank2.sets.map((s) => s.durationSeconds).toList(), [45, 60, 75]);
 
       // Live Genuine PR check on Session 2:
@@ -182,9 +158,7 @@ void main() {
     });
 
     test('Translucent Light Yellow/Orange -> Orange -> Red anatomy palette stays distinct', () {
-      final darkPalette = AnatomyThemePalette.fromColorScheme(
-        const ColorScheme.dark(primary: Color(0xFFFF5A2C)),
-      );
+      final darkPalette = AnatomyThemePalette.fromColorScheme(const ColorScheme.dark(primary: Color(0xFFFF5A2C)));
       expect(darkPalette.heatLowColor.toARGB32(), 0xFFFCD34D);
       expect(darkPalette.heatMidColor.toARGB32(), 0xFFFB923C);
       expect(darkPalette.heatHighColor.toARGB32(), 0xFFEF4444);
@@ -204,14 +178,9 @@ void main() {
       final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
       final analytics = AnalyticsService(db);
 
-      final benchId = ExerciseSeedCatalog.exercises
-          .firstWhere((e) => e.name == 'Barbell Bench Press')
-          .id;
+      final benchId = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Barbell Bench Press').id;
       final w = await workoutRepo.startEmptyWorkout(name: 'Report Audit');
-      final bench = await workoutRepo.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: benchId,
-      );
+      final bench = await workoutRepo.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: benchId);
       await workoutRepo.updateSet(
         bench.sets[0].copyWith(
           weightGrams: () => 50000,
@@ -223,10 +192,7 @@ void main() {
       await workoutRepo.finishWorkout(w.workout.id);
 
       final now = DateTime.now();
-      final mReport = await analytics.getMonthlyReport(
-        year: now.year,
-        month: now.month,
-      );
+      final mReport = await analytics.getMonthlyReport(year: now.year, month: now.month);
       expect(mReport.workoutsCompleted, 1);
       expect(mReport.totalVolumeGramReps, 600000);
       expect(mReport.totalReps, 12);
@@ -234,121 +200,117 @@ void main() {
       final yReport = await analytics.getYearlyReport(now.year);
       expect(yReport.totalWorkouts, 1);
       expect(yReport.monthlyBreakdown.length, 12);
-      expect(
-        yReport.monthlyBreakdown.firstWhere((m) => m.month == now.month).workouts,
-        1,
-      );
+      expect(yReport.monthlyBreakdown.firstWhere((m) => m.month == now.month).workouts, 1);
     });
 
-    testWidgets('Settings removes manual 3D gender toggle, Profile & Account render inline details, and PR overlay auto-dismisses', (tester) async {
-      final db = AppDatabase(NativeDatabase.memory());
-      final settingsRepo = SettingsRepositoryImpl(db);
-      await tester.runAsync(() async {
-        final profile = await settingsRepo.ensureProfile();
-        await settingsRepo.saveProfile(
-          profile.copyWith(
-            displayName: 'Kavya S',
-            gender: BodyModelPreference.female,
-            heightMm: 1650,
-            currentWeightGrams: 58000,
-            weeklyWorkoutGoal: 5,
-            onboardingCompleted: true,
+    testWidgets(
+      'Settings removes manual 3D gender toggle, Profile & Account render inline details, and PR overlay auto-dismisses',
+      (tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final settingsRepo = SettingsRepositoryImpl(db);
+        await tester.runAsync(() async {
+          final profile = await settingsRepo.ensureProfile();
+          await settingsRepo.saveProfile(
+            profile.copyWith(
+              displayName: 'Kavya S',
+              gender: BodyModelPreference.female,
+              heightMm: 1650,
+              currentWeightGrams: 58000,
+              weeklyWorkoutGoal: 5,
+              onboardingCompleted: true,
+            ),
+          );
+        });
+        final authService = CloudAuthSyncService(db, enableBackgroundTimers: false);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              cloudAuthSyncServiceProvider.overrideWithValue(authService),
+            ],
+            child: const MaterialApp(home: SettingsCategoryScreen(categoryId: 'appearance')),
           ),
         );
-      });
-      final authService = CloudAuthSyncService(db, enableBackgroundTimers: false);
+        await tester.pumpAndSettle();
+        expect(find.text('3D Anatomy Model'), findsNothing);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appDatabaseProvider.overrideWithValue(db),
-            cloudAuthSyncServiceProvider.overrideWithValue(authService),
-          ],
-          child: const MaterialApp(
-            home: SettingsCategoryScreen(categoryId: 'appearance'),
+        // Account shows inline details cleanly without extra click
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              cloudAuthSyncServiceProvider.overrideWithValue(authService),
+            ],
+            child: const MaterialApp(home: SettingsCategoryScreen(categoryId: 'account')),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('3D Anatomy Model'), findsNothing);
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Kavya S'), findsWidgets);
+        expect(find.text('Your data is only on this phone'), findsOneWidget);
+        expect(find.text('Female'), findsWidgets);
 
-      // Account shows inline details cleanly without extra click
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appDatabaseProvider.overrideWithValue(db),
-            cloudAuthSyncServiceProvider.overrideWithValue(authService),
-          ],
-          child: const MaterialApp(
-            home: SettingsCategoryScreen(categoryId: 'account'),
+        // Top-level Settings has Log Out action cleanly inside Settings
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              cloudAuthSyncServiceProvider.overrideWithValue(authService),
+            ],
+            child: const MaterialApp(home: SettingsScreen()),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Kavya S'), findsWidgets);
-      expect(find.text('Your data is only on this phone'), findsOneWidget);
-      expect(find.text('Female'), findsWidgets);
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(find.text('Sign In / Create Account'), 200);
+        expect(find.text('Sign In / Create Account'), findsOneWidget);
 
-      // Top-level Settings has Log Out action cleanly inside Settings
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appDatabaseProvider.overrideWithValue(db),
-            cloudAuthSyncServiceProvider.overrideWithValue(authService),
-          ],
-          child: const MaterialApp(home: SettingsScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Sign In / Create Account'), 200);
-      expect(find.text('Sign In / Create Account'), findsOneWidget);
+        // Profile screen displays profile fields directly
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              cloudAuthSyncServiceProvider.overrideWithValue(authService),
+            ],
+            child: const MaterialApp(home: ProfileScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Kavya S'), findsOneWidget);
+        expect(find.text('Gender'), findsOneWidget);
 
-      // Profile screen displays profile fields directly
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appDatabaseProvider.overrideWithValue(db),
-            cloudAuthSyncServiceProvider.overrideWithValue(authService),
-          ],
-          child: const MaterialApp(home: ProfileScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Kavya S'), findsOneWidget);
-      expect(find.text('Gender'), findsOneWidget);
-
-      // PR Celebration Overlay displays and auto-dismisses after duration
-      var dismissed = false;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Stack(
-              children: [
-                PrCelebrationOverlay(
-                  duration: const Duration(seconds: 3),
-                  payload: const PrCelebrationPayload(
-                    exerciseName: 'Squat',
-                    recordTypeLabel: 'Weight PR',
-                    valueLabel: '140 kg × 5',
-                    dedupKey: 'test-pr-1',
+        // PR Celebration Overlay displays and auto-dismisses after duration
+        var dismissed = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Stack(
+                children: [
+                  PrCelebrationOverlay(
+                    duration: const Duration(seconds: 3),
+                    payload: const PrCelebrationPayload(
+                      exerciseName: 'Squat',
+                      recordTypeLabel: 'Weight PR',
+                      valueLabel: '140 kg × 5',
+                      dedupKey: 'test-pr-1',
+                    ),
+                    onDismissed: () => dismissed = true,
                   ),
-                  onDismissed: () => dismissed = true,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('New Personal Record!'), findsOneWidget);
-      expect(find.text('140 kg × 5'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 3));
-      expect(dismissed, isTrue);
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('New Personal Record!'), findsOneWidget);
+        expect(find.text('140 kg × 5'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 3));
+        expect(dismissed, isTrue);
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.runAsync(db.close);
-    });
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(db.close);
+      },
+    );
 
     testWidgets('The nutrition page adds up the foods of the day', (tester) async {
       final db = AppDatabase(NativeDatabase.memory());
@@ -386,9 +348,7 @@ void main() {
           child: const MaterialApp(home: NutritionDashboardScreen()),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -397,11 +357,7 @@ void main() {
       expect(find.text('Protein'), findsOneWidget);
       expect(find.text('Carbs'), findsOneWidget);
       expect(find.text('Fat'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Chicken Rice'),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.scrollUntilVisible(find.text('Chicken Rice'), 180, scrollable: find.byType(Scrollable).first);
       expect(find.text('Chicken Rice'), findsOneWidget);
       expect(find.text('Add Food'), findsOneWidget);
 
@@ -410,54 +366,54 @@ void main() {
       await tester.runAsync(db.close);
     });
 
-    test('createRoutineFromWorkout converts historical workout into Routine + Split Folder & Settings defaults to Sunday', () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+    test(
+      'createRoutineFromWorkout converts historical workout into Routine + Split Folder & Settings defaults to Sunday',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
 
-      final settingsRepo = SettingsRepositoryImpl(db);
-      final defaultSettings = await settingsRepo.getSettings();
-      expect(defaultSettings.weekStartDay, 7);
+        final settingsRepo = SettingsRepositoryImpl(db);
+        final defaultSettings = await settingsRepo.getSettings();
+        expect(defaultSettings.weekStartDay, 7);
 
-      final prRepo = PersonalRecordRepositoryImpl(db);
-      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
-      final routineRepo = RoutineRepositoryImpl(db);
+        final prRepo = PersonalRecordRepositoryImpl(db);
+        final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+        final routineRepo = RoutineRepositoryImpl(db);
 
-      final benchId = ExerciseSeedCatalog.exercises
-          .firstWhere((e) => e.name == 'Barbell Bench Press')
-          .id;
-      final w = await workoutRepo.startEmptyWorkout(name: 'Upper Push Split');
-      final bench = await workoutRepo.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: benchId,
-      );
-      await workoutRepo.updateSet(
-        bench.sets[0].copyWith(
-          weightGrams: () => 65000,
-          reps: () => 10,
-          isCompleted: true,
-          completedAtMs: () => DateTime.now().toUtc().millisecondsSinceEpoch,
-        ),
-      );
-      await workoutRepo.finishWorkout(w.workout.id);
+        final benchId = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Barbell Bench Press').id;
+        final w = await workoutRepo.startEmptyWorkout(name: 'Upper Push Split');
+        final bench = await workoutRepo.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: benchId);
+        await workoutRepo.updateSet(
+          bench.sets[0].copyWith(
+            weightGrams: () => 65000,
+            reps: () => 10,
+            isCompleted: true,
+            completedAtMs: () => DateTime.now().toUtc().millisecondsSinceEpoch,
+          ),
+        );
+        await workoutRepo.finishWorkout(w.workout.id);
 
-      final folder = await routineRepo.createFolder('Custom 4-Day Split');
-      final createdRoutine = await workoutRepo.createRoutineFromWorkout(
-        workoutId: w.workout.id,
-        name: 'Day 1 · Upper Push',
-        folderId: folder.id,
-      );
+        final folder = await routineRepo.createFolder('Custom 4-Day Split');
+        final createdRoutine = await workoutRepo.createRoutineFromWorkout(
+          workoutId: w.workout.id,
+          name: 'Day 1 · Upper Push',
+          folderId: folder.id,
+        );
 
-      expect(createdRoutine.name, 'Day 1 · Upper Push');
-      expect(createdRoutine.folderId, folder.id);
-      expect(createdRoutine.exerciseCount, 1);
-      expect(createdRoutine.setCount, 3);
+        expect(createdRoutine.name, 'Day 1 · Upper Push');
+        expect(createdRoutine.folderId, folder.id);
+        expect(createdRoutine.exerciseCount, 1);
+        expect(createdRoutine.setCount, 3);
 
-      final rDetail = await routineRepo.getRoutineDetail(createdRoutine.id);
-      expect(rDetail.exercises.first.exerciseId, benchId);
-      expect(rDetail.exercises.first.sets.first.targetWeightGrams, 65000);
-    });
+        final rDetail = await routineRepo.getRoutineDetail(createdRoutine.id);
+        expect(rDetail.exercises.first.exerciseId, benchId);
+        expect(rDetail.exercises.first.sets.first.targetWeightGrams, 65000);
+      },
+    );
 
-    testWidgets('Sunday calendars, inline warm-up/cool-down card, 2D density & History Make Routine UI work cleanly', (tester) async {
+    testWidgets('Sunday calendars, inline warm-up/cool-down card, 2D density & History Make Routine UI work cleanly', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(360, 740);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -469,7 +425,9 @@ void main() {
           home: Scaffold(
             body: GymMonthlyCalendarView(
               month: DateTime(2026, 6, 1), // June 1 2026 is Monday -> Sunday offset 1
-              dayKinds: const {'2026-6-1': {TrainingKind.gym}},
+              dayKinds: const {
+                '2026-6-1': {TrainingKind.gym},
+              },
               onPrevMonth: () {},
               onNextMonth: () {},
               onSelectDay: (_) {},
@@ -496,10 +454,7 @@ void main() {
       await tester.runAsync(() async {
         final started = await workoutRepo.startEmptyWorkout(name: 'Card Warmup Check');
         wId = started.workout.id;
-        await workoutRepo.addExerciseToWorkout(
-          workoutId: wId,
-          exerciseId: ExerciseSeedCatalog.exercises.first.id,
-        );
+        await workoutRepo.addExerciseToWorkout(workoutId: wId, exerciseId: ExerciseSeedCatalog.exercises.first.id);
       });
 
       await tester.pumpWidget(
@@ -511,9 +466,7 @@ void main() {
           child: const MaterialApp(home: ActiveWorkoutScreen()),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -563,9 +516,7 @@ void main() {
           child: MaterialApp(home: WorkoutDetailScreen(workoutId: wId)),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 150)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -578,11 +529,7 @@ void main() {
       // 3. 2D Front & Back Anatomy heatmap renders cleanly
       await tester.pumpWidget(
         const MaterialApp(
-          home: Scaffold(
-            body: AnatomicalBodyMap(
-              muscleIntensity: {'chest': 0.9, 'back': 0.65, 'shoulders': 0.35},
-            ),
-          ),
+          home: Scaffold(body: AnatomicalBodyMap(muscleIntensity: {'chest': 0.9, 'back': 0.65, 'shoulders': 0.35})),
         ),
       );
       await tester.pump();
@@ -605,9 +552,7 @@ void main() {
             appDatabaseProvider.overrideWithValue(db),
             cloudAuthSyncServiceProvider.overrideWithValue(authService),
           ],
-          child: const MaterialApp(
-            home: SettingsCategoryScreen(categoryId: 'notifications'),
-          ),
+          child: const MaterialApp(home: SettingsCategoryScreen(categoryId: 'notifications')),
         ),
       );
       await tester.pumpAndSettle();

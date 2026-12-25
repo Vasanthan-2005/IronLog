@@ -18,9 +18,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
 
   @override
   Stream<List<RoutineFolderEntity>> watchFolders() {
-    return (_db.select(
-      _db.routineFolders,
-    )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).watch().map(
+    return (_db.select(_db.routineFolders)..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).watch().map(
       (rows) => rows
           .map(
             (r) => RoutineFolderEntity(
@@ -48,28 +46,22 @@ class RoutineRepositoryImpl implements RoutineRepository {
       ORDER BY r.sort_order ASC, r.created_at_ms ASC;
     ''';
 
-    return _db
-        .customSelect(
-          sql,
-          readsFrom: {_db.routines, _db.routineExercises, _db.routineSets},
-        )
-        .watch()
-        .map((rows) {
-          return rows.map((r) {
-            return RoutineEntity(
-              id: r.read<String>('id'),
-              folderId: r.readNullable<String>('folder_id'),
-              name: r.read<String>('name'),
-              notes: r.read<String>('notes'),
-              sortOrder: r.read<int>('sort_order'),
-              isArchived: r.read<int>('is_archived') == 1,
-              createdAtMs: r.read<int>('created_at_ms'),
-              updatedAtMs: r.read<int>('updated_at_ms'),
-              exerciseCount: r.read<int>('ex_count'),
-              setCount: r.read<int>('set_count'),
-            );
-          }).toList();
-        });
+    return _db.customSelect(sql, readsFrom: {_db.routines, _db.routineExercises, _db.routineSets}).watch().map((rows) {
+      return rows.map((r) {
+        return RoutineEntity(
+          id: r.read<String>('id'),
+          folderId: r.readNullable<String>('folder_id'),
+          name: r.read<String>('name'),
+          notes: r.read<String>('notes'),
+          sortOrder: r.read<int>('sort_order'),
+          isArchived: r.read<int>('is_archived') == 1,
+          createdAtMs: r.read<int>('created_at_ms'),
+          updatedAtMs: r.read<int>('updated_at_ms'),
+          exerciseCount: r.read<int>('ex_count'),
+          setCount: r.read<int>('set_count'),
+        );
+      }).toList();
+    });
   }
 
   @override
@@ -78,12 +70,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
         .customSelect(
           'SELECT id FROM routines WHERE id = ?;',
           variables: [Variable.withString(routineId)],
-          readsFrom: {
-            _db.routines,
-            _db.routineExercises,
-            _db.routineSets,
-            _db.exercises,
-          },
+          readsFrom: {_db.routines, _db.routineExercises, _db.routineSets, _db.exercises},
         )
         .watch()
         .asyncMap((rows) async {
@@ -94,31 +81,21 @@ class RoutineRepositoryImpl implements RoutineRepository {
 
   @override
   Future<RoutineDetailEntity> getRoutineDetail(String routineId) async {
-    final rRow = await (_db.select(
-      _db.routines,
-    )..where((t) => t.id.equals(routineId))).getSingleOrNull();
+    final rRow = await (_db.select(_db.routines)..where((t) => t.id.equals(routineId))).getSingleOrNull();
     if (rRow == null) {
       throw NotFoundFailure('Routine not found: $routineId');
     }
 
     final reJoin =
         await (_db.select(_db.routineExercises).join([
-                innerJoin(
-                  _db.exercises,
-                  _db.exercises.id.equalsExp(_db.routineExercises.exerciseId),
-                ),
-                innerJoin(
-                  _db.muscleGroups,
-                  _db.muscleGroups.id.equalsExp(_db.exercises.primaryMuscleId),
-                ),
+                innerJoin(_db.exercises, _db.exercises.id.equalsExp(_db.routineExercises.exerciseId)),
+                innerJoin(_db.muscleGroups, _db.muscleGroups.id.equalsExp(_db.exercises.primaryMuscleId)),
               ])
               ..where(_db.routineExercises.routineId.equals(routineId))
               ..orderBy([OrderingTerm.asc(_db.routineExercises.sortOrder)]))
             .get();
 
-    final exerciseIds = reJoin
-        .map((row) => row.readTable(_db.routineExercises).id)
-        .toList();
+    final exerciseIds = reJoin.map((row) => row.readTable(_db.routineExercises).id).toList();
     final setRows = exerciseIds.isEmpty
         ? <RoutineSet>[]
         : await (_db.select(_db.routineSets)
@@ -210,9 +187,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
       throw const ValidationFailure('Folder name cannot be empty.');
     }
     final existing = await _db.select(_db.routineFolders).get();
-    final nextOrder = existing.isEmpty
-        ? 0
-        : existing.map((f) => f.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
+    final nextOrder = existing.isEmpty ? 0 : existing.map((f) => f.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
 
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -227,13 +202,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
             updatedAtMs: now,
           ),
         );
-    return RoutineFolderEntity(
-      id: id,
-      name: trimmed,
-      sortOrder: nextOrder,
-      createdAtMs: now,
-      updatedAtMs: now,
-    );
+    return RoutineFolderEntity(id: id, name: trimmed, sortOrder: nextOrder, createdAtMs: now, updatedAtMs: now);
   }
 
   @override
@@ -242,21 +211,14 @@ class RoutineRepositoryImpl implements RoutineRepository {
     if (trimmed.isEmpty) {
       throw const ValidationFailure('Folder name cannot be empty.');
     }
-    await (_db.update(
-      _db.routineFolders,
-    )..where((t) => t.id.equals(folderId))).write(
-      RoutineFoldersCompanion(
-        name: Value(trimmed),
-        updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
-      ),
+    await (_db.update(_db.routineFolders)..where((t) => t.id.equals(folderId))).write(
+      RoutineFoldersCompanion(name: Value(trimmed), updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch)),
     );
   }
 
   @override
   Future<void> deleteFolder(String folderId) async {
-    await (_db.delete(
-      _db.routineFolders,
-    )..where((t) => t.id.equals(folderId))).go();
+    await (_db.delete(_db.routineFolders)..where((t) => t.id.equals(folderId))).go();
   }
 
   @override
@@ -264,9 +226,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
       for (var i = 0; i < orderedFolderIds.length; i++) {
-        await (_db.update(
-          _db.routineFolders,
-        )..where((t) => t.id.equals(orderedFolderIds[i]))).write(
+        await (_db.update(_db.routineFolders)..where((t) => t.id.equals(orderedFolderIds[i]))).write(
           RoutineFoldersCompanion(sortOrder: Value(i), updatedAtMs: Value(now)),
         );
       }
@@ -274,19 +234,13 @@ class RoutineRepositoryImpl implements RoutineRepository {
   }
 
   @override
-  Future<RoutineEntity> createRoutine({
-    required String name,
-    String? folderId,
-    String notes = '',
-  }) async {
+  Future<RoutineEntity> createRoutine({required String name, String? folderId, String notes = ''}) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
       throw const ValidationFailure('Routine name cannot be empty.');
     }
     final existing = await _db.select(_db.routines).get();
-    final nextOrder = existing.isEmpty
-        ? 0
-        : existing.map((r) => r.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
+    final nextOrder = existing.isEmpty ? 0 : existing.map((r) => r.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
 
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -320,37 +274,22 @@ class RoutineRepositoryImpl implements RoutineRepository {
     if (trimmed.isEmpty) {
       throw const ValidationFailure('Routine name cannot be empty.');
     }
-    await (_db.update(
-      _db.routines,
-    )..where((t) => t.id.equals(routineId))).write(
-      RoutinesCompanion(
-        name: Value(trimmed),
-        updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
-      ),
+    await (_db.update(_db.routines)..where((t) => t.id.equals(routineId))).write(
+      RoutinesCompanion(name: Value(trimmed), updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch)),
     );
   }
 
   @override
   Future<void> updateRoutineNotes(String routineId, String notes) async {
-    await (_db.update(
-      _db.routines,
-    )..where((t) => t.id.equals(routineId))).write(
-      RoutinesCompanion(
-        notes: Value(notes.trim()),
-        updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
-      ),
+    await (_db.update(_db.routines)..where((t) => t.id.equals(routineId))).write(
+      RoutinesCompanion(notes: Value(notes.trim()), updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch)),
     );
   }
 
   @override
   Future<void> moveRoutineToFolder(String routineId, String? folderId) async {
-    await (_db.update(
-      _db.routines,
-    )..where((t) => t.id.equals(routineId))).write(
-      RoutinesCompanion(
-        folderId: Value(folderId),
-        updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
-      ),
+    await (_db.update(_db.routines)..where((t) => t.id.equals(routineId))).write(
+      RoutinesCompanion(folderId: Value(folderId), updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch)),
     );
   }
 
@@ -359,9 +298,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
       for (var i = 0; i < orderedRoutineIds.length; i++) {
-        await (_db.update(
-          _db.routines,
-        )..where((t) => t.id.equals(orderedRoutineIds[i]))).write(
+        await (_db.update(_db.routines)..where((t) => t.id.equals(orderedRoutineIds[i]))).write(
           RoutinesCompanion(sortOrder: Value(i), updatedAtMs: Value(now)),
         );
       }
@@ -374,9 +311,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     final newRoutineId = _uuid.v4();
     final existing = await _db.select(_db.routines).get();
-    final nextOrder = existing.isEmpty
-        ? 0
-        : existing.map((r) => r.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
+    final nextOrder = existing.isEmpty ? 0 : existing.map((r) => r.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
 
     final newName = '${detail.routine.name} (Copy)';
     final supersetMap = <String, String>{};
@@ -462,9 +397,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
   Future<void> unarchiveRoutine(String routineId) => _setArchived(routineId, false);
 
   Future<void> _setArchived(String routineId, bool isArchived) async {
-    await (_db.update(
-      _db.routines,
-    )..where((t) => t.id.equals(routineId))).write(
+    await (_db.update(_db.routines)..where((t) => t.id.equals(routineId))).write(
       RoutinesCompanion(
         isArchived: Value(isArchived),
         updatedAtMs: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
@@ -493,33 +426,22 @@ class RoutineRepositoryImpl implements RoutineRepository {
     final groupCounts = <String, int>{};
     for (final ex in exercises) {
       if (ex.supersetGroupId != null) {
-        groupCounts[ex.supersetGroupId!] =
-            (groupCounts[ex.supersetGroupId!] ?? 0) + 1;
+        groupCounts[ex.supersetGroupId!] = (groupCounts[ex.supersetGroupId!] ?? 0) + 1;
       }
     }
 
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
-      await (_db.update(
-        _db.routines,
-      )..where((t) => t.id.equals(routineId))).write(
-        RoutinesCompanion(
-          name: Value(trimmed),
-          notes: Value(notes.trim()),
-          updatedAtMs: Value(now),
-        ),
+      await (_db.update(_db.routines)..where((t) => t.id.equals(routineId))).write(
+        RoutinesCompanion(name: Value(trimmed), notes: Value(notes.trim()), updatedAtMs: Value(now)),
       );
 
-      await (_db.delete(
-        _db.routineExercises,
-      )..where((t) => t.routineId.equals(routineId))).go();
+      await (_db.delete(_db.routineExercises)..where((t) => t.routineId.equals(routineId))).go();
 
       final groupOrd = <String, int>{};
       for (var i = 0; i < exercises.length; i++) {
         final ex = exercises[i];
-        final validSupersetId =
-            ex.supersetGroupId != null &&
-                (groupCounts[ex.supersetGroupId!] ?? 0) >= 2
+        final validSupersetId = ex.supersetGroupId != null && (groupCounts[ex.supersetGroupId!] ?? 0) >= 2
             ? ex.supersetGroupId
             : null;
         final supOrder = validSupersetId == null
@@ -589,18 +511,12 @@ class RoutineRepositoryImpl implements RoutineRepository {
     final existingFolders = await _db.select(_db.routineFolders).get();
     final nextFolderSort = existingFolders.isEmpty
         ? 0
-        : existingFolders
-                  .map((f) => f.sortOrder)
-                  .reduce((a, b) => a > b ? a : b) +
-              1;
+        : existingFolders.map((f) => f.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
 
     final existingRoutines = await _db.select(_db.routines).get();
     var nextRoutineSort = existingRoutines.isEmpty
         ? 0
-        : existingRoutines
-                  .map((r) => r.sortOrder)
-                  .reduce((a, b) => a > b ? a : b) +
-              1;
+        : existingRoutines.map((r) => r.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
 
     await _db.transaction(() async {
       await _db
@@ -704,12 +620,10 @@ class RoutineRepositoryImpl implements RoutineRepository {
 
   @override
   Stream<List<WorkoutSplitEntity>> watchSplits() {
-    return (_db.select(
-      _db.workoutSplits,
-    )..orderBy([
-      (t) => OrderingTerm.asc(t.sortOrder),
-      (t) => OrderingTerm.asc(t.createdAtMs),
-    ])).watch().map((rows) => rows.map(_mapSplitRow).toList());
+    return (_db.select(_db.workoutSplits)
+          ..orderBy([(t) => OrderingTerm.asc(t.sortOrder), (t) => OrderingTerm.asc(t.createdAtMs)]))
+        .watch()
+        .map((rows) => rows.map(_mapSplitRow).toList());
   }
 
   @override
@@ -728,13 +642,9 @@ class RoutineRepositoryImpl implements RoutineRepository {
           description: Value(preset.description),
           goal: Value(preset.goal),
           frequencyLabel: Value(
-            preset.frequencyLabel.isNotEmpty
-                ? preset.frequencyLabel
-                : '${preset.trainingDayCount} days / week',
+            preset.frequencyLabel.isNotEmpty ? preset.frequencyLabel : '${preset.trainingDayCount} days / week',
           ),
-          daysJson: Value(
-            jsonEncode(preset.days.map((d) => d.toJson()).toList()),
-          ),
+          daysJson: Value(jsonEncode(preset.days.map((d) => d.toJson()).toList())),
           isBuiltIn: const Value(true),
           sortOrder: Value(i),
           createdAtMs: now,
@@ -749,16 +659,12 @@ class RoutineRepositoryImpl implements RoutineRepository {
     if (staleBuiltInById.isNotEmpty) {
       for (final preset in RoutineSplitTemplates.presets) {
         if (!staleBuiltInById.containsKey(preset.id)) continue;
-        await (_db.update(_db.workoutSplits)
-              ..where((t) => t.id.equals(preset.id)))
-            .write(
-              WorkoutSplitsCompanion(
-                daysJson: Value(
-                  jsonEncode(preset.days.map((d) => d.toJson()).toList()),
-                ),
-                updatedAtMs: Value(now),
-              ),
-            );
+        await (_db.update(_db.workoutSplits)..where((t) => t.id.equals(preset.id))).write(
+          WorkoutSplitsCompanion(
+            daysJson: Value(jsonEncode(preset.days.map((d) => d.toJson()).toList())),
+            updatedAtMs: Value(now),
+          ),
+        );
       }
     }
     if (missing.isEmpty) return;
@@ -781,45 +687,32 @@ class RoutineRepositoryImpl implements RoutineRepository {
 
     late List<SplitDayTemplate> syncedDays;
     await _db.transaction(() async {
-      final stored = await (_db.select(
-        _db.workoutSplits,
-      )..where((t) => t.id.equals(split.id))).getSingleOrNull();
+      final stored = await (_db.select(_db.workoutSplits)..where((t) => t.id.equals(split.id))).getSingleOrNull();
       syncedDays = await _syncSplitFolderIfLinked(
         folderId: split.folderId,
         days: split.days,
         previousDays: stored == null ? const [] : _mapSplitRow(stored).days,
         now: now,
       );
-      await (_db.update(
-        _db.workoutSplits,
-      )..where((t) => t.id.equals(split.id))).write(
+      await (_db.update(_db.workoutSplits)..where((t) => t.id.equals(split.id))).write(
         WorkoutSplitsCompanion(
           name: Value(trimmedName),
           description: Value(split.description.trim()),
           goal: Value(split.goal.trim()),
           frequencyLabel: Value(freqLabel),
-          daysJson: Value(
-            jsonEncode(syncedDays.map((d) => d.toJson()).toList()),
-          ),
+          daysJson: Value(jsonEncode(syncedDays.map((d) => d.toJson()).toList())),
           folderId: Value(split.folderId),
           updatedAtMs: Value(now),
         ),
       );
       if (split.folderId != null) {
-        await (_db.update(
-          _db.routineFolders,
-        )..where((t) => t.id.equals(split.folderId!))).write(
-          RoutineFoldersCompanion(
-            name: Value(trimmedName),
-            updatedAtMs: Value(now),
-          ),
+        await (_db.update(_db.routineFolders)..where((t) => t.id.equals(split.folderId!))).write(
+          RoutineFoldersCompanion(name: Value(trimmedName), updatedAtMs: Value(now)),
         );
       }
     });
 
-    final row = await (_db.select(
-      _db.workoutSplits,
-    )..where((t) => t.id.equals(split.id))).getSingle();
+    final row = await (_db.select(_db.workoutSplits)..where((t) => t.id.equals(split.id))).getSingle();
     return _mapSplitRow(row);
   }
 
@@ -835,16 +728,12 @@ class RoutineRepositoryImpl implements RoutineRepository {
       throw const ValidationFailure('Split name cannot be empty.');
     }
     if (!days.any((d) => !d.isRestDay)) {
-      throw const ValidationFailure(
-        'Include at least one training day in your custom split.',
-      );
+      throw const ValidationFailure('Include at least one training day in your custom split.');
     }
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     final id = _uuid.v4();
     final existing = await _db.select(_db.workoutSplits).get();
-    final nextSort = existing.isEmpty
-        ? 100
-        : existing.map((e) => e.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
+    final nextSort = existing.isEmpty ? 100 : existing.map((e) => e.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
     final trainingCount = days.where((d) => !d.isRestDay).length;
 
     await _db
@@ -864,18 +753,14 @@ class RoutineRepositoryImpl implements RoutineRepository {
           ),
         );
 
-    final row = await (_db.select(
-      _db.workoutSplits,
-    )..where((t) => t.id.equals(id))).getSingle();
+    final row = await (_db.select(_db.workoutSplits)..where((t) => t.id.equals(id))).getSingle();
     return _mapSplitRow(row);
   }
 
   @override
   Future<WorkoutSplitEntity> activateSplit(String splitId) async {
     await ensureDefaultSplitsSeeded();
-    final row = await (_db.select(
-      _db.workoutSplits,
-    )..where((t) => t.id.equals(splitId))).getSingleOrNull();
+    final row = await (_db.select(_db.workoutSplits)..where((t) => t.id.equals(splitId))).getSingleOrNull();
     if (row == null) {
       throw NotFoundFailure('Workout split not found: $splitId');
     }
@@ -905,22 +790,16 @@ class RoutineRepositoryImpl implements RoutineRepository {
         now: now,
       );
 
-      await (_db.update(
-        _db.workoutSplits,
-      )..where((t) => t.id.equals(split.id))).write(
+      await (_db.update(_db.workoutSplits)..where((t) => t.id.equals(split.id))).write(
         WorkoutSplitsCompanion(
           folderId: Value(folderId),
-          daysJson: Value(
-            jsonEncode(syncedDays.map((d) => d.toJson()).toList()),
-          ),
+          daysJson: Value(jsonEncode(syncedDays.map((d) => d.toJson()).toList())),
           updatedAtMs: Value(now),
         ),
       );
 
       // Update active split preference WITHOUT touching historical workouts or prior routines.
-      await (_db.update(
-        _db.userSettings,
-      )..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).write(
+      await (_db.update(_db.userSettings)..where((t) => t.id.equals(AppDatabase.defaultSettingsId))).write(
         UserSettingsCompanion(
           activeSplitId: Value(split.id),
           activeSplitFolderId: Value(folderId),
@@ -929,17 +808,13 @@ class RoutineRepositoryImpl implements RoutineRepository {
       );
     });
 
-    final updated = await (_db.select(
-      _db.workoutSplits,
-    )..where((t) => t.id.equals(splitId))).getSingle();
+    final updated = await (_db.select(_db.workoutSplits)..where((t) => t.id.equals(splitId))).getSingle();
     return _mapSplitRow(updated);
   }
 
   Future<String> _createSplitFolderRow(String folderName, int now) async {
     final folders = await _db.select(_db.routineFolders).get();
-    final nextFolderSort = folders.isEmpty
-        ? 0
-        : folders.map((f) => f.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
+    final nextFolderSort = folders.isEmpty ? 0 : folders.map((f) => f.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
     final folderId = _uuid.v4();
     await _db
         .into(_db.routineFolders)
@@ -967,12 +842,9 @@ class RoutineRepositoryImpl implements RoutineRepository {
   }) async {
     if (folderId == null) return days;
 
-    final existingFolderRoutines = await (_db.select(
-      _db.routines,
-    )..where((t) => t.folderId.equals(folderId))).get();
+    final existingFolderRoutines = await (_db.select(_db.routines)..where((t) => t.folderId.equals(folderId))).get();
     final existingById = {for (final r in existingFolderRoutines) r.id: r};
-    String exercisesOf(SplitDayTemplate day) =>
-        jsonEncode([for (final e in day.exercises) e.toJson()]);
+    String exercisesOf(SplitDayTemplate day) => jsonEncode([for (final e in day.exercises) e.toJson()]);
     final previousByRoutineId = {
       for (final day in previousDays)
         if (day.linkedRoutineId != null) day.linkedRoutineId!: day,
@@ -987,26 +859,15 @@ class RoutineRepositoryImpl implements RoutineRepository {
         continue;
       }
       final existingId = day.linkedRoutineId;
-      final routineId =
-          (existingId != null && existingById.containsKey(existingId))
-          ? existingId
-          : _uuid.v4();
+      final routineId = (existingId != null && existingById.containsKey(existingId)) ? existingId : _uuid.v4();
       keepRoutineIds.add(routineId);
 
-      final previous = existingById.containsKey(routineId)
-          ? previousByRoutineId[routineId]
-          : null;
+      final previous = existingById.containsKey(routineId) ? previousByRoutineId[routineId] : null;
       if (existingById.containsKey(routineId)) {
-        await (_db.update(
-          _db.routines,
-        )..where((t) => t.id.equals(routineId))).write(
+        await (_db.update(_db.routines)..where((t) => t.id.equals(routineId))).write(
           RoutinesCompanion(
-            name: previous?.dayName == day.dayName
-                ? const Value.absent()
-                : Value(day.dayName),
-            notes: previous?.notes == day.notes
-                ? const Value.absent()
-                : Value(day.notes),
+            name: previous?.dayName == day.dayName ? const Value.absent() : Value(day.dayName),
+            notes: previous?.notes == day.notes ? const Value.absent() : Value(day.notes),
             sortOrder: Value(sortIdx++),
             isArchived: const Value(false),
             updatedAtMs: Value(now),
@@ -1034,9 +895,7 @@ class RoutineRepositoryImpl implements RoutineRepository {
       }
 
       // Refresh exercises/sets structure for this routine day.
-      await (_db.delete(
-        _db.routineExercises,
-      )..where((t) => t.routineId.equals(routineId))).go();
+      await (_db.delete(_db.routineExercises)..where((t) => t.routineId.equals(routineId))).go();
 
       for (var exIdx = 0; exIdx < day.exercises.length; exIdx++) {
         final ex = day.exercises[exIdx];
@@ -1075,13 +934,8 @@ class RoutineRepositoryImpl implements RoutineRepository {
     // Archive (rather than delete) any removed training day routines so workouts stay intact.
     for (final r in existingFolderRoutines) {
       if (!keepRoutineIds.contains(r.id)) {
-        await (_db.update(
-          _db.routines,
-        )..where((t) => t.id.equals(r.id))).write(
-          RoutinesCompanion(
-            isArchived: const Value(true),
-            updatedAtMs: Value(now),
-          ),
+        await (_db.update(_db.routines)..where((t) => t.id.equals(r.id))).write(
+          RoutinesCompanion(isArchived: const Value(true), updatedAtMs: Value(now)),
         );
       }
     }
@@ -1091,24 +945,18 @@ class RoutineRepositoryImpl implements RoutineRepository {
 
   @override
   Future<void> deleteSplit(String splitId) async {
-    final row = await (_db.select(
-      _db.workoutSplits,
-    )..where((t) => t.id.equals(splitId))).getSingleOrNull();
+    final row = await (_db.select(_db.workoutSplits)..where((t) => t.id.equals(splitId))).getSingleOrNull();
     if (row == null || row.isBuiltIn) return;
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await _db.transaction(() async {
-      await (_db.update(
-        _db.userSettings,
-      )..where((t) => t.activeSplitId.equals(splitId))).write(
+      await (_db.update(_db.userSettings)..where((t) => t.activeSplitId.equals(splitId))).write(
         UserSettingsCompanion(
           activeSplitId: const Value(null),
           activeSplitFolderId: const Value(null),
           updatedAtMs: Value(now),
         ),
       );
-      await (_db.delete(
-        _db.workoutSplits,
-      )..where((t) => t.id.equals(splitId))).go();
+      await (_db.delete(_db.workoutSplits)..where((t) => t.id.equals(splitId))).go();
     });
   }
 }

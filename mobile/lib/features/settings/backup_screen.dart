@@ -71,8 +71,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final confirmed = await AppDialog.confirm(
       context: context,
       title: 'Overwrite Local Data?',
-      message:
-          'Restoring this backup will replace all current routines, workouts, cardio and sports, measurements, and settings. This cannot be undone.',
+      message: 'Restoring this backup will replace all current routines, workouts, cardio and sports, measurements, and settings. This cannot be undone.',
       confirmLabel: 'Restore Backup',
       destructive: true,
     );
@@ -169,7 +168,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             const SizedBox(height: AppSpacing.lg),
             AppGroup(
               children: [
-                ClearDataRow(onTap: _isBusy ? null : () => _run(() => confirmAndClearAllData(context, ref), failure: 'Not cleared')),
+                ClearDataRow(
+                  onTap: _isBusy
+                      ? null
+                      : () => _run(() => confirmAndClearAllData(context, ref), failure: 'Not cleared'),
+                ),
               ],
             ),
           ],

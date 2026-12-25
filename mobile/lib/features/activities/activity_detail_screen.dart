@@ -54,9 +54,8 @@ class ActivityDetailScreen extends ConsumerWidget {
             IconButton(
               tooltip: 'Edit activity',
               icon: const Icon(Icons.edit_outlined),
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(builder: (_) => ActivityFormScreen.edit(a)),
-              ),
+              onPressed: () =>
+                  Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ActivityFormScreen.edit(a))),
             ),
             IconButton(
               tooltip: 'Delete activity',
@@ -111,8 +110,7 @@ class _Details extends StatelessWidget {
       if (a.steps case final steps?) metric(Icons.directions_walk_rounded, 'Steps', count.format(steps)),
       if (a.cadencePerMinute case final cadence?)
         metric(Icons.sync_rounded, 'Average cadence', '$cadence ${a.type.profile.cadenceUnit}'),
-      if (a.avgHeartRateBpm case final bpm?)
-        metric(Icons.favorite_border_rounded, 'Average heart rate', '$bpm bpm'),
+      if (a.avgHeartRateBpm case final bpm?) metric(Icons.favorite_border_rounded, 'Average heart rate', '$bpm bpm'),
       if (a.maxHeartRateBpm case final bpm?) metric(Icons.favorite_rounded, 'Maximum heart rate', '$bpm bpm'),
       if (a.caloriesKcal case final kcal?)
         metric(Icons.local_fire_department_outlined, 'Calories burned', '${count.format(kcal)} kcal'),

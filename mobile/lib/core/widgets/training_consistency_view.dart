@@ -54,7 +54,9 @@ class TrainingDayCircle extends StatelessWidget {
         gradient: kinds.length < 2
             ? null
             : LinearGradient(
-                colors: [for (final k in kinds) ...[k.color, k.color]],
+                colors: [
+                  for (final k in kinds) ...[k.color, k.color],
+                ],
                 stops: [
                   for (var i = 0; i < kinds.length; i++) ...[i / kinds.length, (i + 1) / kinds.length],
                 ],
@@ -172,11 +174,7 @@ class ConsistencySummary extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: GoalMeter(
-              label: 'This week',
-              done: consistency.sessionsThisWeek,
-              goal: consistency.weeklyGoal,
-            ),
+            child: GoalMeter(label: 'This week', done: consistency.sessionsThisWeek, goal: consistency.weeklyGoal),
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(

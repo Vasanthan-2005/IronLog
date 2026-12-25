@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+import 'package:drift/drift.dart' show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/errors/app_failure.dart';
@@ -31,11 +30,7 @@ class _SelectCounter extends QueryInterceptor {
   int selects = 0;
 
   @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) {
+  Future<List<Map<String, Object?>>> runSelect(QueryExecutor executor, String statement, List<Object?> args) {
     selects++;
     return executor.runSelect(statement, args);
   }
@@ -44,9 +39,7 @@ class _SelectCounter extends QueryInterceptor {
 /// Ids by property, so the tests do not depend on catalogue wording.
 final _bench = ExerciseSeedCatalog.exercises[0].id;
 final _row = ExerciseSeedCatalog.exercises[16].id;
-final _dumbbellPress = ExerciseSeedCatalog.exercises
-    .firstWhere((e) => e.id.endsWith('0004'))
-    .id;
+final _dumbbellPress = ExerciseSeedCatalog.exercises.firstWhere((e) => e.id.endsWith('0004')).id;
 
 void main() {
   late _SelectCounter counter;
@@ -74,10 +67,7 @@ void main() {
     LoadInputMode? mode,
   }) async {
     final w = await workouts.startEmptyWorkout();
-    final we = await workouts.addExerciseToWorkout(
-      workoutId: w.workout.id,
-      exerciseId: exerciseId,
-    );
+    final we = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: exerciseId);
     if (mode != null) {
       await workouts.updateWorkoutExerciseLoadInputMode(we.id, mode);
     }
@@ -85,30 +75,19 @@ void main() {
       await workouts.deleteSet(s.id);
     }
     for (final (i, s) in sets.indexed) {
-      await workouts.updateSet(
-        we.sets[i].copyWith(
-          weightGrams: () => s.$1,
-          reps: () => s.$2,
-          isCompleted: ticked,
-        ),
-      );
+      await workouts.updateSet(we.sets[i].copyWith(weightGrams: () => s.$1, reps: () => s.$2, isCompleted: ticked));
     }
     if (daysAgo != null) {
       await workouts.updateWorkoutMeta(
         workoutId: w.workout.id,
-        startedAtMs: DateTime.now()
-            .subtract(Duration(days: daysAgo))
-            .millisecondsSinceEpoch,
+        startedAtMs: DateTime.now().subtract(Duration(days: daysAgo)).millisecondsSinceEpoch,
       );
     }
     await workouts.finishWorkout(w.workout.id);
     return w.workout.id;
   }
 
-  Future<String> routineWith(
-    String exerciseId,
-    List<RoutineSetEntity> sets,
-  ) async {
+  Future<String> routineWith(String exerciseId, List<RoutineSetEntity> sets) async {
     final ex = await ExerciseRepositoryImpl(db).getExerciseDetail(exerciseId);
     final r = await routines.createRoutine(name: 'R');
     await routines.saveRoutineStructure(
@@ -129,14 +108,9 @@ void main() {
     return r.id;
   }
 
-  Future<List<PersonalRecord>> heaviest(String exerciseId) async =>
-      (await db.select(db.personalRecords).get())
-          .where(
-            (p) =>
-                p.exerciseId == exerciseId &&
-                p.recordType == PersonalRecordType.heaviestWeight.dbValue,
-          )
-          .toList();
+  Future<List<PersonalRecord>> heaviest(String exerciseId) async => (await db.select(db.personalRecords).get())
+      .where((p) => p.exerciseId == exerciseId && p.recordType == PersonalRecordType.heaviestWeight.dbValue)
+      .toList();
 
   group('starting', () {
     test('a double tap on start leaves one active workout', () async {
@@ -157,9 +131,7 @@ void main() {
         }
 
         final results = await Future.wait([attempt(), attempt()]);
-        final active = (await db.select(db.workouts).get())
-            .where((w) => w.status == 'in_progress')
-            .toList();
+        final active = (await db.select(db.workouts).get()).where((w) => w.status == 'in_progress').toList();
         expect(active, hasLength(1));
         expect(results.where((r) => r), hasLength(1));
         await workouts.discardWorkout(active.single.id);
@@ -169,45 +141,20 @@ void main() {
     test('warm-up rows do not take the first working weight', () async {
       await finished(_bench, [(100000, 5), (90000, 6)]);
       final routineId = await routineWith(_bench, const [
-        RoutineSetEntity(
-          id: 'a',
-          routineExerciseId: 're-1',
-          sortOrder: 0,
-          setType: SetType.warmup,
-          targetReps: 10,
-        ),
-        RoutineSetEntity(
-          id: 'b',
-          routineExerciseId: 're-1',
-          sortOrder: 1,
-          targetReps: 5,
-        ),
-        RoutineSetEntity(
-          id: 'c',
-          routineExerciseId: 're-1',
-          sortOrder: 2,
-          targetReps: 5,
-        ),
+        RoutineSetEntity(id: 'a', routineExerciseId: 're-1', sortOrder: 0, setType: SetType.warmup, targetReps: 10),
+        RoutineSetEntity(id: 'b', routineExerciseId: 're-1', sortOrder: 1, targetReps: 5),
+        RoutineSetEntity(id: 'c', routineExerciseId: 're-1', sortOrder: 2, targetReps: 5),
       ]);
       final w = await workouts.startRoutineWorkout(routineId);
-      expect(w.exercises.single.sets.map((s) => s.weightGrams), [
-        null,
-        100000,
-        90000,
-      ]);
+      expect(w.exercises.single.sets.map((s) => s.weightGrams), [null, 100000, 90000]);
     });
 
     test('PREV lines up when a warm-up is added this time', () async {
       await finished(_bench, [(100000, 5), (90000, 6)]);
       final w = await workouts.startEmptyWorkout();
-      final we = await workouts.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: _bench,
-      );
+      final we = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _bench);
       await workouts.updateSet(we.sets[0].copyWith(setType: SetType.warmup));
-      final sets = (await workouts.getWorkoutDetail(
-        w.workout.id,
-      )).exercises.single.sets;
+      final sets = (await workouts.getWorkoutDetail(w.workout.id)).exercises.single.sets;
       expect(sets.map((s) => s.previous?.weightGrams), [null, 100000, 90000]);
     });
 
@@ -216,13 +163,8 @@ void main() {
       await finished(_bench, [(20000, 5)], ticked: false, daysAgo: 1);
 
       final w = await workouts.startEmptyWorkout();
-      await workouts.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: _bench,
-      );
-      final set = (await workouts.getWorkoutDetail(
-        w.workout.id,
-      )).exercises.single.sets.first;
+      await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _bench);
+      final set = (await workouts.getWorkoutDetail(w.workout.id)).exercises.single.sets.first;
       expect(set.weightGrams, 80000, reason: 'autofill');
       expect(set.previous?.weightGrams, 80000, reason: 'PREV column');
     });
@@ -231,22 +173,10 @@ void main() {
   group('inside a workout', () {
     test('taking one exercise out of a pair dissolves the superset', () async {
       final w = await workouts.startEmptyWorkout();
-      final a = await workouts.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: _bench,
-      );
-      final b = await workouts.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: _row,
-      );
-      await workouts.setWorkoutExerciseSuperset(
-        workoutExerciseIds: [a.id, b.id],
-        supersetGroupId: 'g',
-      );
-      await workouts.setWorkoutExerciseSuperset(
-        workoutExerciseIds: [a.id],
-        supersetGroupId: null,
-      );
+      final a = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _bench);
+      final b = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _row);
+      await workouts.setWorkoutExerciseSuperset(workoutExerciseIds: [a.id, b.id], supersetGroupId: 'g');
+      await workouts.setWorkoutExerciseSuperset(workoutExerciseIds: [a.id], supersetGroupId: null);
       final d = await workouts.getWorkoutDetail(w.workout.id);
       expect(d.exercises.map((e) => e.supersetGroupId), [null, null]);
     });
@@ -254,76 +184,46 @@ void main() {
     test('replacing an exercise does not keep the old exercise\'s load', () async {
       await finished(_row, [(40000, 10)]);
       final w = await workouts.startEmptyWorkout();
-      final a = await workouts.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: _bench,
-      );
-      await workouts.updateSetAndCascadeWeight(
-        editedSet: a.sets.first,
-        weightGrams: 120000,
-      );
-      await workouts.replaceWorkoutExercise(
-        workoutExerciseId: a.id,
-        newExerciseId: _row,
-      );
-      final sets = (await workouts.getWorkoutDetail(
-        w.workout.id,
-      )).exercises.single.sets;
+      final a = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _bench);
+      await workouts.updateSetAndCascadeWeight(editedSet: a.sets.first, weightGrams: 120000);
+      await workouts.replaceWorkoutExercise(workoutExerciseId: a.id, newExerciseId: _row);
+      final sets = (await workouts.getWorkoutDetail(w.workout.id)).exercises.single.sets;
       expect(sets.first.weightGrams, 40000);
       expect(sets.map((s) => s.weightGrams), isNot(contains(120000)));
     });
 
     test('per-hand dumbbell PR is celebrated live, with the summary key', () async {
-      await finished(
-        _dumbbellPress,
-        [(20000, 8)],
-        mode: LoadInputMode.perHand,
-      );
+      await finished(_dumbbellPress, [(20000, 8)], mode: LoadInputMode.perHand);
       final w = await workouts.startEmptyWorkout();
-      final we = await workouts.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: _dumbbellPress,
-      );
-      await workouts.updateWorkoutExerciseLoadInputMode(
-        we.id,
-        LoadInputMode.perHand,
-      );
-      await workouts.updateSet(
-        we.sets.first.copyWith(weightGrams: () => 24000, reps: () => 8),
-      );
+      final we = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _dumbbellPress);
+      await workouts.updateWorkoutExerciseLoadInputMode(we.id, LoadInputMode.perHand);
+      await workouts.updateSet(we.sets.first.copyWith(weightGrams: () => 24000, reps: () => 8));
       final d = await workouts.getWorkoutDetail(w.workout.id);
       final feedback = WorkoutFeedbackService();
-      final result = await WorkoutInteractionCoordinator(
-        workoutRepository: workouts,
-        feedbackService: feedback,
-        prRepository: records,
-      ).toggleSetCompletion(
-        detail: d,
-        exercise: d.exercises.single,
-        set: d.exercises.single.sets.first,
-        smartSupersetScrolling: true,
-        hapticEnabled: false,
-        restTimerEnabled: false,
-        defaultRestSeconds: 90,
-      );
+      final result =
+          await WorkoutInteractionCoordinator(
+            workoutRepository: workouts,
+            feedbackService: feedback,
+            prRepository: records,
+          ).toggleSetCompletion(
+            detail: d,
+            exercise: d.exercises.single,
+            set: d.exercises.single.sets.first,
+            smartSupersetScrolling: true,
+            hapticEnabled: false,
+            restTimerEnabled: false,
+            defaultRestSeconds: 90,
+          );
       expect(result.prAchieved, isNotNull);
       final stored = await workouts.finishWorkout(w.workout.id);
-      final pr = stored.newRecords.firstWhere(
-        (r) => r.recordType == PersonalRecordType.heaviestWeight,
-      );
-      expect(
-        result.prAchieved!.dedupKey,
-        '${w.workout.id}:$_dumbbellPress:heaviest_weight:${pr.valuePrimary}',
-      );
+      final pr = stored.newRecords.firstWhere((r) => r.recordType == PersonalRecordType.heaviestWeight);
+      expect(result.prAchieved!.dedupKey, '${w.workout.id}:$_dumbbellPress:heaviest_weight:${pr.valuePrimary}');
     });
   });
 
   test('in auto mode, a rest time the user set on the card is used', () async {
     final w = await workouts.startEmptyWorkout();
-    final we = await workouts.addExerciseToWorkout(
-      workoutId: w.workout.id,
-      exerciseId: _bench,
-    );
+    final we = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _bench);
     await workouts.updateWorkoutExerciseRest(we.id, 45);
     final d = await workouts.getWorkoutDetail(w.workout.id);
     await WorkoutInteractionCoordinator(
@@ -338,10 +238,7 @@ void main() {
       restTimerEnabled: true,
       defaultRestSeconds: 90,
     );
-    expect(
-      (await workouts.getActiveWorkout())!.workout.activeTimerDurationSeconds,
-      45,
-    );
+    expect((await workouts.getActiveWorkout())!.workout.activeTimerDurationSeconds, 45);
   });
 
   test('a pause of more than a day does not count as training time', () async {
@@ -349,16 +246,14 @@ void main() {
     await workouts.togglePauseWorkout(id);
     // Started 30 hours and 10 minutes ago, paused after 10 minutes.
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.customStatement(
-      'UPDATE workouts SET started_at_ms = ?, paused_at_ms = ? WHERE id = ?',
-      [now - 30 * 3600000 - 600000, now - 30 * 3600000, id],
-    );
+    await db.customStatement('UPDATE workouts SET started_at_ms = ?, paused_at_ms = ? WHERE id = ?', [
+      now - 30 * 3600000 - 600000,
+      now - 30 * 3600000,
+      id,
+    ]);
     await workouts.togglePauseWorkout(id);
     final w = (await workouts.getActiveWorkout())!.workout;
-    expect(
-      w.computeElapsedSeconds(DateTime.now().millisecondsSinceEpoch),
-      inInclusiveRange(600, 610),
-    );
+    expect(w.computeElapsedSeconds(DateTime.now().millisecondsSinceEpoch), inInclusiveRange(600, 610));
   });
 
   group('finishing and records', () {
@@ -375,24 +270,13 @@ void main() {
     test('the same exercise twice in a workout keeps the better record', () async {
       final w = await workouts.startEmptyWorkout();
       for (final grams in [100000, 60000]) {
-        final we = await workouts.addExerciseToWorkout(
-          workoutId: w.workout.id,
-          exerciseId: _bench,
-        );
-        await workouts.updateSet(
-          we.sets.first.copyWith(
-            weightGrams: () => grams,
-            reps: () => 5,
-            isCompleted: true,
-          ),
-        );
+        final we = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _bench);
+        await workouts.updateSet(we.sets.first.copyWith(weightGrams: () => grams, reps: () => 5, isCompleted: true));
       }
       final summary = await workouts.finishWorkout(w.workout.id);
       expect((await heaviest(_bench)).map((p) => p.valuePrimary), [100000]);
       expect(
-        summary.newRecords
-            .where((r) => r.recordType == PersonalRecordType.heaviestWeight)
-            .map((r) => r.valuePrimary),
+        summary.newRecords.where((r) => r.recordType == PersonalRecordType.heaviestWeight).map((r) => r.valuePrimary),
         [100000],
       );
     });
@@ -401,36 +285,18 @@ void main() {
       final id = await finished(_bench, [(80000, 5)]);
       final detail = await workouts.getWorkoutDetail(id);
       expect(detail.personalRecords, isNotEmpty);
-      expect(
-        detail.personalRecords.map((r) => r.exerciseName).toSet(),
-        {detail.exercises.single.exerciseName},
-      );
+      expect(detail.personalRecords.map((r) => r.exerciseName).toSet(), {detail.exercises.single.exerciseName});
     });
 
     test('counting warm-ups or not applies to workouts already done', () async {
       final w = await workouts.startEmptyWorkout();
-      final we = await workouts.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: _bench,
-      );
+      final we = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _bench);
       await workouts.updateSet(
-        we.sets[0].copyWith(
-          setType: SetType.warmup,
-          weightGrams: () => 100000,
-          reps: () => 1,
-          isCompleted: true,
-        ),
+        we.sets[0].copyWith(setType: SetType.warmup, weightGrams: () => 100000, reps: () => 1, isCompleted: true),
       );
-      await workouts.updateSet(
-        we.sets[1].copyWith(
-          weightGrams: () => 80000,
-          reps: () => 5,
-          isCompleted: true,
-        ),
-      );
+      await workouts.updateSet(we.sets[1].copyWith(weightGrams: () => 80000, reps: () => 5, isCompleted: true));
       await workouts.finishWorkout(w.workout.id);
-      Future<Iterable<int>> best() async =>
-          (await heaviest(_bench)).map((p) => p.valuePrimary);
+      Future<Iterable<int>> best() async => (await heaviest(_bench)).map((p) => p.valuePrimary);
       expect(await best(), [80000]);
 
       final settings = SettingsRepositoryImpl(db);
@@ -456,9 +322,7 @@ void main() {
     test('editing and duplicating keep RPE', () async {
       final id = await finished(_bench, [(80000, 5)]);
       await db.customStatement('UPDATE workout_sets SET rpe_tenths = 85');
-      await workouts.saveEditedCompletedWorkout(
-        await workouts.getWorkoutDetail(id),
-      );
+      await workouts.saveEditedCompletedWorkout(await workouts.getWorkoutDetail(id));
       final copy = await workouts.duplicateCompletedWorkout(id);
       for (final w in [id, copy.id]) {
         final d = await workouts.getWorkoutDetail(w);
@@ -498,10 +362,7 @@ void main() {
           exercises: [
             d.exercises.single.copyWith(
               notes: 'slow',
-              sets: [
-                for (final s in d.exercises.single.sets)
-                  s.copyWith(targetWeightGrams: () => 70000),
-              ],
+              sets: [for (final s in d.exercises.single.sets) s.copyWith(targetWeightGrams: () => 70000)],
             ),
           ],
         );
@@ -513,9 +374,7 @@ void main() {
           name: 'Renamed',
           days: [
             active.days[0],
-            active.days[1].copyWith(
-              exercises: [SplitExercisePreset(exerciseId: _dumbbellPress)],
-            ),
+            active.days[1].copyWith(exercises: [SplitExercisePreset(exerciseId: _dumbbellPress)]),
           ],
         ),
       );
@@ -532,27 +391,25 @@ void main() {
   group('exercises', () {
     test('a name can only be used once, also when renaming', () async {
       final exercises = ExerciseRepositoryImpl(db);
-      Future<String> create(String name) async =>
-          (await exercises.createCustomExercise(
-            name: name,
-            description: '',
-            equipment: EquipmentType.cable,
-            primaryMuscleId: ExerciseSeedCatalog.mgChest,
-            secondaryMuscleIds: const [],
-            exerciseType: ExerciseType.weightedReps,
-            instructions: '',
-          )).id;
-      Future<void> rename(String id, String name) =>
-          exercises.updateCustomExercise(
-            exerciseId: id,
-            name: name,
-            description: '',
-            equipment: EquipmentType.cable,
-            primaryMuscleId: ExerciseSeedCatalog.mgChest,
-            secondaryMuscleIds: const [],
-            exerciseType: ExerciseType.weightedReps,
-            instructions: '',
-          );
+      Future<String> create(String name) async => (await exercises.createCustomExercise(
+        name: name,
+        description: '',
+        equipment: EquipmentType.cable,
+        primaryMuscleId: ExerciseSeedCatalog.mgChest,
+        secondaryMuscleIds: const [],
+        exerciseType: ExerciseType.weightedReps,
+        instructions: '',
+      )).id;
+      Future<void> rename(String id, String name) => exercises.updateCustomExercise(
+        exerciseId: id,
+        name: name,
+        description: '',
+        equipment: EquipmentType.cable,
+        primaryMuscleId: ExerciseSeedCatalog.mgChest,
+        secondaryMuscleIds: const [],
+        exerciseType: ExerciseType.weightedReps,
+        instructions: '',
+      );
       final nameTaken = throwsA(isA<ValidationFailure>());
 
       await create('Cable Twist');
@@ -560,10 +417,7 @@ void main() {
       await expectLater(rename(second, 'cable twist'), nameTaken);
 
       // Two phones that each created it leave the same name twice.
-      await db.customStatement(
-        "UPDATE exercises SET name = 'Cable Twist' WHERE id = ?",
-        [second],
-      );
+      await db.customStatement("UPDATE exercises SET name = 'Cable Twist' WHERE id = ?", [second]);
       await expectLater(create('Cable Twist'), nameTaken);
       await rename(second, 'Cable Twist');
     });
@@ -572,20 +426,11 @@ void main() {
       final w = await workouts.startEmptyWorkout();
       final done = <int>[];
       for (final grams in [100000, 60000]) {
-        final we = await workouts.addExerciseToWorkout(
-          workoutId: w.workout.id,
-          exerciseId: _bench,
-        );
+        final we = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _bench);
         expect(we.sets.length, greaterThan(1));
         for (final (i, s) in we.sets.indexed) {
           done.add(grams + i * 1000);
-          await workouts.updateSet(
-            s.copyWith(
-              weightGrams: () => done.last,
-              reps: () => 5,
-              isCompleted: true,
-            ),
-          );
+          await workouts.updateSet(s.copyWith(weightGrams: () => done.last, reps: () => 5, isCompleted: true));
         }
       }
       await workouts.finishWorkout(w.workout.id);
@@ -597,8 +442,7 @@ void main() {
   test('a backup made by the first version can still be restored', () async {
     final id = await finished(_bench, [(80000, 5)]);
     final backup = BackupRepositoryImpl(db, records, AnalyticsService(db));
-    final json =
-        jsonDecode(await backup.exportFullJsonBackup()) as Map<String, dynamic>;
+    final json = jsonDecode(await backup.exportFullJsonBackup()) as Map<String, dynamic>;
     final data = json['data'] as Map<String, dynamic>;
     // What later versions added to the database.
     const added = {
@@ -664,10 +508,7 @@ void main() {
     }
 
     await workouts.deleteCompletedWorkout(id);
-    await backup.importFullJsonBackup(
-      jsonEncode(json),
-      confirmedOverwrite: true,
-    );
+    await backup.importFullJsonBackup(jsonEncode(json), confirmedOverwrite: true);
     final restored = await workouts.getWorkoutDetail(id);
     expect(restored.exercises.single.sets.first.weightGrams, 80000);
     expect((await heaviest(_bench)).map((r) => r.valuePrimary), [80000]);
@@ -676,28 +517,13 @@ void main() {
   test('restoring a backup on the same phone keeps the progress photos visible', () async {
     final documents = Directory.systemTemp.createTempSync('ironlog_backup_');
     addTearDown(() => documents.deleteSync(recursive: true));
-    final photo = File(p.join(documents.path, 'progress_photos', 'front.jpg'))
-      ..createSync(recursive: true);
+    final photo = File(p.join(documents.path, 'progress_photos', 'front.jpg'))..createSync(recursive: true);
     final body = MeasurementRepositoryImpl(db);
     await body.savePhoto(
-      ProgressPhotoEntity(
-        id: '',
-        takenAtMs: 1,
-        filePath: photo.path,
-        createdAtMs: 1,
-        updatedAtMs: 1,
-      ),
+      ProgressPhotoEntity(id: '', takenAtMs: 1, filePath: photo.path, createdAtMs: 1, updatedAtMs: 1),
     );
-    final backup = BackupRepositoryImpl(
-      db,
-      records,
-      AnalyticsService(db),
-      documentsPath: () async => documents.path,
-    );
-    await backup.importFullJsonBackup(
-      await backup.exportFullJsonBackup(),
-      confirmedOverwrite: true,
-    );
+    final backup = BackupRepositoryImpl(db, records, AnalyticsService(db), documentsPath: () async => documents.path);
+    await backup.importFullJsonBackup(await backup.exportFullJsonBackup(), confirmedOverwrite: true);
     final restored = (await body.watchPhotos().first).single;
     expect(restored.filePath, photo.path);
   });
@@ -706,15 +532,10 @@ void main() {
     test('ticking a set does not make the history load everything again', () async {
       await finished(_bench, [(80000, 5)]);
       var emissions = 0;
-      final sub = workouts
-          .watchCompletedWorkouts(const WorkoutHistoryFilter())
-          .listen((_) => emissions++);
+      final sub = workouts.watchCompletedWorkouts(const WorkoutHistoryFilter()).listen((_) => emissions++);
       await pumpEventQueue();
       final w = await workouts.startEmptyWorkout();
-      final we = await workouts.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: _bench,
-      );
+      final we = await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: _bench);
       for (final rest in [30, 60, 90, 120]) {
         await workouts.updateWorkoutExerciseRest(we.id, rest);
         await pumpEventQueue();
@@ -732,10 +553,7 @@ void main() {
       }
       final w = await workouts.startEmptyWorkout();
       for (var i = 0; i < 6; i++) {
-        await workouts.addExerciseToWorkout(
-          workoutId: w.workout.id,
-          exerciseId: ExerciseSeedCatalog.exercises[i].id,
-        );
+        await workouts.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: ExerciseSeedCatalog.exercises[i].id);
       }
       counter.selects = 0;
       await workouts.getActiveWorkout();

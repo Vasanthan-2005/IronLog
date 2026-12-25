@@ -66,11 +66,7 @@ abstract interface class ExerciseRepository {
   Future<void> toggleFavorite(String exerciseId);
   Future<void> archiveExercise(String exerciseId);
   Future<void> unarchiveExercise(String exerciseId);
-  Future<void> addExerciseNote({
-    required String exerciseId,
-    required String note,
-    bool isPinned = false,
-  });
+  Future<void> addExerciseNote({required String exerciseId, required String note, bool isPinned = false});
   Future<void> togglePinExerciseNote(String noteId);
   Future<void> deleteExerciseNote(String noteId);
 }
@@ -84,11 +80,7 @@ abstract interface class RoutineRepository {
   Future<void> renameFolder(String folderId, String name);
   Future<void> deleteFolder(String folderId);
   Future<void> reorderFolders(List<String> orderedFolderIds);
-  Future<RoutineEntity> createRoutine({
-    required String name,
-    String? folderId,
-    String notes = '',
-  });
+  Future<RoutineEntity> createRoutine({required String name, String? folderId, String notes = ''});
   Future<void> renameRoutine(String routineId, String name);
   Future<void> updateRoutineNotes(String routineId, String notes);
   Future<void> moveRoutineToFolder(String routineId, String? folderId);
@@ -105,10 +97,7 @@ abstract interface class RoutineRepository {
     required String notes,
     required List<RoutineExerciseEntity> exercises,
   });
-  Future<RoutineFolderEntity> createSplitProgram({
-    required String folderName,
-    required List<SplitDayTemplate> days,
-  });
+  Future<RoutineFolderEntity> createSplitProgram({required String folderName, required List<SplitDayTemplate> days});
   Stream<List<WorkoutSplitEntity>> watchSplits();
   Future<void> ensureDefaultSplitsSeeded();
   Future<WorkoutSplitEntity> saveSplit(WorkoutSplitEntity split);
@@ -158,47 +147,20 @@ abstract interface class WorkoutRepository {
     String? exerciseId,
   });
 
-  Future<WorkoutExerciseEntity> addExerciseToWorkout({
-    required String workoutId,
-    required String exerciseId,
-  });
-  Future<void> replaceWorkoutExercise({
-    required String workoutExerciseId,
-    required String newExerciseId,
-  });
+  Future<WorkoutExerciseEntity> addExerciseToWorkout({required String workoutId, required String exerciseId});
+  Future<void> replaceWorkoutExercise({required String workoutExerciseId, required String newExerciseId});
   Future<void> removeWorkoutExercise(String workoutExerciseId);
-  Future<void> updateWorkoutExerciseNotes(
-    String workoutExerciseId,
-    String notes,
-  );
-  Future<void> updateWorkoutExerciseRest(
-    String workoutExerciseId,
-    int restSeconds,
-  );
-  Future<void> updateWorkoutExerciseLoadInputMode(
-    String workoutExerciseId,
-    LoadInputMode loadInputMode,
-  );
-  Future<void> updateWorkoutBodyweightSnapshot(
-    String workoutId,
-    int? bodyweightGrams,
-  );
-  Future<void> setWorkoutExerciseSuperset({
-    required List<String> workoutExerciseIds,
-    required String? supersetGroupId,
-  });
-  Future<void> reorderWorkoutExercises(
-    String workoutId,
-    List<String> orderedWorkoutExerciseIds,
-  );
+  Future<void> updateWorkoutExerciseNotes(String workoutExerciseId, String notes);
+  Future<void> updateWorkoutExerciseRest(String workoutExerciseId, int restSeconds);
+  Future<void> updateWorkoutExerciseLoadInputMode(String workoutExerciseId, LoadInputMode loadInputMode);
+  Future<void> updateWorkoutBodyweightSnapshot(String workoutId, int? bodyweightGrams);
+  Future<void> setWorkoutExerciseSuperset({required List<String> workoutExerciseIds, required String? supersetGroupId});
+  Future<void> reorderWorkoutExercises(String workoutId, List<String> orderedWorkoutExerciseIds);
 
   Future<WorkoutSetEntity> addSet(String workoutExerciseId);
   Future<WorkoutSetEntity> duplicateSet(String workoutSetId);
   Future<void> deleteSet(String workoutSetId);
-  Future<void> reorderSets(
-    String workoutExerciseId,
-    List<String> orderedSetIds,
-  );
+  Future<void> reorderSets(String workoutExerciseId, List<String> orderedSetIds);
   Future<void> updateSet(WorkoutSetEntity set);
   Future<void> updateSetAndCascadeWeight({
     required WorkoutSetEntity editedSet,
@@ -209,10 +171,7 @@ abstract interface class WorkoutRepository {
   Future<WorkoutSummaryResult> finishWorkout(String workoutId);
   Future<WorkoutSummaryResult> getWorkoutSummary(String workoutId);
   Future<void> discardWorkout(String workoutId);
-  Future<void> updateRoutineFromWorkout({
-    required String routineId,
-    required String workoutId,
-  });
+  Future<void> updateRoutineFromWorkout({required String routineId, required String workoutId});
   Future<RoutineEntity> createRoutineFromWorkout({
     required String workoutId,
     String? name,
@@ -220,12 +179,8 @@ abstract interface class WorkoutRepository {
     String notes = '',
   });
 
-  Stream<List<WorkoutEntity>> watchCompletedWorkouts(
-    WorkoutHistoryFilter filter,
-  );
-  Future<Map<String, WorkoutHistoryMetrics>> getCompletedWorkoutHistoryMetrics(
-    List<String> workoutIds,
-  );
+  Stream<List<WorkoutEntity>> watchCompletedWorkouts(WorkoutHistoryFilter filter);
+  Future<Map<String, WorkoutHistoryMetrics>> getCompletedWorkoutHistoryMetrics(List<String> workoutIds);
   Future<WorkoutDetailEntity> getWorkoutDetail(String workoutId);
   Future<void> saveEditedCompletedWorkout(WorkoutDetailEntity detail);
   Future<void> deleteCompletedWorkout(String workoutId);
@@ -243,9 +198,7 @@ abstract interface class ActivityRepository {
 abstract interface class PersonalRecordRepository {
   Stream<List<PersonalRecordEntity>> watchRecentRecords({int limit = 20});
   Future<List<PersonalRecordEntity>> getRecordsForExercise(String exerciseId);
-  Future<List<PersonalRecordEntity>> evaluateAndPersistForWorkout(
-    String workoutId,
-  );
+  Future<List<PersonalRecordEntity>> evaluateAndPersistForWorkout(String workoutId);
   Future<void> recalculateAllRecords();
 }
 
@@ -255,10 +208,7 @@ abstract interface class MeasurementRepository {
   Future<void> deleteMeasurement(String measurementId);
   Stream<List<ProgressPhotoEntity>> watchPhotos();
   Future<ProgressPhotoEntity> savePhoto(ProgressPhotoEntity photo);
-  Future<void> replacePhotoFile({
-    required String photoId,
-    required String newFilePath,
-  });
+  Future<void> replacePhotoFile({required String photoId, required String newFilePath});
   Future<void> deletePhoto(String photoId);
 }
 
@@ -277,14 +227,8 @@ abstract interface class BackupRepository {
   Future<String> exportExerciseHistoryCsv();
   Future<String> exportMeasurementsCsv();
   Future<String> exportActivitiesCsv();
-  Future<String> exportMonthlyReportCsv({
-    required int year,
-    required int month,
-  });
-  Future<BackupImportResult> importFullJsonBackup(
-    String jsonContent, {
-    required bool confirmedOverwrite,
-  });
+  Future<String> exportMonthlyReportCsv({required int year, required int month});
+  Future<BackupImportResult> importFullJsonBackup(String jsonContent, {required bool confirmedOverwrite});
   Future<void> clearAllData();
 }
 

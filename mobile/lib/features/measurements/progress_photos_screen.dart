@@ -107,7 +107,9 @@ class _ProgressPhotosScreenState extends ConsumerState<ProgressPhotosScreen> {
     } catch (e, stack) {
       FlutterError.reportError(FlutterErrorDetails(exception: e, stack: stack, library: 'photos'));
       messenger.showSnackBar(
-        const SnackBar(content: Text('The photo could not be added. Check that IronLog may use the camera and photos.')),
+        const SnackBar(
+          content: Text('The photo could not be added. Check that IronLog may use the camera and photos.'),
+        ),
       );
     }
   }
@@ -199,7 +201,8 @@ class _ProgressPhotosScreenState extends ConsumerState<ProgressPhotosScreen> {
             child: AppEmptyState(
               icon: Icons.photo_camera_outlined,
               title: 'No ${_pose.label} Photos Yet',
-              message: 'Take one every few weeks, in the same place and light. From the second one on you can compare them.',
+              message:
+                  'Take one every few weeks, in the same place and light. From the second one on you can compare them.',
             ),
           )
         else
@@ -216,17 +219,16 @@ class _ProgressPhotosScreenState extends ConsumerState<ProgressPhotosScreen> {
               itemBuilder: (context, i) => _Tile(
                 photo: photos[i],
                 onOpen: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => _Viewer(photos: photos, first: i)),
+                  MaterialPageRoute<void>(
+                    builder: (_) => _Viewer(photos: photos, first: i),
+                  ),
                 ),
                 actions: [
                   if (photos.length > 1) ...[
                     ('Use as Before', () => setState(() => _beforeId = photos[i].id)),
                     ('Use as After', () => setState(() => _afterId = photos[i].id)),
                   ],
-                  (
-                    'Replace',
-                    () => unawaited(_add(() => _pick(ImageSource.gallery), replacedId: photos[i].id)),
-                  ),
+                  ('Replace', () => unawaited(_add(() => _pick(ImageSource.gallery), replacedId: photos[i].id))),
                 ],
                 onDelete: () => unawaited(_delete(photos[i])),
               ),

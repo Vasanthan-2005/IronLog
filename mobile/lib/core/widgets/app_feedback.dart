@@ -15,14 +15,10 @@ class AppBottomSheet {
       isScrollControlled: isScrollControlled,
       useSafeArea: true,
       backgroundColor: scheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl))),
       builder: (sheetContext) {
         return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-          ),
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -30,30 +26,14 @@ class AppBottomSheet {
               Container(
                 width: 40,
                 height: 4,
-                decoration: BoxDecoration(
-                  color: scheme.outline,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                ),
+                decoration: BoxDecoration(color: scheme.outline, borderRadius: BorderRadius.circular(AppRadius.pill)),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                  AppSpacing.md,
-                  AppSpacing.xs,
-                ),
+                padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.xs),
                 child: Row(
                   children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: Theme.of(sheetContext).textTheme.titleLarge,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                      icon: const Icon(Icons.close),
-                    ),
+                    Expanded(child: Text(title, style: Theme.of(sheetContext).textTheme.titleLarge)),
+                    IconButton(onPressed: () => Navigator.of(sheetContext).pop(), icon: const Icon(Icons.close)),
                   ],
                 ),
               ),
@@ -79,8 +59,7 @@ class AppDialog {
   }) async {
     final text = await showDialog<String>(
       context: context,
-      builder: (_) =>
-          _TextDialog(title: title, label: label, initial: initial, hint: hint, confirmLabel: confirmLabel),
+      builder: (_) => _TextDialog(title: title, label: label, initial: initial, hint: hint, confirmLabel: confirmLabel),
     );
     return text == null || text.isEmpty ? null : text;
   }
@@ -106,10 +85,7 @@ class AppDialog {
           title: Text(title),
           content: Text(message),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text(cancelLabel),
-            ),
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(cancelLabel)),
             FilledButton(
               style: destructive
                   ? FilledButton.styleFrom(
@@ -120,12 +96,7 @@ class AppDialog {
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: Text(
                 confirmLabel,
-                style: destructive
-                    ? TextStyle(
-                        color: scheme.error,
-                        fontWeight: FontWeight.w700,
-                      )
-                    : null,
+                style: destructive ? TextStyle(color: scheme.error, fontWeight: FontWeight.w700) : null,
               ),
             ),
           ],
@@ -220,24 +191,12 @@ class AppEmptyState extends StatelessWidget {
               child: Icon(icon, size: 30, color: theme.colorScheme.primary),
             ),
             const SizedBox(height: AppSpacing.md),
-            Text(
-              title,
-              style: theme.textTheme.titleLarge,
-              textAlign: TextAlign.center,
-            ),
+            Text(title, style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
             const SizedBox(height: AppSpacing.xs),
-            Text(
-              message,
-              style: theme.textTheme.bodySmall,
-              textAlign: TextAlign.center,
-            ),
+            Text(message, style: theme.textTheme.bodySmall, textAlign: TextAlign.center),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: AppSpacing.lg),
-              AppButton(
-                label: actionLabel!,
-                onPressed: onAction,
-                isExpanded: false,
-              ),
+              AppButton(label: actionLabel!, onPressed: onAction, isExpanded: false),
             ],
           ],
         ),
@@ -289,24 +248,12 @@ class AppErrorView extends StatelessWidget {
           children: [
             Icon(Icons.error_outline, size: 42, color: scheme.error),
             const SizedBox(height: AppSpacing.sm),
-            Text(
-              'Something went wrong',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            Text('Something went wrong', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: AppSpacing.xs),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            Text(message, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
             if (onRetry != null) ...[
               const SizedBox(height: AppSpacing.md),
-              AppButton(
-                label: 'Retry',
-                onPressed: onRetry,
-                isExpanded: false,
-                variant: AppButtonVariant.secondary,
-              ),
+              AppButton(label: 'Retry', onPressed: onRetry, isExpanded: false, variant: AppButtonVariant.secondary),
             ],
           ],
         ),

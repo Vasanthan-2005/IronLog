@@ -16,8 +16,7 @@ class SyncOutboxWriter {
 
   final AppDatabase _db;
 
-  static final StreamController<String> _mutationController =
-      StreamController<String>.broadcast();
+  static final StreamController<String> _mutationController = StreamController<String>.broadcast();
 
   static Stream<String> get mutationStream => _mutationController.stream;
 
@@ -101,15 +100,12 @@ class SyncOutboxWriter {
       );
     } else {
       // The record exists again: an earlier deletion no longer applies.
-      await _db.customStatement(
-        'DELETE FROM deleted_tombstones WHERE id = ? AND deleted_at_ms < ?;',
-        [key, recordUpdatedAtMs ?? now],
-      );
+      await _db.customStatement('DELETE FROM deleted_tombstones WHERE id = ? AND deleted_at_ms < ?;', [
+        key,
+        recordUpdatedAtMs ?? now,
+      ]);
     }
-    final mappedPayload = <String, dynamic>{
-      ...payload,
-      'mappedUserId': ownerUserId,
-    };
+    final mappedPayload = <String, dynamic>{...payload, 'mappedUserId': ownerUserId};
     await _db
         .into(_db.syncQueue)
         .insertOnConflictUpdate(
@@ -163,10 +159,7 @@ class SyncOutboxWriter {
   };
 
   static Map<String, dynamic> serializeWorkoutDetail(WorkoutDetailEntity d) {
-    final startLocal = DateTime.fromMillisecondsSinceEpoch(
-      d.workout.startedAtMs,
-      isUtc: true,
-    ).toLocal();
+    final startLocal = DateTime.fromMillisecondsSinceEpoch(d.workout.startedAtMs, isUtc: true).toLocal();
     final localDateKey = nutritionDateKey(startLocal);
     return {
       'id': d.workout.id,
@@ -207,8 +200,7 @@ class SyncOutboxWriter {
             'exerciseType': ex.exerciseType.dbValue,
             'equipment': ex.equipment.dbValue,
             'primaryMuscleId': ex.primaryMuscleId,
-            'primaryMuscleSlug':
-                ex.primaryMuscleSlug ?? _muscleSlugById[ex.primaryMuscleId],
+            'primaryMuscleSlug': ex.primaryMuscleSlug ?? _muscleSlugById[ex.primaryMuscleId],
             'secondaryMuscleIds': ex.secondaryMuscleIds,
             'secondaryMuscleSlugs': [
               for (final sid in ex.secondaryMuscleIds)
@@ -244,8 +236,7 @@ class SyncOutboxWriter {
                       loadInputMode: ex.loadInputMode,
                       excludeWarmupsFromWorking: false,
                     );
-                    return calc.estimatedEffectiveLoadGrams ??
-                        calc.externalLoadGrams;
+                    return calc.estimatedEffectiveLoadGrams ?? calc.externalLoadGrams;
                   })(),
                   'reps': s.reps,
                   'durationSeconds': s.durationSeconds,
@@ -293,9 +284,7 @@ class SyncOutboxWriter {
     'weeklyWorkoutGoal': p.weeklyWorkoutGoal,
   };
 
-  static Map<String, dynamic> serializeNutritionTargets(
-    NutritionTargetsEntity t,
-  ) => {
+  static Map<String, dynamic> serializeNutritionTargets(NutritionTargetsEntity t) => {
     'caloriesKcal': t.caloriesKcal,
     'proteinGrams': t.proteinGrams,
     'carbsGrams': t.carbsGrams,
@@ -303,9 +292,7 @@ class SyncOutboxWriter {
     'fiberGrams': t.fiberGrams,
   };
 
-  static Map<String, dynamic> serializeBodyMeasurement(
-    BodyMeasurementEntity m,
-  ) => {
+  static Map<String, dynamic> serializeBodyMeasurement(BodyMeasurementEntity m) => {
     'id': m.id,
     'measuredAtMs': m.measuredAtMs,
     'bodyWeightGrams': m.bodyWeightGrams,
@@ -329,9 +316,7 @@ class SyncOutboxWriter {
     'updatedAtMs': m.updatedAtMs,
   };
 
-  static Map<String, dynamic> serializeUserSettings(
-    UserSettingsEntity s,
-  ) => {
+  static Map<String, dynamic> serializeUserSettings(UserSettingsEntity s) => {
     'id': s.id,
     'themeMode': s.themeMode.dbValue,
     'themeVariant': s.themeVariant.dbValue,

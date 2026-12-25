@@ -5,13 +5,7 @@ import 'package:ironlog/core/exercise3d/exercise_motion_catalog.dart';
 /// and as a stand-in while the 3D view is not there. [phase] blends from the start
 /// (0) to the end position (1).
 class ExercisePicture extends StatelessWidget {
-  const ExercisePicture({
-    super.key,
-    required this.motion,
-    required this.bodyModel,
-    this.phase = 1,
-    this.missing,
-  });
+  const ExercisePicture({super.key, required this.motion, required this.bodyModel, this.phase = 1, this.missing});
 
   final ExerciseMotion motion;
   final String bodyModel;

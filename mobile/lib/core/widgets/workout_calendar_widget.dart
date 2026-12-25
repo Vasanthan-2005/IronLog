@@ -17,13 +17,10 @@ import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/services/training_statistics.dart';
 
 /// Canonical date key `YYYY-M-D` for local calendar lookup.
-String gymCalendarDateKey(DateTime date) =>
-    '${date.year}-${date.month}-${date.day}';
+String gymCalendarDateKey(DateTime date) => '${date.year}-${date.month}-${date.day}';
 
 /// Groups completed workouts by local calendar date key `YYYY-M-D`.
-Map<String, List<WorkoutEntity>> groupWorkoutsByDateKey(
-  List<WorkoutEntity> workouts,
-) {
+Map<String, List<WorkoutEntity>> groupWorkoutsByDateKey(List<WorkoutEntity> workouts) {
   final map = <String, List<WorkoutEntity>>{};
   for (final w in workouts) {
     final dt = DateTime.fromMillisecondsSinceEpoch(w.startedAtMs);
@@ -54,9 +51,7 @@ Future<void> openGymCalendarPage(BuildContext context) {
   if (router != null) {
     return router.push('/calendar');
   }
-  return Navigator.of(context).push<void>(
-    MaterialPageRoute(builder: (_) => const GymCalendarScreen()),
-  );
+  return Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const GymCalendarScreen()));
 }
 
 /// A month: gym days green, cardio blue, sports orange, past days without training grey. A day
@@ -233,24 +228,17 @@ class _LegendItem extends StatelessWidget {
 /// Calendar of everything the user logged, with the entries of the selected day;
 /// tapping one opens its details.
 class GymAttendanceCalendarSection extends ConsumerStatefulWidget {
-  const GymAttendanceCalendarSection({
-    super.key,
-    this.initialMonth,
-    this.onOpenWorkout,
-    this.showDayWorkouts = true,
-  });
+  const GymAttendanceCalendarSection({super.key, this.initialMonth, this.onOpenWorkout, this.showDayWorkouts = true});
 
   final DateTime? initialMonth;
   final ValueChanged<WorkoutEntity>? onOpenWorkout;
   final bool showDayWorkouts;
 
   @override
-  ConsumerState<GymAttendanceCalendarSection> createState() =>
-      _GymAttendanceCalendarSectionState();
+  ConsumerState<GymAttendanceCalendarSection> createState() => _GymAttendanceCalendarSectionState();
 }
 
-class _GymAttendanceCalendarSectionState
-    extends ConsumerState<GymAttendanceCalendarSection> {
+class _GymAttendanceCalendarSectionState extends ConsumerState<GymAttendanceCalendarSection> {
   late DateTime _visibleMonth;
   DateTime? _selectedDay;
 
@@ -281,16 +269,10 @@ class _GymAttendanceCalendarSectionState
           dayKinds: trainingKindsByDateKey(workouts, activities),
           weekStartDay: ref.watch(userSettingsProvider.select((s) => s.value?.weekStartDay)) ?? DateTime.sunday,
           onPrevMonth: () => setState(() {
-            _visibleMonth = DateTime(
-              _visibleMonth.year,
-              _visibleMonth.month - 1,
-            );
+            _visibleMonth = DateTime(_visibleMonth.year, _visibleMonth.month - 1);
           }),
           onNextMonth: () => setState(() {
-            _visibleMonth = DateTime(
-              _visibleMonth.year,
-              _visibleMonth.month + 1,
-            );
+            _visibleMonth = DateTime(_visibleMonth.year, _visibleMonth.month + 1);
           }),
           onSelectDay: (d) => setState(() {
             if (_selectedDay != null &&
@@ -364,12 +346,14 @@ class TrainingDayCard extends StatelessWidget {
           open: () => context.push('/activities/${a.id}'),
         ),
     ];
-    entries.sort((a, b) => switch ((a.start, b.start)) {
-      (final x?, final y?) => x.compareTo(y),
-      (null, null) => 0,
-      (null, _) => 1,
-      _ => -1,
-    });
+    entries.sort(
+      (a, b) => switch ((a.start, b.start)) {
+        (final x?, final y?) => x.compareTo(y),
+        (null, null) => 0,
+        (null, _) => 1,
+        _ => -1,
+      },
+    );
     final isFuture = day.isAfter(DateTime.now());
 
     return AppCard(
@@ -401,12 +385,7 @@ class TrainingDayCard extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            e.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall,
-                          ),
+                          Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
                           Text(
                             factLine([
                               e.kind.label,

@@ -71,12 +71,10 @@ class FoodPhotoAnalysisBody extends ConsumerStatefulWidget {
   final VoidCallback? onSaved;
 
   @override
-  ConsumerState<FoodPhotoAnalysisBody> createState() =>
-      _FoodPhotoAnalysisBodyState();
+  ConsumerState<FoodPhotoAnalysisBody> createState() => _FoodPhotoAnalysisBodyState();
 }
 
-class _FoodPhotoAnalysisBodyState
-    extends ConsumerState<FoodPhotoAnalysisBody> {
+class _FoodPhotoAnalysisBodyState extends ConsumerState<FoodPhotoAnalysisBody> {
   static const _uuid = Uuid();
 
   final _contextCtrl = TextEditingController();
@@ -111,12 +109,7 @@ class _FoodPhotoAnalysisBodyState
   Future<void> _pickPhoto(ImageSource source) async {
     try {
       final picker = ImagePicker();
-      final picked = await picker.pickImage(
-        source: source,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 90,
-      );
+      final picked = await picker.pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 90);
       if (picked == null) return;
 
       final bytes = await File(picked.path).readAsBytes();
@@ -159,9 +152,7 @@ class _FoodPhotoAnalysisBodyState
     });
 
     try {
-      final targets = await ref
-          .read(nutritionRepositoryProvider)
-          .getNutritionTargets();
+      final targets = await ref.read(nutritionRepositoryProvider).getNutritionTargets();
       final client = ref.read(nutritionVisionClientProvider);
       final analysis = await client.analyzeFoodImage(
         imageBytes: bytes,
@@ -207,7 +198,9 @@ class _FoodPhotoAnalysisBodyState
       return;
     }
     final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => EnterFoodScreen(dateKey: widget.dateKey, initialMeal: _meal)),
+      MaterialPageRoute(
+        builder: (_) => EnterFoodScreen(dateKey: widget.dateKey, initialMeal: _meal),
+      ),
     );
     if (saved == true && mounted && Navigator.of(context).canPop()) Navigator.of(context).pop(true);
   }
@@ -251,26 +244,18 @@ class _FoodPhotoAnalysisBodyState
           source: FoodEntrySource.aiVision,
           isEstimated: true,
           confidence: item.confidence,
-          uncertaintyNote:
-              item.uncertaintyNote ??
-              'Estimated from a photo. The real amount may differ.',
+          uncertaintyNote: item.uncertaintyNote ?? 'Estimated from a photo. The real amount may differ.',
           aiRequestKey: reqKey,
           createdAtMs: now,
           updatedAtMs: now,
         );
       }).toList();
 
-      await ref
-          .read(nutritionRepositoryProvider)
-          .addVisionEntriesBatch(requestId: reqKey, entries: entries);
+      await ref.read(nutritionRepositoryProvider).addVisionEntriesBatch(requestId: reqKey, entries: entries);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              entries.length == 1 ? '1 food saved' : '${entries.length} foods saved',
-            ),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(entries.length == 1 ? '1 food saved' : '${entries.length} foods saved')));
         if (widget.onSaved != null) {
           widget.onSaved!();
         } else if (Navigator.of(context).canPop()) {
@@ -323,304 +308,247 @@ class _FoodPhotoAnalysisBodyState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final selectedItems = _editableItems.where((i) => i.selected).toList();
-    final totCal = selectedItems.fold<int>(
-      0,
-      (s, i) => s + i.caloriesKcal.round(),
-    );
+    final totCal = selectedItems.fold<int>(0, (s, i) => s + i.caloriesKcal.round());
     final low = selectedItems.fold<double>(0, (s, i) => s + (i.caloriesLow ?? i.caloriesKcal));
     final high = selectedItems.fold<double>(0, (s, i) => s + (i.caloriesHigh ?? i.caloriesKcal));
     final totP = selectedItems.fold<double>(0, (s, i) => s + i.proteinGrams);
     final totC = selectedItems.fold<double>(0, (s, i) => s + i.carbsGrams);
     final totF = selectedItems.fold<double>(0, (s, i) => s + i.fatGrams);
-    final totFib = selectedItems.fold<double>(
-      0,
-      (s, i) => s + (i.fiberGrams ?? 0),
-    );
+    final totFib = selectedItems.fold<double>(0, (s, i) => s + (i.fiberGrams ?? 0));
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
-            Text('Meal', style: theme.textTheme.titleSmall),
-            const SizedBox(height: AppSpacing.xs),
-            MealPicker(
-              selected: _meal,
-              onChanged: (meal) {
-                setState(() => _meal = meal);
-                widget.onMealChanged?.call(meal);
-              },
-            ),
-            const SizedBox(height: AppSpacing.md),
+        Text('Meal', style: theme.textTheme.titleSmall),
+        const SizedBox(height: AppSpacing.xs),
+        MealPicker(
+          selected: _meal,
+          onChanged: (meal) {
+            setState(() => _meal = meal);
+            widget.onMealChanged?.call(meal);
+          },
+        ),
+        const SizedBox(height: AppSpacing.md),
 
-            // Photo Preview & Picker
-            if (_imageBytes == null)
-              AppCard(
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.camera_alt_outlined,
-                      size: 42,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Take a Photo of Your Meal',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'The foods and amounts are estimated from the photo, and you check them before saving. This needs the internet.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppButton(
-                            label: 'Camera',
-                            icon: Icons.photo_camera_outlined,
-                            onPressed: () => _pickPhoto(ImageSource.camera),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: AppButton(
-                            label: 'Gallery',
-                            icon: Icons.photo_library_outlined,
-                            variant: AppButtonVariant.tonal,
-                            onPressed: () => _pickPhoto(ImageSource.gallery),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              )
-            else
-              AppCard(
-                padding: const EdgeInsets.all(AppSpacing.sm),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      child: Image.memory(
-                        _imageBytes!,
-                        height: 190,
-              cacheWidth: 1080,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
-                          height: 120,
-                          width: double.infinity,
-                          color: theme.colorScheme.surfaceContainerHighest,
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.image_outlined,
-                            size: 36,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    AppTextField(
-                      controller: _contextCtrl,
-                      label: 'Details (optional)',
-                      hint: 'For example 150 g chicken, 1 boiled egg',
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppButton(
-                            label: _analyzing
-                                ? 'Reading the Photo…'
-                                : 'Read the Photo',
-                            icon: Icons.auto_awesome_rounded,
-                            onPressed: _analyzing ? null : _analyzeImage,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        IconButton(
-                          tooltip: 'Choose another photo',
-                          icon: const Icon(Icons.photo_library_outlined),
-                          onPressed: _analyzing
-                              ? null
-                              : () => _pickPhoto(ImageSource.gallery),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-            if (_analyzing) ...[
-              const SizedBox(height: AppSpacing.lg),
-              const Column(
-                children: [
-                  AppLoadingIndicator(),
-                  SizedBox(height: AppSpacing.sm),
-                  Text('Looking for foods and amounts…'),
-                ],
-              ),
-            ],
-
-            if (_errorMessage != null) ...[
-              const SizedBox(height: AppSpacing.md),
-              AppCard(
-                borderColor: _isOfflineError
-                    ? AppColors.warning
-                    : AppColors.danger,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          _isOfflineError
-                              ? Icons.wifi_off_rounded
-                              : Icons.error_outline_rounded,
-                          color: _isOfflineError
-                              ? AppColors.warning
-                              : AppColors.danger,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            _isOfflineError
-                                ? 'No Internet Connection'
-                                : 'The Photo Could Not Be Read',
-                            style: theme.textTheme.titleSmall,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(_errorMessage!, style: theme.textTheme.bodySmall),
-                    const SizedBox(height: AppSpacing.sm),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppButton(
-                            label: 'Try Again',
-                            compact: true,
-                            variant: AppButtonVariant.tonal,
-                            onPressed: _imageBytes == null ? null : _analyzeImage,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: AppButton(
-                            label: 'Enter by Hand',
-                            compact: true,
-                            onPressed: _enterByHand,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () async {
-                          final current = await ref
-                              .read(nutritionRepositoryProvider)
-                              .getNutritionTargets();
-                          if (!context.mounted) return;
-                          await showNutritionTargetsSheet(
-                            context,
-                            currentTargets: current,
-                          );
-                        },
-                        icon: const Icon(Icons.settings_ethernet_rounded, size: 16),
-                        label: const Text('Server Settings'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
-            if (_result != null) ...[
-              const SizedBox(height: AppSpacing.md),
-              _EstimateNote(result: _result!),
-              const SizedBox(height: AppSpacing.md),
-              if (_editableItems.isEmpty)
-                AppCard(
-                  child: Column(
-                    children: [
-                      const Text(
-                        'No food was found in this photo.',
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      AppButton(
-                        label: 'Enter by Hand',
-                        compact: true,
-                        onPressed: _enterByHand,
-                      ),
-                    ],
-                  ),
-                )
-              else ...[
-                AppSectionHeader(
-                  title: 'Foods Found (${_editableItems.length})',
-                  subtitle: 'Check the amounts before you save',
-                  actionLabel: 'Add Food',
-                  onAction: _addMissingDetectedItem,
-                ),
+        // Photo Preview & Picker
+        if (_imageBytes == null)
+          AppCard(
+            child: Column(
+              children: [
+                Icon(Icons.camera_alt_outlined, size: 42, color: theme.colorScheme.primary),
                 const SizedBox(height: AppSpacing.xs),
-                for (final (index, item) in _editableItems.indexed)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                    child: _FoundFood(
-                      item: item,
-                      onSelected: (on) =>
-                          setState(() => _editableItems[index] = item.copyWith(selected: on)),
-                      onEdit: () => _editDetectedItem(index),
-                      onSwap: (food) => setState(() => _editableItems[index] = item.asFood(food)),
-                    ),
-                  ),
-                const SizedBox(height: AppSpacing.sm),
-                AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Together (${selectedItems.length} chosen)',
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'About $totCal kcal',
-                        style: AppTypography.metric(context, size: 20),
-                      ),
-                      if (high - low >= 20)
-                        Text(
-                          'Probably between ${low.round()} and ${high.round()} kcal',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${shortMacros(protein: totP, carbs: totC, fat: totF)} · Fiber ${totFib.round()} g',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ],
-                  ),
+                Text('Take a Photo of Your Meal', textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text(
+                  'The foods and amounts are estimated from the photo, and you check them before saving. This needs the internet.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: AppSpacing.md),
-                AppButton(
-                  label: _saving
-                      ? 'Saving…'
-                      : 'Save (${selectedItems.length})',
-                  icon: Icons.check_circle_outline_rounded,
-                  onPressed:
-                      (_saving || selectedItems.isEmpty) ? null : _saveSelected,
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton(
+                        label: 'Camera',
+                        icon: Icons.photo_camera_outlined,
+                        onPressed: () => _pickPhoto(ImageSource.camera),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: AppButton(
+                        label: 'Gallery',
+                        icon: Icons.photo_library_outlined,
+                        variant: AppButtonVariant.tonal,
+                        onPressed: () => _pickPhoto(ImageSource.gallery),
+                      ),
+                    ),
+                  ],
                 ),
               ],
+            ),
+          )
+        else
+          AppCard(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  child: Image.memory(
+                    _imageBytes!,
+                    height: 190,
+                    cacheWidth: 1080,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      height: 120,
+                      width: double.infinity,
+                      color: theme.colorScheme.surfaceContainerHighest,
+                      alignment: Alignment.center,
+                      child: const Icon(Icons.image_outlined, size: 36),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                AppTextField(
+                  controller: _contextCtrl,
+                  label: 'Details (optional)',
+                  hint: 'For example 150 g chicken, 1 boiled egg',
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton(
+                        label: _analyzing ? 'Reading the Photo…' : 'Read the Photo',
+                        icon: Icons.auto_awesome_rounded,
+                        onPressed: _analyzing ? null : _analyzeImage,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    IconButton(
+                      tooltip: 'Choose another photo',
+                      icon: const Icon(Icons.photo_library_outlined),
+                      onPressed: _analyzing ? null : () => _pickPhoto(ImageSource.gallery),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+        if (_analyzing) ...[
+          const SizedBox(height: AppSpacing.lg),
+          const Column(
+            children: [
+              AppLoadingIndicator(),
+              SizedBox(height: AppSpacing.sm),
+              Text('Looking for foods and amounts…'),
             ],
+          ),
+        ],
+
+        if (_errorMessage != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          AppCard(
+            borderColor: _isOfflineError ? AppColors.warning : AppColors.danger,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      _isOfflineError ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
+                      color: _isOfflineError ? AppColors.warning : AppColors.danger,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Text(
+                        _isOfflineError ? 'No Internet Connection' : 'The Photo Could Not Be Read',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(_errorMessage!, style: theme.textTheme.bodySmall),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton(
+                        label: 'Try Again',
+                        compact: true,
+                        variant: AppButtonVariant.tonal,
+                        onPressed: _imageBytes == null ? null : _analyzeImage,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: AppButton(label: 'Enter by Hand', compact: true, onPressed: _enterByHand),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () async {
+                      final current = await ref.read(nutritionRepositoryProvider).getNutritionTargets();
+                      if (!context.mounted) return;
+                      await showNutritionTargetsSheet(context, currentTargets: current);
+                    },
+                    icon: const Icon(Icons.settings_ethernet_rounded, size: 16),
+                    label: const Text('Server Settings'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        if (_result != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          _EstimateNote(result: _result!),
+          const SizedBox(height: AppSpacing.md),
+          if (_editableItems.isEmpty)
+            AppCard(
+              child: Column(
+                children: [
+                  const Text('No food was found in this photo.'),
+                  const SizedBox(height: AppSpacing.xs),
+                  AppButton(label: 'Enter by Hand', compact: true, onPressed: _enterByHand),
+                ],
+              ),
+            )
+          else ...[
+            AppSectionHeader(
+              title: 'Foods Found (${_editableItems.length})',
+              subtitle: 'Check the amounts before you save',
+              actionLabel: 'Add Food',
+              onAction: _addMissingDetectedItem,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            for (final (index, item) in _editableItems.indexed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                child: _FoundFood(
+                  item: item,
+                  onSelected: (on) => setState(() => _editableItems[index] = item.copyWith(selected: on)),
+                  onEdit: () => _editDetectedItem(index),
+                  onSwap: (food) => setState(() => _editableItems[index] = item.asFood(food)),
+                ),
+              ),
+            const SizedBox(height: AppSpacing.sm),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Together (${selectedItems.length} chosen)', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 6),
+                  Text('About $totCal kcal', style: AppTypography.metric(context, size: 20)),
+                  if (high - low >= 20)
+                    Text('Probably between ${low.round()} and ${high.round()} kcal', style: theme.textTheme.bodySmall),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${shortMacros(protein: totP, carbs: totC, fat: totF)} · Fiber ${totFib.round()} g',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            AppButton(
+              label: _saving ? 'Saving…' : 'Save (${selectedItems.length})',
+              icon: Icons.check_circle_outline_rounded,
+              onPressed: (_saving || selectedItems.isEmpty) ? null : _saveSelected,
+            ),
           ],
-        );
+        ],
+      ],
+    );
   }
 }
 
@@ -659,12 +587,7 @@ class _EstimateNote extends StatelessWidget {
 
 /// One food that was found on the photo: what it is, how much, and what else it could be.
 class _FoundFood extends StatelessWidget {
-  const _FoundFood({
-    required this.item,
-    required this.onSelected,
-    required this.onEdit,
-    required this.onSwap,
-  });
+  const _FoundFood({required this.item, required this.onSelected, required this.onEdit, required this.onSwap});
 
   final VisionAnalyzedFoodItem item;
   final ValueChanged<bool> onSelected;
@@ -677,9 +600,7 @@ class _FoundFood extends StatelessWidget {
     final low = item.caloriesLow;
     final high = item.caloriesHigh;
     final weighed = item.unit == FoodMeasurementUnit.grams || item.unit == FoodMeasurementUnit.ml;
-    final others = [
-      for (final id in item.alternatives.take(3)) ?NutritionFoodCatalog.findById(id),
-    ];
+    final others = [for (final id in item.alternatives.take(3)) ?NutritionFoodCatalog.findById(id)];
     final sure = item.confidence == EstimateConfidence.high;
     return AppCard(
       padding: const EdgeInsets.fromLTRB(AppSpacing.xxs, AppSpacing.xs, AppSpacing.xs, AppSpacing.sm),
@@ -718,10 +639,7 @@ class _FoundFood extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (low != null && high != null && high - low >= 10)
-                  Text(
-                    'Probably ${low.round()} to ${high.round()} kcal',
-                    style: theme.textTheme.bodySmall,
-                  ),
+                  Text('Probably ${low.round()} to ${high.round()} kcal', style: theme.textTheme.bodySmall),
                 Text(
                   macroText(protein: item.proteinGrams, carbs: item.carbsGrams, fat: item.fatGrams),
                   style: theme.textTheme.bodySmall,
@@ -757,9 +675,7 @@ class _FoundFood extends StatelessWidget {
                   Wrap(
                     spacing: AppSpacing.xs,
                     runSpacing: AppSpacing.xs,
-                    children: [
-                      for (final food in others) AppChip(label: food.name, onTap: () => onSwap(food)),
-                    ],
+                    children: [for (final food in others) AppChip(label: food.name, onTap: () => onSwap(food))],
                   ),
                 ],
               ],
@@ -772,17 +688,13 @@ class _FoundFood extends StatelessWidget {
 }
 
 class _EditDetectedFoodDialog extends StatefulWidget {
-  const _EditDetectedFoodDialog({
-    required this.item,
-    this.isNewItem = false,
-  });
+  const _EditDetectedFoodDialog({required this.item, this.isNewItem = false});
 
   final VisionAnalyzedFoodItem item;
   final bool isNewItem;
 
   @override
-  State<_EditDetectedFoodDialog> createState() =>
-      _EditDetectedFoodDialogState();
+  State<_EditDetectedFoodDialog> createState() => _EditDetectedFoodDialogState();
 }
 
 class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
@@ -794,6 +706,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
   late final TextEditingController _cCtrl;
   late final TextEditingController _fCtrl;
   late final TextEditingController _fibCtrl;
+
   /// What a new quantity or weight is worked out from.
   late VisionAnalyzedFoodItem _base;
   late FoodMeasurementUnit _unit;
@@ -814,18 +727,14 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
       text: item.estimatedGrams == null
           ? ''
           : (item.estimatedGrams! == item.estimatedGrams!.roundToDouble()
-              ? item.estimatedGrams!.toInt().toString()
-              : item.estimatedGrams!.toStringAsFixed(1)),
+                ? item.estimatedGrams!.toInt().toString()
+                : item.estimatedGrams!.toStringAsFixed(1)),
     );
-    _calCtrl = TextEditingController(
-      text: item.caloriesKcal.round().toString(),
-    );
+    _calCtrl = TextEditingController(text: item.caloriesKcal.round().toString());
     _pCtrl = TextEditingController(text: item.proteinGrams.toStringAsFixed(1));
     _cCtrl = TextEditingController(text: item.carbsGrams.toStringAsFixed(1));
     _fCtrl = TextEditingController(text: item.fatGrams.toStringAsFixed(1));
-    _fibCtrl = TextEditingController(
-      text: item.fiberGrams != null ? item.fiberGrams!.toStringAsFixed(1) : '',
-    );
+    _fibCtrl = TextEditingController(text: item.fiberGrams != null ? item.fiberGrams!.toStringAsFixed(1) : '');
   }
 
   @override
@@ -854,9 +763,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
     _pCtrl.text = scaled.proteinGrams.toStringAsFixed(1);
     _cCtrl.text = scaled.carbsGrams.toStringAsFixed(1);
     _fCtrl.text = scaled.fatGrams.toStringAsFixed(1);
-    _fibCtrl.text = scaled.fiberGrams != null
-        ? scaled.fiberGrams!.toStringAsFixed(1)
-        : '';
+    _fibCtrl.text = scaled.fiberGrams != null ? scaled.fiberGrams!.toStringAsFixed(1) : '';
   }
 
   /// Units whose weight is known for this food. The user can name any for an own food.
@@ -899,9 +806,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
   Widget build(BuildContext context) {
     final item = widget.item;
     return AlertDialog(
-      title: Text(
-        widget.isNewItem ? 'Add Food' : 'Edit Food',
-      ),
+      title: Text(widget.isNewItem ? 'Add Food' : 'Edit Food'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -915,17 +820,11 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                   child: AppTextField(
                     controller: _qtyCtrl,
                     label: 'Quantity',
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     onChanged: (val) {
                       final nextQ = parseDecimalInput(val);
                       if (nextQ != null && nextQ > 0) {
-                        _applyScaledMacros(
-                          _base.scaleToQuantity(nextQ),
-                          updateQty: false,
-                          updateGrams: true,
-                        );
+                        _applyScaledMacros(_base.scaleToQuantity(nextQ), updateQty: false, updateGrams: true);
                       }
                     },
                   ),
@@ -940,10 +839,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                         .map(
                           (u) => DropdownMenuItem(
                             value: u,
-                            child: Text(
-                              u.shortLabel,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            child: Text(u.shortLabel, overflow: TextOverflow.ellipsis),
                           ),
                         )
                         .toList(),
@@ -959,17 +855,11 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
               AppTextField(
                 controller: _gramsCtrl,
                 label: 'Weight (g)',
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 onChanged: (val) {
                   final nextG = parseDecimalInput(val);
                   if (nextG != null && nextG > 0) {
-                    _applyScaledMacros(
-                      _base.scaleToGrams(nextG),
-                      updateQty: true,
-                      updateGrams: false,
-                    );
+                    _applyScaledMacros(_base.scaleToGrams(nextG), updateQty: true, updateGrams: false);
                   }
                 },
               ),
@@ -978,20 +868,14 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
             Row(
               children: [
                 Expanded(
-                  child: AppTextField(
-                    controller: _calCtrl,
-                    label: 'Calories',
-                    keyboardType: TextInputType.number,
-                  ),
+                  child: AppTextField(controller: _calCtrl, label: 'Calories', keyboardType: TextInputType.number),
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: AppTextField(
                     controller: _pCtrl,
                     label: 'Protein (g)',
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     onChanged: (_) => _syncCaloriesFromMacros(),
                   ),
                 ),
@@ -1004,9 +888,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                   child: AppTextField(
                     controller: _cCtrl,
                     label: 'Carbs (g)',
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     onChanged: (_) => _syncCaloriesFromMacros(),
                   ),
                 ),
@@ -1015,9 +897,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                   child: AppTextField(
                     controller: _fCtrl,
                     label: 'Fat (g)',
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     onChanged: (_) => _syncCaloriesFromMacros(),
                   ),
                 ),
@@ -1026,9 +906,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                   child: AppTextField(
                     controller: _fibCtrl,
                     label: 'Fiber (g)',
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   ),
                 ),
               ],
@@ -1037,24 +915,18 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(
           onPressed: () {
             final q = parseDecimalInput(_qtyCtrl.text) ?? item.quantity;
             final estG = _gramsCtrl.text.trim().isEmpty
                 ? item.estimatedGrams
                 : parseDecimalInput(_gramsCtrl.text) ?? item.estimatedGrams;
-            final cal =
-                parseDecimalInput(_calCtrl.text) ?? item.caloriesKcal;
+            final cal = parseDecimalInput(_calCtrl.text) ?? item.caloriesKcal;
             final p = parseDecimalInput(_pCtrl.text) ?? item.proteinGrams;
             final c = parseDecimalInput(_cCtrl.text) ?? item.carbsGrams;
             final f = parseDecimalInput(_fCtrl.text) ?? item.fatGrams;
-            final fib = _fibCtrl.text.trim().isEmpty
-                ? null
-                : parseDecimalInput(_fibCtrl.text);
+            final fib = _fibCtrl.text.trim().isEmpty ? null : parseDecimalInput(_fibCtrl.text);
             double r1(double v) => (v * 10).roundToDouble() / 10.0;
             Navigator.of(context).pop(
               item.copyWith(
@@ -1068,8 +940,7 @@ class _EditDetectedFoodDialogState extends State<_EditDetectedFoodDialog> {
                 proteinGrams: r1(p < 0 ? 0 : p),
                 carbsGrams: r1(c < 0 ? 0 : c),
                 fatGrams: r1(f < 0 ? 0 : f),
-                fiberGrams: () =>
-                    fib == null ? null : r1(fib < 0 ? 0 : fib),
+                fiberGrams: () => fib == null ? null : r1(fib < 0 ? 0 : fib),
                 foodId: _nameCtrl.text.trim() == item.name ? null : () => null,
                 caloriesRange: () => null,
               ),

@@ -11,28 +11,24 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
   final syncService = ref.read(cloudAuthSyncServiceProvider);
   if (context.mounted) {
-    unawaited(showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Row(
-            children: [
-              SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2.4),
-              ),
-              SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Text('Checking that everything is in the cloud...'),
-              ),
-            ],
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: AlertDialog(
+            content: Row(
+              children: [
+                SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4)),
+                SizedBox(width: AppSpacing.md),
+                Expanded(child: Text('Checking that everything is in the cloud...')),
+              ],
+            ),
           ),
         ),
       ),
-    ));
+    );
   }
 
   final outcome = await syncService.attemptSignOutSafely();
@@ -42,9 +38,7 @@ Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
 
   if (outcome.signedOut) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(outcome.message)),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(outcome.message)));
       context.go('/login');
     }
     return true;
@@ -80,8 +74,7 @@ Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
             child: const Text('Stay Signed In'),
           ),
           OutlinedButton(
-            onPressed: () =>
-                Navigator.of(ctx).pop(_OfflineLogoutChoice.preserveAndSignOut),
+            onPressed: () => Navigator.of(ctx).pop(_OfflineLogoutChoice.preserveAndSignOut),
             child: const Text('Sign Out, Keep Changes Locked'),
           ),
           FilledButton.icon(
@@ -98,13 +91,9 @@ Future<bool> performSafeSignOutFlow(BuildContext context, WidgetRef ref) async {
     return performSafeSignOutFlow(context, ref);
   }
   if (choice == _OfflineLogoutChoice.preserveAndSignOut && context.mounted) {
-    final forced = await syncService.attemptSignOutSafely(
-      forceOfflinePreserve: true,
-    );
+    final forced = await syncService.attemptSignOutSafely(forceOfflinePreserve: true);
     if (forced.signedOut && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(forced.message)),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(forced.message)));
       context.go('/login');
       return true;
     }

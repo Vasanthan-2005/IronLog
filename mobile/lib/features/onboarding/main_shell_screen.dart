@@ -32,7 +32,9 @@ class MainShellScreen extends StatelessWidget {
       ),
       bottomNavigationBar: DecoratedBox(
         position: DecorationPosition.foreground,
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: scheme.outline.withValues(alpha: 0.65)))),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: scheme.outline.withValues(alpha: 0.65))),
+        ),
         child: NavigationBar(
           selectedIndex: navigationShell.currentIndex,
           onDestinationSelected: (index) =>
@@ -210,12 +212,7 @@ class _RunningWorkoutBar extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      workout.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall,
-                    ),
+                    Text(workout.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
                     EverySecond(
                       builder: (context, nowMs) {
                         final rest = workout.computeRestRemainingSeconds(nowMs);

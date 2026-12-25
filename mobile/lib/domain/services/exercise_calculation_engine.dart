@@ -8,12 +8,10 @@ import 'package:ironlog/domain/enums/workout_enums.dart';
 class ExerciseCalculationEngine {
   const ExerciseCalculationEngine._();
 
-  static String _seedId(int num) =>
-      '10000000-0000-4000-8000-00000000${num.toString().padLeft(4, '0')}';
+  static String _seedId(int num) => '10000000-0000-4000-8000-00000000${num.toString().padLeft(4, '0')}';
 
   /// Audit lookup for all 110 built-in exercises in [ExerciseSeedCatalog].
-  static final Map<String, ExerciseCalculationProfile> builtInProfilesById =
-      _buildCatalogProfiles();
+  static final Map<String, ExerciseCalculationProfile> builtInProfilesById = _buildCatalogProfiles();
 
   static Map<String, ExerciseCalculationProfile> _buildCatalogProfiles() {
     final map = <String, ExerciseCalculationProfile>{};
@@ -78,9 +76,27 @@ class ExerciseCalculationEngine {
     reg(1, mode: ResistanceCalculationMode.externalWeight, isCompound: true, stabilizerMuscleIds: [core, back]);
     reg(2, mode: ResistanceCalculationMode.externalWeight, isCompound: true, stabilizerMuscleIds: [core]);
     reg(3, mode: ResistanceCalculationMode.externalWeight, isCompound: true, stabilizerMuscleIds: [core]);
-    reg(4, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, supportsPerHandPairInput: true, stabilizerMuscleIds: [core, forearms]);
-    reg(5, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, supportsPerHandPairInput: true, stabilizerMuscleIds: [core, forearms]);
-    reg(6, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: false, supportsPerHandPairInput: true, stabilizerMuscleIds: [biceps, core]);
+    reg(
+      4,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core, forearms],
+    );
+    reg(
+      5,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core, forearms],
+    );
+    reg(
+      6,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: false,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [biceps, core],
+    );
     reg(
       8,
       mode: ResistanceCalculationMode.cableStack,
@@ -121,14 +137,21 @@ class ExerciseCalculationEngine {
       secondaryOverride: [triceps, shoulders],
       stabilizerMuscleIds: [core],
     );
-    reg(160, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, supportsPerHandPairInput: true, stabilizerMuscleIds: [core]);
+    reg(
+      160,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core],
+    );
     reg(
       170,
       mode: ResistanceCalculationMode.machineWithRatio,
       isCompound: true,
       ratioKnown: false,
       requiresConfiguration: true,
-      configurationNote: 'Smith machine bar tare / counterbalance (typically 7–20 kg) varies; enter total or configure tare.',
+      configurationNote:
+          'Smith machine bar tare / counterbalance (typically 7–20 kg) varies; enter total or configure tare.',
       stabilizerMuscleIds: [core],
     );
 
@@ -145,8 +168,20 @@ class ExerciseCalculationEngine {
       configurationNote: 'Landmine lever angle slightly reduces effective load; tracking loaded plates/bar.',
       stabilizerMuscleIds: [core, hams],
     );
-    reg(22, mode: ResistanceCalculationMode.bodyweightPlusExternal, isCompound: true, bodyweightFactor: 1.0, stabilizerMuscleIds: [core, shoulders]);
-    reg(24, mode: ResistanceCalculationMode.assistedBodyweight, isCompound: true, bodyweightFactor: 1.0, stabilizerMuscleIds: [core, forearms]);
+    reg(
+      22,
+      mode: ResistanceCalculationMode.bodyweightPlusExternal,
+      isCompound: true,
+      bodyweightFactor: 1.0,
+      stabilizerMuscleIds: [core, shoulders],
+    );
+    reg(
+      24,
+      mode: ResistanceCalculationMode.assistedBodyweight,
+      isCompound: true,
+      bodyweightFactor: 1.0,
+      stabilizerMuscleIds: [core, forearms],
+    );
     reg(
       25,
       mode: ResistanceCalculationMode.cableStack,
@@ -190,10 +225,34 @@ class ExerciseCalculationEngine {
       bodyweightFactor: 0.45,
       stabilizerMuscleIds: [core],
     );
-    reg(157, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, isUnilateral: true, stabilizerMuscleIds: [core]);
-    reg(158, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, supportsPerHandPairInput: true, stabilizerMuscleIds: [core, hams]);
-    reg(159, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: false, supportsPerHandPairInput: true, stabilizerMuscleIds: [core]);
-    reg(165, mode: ResistanceCalculationMode.bodyweightPlusExternal, isCompound: true, bodyweightFactor: 1.0, stabilizerMuscleIds: [core, shoulders]);
+    reg(
+      157,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      isUnilateral: true,
+      stabilizerMuscleIds: [core],
+    );
+    reg(
+      158,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core, hams],
+    );
+    reg(
+      159,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: false,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core],
+    );
+    reg(
+      165,
+      mode: ResistanceCalculationMode.bodyweightPlusExternal,
+      isCompound: true,
+      bodyweightFactor: 1.0,
+      stabilizerMuscleIds: [core, shoulders],
+    );
     reg(
       178,
       mode: ResistanceCalculationMode.machineWithRatio,
@@ -207,8 +266,20 @@ class ExerciseCalculationEngine {
     // Shoulders (32..42, 161, 164)
     // -------------------------------------------------------------------------
     reg(32, mode: ResistanceCalculationMode.externalWeight, isCompound: true, stabilizerMuscleIds: [glutes, back]);
-    reg(33, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, supportsPerHandPairInput: true, stabilizerMuscleIds: [core]);
-    reg(34, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, supportsPerHandPairInput: true, stabilizerMuscleIds: [core]);
+    reg(
+      33,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core],
+    );
+    reg(
+      34,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core],
+    );
     reg(
       36,
       mode: ResistanceCalculationMode.cableStack,
@@ -227,7 +298,13 @@ class ExerciseCalculationEngine {
       requiresConfiguration: true,
       configurationNote: 'Machine cam ratio varies by unit; tracking selected stack load.',
     );
-    reg(38, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: false, supportsPerHandPairInput: true, stabilizerMuscleIds: [core]);
+    reg(
+      38,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: false,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core],
+    );
     reg(
       39,
       mode: ResistanceCalculationMode.machineWithRatio,
@@ -236,7 +313,13 @@ class ExerciseCalculationEngine {
       requiresConfiguration: true,
       configurationNote: 'Machine cam ratio varies by unit; tracking selected stack load.',
     );
-    reg(40, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: false, supportsPerHandPairInput: true, stabilizerMuscleIds: [core]);
+    reg(
+      40,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: false,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core],
+    );
     reg(
       41,
       mode: ResistanceCalculationMode.cableStack,
@@ -254,15 +337,33 @@ class ExerciseCalculationEngine {
       requiresConfiguration: true,
       configurationNote: 'Machine leverage varies by manufacturer; tracking selected stack load.',
     );
-    reg(161, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, supportsPerHandPairInput: true, stabilizerMuscleIds: [core, forearms]);
-    reg(164, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: false, supportsPerHandPairInput: true, stabilizerMuscleIds: [core]);
+    reg(
+      161,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core, forearms],
+    );
+    reg(
+      164,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: false,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core],
+    );
 
     // -------------------------------------------------------------------------
     // Biceps (47..54, 163)
     // -------------------------------------------------------------------------
     reg(47, mode: ResistanceCalculationMode.externalWeight, isCompound: false, stabilizerMuscleIds: [core]);
     reg(48, mode: ResistanceCalculationMode.externalWeight, isCompound: false, stabilizerMuscleIds: [core]);
-    reg(49, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: false, isUnilateral: true, stabilizerMuscleIds: [core]);
+    reg(
+      49,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: false,
+      isUnilateral: true,
+      stabilizerMuscleIds: [core],
+    );
     reg(50, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: false, supportsPerHandPairInput: true);
     reg(51, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: false, supportsPerHandPairInput: true);
     reg(52, mode: ResistanceCalculationMode.externalWeight, isCompound: false);
@@ -276,7 +377,13 @@ class ExerciseCalculationEngine {
       configurationNote: 'Pulley ratio varies by cable tower; tracking selected stack load.',
       stabilizerMuscleIds: [core],
     );
-    reg(163, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: false, supportsPerHandPairInput: true, stabilizerMuscleIds: [core]);
+    reg(
+      163,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: false,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core],
+    );
 
     // -------------------------------------------------------------------------
     // Triceps (59..70, 162)
@@ -311,9 +418,27 @@ class ExerciseCalculationEngine {
       requiresConfiguration: true,
       configurationNote: 'Single-arm pulley ratio varies; tracking selected stack load.',
     );
-    reg(67, mode: ResistanceCalculationMode.bodyweightPlusExternal, isCompound: true, bodyweightFactor: 1.0, stabilizerMuscleIds: [core]);
-    reg(69, mode: ResistanceCalculationMode.bodyweightPercent, isCompound: true, bodyweightFactor: 0.65, stabilizerMuscleIds: [chest]);
-    reg(70, mode: ResistanceCalculationMode.bodyweightPercent, isCompound: true, bodyweightFactor: 0.68, stabilizerMuscleIds: [core]);
+    reg(
+      67,
+      mode: ResistanceCalculationMode.bodyweightPlusExternal,
+      isCompound: true,
+      bodyweightFactor: 1.0,
+      stabilizerMuscleIds: [core],
+    );
+    reg(
+      69,
+      mode: ResistanceCalculationMode.bodyweightPercent,
+      isCompound: true,
+      bodyweightFactor: 0.65,
+      stabilizerMuscleIds: [chest],
+    );
+    reg(
+      70,
+      mode: ResistanceCalculationMode.bodyweightPercent,
+      isCompound: true,
+      bodyweightFactor: 0.68,
+      stabilizerMuscleIds: [core],
+    );
     reg(
       162,
       mode: ResistanceCalculationMode.cableStack,
@@ -329,13 +454,30 @@ class ExerciseCalculationEngine {
     // -------------------------------------------------------------------------
     reg(71, mode: ResistanceCalculationMode.externalWeight, isCompound: false);
     reg(73, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: false, isUnilateral: true);
-    reg(76, mode: ResistanceCalculationMode.cardioOrDistance, isCompound: true, supportsPerHandPairInput: true, stabilizerMuscleIds: [shoulders, calves]);
-    reg(78, mode: ResistanceCalculationMode.isometricDuration, isCompound: false, bodyweightFactor: 1.0, stabilizerMuscleIds: [core]);
+    reg(
+      76,
+      mode: ResistanceCalculationMode.cardioOrDistance,
+      isCompound: true,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [shoulders, calves],
+    );
+    reg(
+      78,
+      mode: ResistanceCalculationMode.isometricDuration,
+      isCompound: false,
+      bodyweightFactor: 1.0,
+      stabilizerMuscleIds: [core],
+    );
 
     // -------------------------------------------------------------------------
     // Quadriceps (81..90)
     // -------------------------------------------------------------------------
-    reg(81, mode: ResistanceCalculationMode.externalWeight, isCompound: true, stabilizerMuscleIds: [core, hams, calves]);
+    reg(
+      81,
+      mode: ResistanceCalculationMode.externalWeight,
+      isCompound: true,
+      stabilizerMuscleIds: [core, hams, calves],
+    );
     reg(82, mode: ResistanceCalculationMode.externalWeight, isCompound: true, stabilizerMuscleIds: [back, calves]);
     reg(83, mode: ResistanceCalculationMode.externalWeight, isCompound: true, stabilizerMuscleIds: [back]);
     reg(
@@ -344,7 +486,8 @@ class ExerciseCalculationEngine {
       isCompound: true,
       ratioKnown: false,
       requiresConfiguration: true,
-      configurationNote: '45-degree leg press sled tare & mechanical angle factor vary; enter plates or configure ratio/sled.',
+      configurationNote:
+          '45-degree leg press sled tare & mechanical angle factor vary; enter plates or configure ratio/sled.',
       stabilizerMuscleIds: [hams],
     );
     reg(
@@ -364,15 +507,28 @@ class ExerciseCalculationEngine {
       requiresConfiguration: true,
       configurationNote: 'Machine cam ratio varies; tracking selected stack load.',
     );
-    reg(87, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, isUnilateral: true, stabilizerMuscleIds: [hams, calves]);
-    reg(88, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, isUnilateral: true, stabilizerMuscleIds: [core, calves]);
+    reg(
+      87,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      isUnilateral: true,
+      stabilizerMuscleIds: [hams, calves],
+    );
+    reg(
+      88,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      isUnilateral: true,
+      stabilizerMuscleIds: [core, calves],
+    );
     reg(
       90,
       mode: ResistanceCalculationMode.machineWithRatio,
       isCompound: true,
       ratioKnown: false,
       requiresConfiguration: true,
-      configurationNote: 'Smith bar tare/counterweight varies (typically 7–20 kg); tracking entered weight unless configured.',
+      configurationNote:
+          'Smith bar tare/counterweight varies (typically 7–20 kg); tracking entered weight unless configured.',
       stabilizerMuscleIds: [core],
     );
 
@@ -380,7 +536,13 @@ class ExerciseCalculationEngine {
     // Hamstrings (96..106)
     // -------------------------------------------------------------------------
     reg(96, mode: ResistanceCalculationMode.externalWeight, isCompound: true, stabilizerMuscleIds: [core, forearms]);
-    reg(97, mode: ResistanceCalculationMode.dumbbellPairOrSingle, isCompound: true, supportsPerHandPairInput: true, stabilizerMuscleIds: [core, forearms]);
+    reg(
+      97,
+      mode: ResistanceCalculationMode.dumbbellPairOrSingle,
+      isCompound: true,
+      supportsPerHandPairInput: true,
+      stabilizerMuscleIds: [core, forearms],
+    );
     reg(
       99,
       mode: ResistanceCalculationMode.machineWithRatio,
@@ -397,7 +559,12 @@ class ExerciseCalculationEngine {
       requiresConfiguration: true,
       configurationNote: 'Cam leverage ratio varies by machine; tracking selected stack load.',
     );
-    reg(106, mode: ResistanceCalculationMode.externalWeight, isCompound: true, stabilizerMuscleIds: [forearms, shoulders]);
+    reg(
+      106,
+      mode: ResistanceCalculationMode.externalWeight,
+      isCompound: true,
+      stabilizerMuscleIds: [forearms, shoulders],
+    );
 
     // -------------------------------------------------------------------------
     // Glutes (108..119)
@@ -474,8 +641,20 @@ class ExerciseCalculationEngine {
       stabilizerMuscleIds: [shoulders],
     );
     reg(133, mode: ResistanceCalculationMode.bodyweightPercent, isCompound: true, bodyweightFactor: 0.55);
-    reg(135, mode: ResistanceCalculationMode.isometricDuration, isCompound: false, bodyweightFactor: 0.65, stabilizerMuscleIds: [glutes]);
-    reg(136, mode: ResistanceCalculationMode.isometricDuration, isCompound: false, isUnilateral: true, bodyweightFactor: 0.50);
+    reg(
+      135,
+      mode: ResistanceCalculationMode.isometricDuration,
+      isCompound: false,
+      bodyweightFactor: 0.65,
+      stabilizerMuscleIds: [glutes],
+    );
+    reg(
+      136,
+      mode: ResistanceCalculationMode.isometricDuration,
+      isCompound: false,
+      isUnilateral: true,
+      bodyweightFactor: 0.50,
+    );
     reg(140, mode: ResistanceCalculationMode.externalWeight, isCompound: false);
     reg(141, mode: ResistanceCalculationMode.bodyweightPercent, isCompound: false, bodyweightFactor: 0.35);
     reg(216, mode: ResistanceCalculationMode.bodyweightPercent, isCompound: false, bodyweightFactor: 0.35);
@@ -490,14 +669,17 @@ class ExerciseCalculationEngine {
 
     // Newer exercises follow the same rules as custom ones: equipment, type, name.
     for (final seed in ExerciseSeedCatalog.exercises) {
-      map.putIfAbsent(seed.id, () => _inferProfile(
-        exerciseId: seed.id,
-        exerciseName: seed.name,
-        equipment: seed.equipment,
-        exerciseType: seed.exerciseType,
-        primaryMuscleId: seed.primaryMuscleId,
-        secondaryMuscleIds: seed.secondaryMuscleIds,
-      ));
+      map.putIfAbsent(
+        seed.id,
+        () => _inferProfile(
+          exerciseId: seed.id,
+          exerciseName: seed.name,
+          equipment: seed.equipment,
+          exerciseType: seed.exerciseType,
+          primaryMuscleId: seed.primaryMuscleId,
+          secondaryMuscleIds: seed.secondaryMuscleIds,
+        ),
+      );
     }
 
     return Map.unmodifiable(map);
@@ -534,31 +716,25 @@ class ExerciseCalculationEngine {
 
     if (seedProfile != null) {
       final effRatio = resistanceRatioOverride ?? seedProfile.resistanceRatio;
-      final effBase =
-          machineBaseWeightGramsOverride ?? seedProfile.machineBaseWeightGrams;
-      final hasUserRatioConfig =
-          resistanceRatioOverride != null || machineBaseWeightGramsOverride != null;
+      final effBase = machineBaseWeightGramsOverride ?? seedProfile.machineBaseWeightGrams;
+      final hasUserRatioConfig = resistanceRatioOverride != null || machineBaseWeightGramsOverride != null;
       return _assembleProfile(
         id: exerciseId,
         name: exerciseName,
         equipment: equipment,
         exerciseType: exerciseType,
         primaryMuscleId: primaryMuscleId,
-        secondaryMuscleIds:
-            secondaryMuscleIds.isNotEmpty ? secondaryMuscleIds : seedProfile.secondaryMuscleIds,
-        stabilizerMuscleIds:
-            stabilizerMuscleIds.isNotEmpty ? stabilizerMuscleIds : seedProfile.stabilizerMuscleIds,
+        secondaryMuscleIds: secondaryMuscleIds.isNotEmpty ? secondaryMuscleIds : seedProfile.secondaryMuscleIds,
+        stabilizerMuscleIds: stabilizerMuscleIds.isNotEmpty ? stabilizerMuscleIds : seedProfile.stabilizerMuscleIds,
         resistanceMode: resistanceModeOverride ?? seedProfile.resistanceMode,
         isCompound: seedProfile.isCompound,
         isUnilateral: isUnilateralOverride ?? seedProfile.isUnilateral,
-        supportsPerHandPairInput:
-            supportsPerHandPairInputOverride ?? seedProfile.supportsPerHandPairInput,
+        supportsPerHandPairInput: supportsPerHandPairInputOverride ?? seedProfile.supportsPerHandPairInput,
         bodyweightFactor: bodyweightFactorOverride ?? seedProfile.bodyweightFactor,
         resistanceRatio: effRatio,
         machineBaseWeightGrams: effBase,
         ratioKnown: hasUserRatioConfig ? true : seedProfile.ratioKnown,
-        requiresConfiguration:
-            hasUserRatioConfig ? false : seedProfile.requiresConfiguration,
+        requiresConfiguration: hasUserRatioConfig ? false : seedProfile.requiresConfiguration,
         configurationNote: seedProfile.configurationNote,
       );
     }
@@ -626,8 +802,7 @@ class ExerciseCalculationEngine {
 
     if (resistanceModeOverride != null) {
       inferredMode = resistanceModeOverride;
-    } else if (exerciseType == ExerciseType.cardio ||
-        exerciseType == ExerciseType.distance) {
+    } else if (exerciseType == ExerciseType.cardio || exerciseType == ExerciseType.distance) {
       inferredMode = ResistanceCalculationMode.cardioOrDistance;
     } else if (exerciseType == ExerciseType.duration) {
       final looksCardioPrep =
@@ -849,11 +1024,9 @@ class ExerciseCalculationEngine {
     final safeWeight = (set.weightGrams ?? 0) < 0 ? 0 : (set.weightGrams ?? 0);
     final safeAssist = (set.assistanceGrams ?? 0) < 0 ? 0 : (set.assistanceGrams ?? 0);
     final safeReps = (set.reps ?? 0) < 0 ? 0 : (set.reps ?? 0);
-    final safeDuration =
-        (set.durationSeconds ?? 0) < 0 ? 0 : (set.durationSeconds ?? 0);
+    final safeDuration = (set.durationSeconds ?? 0) < 0 ? 0 : (set.durationSeconds ?? 0);
     final safeDistance = (set.distanceMm ?? 0) < 0 ? 0 : (set.distanceMm ?? 0);
-    final safeManualOverride = set.manualEffectiveLoadGrams != null &&
-            set.manualEffectiveLoadGrams! < 0
+    final safeManualOverride = set.manualEffectiveLoadGrams != null && set.manualEffectiveLoadGrams! < 0
         ? 0
         : set.manualEffectiveLoadGrams;
 
@@ -863,15 +1036,11 @@ class ExerciseCalculationEngine {
         (!excludeWarmupsFromWorking || set.setType.isWorkingSet);
     final workingCredit = qualifiesAsWorking ? set.setType.workingSetCredit : 0.0;
 
-    final effectiveLoadMode = profile.isUnilateral
-        ? LoadInputMode.perSideSingle
-        : loadInputMode;
+    final effectiveLoadMode = profile.isUnilateral ? LoadInputMode.perSideSingle : loadInputMode;
     final pairMultiplier =
-        (profile.supportsPerHandPairInput &&
-                !profile.isUnilateral &&
-                effectiveLoadMode == LoadInputMode.perHand)
-            ? 2
-            : 1;
+        (profile.supportsPerHandPairInput && !profile.isUnilateral && effectiveLoadMode == LoadInputMode.perHand)
+        ? 2
+        : 1;
 
     final warnings = <String>[];
     var externalLoadGrams = 0;
@@ -887,9 +1056,7 @@ class ExerciseCalculationEngine {
       case ResistanceCalculationMode.dumbbellPairOrSingle:
         externalLoadGrams = safeWeight * pairMultiplier;
         estimatedEffectiveLoadGrams =
-            ((profile.machineBaseWeightGrams ?? 0) +
-                    externalLoadGrams * (profile.resistanceRatio ?? 1.0))
-                .round();
+            ((profile.machineBaseWeightGrams ?? 0) + externalLoadGrams * (profile.resistanceRatio ?? 1.0)).round();
         break;
 
       case ResistanceCalculationMode.machineWithRatio:
@@ -898,8 +1065,7 @@ class ExerciseCalculationEngine {
         final base = profile.machineBaseWeightGrams ?? 0;
         final ratio = profile.resistanceRatio;
         if (ratio != null || base > 0) {
-          estimatedEffectiveLoadGrams =
-              (base + externalLoadGrams * (ratio ?? 1.0)).round();
+          estimatedEffectiveLoadGrams = (base + externalLoadGrams * (ratio ?? 1.0)).round();
         } else {
           estimatedEffectiveLoadGrams = externalLoadGrams;
         }
@@ -921,8 +1087,7 @@ class ExerciseCalculationEngine {
         effectiveAssistGrams = safeAssist;
         isEstimated = true;
         if (bodyweightGrams != null && bodyweightGrams > 0) {
-          bwComponentGrams =
-              (bodyweightGrams * (profile.bodyweightFactor ?? 1.0)).round();
+          bwComponentGrams = (bodyweightGrams * (profile.bodyweightFactor ?? 1.0)).round();
           final combined = bwComponentGrams + externalLoadGrams - effectiveAssistGrams;
           if (combined < 0) {
             warnings.add('Assistance exceeds moved bodyweight; effective load clamped to 0.');
@@ -938,8 +1103,7 @@ class ExerciseCalculationEngine {
         effectiveAssistGrams = set.assistanceGrams != null ? safeAssist : safeWeight;
         isEstimated = true;
         if (bodyweightGrams != null && bodyweightGrams > 0) {
-          bwComponentGrams =
-              (bodyweightGrams * (profile.bodyweightFactor ?? 1.0)).round();
+          bwComponentGrams = (bodyweightGrams * (profile.bodyweightFactor ?? 1.0)).round();
           if (effectiveAssistGrams > bwComponentGrams) {
             warnings.add('Assistance exceeds bodyweight; effective load clamped to 0.');
           }
@@ -956,10 +1120,8 @@ class ExerciseCalculationEngine {
         if (profile.bodyweightFactor != null && profile.bodyweightFactor! > 0) {
           isEstimated = true;
           if (bodyweightGrams != null && bodyweightGrams > 0) {
-            bwComponentGrams =
-                (bodyweightGrams * profile.bodyweightFactor!).round();
-            final diff =
-                bwComponentGrams + externalLoadGrams - effectiveAssistGrams;
+            bwComponentGrams = (bodyweightGrams * profile.bodyweightFactor!).round();
+            final diff = bwComponentGrams + externalLoadGrams - effectiveAssistGrams;
             estimatedEffectiveLoadGrams = diff < 0 ? 0 : diff;
           } else {
             requiresBwInput = true;
@@ -997,15 +1159,13 @@ class ExerciseCalculationEngine {
         // accumulate completed seconds and NEVER convert duration into kg tonnage.
         if (!excludeWarmupsFromWorking || set.setType.isWorkingSet) {
           completedDur = safeDuration;
-          if (profile.resistanceMode ==
-              ResistanceCalculationMode.isometricDuration) {
+          if (profile.resistanceMode == ResistanceCalculationMode.isometricDuration) {
             isoDur = safeDuration;
             isoExtLoad = externalLoadGrams;
             isoEffLoad = estimatedEffectiveLoadGrams;
           }
         }
-      } else if (profile.resistanceMode ==
-          ResistanceCalculationMode.cardioOrDistance) {
+      } else if (profile.resistanceMode == ResistanceCalculationMode.cardioOrDistance) {
         if (!excludeWarmupsFromWorking || set.setType.isWorkingSet) {
           completedDur = safeDuration;
         }
@@ -1104,13 +1264,10 @@ class ExerciseCalculationEngine {
           totalReps += res.reps;
           if (profile.resistanceMode != ResistanceCalculationMode.cardioOrDistance) {
             rawAllExtVol += res.externalLoadGrams * res.reps;
-            final setEffLoad =
-                res.estimatedEffectiveLoadGrams ?? res.externalLoadGrams;
+            final setEffLoad = res.estimatedEffectiveLoadGrams ?? res.externalLoadGrams;
             rawAllEffVol += setEffLoad * res.reps;
           }
-        } else if (profile.resistanceMode ==
-                ResistanceCalculationMode.cardioOrDistance &&
-            res.durationSeconds > 0) {
+        } else if (profile.resistanceMode == ResistanceCalculationMode.cardioOrDistance && res.durationSeconds > 0) {
           rawAllDur += res.durationSeconds;
           totalDurVol += res.completedDurationSeconds;
           if (res.durationSeconds > bestDur) {
@@ -1169,12 +1326,15 @@ class ExerciseCalculationEngine {
 
   /// Calculates full workout totals and deduplicated fractional muscle stimulation.
   static WorkoutCalculationSummary calculateWorkout({
-    required List<({
-      String workoutExerciseId,
-      ExerciseCalculationProfile profile,
-      List<WorkoutSetEntity> sets,
-      LoadInputMode loadInputMode,
-    })> exercises,
+    required List<
+      ({
+        String workoutExerciseId,
+        ExerciseCalculationProfile profile,
+        List<WorkoutSetEntity> sets,
+        LoadInputMode loadInputMode,
+      })
+    >
+    exercises,
     int? bodyweightGrams,
     bool excludeWarmupsFromWorking = true,
   }) {
@@ -1226,58 +1386,40 @@ class ExerciseCalculationEngine {
 
       if (exSummary.workingSetCount > 0) {
         for (final contrib in item.profile.contributions) {
-          final existing = muscleMap[contrib.muscleId] ??
-              MuscleStimulationBucket(muscleId: contrib.muscleId);
+          final existing = muscleMap[contrib.muscleId] ?? MuscleStimulationBucket(muscleId: contrib.muscleId);
           switch (contrib.role) {
             case MuscleContributionRole.primary:
               muscleMap[contrib.muscleId] = MuscleStimulationBucket(
                 muscleId: contrib.muscleId,
-                directSets:
-                    existing.directSets +
-                    (exSummary.totalWorkingSetCredit * contrib.setCredit),
+                directSets: existing.directSets + (exSummary.totalWorkingSetCredit * contrib.setCredit),
                 indirectSets: existing.indirectSets,
                 stabilizerExposures: existing.stabilizerExposures,
                 externalVolumeGramReps:
-                    existing.externalVolumeGramReps +
-                    (exSummary.externalVolumeGramReps * contrib.volumeCredit)
-                        .round(),
+                    existing.externalVolumeGramReps + (exSummary.externalVolumeGramReps * contrib.volumeCredit).round(),
                 effectiveVolumeGramReps:
                     existing.effectiveVolumeGramReps +
-                    (exSummary.estimatedEffectiveVolumeGramReps *
-                            contrib.volumeCredit)
-                        .round(),
-                isometricDurationSeconds:
-                    existing.isometricDurationSeconds +
-                    exSummary.isometricDurationSeconds,
+                    (exSummary.estimatedEffectiveVolumeGramReps * contrib.volumeCredit).round(),
+                isometricDurationSeconds: existing.isometricDurationSeconds + exSummary.isometricDurationSeconds,
               );
             case MuscleContributionRole.secondary:
               muscleMap[contrib.muscleId] = MuscleStimulationBucket(
                 muscleId: contrib.muscleId,
                 directSets: existing.directSets,
-                indirectSets:
-                    existing.indirectSets +
-                    (exSummary.totalWorkingSetCredit * contrib.setCredit),
+                indirectSets: existing.indirectSets + (exSummary.totalWorkingSetCredit * contrib.setCredit),
                 stabilizerExposures: existing.stabilizerExposures,
                 externalVolumeGramReps:
-                    existing.externalVolumeGramReps +
-                    (exSummary.externalVolumeGramReps * contrib.volumeCredit)
-                        .round(),
+                    existing.externalVolumeGramReps + (exSummary.externalVolumeGramReps * contrib.volumeCredit).round(),
                 effectiveVolumeGramReps:
                     existing.effectiveVolumeGramReps +
-                    (exSummary.estimatedEffectiveVolumeGramReps *
-                            contrib.volumeCredit)
-                        .round(),
-                isometricDurationSeconds:
-                    existing.isometricDurationSeconds +
-                    exSummary.isometricDurationSeconds,
+                    (exSummary.estimatedEffectiveVolumeGramReps * contrib.volumeCredit).round(),
+                isometricDurationSeconds: existing.isometricDurationSeconds + exSummary.isometricDurationSeconds,
               );
             case MuscleContributionRole.stabilizer:
               muscleMap[contrib.muscleId] = MuscleStimulationBucket(
                 muscleId: contrib.muscleId,
                 directSets: existing.directSets,
                 indirectSets: existing.indirectSets,
-                stabilizerExposures:
-                    existing.stabilizerExposures + exSummary.workingSetCount,
+                stabilizerExposures: existing.stabilizerExposures + exSummary.workingSetCount,
                 externalVolumeGramReps: existing.externalVolumeGramReps,
                 effectiveVolumeGramReps: existing.effectiveVolumeGramReps,
                 isometricDurationSeconds: existing.isometricDurationSeconds,

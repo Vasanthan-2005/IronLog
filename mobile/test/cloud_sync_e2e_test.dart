@@ -40,9 +40,18 @@ String _email() => 'e2e${_users++}@example.com';
 
 /// An activity with details that version 15 of the app's database does not have.
 ActivityLogEntity _hill({String notes = 'Mud'}) => ActivityLogEntity(
-  id: '', type: ActivityType.trailRunning, name: 'Hill', startedAtMs: DateTime(2026, 6, 10, 7).millisecondsSinceEpoch,
-  durationSeconds: 5400, distanceMeters: 12000, elevationGainMm: 640000, cadencePerMinute: 168, caloriesKcal: 820,
-  avgHeartRateBpm: 151, maxHeartRateBpm: 178, notes: notes,
+  id: '',
+  type: ActivityType.trailRunning,
+  name: 'Hill',
+  startedAtMs: DateTime(2026, 6, 10, 7).millisecondsSinceEpoch,
+  durationSeconds: 5400,
+  distanceMeters: 12000,
+  elevationGainMm: 640000,
+  cadencePerMinute: 168,
+  caloriesKcal: 820,
+  avgHeartRateBpm: 151,
+  maxHeartRateBpm: 178,
+  notes: notes,
 );
 
 Future<Map<String, dynamic>> _control(String method, String path) async {
@@ -87,11 +96,16 @@ class _Phone {
   late final settings = SettingsRepositoryImpl(db);
 
   Future<void> register(String email) async => userId = (await sync.registerAccount(
-    email: email, password: _password, displayName: 'E2E', customBackendUrl: _url,
+    email: email,
+    password: _password,
+    displayName: 'E2E',
+    customBackendUrl: _url,
   )).session.userId;
 
   Future<void> signIn(String email) async => userId = (await sync.signInWithEmailPassword(
-    email: email, password: _password, customBackendUrl: _url,
+    email: email,
+    password: _password,
+    customBackendUrl: _url,
   )).session.userId;
 
   Future<void> syncOk() async {
@@ -102,24 +116,32 @@ class _Phone {
 
   Future<Map<String, dynamic>> stored() => _control('GET', 'records?userId=$userId');
 
-  Future<ActivityLogEntity> logBadminton({int daysAgo = 0}) => activities.saveActivity(ActivityLogEntity(
-    id: '', type: ActivityType.badminton, name: '',
-    startedAtMs: DateTime.now().subtract(Duration(days: daysAgo, hours: 2)).millisecondsSinceEpoch,
-    durationSeconds: 3600, caloriesKcal: 420,
-  ));
+  Future<ActivityLogEntity> logBadminton({int daysAgo = 0}) => activities.saveActivity(
+    ActivityLogEntity(
+      id: '',
+      type: ActivityType.badminton,
+      name: '',
+      startedAtMs: DateTime.now().subtract(Duration(days: daysAgo, hours: 2)).millisecondsSinceEpoch,
+      durationSeconds: 3600,
+      caloriesKcal: 420,
+    ),
+  );
 
   Future<String> finishWorkout({String name = 'Push day', String? exerciseId}) async {
     final w = await workouts.startEmptyWorkout(name: name);
     final id = w.workout.id;
     for (final (phase, activity) in [
-      (WorkoutPhase.warmup, 'Rowing'), (WorkoutPhase.warmup, 'Arm circles'), (WorkoutPhase.cooldown, 'Stretching'),
+      (WorkoutPhase.warmup, 'Rowing'),
+      (WorkoutPhase.warmup, 'Arm circles'),
+      (WorkoutPhase.cooldown, 'Stretching'),
     ]) {
-      await workouts.savePhaseActivity(WorkoutPhaseActivityEntity(
-        id: '', workoutId: id, phase: phase, name: activity, durationSeconds: 300,
-      ));
+      await workouts.savePhaseActivity(
+        WorkoutPhaseActivityEntity(id: '', workoutId: id, phase: phase, name: activity, durationSeconds: 300),
+      );
     }
     final we = await workouts.addExerciseToWorkout(
-      workoutId: id, exerciseId: exerciseId ?? ExerciseSeedCatalog.exercises.first.id,
+      workoutId: id,
+      exerciseId: exerciseId ?? ExerciseSeedCatalog.exercises.first.id,
     );
     await workouts.updateSet(we.sets.first.copyWith(weightGrams: () => 60000, reps: () => 10, isCompleted: true));
     await workouts.finishWorkout(id);
@@ -129,49 +151,110 @@ class _Phone {
   /// One or more of every kind of record a user can create.
   Future<({String workoutId, String routine, File photo, File image})> createOneOfEach() async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    await body.saveMeasurement(BodyMeasurementEntity(
-      id: '', measuredAtMs: now, bodyWeightGrams: 80500, waistMm: 850, createdAtMs: now, updatedAtMs: now,
-    ));
+    await body.saveMeasurement(
+      BodyMeasurementEntity(
+        id: '',
+        measuredAtMs: now,
+        bodyWeightGrams: 80500,
+        waistMm: 850,
+        createdAtMs: now,
+        updatedAtMs: now,
+      ),
+    );
     const muscle = ExerciseSeedCatalog.mgForearms;
     final photo = File(p.join(dir.path, 'one.jpg'))..writeAsBytesSync(List.generate(5000, (i) => i % 251));
     final image = File(p.join(dir.path, 'curl.jpg'))..writeAsBytesSync(List.generate(3000, (i) => i % 241));
     final custom = await exercises.createCustomExercise(
-      name: 'Garage Wrist Curl', description: 'Mine', equipment: EquipmentType.machine, primaryMuscleId: muscle,
-      secondaryMuscleIds: [ExerciseSeedCatalog.mgBiceps], exerciseType: ExerciseType.weightedReps,
-      instructions: 'Slowly', imagePath: image.path,
+      name: 'Garage Wrist Curl',
+      description: 'Mine',
+      equipment: EquipmentType.machine,
+      primaryMuscleId: muscle,
+      secondaryMuscleIds: [ExerciseSeedCatalog.mgBiceps],
+      exerciseType: ExerciseType.weightedReps,
+      instructions: 'Slowly',
+      imagePath: image.path,
     );
     final workoutId = await finishWorkout(exerciseId: custom.id);
     await finishWorkout(name: 'Pull day');
     await logBadminton();
-    await activities.saveActivity(ActivityLogEntity(
-      id: '', type: ActivityType.running, name: 'Morning run', startedAtMs: now - 3600000,
-      durationSeconds: 1800, distanceMeters: 5000, avgHeartRateBpm: 150, notes: 'Wet',
-    ));
+    await activities.saveActivity(
+      ActivityLogEntity(
+        id: '',
+        type: ActivityType.running,
+        name: 'Morning run',
+        startedAtMs: now - 3600000,
+        durationSeconds: 1800,
+        distanceMeters: 5000,
+        avgHeartRateBpm: 150,
+        notes: 'Wet',
+      ),
+    );
     await activities.saveActivity(_hill());
-    await activities.saveActivity(const ActivityLogEntity(
-      id: '', type: ActivityType.poolSwimming, name: '', startedAtMs: 0, hasStartTime: false, dateKey: '2026-06-09',
-      durationSeconds: 2400, distanceMeters: 1000, poolLengthMm: 25000, laps: 40,
-    ));
+    await activities.saveActivity(
+      const ActivityLogEntity(
+        id: '',
+        type: ActivityType.poolSwimming,
+        name: '',
+        startedAtMs: 0,
+        hasStartTime: false,
+        dateKey: '2026-06-09',
+        durationSeconds: 2400,
+        distanceMeters: 1000,
+        poolLengthMm: 25000,
+        laps: 40,
+      ),
+    );
     final folder = await routines.createFolder('My folder');
     final routine = await routines.createRoutineFrom(this, workoutId, folder.id);
-    await routines.createCustomSplit(name: 'My split', description: '', goal: 'Strength', days: const [
-      SplitDayTemplate(dayName: 'Day 1', notes: '', exercises: []),
-    ]);
+    await routines.createCustomSplit(
+      name: 'My split',
+      description: '',
+      goal: 'Strength',
+      days: const [SplitDayTemplate(dayName: 'Day 1', notes: '', exercises: [])],
+    );
     await exercises.addExerciseNote(exerciseId: custom.id, note: 'Elbows still', isPinned: true);
     await exercises.toggleFavorite(ExerciseSeedCatalog.exercises[5].id);
-    await body.savePhoto(ProgressPhotoEntity(
-      id: '', takenAtMs: now, filePath: photo.path, notes: 'Front', createdAtMs: now, updatedAtMs: now,
-    ));
-    await nutrition.saveCustomFood(const FoodCatalogItem(
-      id: '', name: 'Family dal', category: 'Custom', defaultUnit: FoodMeasurementUnit.grams,
-      gramsPerUnit: {FoodMeasurementUnit.grams: 1}, caloriesPer100: 120, proteinPer100: 7, carbsPer100: 18,
-      fatPer100: 3, isCustom: true,
-    ));
-    await nutrition.addFoodEntry(FoodEntryEntity(
-      id: '', loggedDateKey: nutritionDateKey(DateTime.now()), loggedAtMs: now, mealSlot: MealSlot.first,
-      foodName: 'Family dal', quantity: 1, unit: FoodMeasurementUnit.grams, caloriesKcal: 120, proteinGrams: 7,
-      carbsGrams: 18, fatGrams: 3, createdAtMs: now, updatedAtMs: now,
-    ));
+    await body.savePhoto(
+      ProgressPhotoEntity(
+        id: '',
+        takenAtMs: now,
+        filePath: photo.path,
+        notes: 'Front',
+        createdAtMs: now,
+        updatedAtMs: now,
+      ),
+    );
+    await nutrition.saveCustomFood(
+      const FoodCatalogItem(
+        id: '',
+        name: 'Family dal',
+        category: 'Custom',
+        defaultUnit: FoodMeasurementUnit.grams,
+        gramsPerUnit: {FoodMeasurementUnit.grams: 1},
+        caloriesPer100: 120,
+        proteinPer100: 7,
+        carbsPer100: 18,
+        fatPer100: 3,
+        isCustom: true,
+      ),
+    );
+    await nutrition.addFoodEntry(
+      FoodEntryEntity(
+        id: '',
+        loggedDateKey: nutritionDateKey(DateTime.now()),
+        loggedAtMs: now,
+        mealSlot: MealSlot.first,
+        foodName: 'Family dal',
+        quantity: 1,
+        unit: FoodMeasurementUnit.grams,
+        caloriesKcal: 120,
+        proteinGrams: 7,
+        carbsGrams: 18,
+        fatGrams: 3,
+        createdAtMs: now,
+        updatedAtMs: now,
+      ),
+    );
     await settings.saveSettings((await settings.getSettings()).copyWith(weightUnit: WeightUnit.lb));
     await settings.saveProfile((await settings.ensureProfile()).copyWith(displayName: 'Vee'));
     return (workoutId: workoutId, routine: routine, photo: photo, image: image);
@@ -181,28 +264,47 @@ class _Phone {
   Future<Map<String, Object?>> everything() async {
     final out = <String, Object?>{};
     for (final table in [
-      'workouts', 'workout_exercises', 'workout_sets', 'workout_phase_activities', 'activity_logs', 'routines',
-      'routine_folders', 'routine_exercises', 'routine_sets', 'exercise_notes', 'custom_foods', 'food_entries',
-      'body_measurements', 'personal_records',
+      'workouts',
+      'workout_exercises',
+      'workout_sets',
+      'workout_phase_activities',
+      'activity_logs',
+      'routines',
+      'routine_folders',
+      'routine_exercises',
+      'routine_sets',
+      'exercise_notes',
+      'custom_foods',
+      'food_entries',
+      'body_measurements',
+      'personal_records',
     ]) {
       final rows = await db.customSelect('SELECT * FROM $table').get();
       const local = {'updated_at_ms', 'created_at_ms', 'achieved_at_ms'};
       final clean = [
         for (final r in rows)
-          (Map.of(r.data)..removeWhere((k, _) => local.contains(k) || (table == 'personal_records' && k == 'id'))).toString(),
+          (Map.of(
+            r.data,
+          )..removeWhere((k, _) => local.contains(k) || (table == 'personal_records' && k == 'id'))).toString(),
       ]..sort();
       out[table] = clean;
     }
     out['custom exercises'] = [
-      for (final r in await db.customSelect(
-        'SELECT name, description, instructions, equipment, exercise_type, primary_muscle_id FROM exercises WHERE is_custom = 1 ORDER BY name',
-      ).get()) r.data.toString(),
+      for (final r
+          in await db
+              .customSelect(
+                'SELECT name, description, instructions, equipment, exercise_type, primary_muscle_id FROM exercises WHERE is_custom = 1 ORDER BY name',
+              )
+              .get())
+        r.data.toString(),
     ];
     out['favourites'] = [
-      for (final r in await db.customSelect('SELECT id FROM exercises WHERE is_favorite = 1 ORDER BY id').get()) r.data['id'],
+      for (final r in await db.customSelect('SELECT id FROM exercises WHERE is_favorite = 1 ORDER BY id').get())
+        r.data['id'],
     ];
     out['splits'] = [
-      for (final r in await db.customSelect('SELECT id, name FROM workout_splits WHERE is_built_in = 0').get()) r.data.toString(),
+      for (final r in await db.customSelect('SELECT id, name FROM workout_splits WHERE is_built_in = 0').get())
+        r.data.toString(),
     ];
     return out;
   }
@@ -217,20 +319,29 @@ void main() {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     if (skip != null) return;
     HttpOverrides.global = _Direct();
-    server = await Process.start('node', ['test/support/local_server.mjs'],
-        workingDirectory: '../backend', environment: {'TEST_MONGODB_URI': mongo, 'NODE_ENV': 'test'});
+    server = await Process.start(
+      'node',
+      ['test/support/local_server.mjs'],
+      workingDirectory: '../backend',
+      environment: {'TEST_MONGODB_URI': mongo, 'NODE_ENV': 'test'},
+    );
     final errors = StringBuffer();
     server!.stderr.transform(utf8.decoder).listen(errors.write);
-    final ready = await server!.stdout.transform(utf8.decoder).transform(const LineSplitter())
+    final ready = await server!.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
         .firstWhere((l) => l.startsWith('READY'), orElse: () => throw StateError('$errors'));
     _url = 'http://127.0.0.1:${ready.split(' ').last}';
   });
   tearDownAll(() async {
     await server?.stdin.close();
-    await server?.exitCode.timeout(const Duration(seconds: 10), onTimeout: () {
-      server!.kill();
-      return -1;
-    });
+    await server?.exitCode.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        server!.kill();
+        return -1;
+      },
+    );
   });
 
   group('cloud sync', skip: skip, () {
@@ -247,9 +358,19 @@ void main() {
       expect(db['food_entries'], hasLength(1));
       expect(db['body_measurements'], hasLength(1));
       expect(db['progress_photo_files'], hasLength(2));
-      expect({for (final r in db['user_records'] as List) r['entityType']}, {
-        'activity', 'custom_food', 'exercise_note', 'exercise_pref', 'progress_photo', 'routine', 'routine_folder', 'workout_split',
-      });
+      expect(
+        {for (final r in db['user_records'] as List) r['entityType']},
+        {
+          'activity',
+          'custom_food',
+          'exercise_note',
+          'exercise_pref',
+          'progress_photo',
+          'routine',
+          'routine_folder',
+          'workout_split',
+        },
+      );
 
       final b = _Phone();
       await b.signIn(email);
@@ -268,7 +389,9 @@ void main() {
       final restoredPhoto = (await b.body.watchPhotos().first).single;
       expect(File(restoredPhoto.filePath).readAsBytesSync(), photo.readAsBytesSync());
       expect(p.isWithin(b.dir.path, restoredPhoto.filePath), isTrue);
-      final restoredImage = await b.db.customSelect("SELECT asset_path FROM exercise_media WHERE media_type = 'custom_image'").getSingle();
+      final restoredImage = await b.db
+          .customSelect("SELECT asset_path FROM exercise_media WHERE media_type = 'custom_image'")
+          .getSingle();
       expect(File('${restoredImage.data['asset_path']}').readAsBytesSync(), image.readAsBytesSync());
 
       // Looking and syncing again changes and duplicates nothing.
@@ -292,22 +415,35 @@ void main() {
       await b.signIn(email);
       expect(await b.activities.watchActivities().first, hasLength(2));
 
-      await a.activities.saveActivity(ActivityLogEntity(
-        id: kept.id, type: ActivityType.cricket, name: 'Match', startedAtMs: kept.startedAtMs, durationSeconds: 5400,
-      ));
+      await a.activities.saveActivity(
+        ActivityLogEntity(
+          id: kept.id,
+          type: ActivityType.cricket,
+          name: 'Match',
+          startedAtMs: kept.startedAtMs,
+          durationSeconds: 5400,
+        ),
+      );
       await a.activities.deleteActivity(removed.id);
       await a.workouts.deleteCompletedWorkout(gone);
       final detail = await a.workouts.getWorkoutDetail(workoutId);
-      await a.workouts.savePhaseActivity(WorkoutPhaseActivityEntity(
-        id: detail.warmupActivities.first.id, workoutId: workoutId, phase: WorkoutPhase.warmup,
-        name: 'Cycling', durationSeconds: 600,
-      ));
+      await a.workouts.savePhaseActivity(
+        WorkoutPhaseActivityEntity(
+          id: detail.warmupActivities.first.id,
+          workoutId: workoutId,
+          phase: WorkoutPhase.warmup,
+          name: 'Cycling',
+          durationSeconds: 600,
+        ),
+      );
       await a.workouts.setPhaseMinutes(workoutId, WorkoutPhase.cooldown, 0);
       await a.syncOk();
 
       final db = await a.stored();
       expect((db['workouts'] as List).single['cooldownActivities'], isEmpty);
-      expect([for (final w in (db['workouts'] as List).single['warmupActivities'] as List) w['name']], contains('Cycling'));
+      expect([
+        for (final w in (db['workouts'] as List).single['warmupActivities'] as List) w['name'],
+      ], contains('Cycling'));
       expect((db['user_records'] as List).where((r) => r['entityType'] == 'activity'), hasLength(1));
 
       await b.syncOk();
@@ -372,7 +508,9 @@ void main() {
       await a.settings.saveSettings((await a.settings.getSettings()).copyWith(weightUnit: WeightUnit.lb));
       final photo = File(p.join(a.dir.path, 'p.jpg'))..writeAsBytesSync([1, 2, 3]);
       final now = DateTime.now().millisecondsSinceEpoch;
-      await a.body.savePhoto(ProgressPhotoEntity(id: '', takenAtMs: now, filePath: photo.path, createdAtMs: now, updatedAtMs: now));
+      await a.body.savePhoto(
+        ProgressPhotoEntity(id: '', takenAtMs: now, filePath: photo.path, createdAtMs: now, updatedAtMs: now),
+      );
       final before = await a.everything();
 
       // Not synced yet: signing out uploads it first.
@@ -500,7 +638,11 @@ void main() {
       final b = _Phone();
       await b.signIn(email);
       ActivityLogEntity named(String name) => ActivityLogEntity(
-        id: log.id, type: ActivityType.badminton, name: name, startedAtMs: log.startedAtMs, durationSeconds: 60,
+        id: log.id,
+        type: ActivityType.badminton,
+        name: name,
+        startedAtMs: log.startedAtMs,
+        durationSeconds: 60,
       );
       await a.activities.saveActivity(named('Older'));
       await a.sync.enqueueExistingBaselineIfNeeded();
@@ -534,7 +676,12 @@ void main() {
       final old = _Phone();
       await old.db.customSelect('SELECT 1').get();
       for (final column in [
-        'date_only', 'elevation_gain_mm', 'pool_length_mm', 'laps', 'cadence_per_minute', 'max_heart_rate_bpm',
+        'date_only',
+        'elevation_gain_mm',
+        'pool_length_mm',
+        'laps',
+        'cadence_per_minute',
+        'max_heart_rate_bpm',
       ]) {
         await old.db.customStatement('ALTER TABLE activity_logs DROP COLUMN $column;');
       }
@@ -542,13 +689,17 @@ void main() {
       await old.syncOk();
       await old.db.customStatement(
         "UPDATE activity_logs SET activity_type = 'other_cardio', duration_seconds = 6000, notes = 'Windy', "
-        'updated_at_ms = ?;', [DateTime.now().millisecondsSinceEpoch],
+        'updated_at_ms = ?;',
+        [DateTime.now().millisecondsSinceEpoch],
       );
       await old.syncOk();
 
       await a.syncOk();
       final there = (await a.activities.watchActivities().first).single;
-      expect((there.id, there.type, there.durationSeconds, there.notes), (hill.id, ActivityType.trailRunning, 6000, 'Windy'));
+      expect(
+        (there.id, there.type, there.durationSeconds, there.notes),
+        (hill.id, ActivityType.trailRunning, 6000, 'Windy'),
+      );
       expect((there.elevationGainMm, there.cadencePerMinute, there.maxHeartRateBpm), (640000, 168, 178));
       expect((there.hasStartTime, there.startedAtMs, there.distanceMeters), (true, hill.startedAtMs, 12000));
 
@@ -567,8 +718,13 @@ void main() {
       await a.syncOk();
       final b = _Phone();
       await b.signIn(email);
-      WorkoutPhaseActivityEntity cooldown(String name) =>
-          WorkoutPhaseActivityEntity(id: '', workoutId: id, phase: WorkoutPhase.cooldown, name: name, durationSeconds: 60);
+      WorkoutPhaseActivityEntity cooldown(String name) => WorkoutPhaseActivityEntity(
+        id: '',
+        workoutId: id,
+        phase: WorkoutPhase.cooldown,
+        name: name,
+        durationSeconds: 60,
+      );
       await a.workouts.savePhaseActivity(cooldown('Older'));
       await a.settings.saveSettings((await a.settings.getSettings()).copyWith(weightUnit: WeightUnit.lb));
       await a.sync.enqueueExistingBaselineIfNeeded();

@@ -5,11 +5,7 @@ import 'package:ironlog/domain/enums/workout_enums.dart';
 
 @immutable
 class AnalyticsTimePoint {
-  const AnalyticsTimePoint({
-    required this.timestampMs,
-    required this.value,
-    this.label,
-  });
+  const AnalyticsTimePoint({required this.timestampMs, required this.value, this.label});
 
   final int timestampMs;
   final int value;
@@ -275,6 +271,7 @@ class MonthlyReportSummary {
   final List<int> activeDays;
   final List<MuscleDistributionEntry> muscleDistribution;
   final List<TopExerciseStat> topExercises;
+
   /// All of the month before are 0 if the records only began in the middle of it.
   final int previousMonthWorkouts;
   final int previousMonthVolumeGramReps;
@@ -325,6 +322,7 @@ class YearlyReportSummary {
   final int prCount;
   final int totalCompletedSets;
   final int activeDaysCount;
+
   /// Both of the year before are 0 if the records only began in the middle of it.
   final int previousYearWorkouts;
   final int previousYearVolumeGramReps;
@@ -359,10 +357,7 @@ class OverloadRecommendation {
 
 @immutable
 class BackupImportResult {
-  const BackupImportResult({
-    required this.backupVersion,
-    required this.importedRecords,
-  });
+  const BackupImportResult({required this.backupVersion, required this.importedRecords});
 
   final int backupVersion;
   final Map<String, int> importedRecords;

@@ -20,7 +20,8 @@ const defaultUnits = (weight: WeightUnit.kg, distance: DistanceUnit.km);
 String formatCount(int count) => _whole.format(count);
 
 /// "1 set" or "12 sets".
-String countOf(int count, String one, [String? many]) => '${_whole.format(count)} ${count == 1 ? one : many ?? '${one}s'}';
+String countOf(int count, String one, [String? many]) =>
+    '${_whole.format(count)} ${count == 1 ? one : many ?? '${one}s'}';
 
 /// "12,340 kg"
 String formatVolume(int gramReps, WeightUnit unit) =>
@@ -34,16 +35,12 @@ String formatHold(int seconds) => switch (seconds) {
 };
 
 /// "5.2 km"; what is shorter than a kilometre is told in metres.
-String formatDistanceOf(int mm, DistanceUnit unit) => UnitConverter.formatDistance(
-  mm,
-  unit == DistanceUnit.km && mm < UnitConverter.mmPerKm ? DistanceUnit.m : unit,
-);
+String formatDistanceOf(int mm, DistanceUnit unit) =>
+    UnitConverter.formatDistance(mm, unit == DistanceUnit.km && mm < UnitConverter.mmPerKm ? DistanceUnit.m : unit);
 
 /// "100 kg × 8", "12 reps", "1:30 min" or "5.2 km · 28:10 min"
 String liftText(TrainingUnits units, {int? weightGrams, int? reps, int? distanceMm, int? durationSeconds}) {
-  final weight = weightGrams == null || weightGrams == 0
-      ? null
-      : UnitConverter.formatWeight(weightGrams, units.weight);
+  final weight = weightGrams == null || weightGrams == 0 ? null : UnitConverter.formatWeight(weightGrams, units.weight);
   return [
     ?(weight != null && reps != null ? '$weight × $reps' : weight ?? (reps == null ? null : countOf(reps, 'rep'))),
     if (distanceMm != null && distanceMm > 0) formatDistanceOf(distanceMm, units.distance),
@@ -54,8 +51,7 @@ String liftText(TrainingUnits units, {int? weightGrams, int? reps, int? distance
 String recordText(PersonalRecordType type, int value, TrainingUnits units) => switch (type) {
   PersonalRecordType.heaviestWeight ||
   PersonalRecordType.estimated1Rm => UnitConverter.formatWeight(value, units.weight),
-  PersonalRecordType.bestSetVolume ||
-  PersonalRecordType.bestWorkoutVolume => formatVolume(value, units.weight),
+  PersonalRecordType.bestSetVolume || PersonalRecordType.bestWorkoutVolume => formatVolume(value, units.weight),
   PersonalRecordType.bestReps => countOf(value, 'rep'),
   PersonalRecordType.longestDuration => formatHold(value),
   PersonalRecordType.greatestDistance => formatDistanceOf(value, units.distance),

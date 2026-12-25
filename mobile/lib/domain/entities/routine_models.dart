@@ -64,18 +64,12 @@ class RoutineSetEntity {
       routineExerciseId: routineExerciseId,
       sortOrder: sortOrder ?? this.sortOrder,
       setType: setType ?? this.setType,
-      targetWeightGrams: targetWeightGrams != null
-          ? targetWeightGrams()
-          : this.targetWeightGrams,
+      targetWeightGrams: targetWeightGrams != null ? targetWeightGrams() : this.targetWeightGrams,
       targetReps: targetReps != null ? targetReps() : this.targetReps,
       minReps: minReps != null ? minReps() : this.minReps,
       maxReps: maxReps != null ? maxReps() : this.maxReps,
-      targetDurationSeconds: targetDurationSeconds != null
-          ? targetDurationSeconds()
-          : this.targetDurationSeconds,
-      targetDistanceMm: targetDistanceMm != null
-          ? targetDistanceMm()
-          : this.targetDistanceMm,
+      targetDurationSeconds: targetDurationSeconds != null ? targetDurationSeconds() : this.targetDurationSeconds,
+      targetDistanceMm: targetDistanceMm != null ? targetDistanceMm() : this.targetDistanceMm,
       restSeconds: restSeconds != null ? restSeconds() : this.restSeconds,
     );
   }
@@ -126,17 +120,11 @@ class RoutineExerciseEntity {
       exerciseId: exerciseId ?? this.exerciseId,
       exercise: exercise ?? this.exercise,
       sortOrder: sortOrder ?? this.sortOrder,
-      supersetGroupId: supersetGroupId != null
-          ? supersetGroupId()
-          : this.supersetGroupId,
-      supersetOrder: supersetOrder != null
-          ? supersetOrder()
-          : this.supersetOrder,
+      supersetGroupId: supersetGroupId != null ? supersetGroupId() : this.supersetGroupId,
+      supersetOrder: supersetOrder != null ? supersetOrder() : this.supersetOrder,
       restSeconds: restSeconds ?? this.restSeconds,
       notes: notes ?? this.notes,
-      targetIncrementGrams: targetIncrementGrams != null
-          ? targetIncrementGrams()
-          : this.targetIncrementGrams,
+      targetIncrementGrams: targetIncrementGrams != null ? targetIncrementGrams() : this.targetIncrementGrams,
       sets: sets ?? this.sets,
     );
   }

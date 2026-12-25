@@ -93,10 +93,8 @@ class _AboutYou extends ConsumerWidget {
     final email = ref.watch(authSessionProvider.select((session) => session.value?.email));
     final (weightUnit, lengthUnit) = ref.watch(
       userSettingsProvider.select(
-        (settings) => (
-          settings.value?.weightUnit ?? WeightUnit.kg,
-          settings.value?.measurementUnit ?? BodyMeasurementUnit.cm,
-        ),
+        (settings) =>
+            (settings.value?.weightUnit ?? WeightUnit.kg, settings.value?.measurementUnit ?? BodyMeasurementUnit.cm),
       ),
     );
     final today = ref.watch(todayProvider);

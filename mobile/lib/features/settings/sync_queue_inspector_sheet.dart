@@ -56,9 +56,8 @@ class _SyncQueueInspectorSheetState extends ConsumerState<SyncQueueInspectorShee
     _ => Icons.cloud_upload_outlined,
   };
 
-  static String _time(int ms) => DateFormat(
-    'MMM d, h:mm a',
-  ).format(DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal());
+  static String _time(int ms) =>
+      DateFormat('MMM d, h:mm a').format(DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal());
 
   @override
   Widget build(BuildContext context) {

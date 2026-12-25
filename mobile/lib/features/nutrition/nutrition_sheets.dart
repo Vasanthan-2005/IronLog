@@ -9,10 +9,7 @@ import 'package:ironlog/data/services/nutrition_vision_service.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 
 /// The daily targets, and the address of the photo recognition for those who run their own.
-Future<bool> showNutritionTargetsSheet(
-  BuildContext context, {
-  required NutritionTargetsEntity currentTargets,
-}) async {
+Future<bool> showNutritionTargetsSheet(BuildContext context, {required NutritionTargetsEntity currentTargets}) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
@@ -28,12 +25,10 @@ class _NutritionTargetsSheet extends ConsumerStatefulWidget {
   final NutritionTargetsEntity currentTargets;
 
   @override
-  ConsumerState<_NutritionTargetsSheet> createState() =>
-      _NutritionTargetsSheetState();
+  ConsumerState<_NutritionTargetsSheet> createState() => _NutritionTargetsSheetState();
 }
 
-class _NutritionTargetsSheetState
-    extends ConsumerState<_NutritionTargetsSheet> {
+class _NutritionTargetsSheetState extends ConsumerState<_NutritionTargetsSheet> {
   late final TextEditingController _calCtrl;
   late final TextEditingController _protCtrl;
   late final TextEditingController _carbCtrl;
@@ -82,9 +77,7 @@ class _NutritionTargetsSheetState
     final targetCal = (maintenance * calFactor).round().clamp(1200, 5000);
     final prot = (weightKg * 1.8).round();
     final fat = ((targetCal * 0.27) / 9.0).round();
-    final carbs = ((targetCal - prot * 4 - fat * 9) / 4.0)
-        .round()
-        .clamp(60, 700);
+    final carbs = ((targetCal - prot * 4 - fat * 9) / 4.0).round().clamp(60, 700);
     final fiber = (targetCal / 1000.0 * 14).round().clamp(20, 60);
 
     setState(() {
@@ -153,9 +146,7 @@ class _NutritionTargetsSheetState
       _testingServer = true;
       _serverTestMessage = null;
     });
-    final res = await client.checkServerHealth(
-      customBackendBaseUrl: _urlCtrl.text.trim(),
-    );
+    final res = await client.checkServerHealth(customBackendBaseUrl: _urlCtrl.text.trim());
     if (!mounted) return;
     setState(() {
       _testingServer = false;
@@ -168,9 +159,7 @@ class _NutritionTargetsSheetState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
@@ -188,43 +177,22 @@ class _NutritionTargetsSheetState
               spacing: AppSpacing.xs,
               runSpacing: AppSpacing.xs,
               children: [
-                AppChip(
-                  label: 'Lose Fat',
-                  onTap: () => _applyPreset(0.82),
-                ),
-                AppChip(
-                  label: 'Keep Weight',
-                  onTap: () => _applyPreset(1.0),
-                ),
-                AppChip(
-                  label: 'Build Muscle',
-                  onTap: () => _applyPreset(1.15),
-                ),
+                AppChip(label: 'Lose Fat', onTap: () => _applyPreset(0.82)),
+                AppChip(label: 'Keep Weight', onTap: () => _applyPreset(1.0)),
+                AppChip(label: 'Build Muscle', onTap: () => _applyPreset(1.15)),
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            AppTextField(
-              controller: _calCtrl,
-              label: 'Calories (kcal)',
-              keyboardType: TextInputType.number,
-            ),
+            AppTextField(controller: _calCtrl, label: 'Calories (kcal)', keyboardType: TextInputType.number),
             const SizedBox(height: AppSpacing.xs),
             Row(
               children: [
                 Expanded(
-                  child: AppTextField(
-                    controller: _protCtrl,
-                    label: 'Protein (g)',
-                    keyboardType: TextInputType.number,
-                  ),
+                  child: AppTextField(controller: _protCtrl, label: 'Protein (g)', keyboardType: TextInputType.number),
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
-                  child: AppTextField(
-                    controller: _carbCtrl,
-                    label: 'Carbs (g)',
-                    keyboardType: TextInputType.number,
-                  ),
+                  child: AppTextField(controller: _carbCtrl, label: 'Carbs (g)', keyboardType: TextInputType.number),
                 ),
               ],
             ),
@@ -232,19 +200,11 @@ class _NutritionTargetsSheetState
             Row(
               children: [
                 Expanded(
-                  child: AppTextField(
-                    controller: _fatCtrl,
-                    label: 'Fat (g)',
-                    keyboardType: TextInputType.number,
-                  ),
+                  child: AppTextField(controller: _fatCtrl, label: 'Fat (g)', keyboardType: TextInputType.number),
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
-                  child: AppTextField(
-                    controller: _fiberCtrl,
-                    label: 'Fiber (g)',
-                    keyboardType: TextInputType.number,
-                  ),
+                  child: AppTextField(controller: _fiberCtrl, label: 'Fiber (g)', keyboardType: TextInputType.number),
                 ),
               ],
             ),
@@ -269,15 +229,9 @@ class _NutritionTargetsSheetState
                   child: TextButton.icon(
                     onPressed: _testingServer ? null : _testConnection,
                     icon: _testingServer
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.wifi_find_rounded, size: 18),
-                    label: Text(
-                      _testingServer ? 'Testing…' : 'Test Connection',
-                    ),
+                    label: Text(_testingServer ? 'Testing…' : 'Test Connection'),
                   ),
                 ),
                 if (_serverTestMessage != null) ...[
@@ -286,29 +240,18 @@ class _NutritionTargetsSheetState
                     width: double.infinity,
                     padding: const EdgeInsets.all(AppSpacing.xs),
                     decoration: BoxDecoration(
-                      color: (_serverTestOk ? AppColors.success : AppColors.warning)
-                          .withValues(alpha: 0.14),
+                      color: (_serverTestOk ? AppColors.success : AppColors.warning).withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(AppRadius.sm),
-                      border: Border.all(
-                        color: _serverTestOk ? AppColors.success : AppColors.warning,
-                      ),
+                      border: Border.all(color: _serverTestOk ? AppColors.success : AppColors.warning),
                     ),
-                    child: Text(
-                      _serverTestMessage!,
-                      style: theme.textTheme.bodySmall,
-                    ),
+                    child: Text(_serverTestMessage!, style: theme.textTheme.bodySmall),
                   ),
                 ],
               ],
             ),
             if (_error != null) ...[
               const SizedBox(height: AppSpacing.sm),
-              Text(
-                _error!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.danger,
-                ),
-              ),
+              Text(_error!, style: theme.textTheme.bodySmall?.copyWith(color: AppColors.danger)),
             ],
             const SizedBox(height: AppSpacing.lg),
             AppButton(

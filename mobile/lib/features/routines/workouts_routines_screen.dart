@@ -107,7 +107,10 @@ class _Routines extends ConsumerWidget {
       onRetry: () => ref.invalidate(routinesProvider),
       builder: (context, routines) {
         final known = {for (final folder in folders) folder.id};
-        final unfiled = [for (final r in routines) if (!known.contains(r.folderId)) r];
+        final unfiled = [
+          for (final r in routines)
+            if (!known.contains(r.folderId)) r,
+        ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -139,7 +142,10 @@ class _Routines extends ConsumerWidget {
               const SizedBox(height: AppSpacing.lg),
               _Folder(
                 folder,
-                routines: [for (final r in routines) if (r.folderId == folder.id) r],
+                routines: [
+                  for (final r in routines)
+                    if (r.folderId == folder.id) r,
+                ],
                 folders: folders,
               ),
             ],
@@ -205,9 +211,7 @@ class _Folder extends ConsumerWidget {
           children: [
             Icon(Icons.folder_outlined, size: 20, color: theme.colorScheme.onSurfaceVariant),
             const SizedBox(width: AppSpacing.xs),
-            Expanded(
-              child: Text('${folder.name} (${routines.length})', style: theme.textTheme.titleMedium),
-            ),
+            Expanded(child: Text('${folder.name} (${routines.length})', style: theme.textTheme.titleMedium)),
             PopupMenuButton<VoidCallback>(
               tooltip: 'Folder menu',
               onSelected: (action) => action(),
@@ -221,8 +225,7 @@ class _Folder extends ConsumerWidget {
         AppGroup(
           children: [
             for (final routine in routines) _RoutineRow(routine, folders: folders),
-            if (routines.isEmpty)
-              const AppRow(title: 'Empty', subtitle: 'Move routines here from their menu'),
+            if (routines.isEmpty) const AppRow(title: 'Empty', subtitle: 'Move routines here from their menu'),
           ],
         ),
       ],
@@ -358,6 +361,5 @@ class _DeleteText extends StatelessWidget {
   const _DeleteText();
 
   @override
-  Widget build(BuildContext context) =>
-      Text('Delete', style: TextStyle(color: Theme.of(context).colorScheme.error));
+  Widget build(BuildContext context) => Text('Delete', style: TextStyle(color: Theme.of(context).colorScheme.error));
 }

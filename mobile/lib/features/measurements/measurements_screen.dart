@@ -20,10 +20,8 @@ class MeasurementsScreen extends ConsumerWidget {
     final entries = ref.watch(bodyMeasurementsProvider);
     final units = ref.watch(
       userSettingsProvider.select(
-        (settings) => (
-          settings.value?.weightUnit ?? WeightUnit.kg,
-          settings.value?.measurementUnit ?? BodyMeasurementUnit.cm,
-        ),
+        (settings) =>
+            (settings.value?.weightUnit ?? WeightUnit.kg, settings.value?.measurementUnit ?? BodyMeasurementUnit.cm),
       ),
     );
     final bodyUnits = BodyUnits(units.$1, units.$2);
@@ -218,9 +216,7 @@ class _MetricChartState extends State<_MetricChart> {
         color: AppColors.body,
         selected: _point,
         onSelected: (i) => setState(() => _point = i),
-        semantics: [
-          for (final point in list) '${formatDay(point.date)}: ${units.textOf(metric, point.value)}',
-        ],
+        semantics: [for (final point in list) '${formatDay(point.date)}: ${units.textOf(metric, point.value)}'],
       ),
     );
   }

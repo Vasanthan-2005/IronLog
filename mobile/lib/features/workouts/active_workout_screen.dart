@@ -30,19 +30,15 @@ class ActiveWorkoutScreen extends ConsumerStatefulWidget {
   const ActiveWorkoutScreen({super.key});
 
   @override
-  ConsumerState<ActiveWorkoutScreen> createState() =>
-      _ActiveWorkoutScreenState();
+  ConsumerState<ActiveWorkoutScreen> createState() => _ActiveWorkoutScreenState();
 }
 
-class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
-    with WidgetsBindingObserver {
+class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen> with WidgetsBindingObserver {
   Timer? _ticker;
 
   /// Wall clock, moved every second. Only the widgets that show a running time
   /// listen to it, so the exercise list is not rebuilt each second.
-  final _nowMs = ValueNotifier<int>(
-    DateTime.now().toUtc().millisecondsSinceEpoch,
-  );
+  final _nowMs = ValueNotifier<int>(DateTime.now().toUtc().millisecondsSinceEpoch);
   int _lastRestRemaining = 0;
   bool _restAlertFiredForCurrentTimer = false;
   final Map<String, GlobalKey> _exerciseKeys = {};
@@ -106,15 +102,17 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
         ((firedTargetMs != null && targetMs != null && firedTargetMs == targetMs) ||
             w.computeRestRemainingSeconds(nowMs) == 0)) {
       _restAlertFiredForCurrentTimer = true;
-      await ref.read(workoutRepositoryProvider).setRestTimer(
-        workoutId: w.id,
-        startedAtMs: null,
-        targetAtMs: null,
-        durationSeconds: null,
-        remainingSeconds: null,
-        isPaused: false,
-        exerciseId: null,
-      );
+      await ref
+          .read(workoutRepositoryProvider)
+          .setRestTimer(
+            workoutId: w.id,
+            startedAtMs: null,
+            targetAtMs: null,
+            durationSeconds: null,
+            remainingSeconds: null,
+            isPaused: false,
+            exerciseId: null,
+          );
     }
   }
 
@@ -145,15 +143,12 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
       final w = detail.workout;
       if (w.activeTimerDurationSeconds != null && !w.activeTimerPaused) {
         final rem = w.computeRestRemainingSeconds(nextNow);
-        if (_lastRestRemaining > 0 &&
-            rem == 0 &&
-            !_restAlertFiredForCurrentTimer) {
+        if (_lastRestRemaining > 0 && rem == 0 && !_restAlertFiredForCurrentTimer) {
           _restAlertFiredForCurrentTimer = true;
           final settings = ref.read(userSettingsProvider).asData?.value;
           final targetMs = w.computeRestTargetAtMs();
           String targetExName = '';
-          if (w.activeTimerExerciseId != null &&
-              w.activeTimerExerciseId != '__muscle_transition__') {
+          if (w.activeTimerExerciseId != null && w.activeTimerExerciseId != '__muscle_transition__') {
             for (final ex in detail.exercises) {
               if (ex.id == w.activeTimerExerciseId) {
                 targetExName = ex.exerciseName;
@@ -169,11 +164,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                   soundKey: settings?.timerSoundKey ?? 'cling',
                   volumePercent: settings?.timerVolume ?? 85,
                   hapticEnabled: settings?.hapticFeedback ?? true,
-                  notificationEnabled:
-                      settings?.restCompletionNotification ?? true,
-                  vibratePattern:
-                      (settings?.vibrationPattern ?? RestVibrationPattern.pulse)
-                          .dbValue,
+                  notificationEnabled: settings?.restCompletionNotification ?? true,
+                  vibratePattern: (settings?.vibrationPattern ?? RestVibrationPattern.pulse).dbValue,
                   exerciseName: targetExName,
                   targetAtMs: targetMs,
                 ),
@@ -203,21 +195,15 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
     _nowMs.value = nextNow;
   }
 
-  WorkoutInteractionCoordinator get _coordinator =>
-      WorkoutInteractionCoordinator(
-        workoutRepository: ref.read(workoutRepositoryProvider),
-        feedbackService: ref.read(feedbackServiceProvider),
-        prRepository: ref.read(personalRecordRepositoryProvider),
-      );
+  WorkoutInteractionCoordinator get _coordinator => WorkoutInteractionCoordinator(
+    workoutRepository: ref.read(workoutRepositoryProvider),
+    feedbackService: ref.read(feedbackServiceProvider),
+    prRepository: ref.read(personalRecordRepositoryProvider),
+  );
 
   Future<void> _addExercise(String workoutId) async {
     final picked = await Navigator.of(context).push<List<String>>(
-      MaterialPageRoute(
-        builder: (_) => const ExerciseLibraryScreen(
-          pickerMode: true,
-          allowMultiSelect: true,
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => const ExerciseLibraryScreen(pickerMode: true, allowMultiSelect: true)),
     );
     if (picked == null || picked.isEmpty || !mounted) return;
     final repo = ref.read(workoutRepositoryProvider);
@@ -229,9 +215,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
   Future<void> _editWorkoutMeta(WorkoutEntity w) async {
     final nameCtrl = TextEditingController(text: w.name);
     final notesCtrl = TextEditingController(text: w.notes);
-    final shownSeconds = w.durationSeconds > 0
-        ? w.durationSeconds
-        : w.computeElapsedSeconds(_nowMs.value);
+    final shownSeconds = w.durationSeconds > 0 ? w.durationSeconds : w.computeElapsedSeconds(_nowMs.value);
     final shownMinutes = '${(shownSeconds / 60).round()}';
     final durCtrl = TextEditingController(text: shownMinutes);
 
@@ -252,22 +236,12 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
                 keyboardType: TextInputType.number,
               ),
               const SizedBox(height: AppSpacing.sm),
-              AppTextField(
-                controller: notesCtrl,
-                label: 'Notes',
-                maxLines: 3,
-              ),
+              AppTextField(controller: notesCtrl, label: 'Notes', maxLines: 3),
             ],
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Save'),
-            ),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Save')),
           ],
         ),
       ),
@@ -276,9 +250,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
       // The field shows the running time. Saving it back untouched would freeze
       // the workout at that length, so only a changed value is an override.
       final typed = durCtrl.text.trim();
-      final mins = typed == shownMinutes
-          ? null
-          : (typed.isEmpty ? 0 : int.tryParse(typed));
+      final mins = typed == shownMinutes ? null : (typed.isEmpty ? 0 : int.tryParse(typed));
       await ref
           .read(workoutRepositoryProvider)
           .updateWorkoutMeta(
@@ -309,13 +281,10 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
       await feedback.cancelActiveWorkoutNotification();
       await feedback.setKeepScreenAwake(false);
 
-      final summary = await ref
-          .read(workoutRepositoryProvider)
-          .finishWorkout(detail.workout.id);
+      final summary = await ref.read(workoutRepositoryProvider).finishWorkout(detail.workout.id);
 
       final settings = ref.read(userSettingsProvider).asData?.value;
-      if ((settings?.prNotifications ?? true) &&
-          summary.newRecords.isNotEmpty) {
+      if ((settings?.prNotifications ?? true) && summary.newRecords.isNotEmpty) {
         final first = summary.newRecords.first;
         unawaited(
           feedback.showPersonalRecordNotification(
@@ -329,9 +298,8 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
       context.pushReplacement('/workout/summary', extra: summary);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('The workout could not be finished. Please try again.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('The workout could not be finished. Please try again.')));
     } finally {
       if (mounted) setState(() => _finishing = false);
     }
@@ -359,11 +327,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
     final key = _exerciseKeys[weId];
     final ctx = key?.currentContext;
     if (ctx != null) {
-      await Scrollable.ensureVisible(
-        ctx,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-      );
+      await Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
     }
   }
 
@@ -422,8 +386,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
             body: AppEmptyState(
               icon: Icons.fitness_center,
               title: 'No Active Workout',
-              message:
-                  'Start a routine or an empty workout from Home or Workouts.',
+              message: 'Start a routine or an empty workout from Home or Workouts.',
               actionLabel: 'Back to Home',
               onAction: () => context.go('/home'),
             ),
@@ -432,8 +395,7 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
 
         final w = detail.workout;
         bool hasRestTimerAt(int nowMs) =>
-            w.activeTimerDurationSeconds != null &&
-            (w.computeRestRemainingSeconds(nowMs) > 0 || w.activeTimerPaused);
+            w.activeTimerDurationSeconds != null && (w.computeRestRemainingSeconds(nowMs) > 0 || w.activeTimerPaused);
 
         final supersetOrder = supersetNumbers(detail.exercises.map((e) => e.supersetGroupId));
 
@@ -447,606 +409,457 @@ class _ActiveWorkoutScreenState extends ConsumerState<ActiveWorkoutScreen>
           children: [
             Scaffold(
               appBar: AppBar(
-            leading: IconButton(
-              tooltip: 'Minimize Workout',
-              icon: const Icon(Icons.keyboard_arrow_down),
-              onPressed: () =>
-                  context.canPop() ? context.pop() : context.go('/home'),
-            ),
-            title: Semantics(
-              button: true,
-              hint: 'Edit workout details',
-              child: GestureDetector(
-                onTap: () => _editWorkoutMeta(w),
-                child: Text(w.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-            ),
-            actions: [
-              ValueListenableBuilder(
-                valueListenable: _nowMs,
-                builder: (context, nowMs, _) {
-                  final hasRestTimer = hasRestTimerAt(nowMs);
-                  return IconButton(
-                    tooltip: hasRestTimer ? 'Hide Rest Timer' : 'Start Rest Timer',
-                    icon: Icon(hasRestTimer ? Icons.timer : Icons.timer_outlined),
-                    color: hasRestTimer ? theme.colorScheme.primary : null,
-                    onPressed: () {
-                      unawaited(
-                        ref
-                            .read(feedbackServiceProvider)
-                            .triggerLightHaptic(settings?.hapticFeedback ?? true),
-                      );
-                      if (hasRestTimer) {
-                        _coordinator.skipRestTimer(w.id);
-                      } else {
-                        final firstEx = detail.exercises.isNotEmpty
-                            ? detail.exercises.first
-                            : null;
-                        final manualDuration = settings?.defaultRestSeconds ?? 90;
-                        final smartDuration =
-                            (settings?.restTimerMode ?? RestTimerMode.auto) ==
-                                    RestTimerMode.auto &&
-                                firstEx != null
-                            ? TrainingCalculators.recommendRestSeconds(
-                                exerciseName: firstEx.exerciseName,
-                                equipment: firstEx.equipment,
-                                exerciseType: firstEx.exerciseType,
-                                primaryMuscleSlug: firstEx.primaryMuscleSlug,
-                              )
-                            : manualDuration;
-                        _coordinator.startRestTimer(
-                          workoutId: w.id,
-                          durationSeconds: smartDuration,
-                          exerciseName: firstEx?.exerciseName ?? 'Workout',
-                          exerciseId: firstEx?.id,
-                          soundEnabled: settings?.timerSoundEnabled ?? true,
-                          hapticEnabled: settings?.hapticFeedback ?? true,
-                          notificationEnabled:
-                              settings?.restCompletionNotification ?? true,
-                          soundKey: settings?.timerSoundKey ?? 'cling',
-                          vibrationPattern:
-                              settings?.vibrationPattern ??
-                              RestVibrationPattern.pulse,
-                          timerVolume: settings?.timerVolume ?? 85,
-                        );
-                      }
-                    },
-                  );
-                },
-              ),
-              Padding(
-                padding: const EdgeInsets.only(right: AppSpacing.xs),
-                child: FilledButton(
-                  onPressed: _finishing ? null : () => _finishWorkout(detail),
-                  child: const Text('Finish'),
+                leading: IconButton(
+                  tooltip: 'Minimize Workout',
+                  icon: const Icon(Icons.keyboard_arrow_down),
+                  onPressed: () => context.canPop() ? context.pop() : context.go('/home'),
                 ),
-              ),
-            ],
-          ),
-          body: SafeArea(
-            child: Column(
-              children: [
-                // Live Workout Stats Bar
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.xs,
+                title: Semantics(
+                  button: true,
+                  hint: 'Edit workout details',
+                  child: GestureDetector(
+                    onTap: () => _editWorkoutMeta(w),
+                    child: Text(w.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surface,
-                    border: Border(
-                      bottom: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: ValueListenableBuilder(
-                          valueListenable: _nowMs,
-                          builder: (context, nowMs, _) => _TelemetryItem(
-                            label: w.isPaused ? 'Paused' : 'Duration',
-                            value: UnitConverter.formatClockDuration(
-                              w.computeElapsedSeconds(nowMs),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: _TelemetryItem(
-                          label: 'Sets',
-                          value: '${detail.completedSetCount}',
-                        ),
-                      ),
-                      Expanded(
-                        child: _TelemetryItem(
-                          label: 'Volume',
-                          value: volDisplay,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: w.isPaused ? 'Resume Clock' : 'Pause Clock',
-                        icon: Icon(w.isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded),
+                ),
+                actions: [
+                  ValueListenableBuilder(
+                    valueListenable: _nowMs,
+                    builder: (context, nowMs, _) {
+                      final hasRestTimer = hasRestTimerAt(nowMs);
+                      return IconButton(
+                        tooltip: hasRestTimer ? 'Hide Rest Timer' : 'Start Rest Timer',
+                        icon: Icon(hasRestTimer ? Icons.timer : Icons.timer_outlined),
+                        color: hasRestTimer ? theme.colorScheme.primary : null,
                         onPressed: () {
                           unawaited(
                             ref.read(feedbackServiceProvider).triggerLightHaptic(settings?.hapticFeedback ?? true),
                           );
-                          ref.read(workoutRepositoryProvider).togglePauseWorkout(w.id);
+                          if (hasRestTimer) {
+                            _coordinator.skipRestTimer(w.id);
+                          } else {
+                            final firstEx = detail.exercises.isNotEmpty ? detail.exercises.first : null;
+                            final manualDuration = settings?.defaultRestSeconds ?? 90;
+                            final smartDuration =
+                                (settings?.restTimerMode ?? RestTimerMode.auto) == RestTimerMode.auto && firstEx != null
+                                ? TrainingCalculators.recommendRestSeconds(
+                                    exerciseName: firstEx.exerciseName,
+                                    equipment: firstEx.equipment,
+                                    exerciseType: firstEx.exerciseType,
+                                    primaryMuscleSlug: firstEx.primaryMuscleSlug,
+                                  )
+                                : manualDuration;
+                            _coordinator.startRestTimer(
+                              workoutId: w.id,
+                              durationSeconds: smartDuration,
+                              exerciseName: firstEx?.exerciseName ?? 'Workout',
+                              exerciseId: firstEx?.id,
+                              soundEnabled: settings?.timerSoundEnabled ?? true,
+                              hapticEnabled: settings?.hapticFeedback ?? true,
+                              notificationEnabled: settings?.restCompletionNotification ?? true,
+                              soundKey: settings?.timerSoundKey ?? 'cling',
+                              vibrationPattern: settings?.vibrationPattern ?? RestVibrationPattern.pulse,
+                              timerVolume: settings?.timerVolume ?? 85,
+                            );
+                          }
                         },
-                      ),
-                    ],
+                      );
+                    },
                   ),
-                ),
-
-                // Minimal Encouragement Pulse Banner
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 240),
-                  transitionBuilder: (child, anim) => FadeTransition(
-                    opacity: anim,
-                    child: SizeTransition(
-                      sizeFactor: anim,
-                      alignment: Alignment.topCenter,
-                      child: child,
+                  Padding(
+                    padding: const EdgeInsets.only(right: AppSpacing.xs),
+                    child: FilledButton(
+                      onPressed: _finishing ? null : () => _finishWorkout(detail),
+                      child: const Text('Finish'),
                     ),
                   ),
-                  child: _encouragementMessage == null
-                      ? const SizedBox.shrink()
-                      : Container(
-                          key: ValueKey(_encouragementMessage),
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md,
-                            vertical: AppSpacing.xs,
-                          ),
-                          decoration: const BoxDecoration(
-                            color: AppColors.successSoft,
-                            border: Border(
-                              bottom: BorderSide(color: AppColors.success),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.bolt,
-                                color: AppColors.success,
-                                size: 18,
+                ],
+              ),
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    // Live Workout Stats Bar
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surface,
+                        border: Border(bottom: BorderSide(color: theme.colorScheme.outline)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: ValueListenableBuilder(
+                              valueListenable: _nowMs,
+                              builder: (context, nowMs, _) => _TelemetryItem(
+                                label: w.isPaused ? 'Paused' : 'Duration',
+                                value: UnitConverter.formatClockDuration(w.computeElapsedSeconds(nowMs)),
                               ),
-                              const SizedBox(width: AppSpacing.xs),
-                              Expanded(
-                                child: Text(
-                                  _encouragementMessage!,
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: AppColors.success,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
-                ),
+                          Expanded(
+                            child: _TelemetryItem(label: 'Sets', value: '${detail.completedSetCount}'),
+                          ),
+                          Expanded(
+                            child: _TelemetryItem(label: 'Volume', value: volDisplay),
+                          ),
+                          IconButton(
+                            tooltip: w.isPaused ? 'Resume Clock' : 'Pause Clock',
+                            icon: Icon(w.isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded),
+                            onPressed: () {
+                              unawaited(
+                                ref.read(feedbackServiceProvider).triggerLightHaptic(settings?.hapticFeedback ?? true),
+                              );
+                              ref.read(workoutRepositoryProvider).togglePauseWorkout(w.id);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
 
-                // Rest Timer Dock
-                ValueListenableBuilder(
-                  valueListenable: _nowMs,
-                  builder: (context, nowMs, _) {
-                    if (!hasRestTimerAt(nowMs)) return const SizedBox.shrink();
-                    return _RestTimerDock(
-                      workout: w,
-                      exercises: detail.exercises,
-                      remainingSeconds: w.computeRestRemainingSeconds(nowMs),
-                      onTogglePause: () => _coordinator.togglePauseRestTimer(
-                        w,
-                        'Next Set',
-                        soundEnabled: settings?.timerSoundEnabled ?? true,
-                        hapticEnabled: settings?.hapticFeedback ?? true,
-                        notificationEnabled:
-                            settings?.restCompletionNotification ?? true,
-                        soundKey: settings?.timerSoundKey ?? 'cling',
-                        vibrationPattern:
-                            settings?.vibrationPattern ??
-                            RestVibrationPattern.pulse,
-                        timerVolume: settings?.timerVolume ?? 85,
+                    // Minimal Encouragement Pulse Banner
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 240),
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: SizeTransition(sizeFactor: anim, alignment: Alignment.topCenter, child: child),
                       ),
-                      onAdjust: (delta) => _coordinator.adjustRestTimer(
-                        workout: w,
-                        deltaSeconds: delta,
-                        exerciseName: 'Next Set',
-                        soundEnabled: settings?.timerSoundEnabled ?? true,
-                        hapticEnabled: settings?.hapticFeedback ?? true,
-                        notificationEnabled:
-                            settings?.restCompletionNotification ?? true,
-                        soundKey: settings?.timerSoundKey ?? 'cling',
-                        vibrationPattern:
-                            settings?.vibrationPattern ??
-                            RestVibrationPattern.pulse,
-                        timerVolume: settings?.timerVolume ?? 85,
-                      ),
-                      onSkip: () => _coordinator.skipRestTimer(w.id),
-                      onReset: () => _coordinator.startRestTimer(
-                        workoutId: w.id,
-                        durationSeconds:
-                            w.activeTimerDurationSeconds ??
-                            settings?.defaultRestSeconds ??
-                            90,
-                        exerciseName: 'Next Set',
-                        exerciseId: w.activeTimerExerciseId,
-                        soundEnabled: settings?.timerSoundEnabled ?? true,
-                        hapticEnabled: settings?.hapticFeedback ?? true,
-                        notificationEnabled:
-                            settings?.restCompletionNotification ?? true,
-                        soundKey: settings?.timerSoundKey ?? 'cling',
-                        vibrationPattern:
-                            settings?.vibrationPattern ??
-                            RestVibrationPattern.pulse,
-                        timerVolume: settings?.timerVolume ?? 85,
-                      ),
-                    );
-                  },
-                ),
-
-                // Exercises & Sets (inline collapse to short draggable cards on long-press)
-                Expanded(
-                  child: detail.exercises.isEmpty
-                      ? ListView(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          children: [
-                            _phaseSection(detail, WorkoutPhase.warmup),
-                            const SizedBox(height: AppSpacing.md),
-                            AppEmptyState(
-                              icon: Icons.add_circle_outline,
-                              title: 'Ready to Train',
-                              message: 'Add exercises below to start logging sets, weights, and reps.',
-                              actionLabel: 'Add Exercise',
-                              onAction: () => _addExercise(w.id),
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            _phaseSection(detail, WorkoutPhase.cooldown),
-                            const SizedBox(height: AppSpacing.sm),
-                            AppButton(
-                              label: 'Discard Workout',
-                              icon: Icons.delete_outline,
-                              variant: AppButtonVariant.destructiveText,
-                              onPressed: () => _discardWorkout(w.id),
-                            ),
-                          ],
-                        )
-                      : ReorderableListView.builder(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          itemCount: detail.exercises.length,
-                          buildDefaultDragHandles: false,
-                          onReorderStart: (_) {
-                            unawaited(
-                              ref
-                                  .read(feedbackServiceProvider)
-                                  .triggerLightHaptic(
-                                    settings?.hapticFeedback ?? true,
-                                  ),
-                            );
-                          },
-                          proxyDecorator: (child, index, animation) {
-                            return AnimatedBuilder(
-                              animation: animation,
-                              builder: (context, innerChild) {
-                                final elev =
-                                    lerpDouble(0, 12, animation.value) ?? 0;
-                                return Material(
-                                  color: Colors.transparent,
-                                  elevation: elev,
-                                  shadowColor: theme.colorScheme.primary
-                                      .withValues(alpha: 0.4),
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.lg,
-                                  ),
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.lg,
-                                      ),
-                                      border: Border.all(
-                                        color: theme.colorScheme.primary,
-                                        width: 1.6,
+                      child: _encouragementMessage == null
+                          ? const SizedBox.shrink()
+                          : Container(
+                              key: ValueKey(_encouragementMessage),
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+                              decoration: const BoxDecoration(
+                                color: AppColors.successSoft,
+                                border: Border(bottom: BorderSide(color: AppColors.success)),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.bolt, color: AppColors.success, size: 18),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Expanded(
+                                    child: Text(
+                                      _encouragementMessage!,
+                                      style: theme.textTheme.labelMedium?.copyWith(
+                                        color: AppColors.success,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                    child: innerChild,
+                                  ),
+                                ],
+                              ),
+                            ),
+                    ),
+
+                    // Rest Timer Dock
+                    ValueListenableBuilder(
+                      valueListenable: _nowMs,
+                      builder: (context, nowMs, _) {
+                        if (!hasRestTimerAt(nowMs)) return const SizedBox.shrink();
+                        return _RestTimerDock(
+                          workout: w,
+                          exercises: detail.exercises,
+                          remainingSeconds: w.computeRestRemainingSeconds(nowMs),
+                          onTogglePause: () => _coordinator.togglePauseRestTimer(
+                            w,
+                            'Next Set',
+                            soundEnabled: settings?.timerSoundEnabled ?? true,
+                            hapticEnabled: settings?.hapticFeedback ?? true,
+                            notificationEnabled: settings?.restCompletionNotification ?? true,
+                            soundKey: settings?.timerSoundKey ?? 'cling',
+                            vibrationPattern: settings?.vibrationPattern ?? RestVibrationPattern.pulse,
+                            timerVolume: settings?.timerVolume ?? 85,
+                          ),
+                          onAdjust: (delta) => _coordinator.adjustRestTimer(
+                            workout: w,
+                            deltaSeconds: delta,
+                            exerciseName: 'Next Set',
+                            soundEnabled: settings?.timerSoundEnabled ?? true,
+                            hapticEnabled: settings?.hapticFeedback ?? true,
+                            notificationEnabled: settings?.restCompletionNotification ?? true,
+                            soundKey: settings?.timerSoundKey ?? 'cling',
+                            vibrationPattern: settings?.vibrationPattern ?? RestVibrationPattern.pulse,
+                            timerVolume: settings?.timerVolume ?? 85,
+                          ),
+                          onSkip: () => _coordinator.skipRestTimer(w.id),
+                          onReset: () => _coordinator.startRestTimer(
+                            workoutId: w.id,
+                            durationSeconds: w.activeTimerDurationSeconds ?? settings?.defaultRestSeconds ?? 90,
+                            exerciseName: 'Next Set',
+                            exerciseId: w.activeTimerExerciseId,
+                            soundEnabled: settings?.timerSoundEnabled ?? true,
+                            hapticEnabled: settings?.hapticFeedback ?? true,
+                            notificationEnabled: settings?.restCompletionNotification ?? true,
+                            soundKey: settings?.timerSoundKey ?? 'cling',
+                            vibrationPattern: settings?.vibrationPattern ?? RestVibrationPattern.pulse,
+                            timerVolume: settings?.timerVolume ?? 85,
+                          ),
+                        );
+                      },
+                    ),
+
+                    // Exercises & Sets (inline collapse to short draggable cards on long-press)
+                    Expanded(
+                      child: detail.exercises.isEmpty
+                          ? ListView(
+                              padding: const EdgeInsets.all(AppSpacing.md),
+                              children: [
+                                _phaseSection(detail, WorkoutPhase.warmup),
+                                const SizedBox(height: AppSpacing.md),
+                                AppEmptyState(
+                                  icon: Icons.add_circle_outline,
+                                  title: 'Ready to Train',
+                                  message: 'Add exercises below to start logging sets, weights, and reps.',
+                                  actionLabel: 'Add Exercise',
+                                  onAction: () => _addExercise(w.id),
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                _phaseSection(detail, WorkoutPhase.cooldown),
+                                const SizedBox(height: AppSpacing.sm),
+                                AppButton(
+                                  label: 'Discard Workout',
+                                  icon: Icons.delete_outline,
+                                  variant: AppButtonVariant.destructiveText,
+                                  onPressed: () => _discardWorkout(w.id),
+                                ),
+                              ],
+                            )
+                          : ReorderableListView.builder(
+                              padding: const EdgeInsets.all(AppSpacing.md),
+                              itemCount: detail.exercises.length,
+                              buildDefaultDragHandles: false,
+                              onReorderStart: (_) {
+                                unawaited(
+                                  ref
+                                      .read(feedbackServiceProvider)
+                                      .triggerLightHaptic(settings?.hapticFeedback ?? true),
+                                );
+                              },
+                              proxyDecorator: (child, index, animation) {
+                                return AnimatedBuilder(
+                                  animation: animation,
+                                  builder: (context, innerChild) {
+                                    final elev = lerpDouble(0, 12, animation.value) ?? 0;
+                                    return Material(
+                                      color: Colors.transparent,
+                                      elevation: elev,
+                                      shadowColor: theme.colorScheme.primary.withValues(alpha: 0.4),
+                                      borderRadius: BorderRadius.circular(AppRadius.lg),
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(AppRadius.lg),
+                                          border: Border.all(color: theme.colorScheme.primary, width: 1.6),
+                                        ),
+                                        child: innerChild,
+                                      ),
+                                    );
+                                  },
+                                  child: child,
+                                );
+                              },
+                              onReorderItem: (oldIndex, newIndex) async {
+                                unawaited(
+                                  ref
+                                      .read(feedbackServiceProvider)
+                                      .triggerLightHaptic(settings?.hapticFeedback ?? true),
+                                );
+                                final ids = detail.exercises.map((e) => e.id).toList();
+                                final moved = ids.removeAt(oldIndex);
+                                ids.insert(newIndex, moved);
+                                await ref.read(workoutRepositoryProvider).reorderWorkoutExercises(w.id, ids);
+                              },
+                              header: _reorderMode
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 6),
+                                        decoration: BoxDecoration(
+                                          color: theme.colorScheme.primaryContainer,
+                                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                                          border: Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.5)),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.swap_vert, size: 18, color: theme.colorScheme.primary),
+                                            const SizedBox(width: AppSpacing.xs),
+                                            Expanded(
+                                              child: Text(
+                                                'Drag to change the order',
+                                                style: theme.textTheme.labelLarge,
+                                              ),
+                                            ),
+                                            FilledButton.tonal(
+                                              onPressed: () => setState(() => _reorderMode = false),
+                                              child: const Text('Done'),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  : Padding(
+                                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                                      child: _phaseSection(detail, WorkoutPhase.warmup),
+                                    ),
+                              footer: Column(
+                                children: [
+                                  AppButton(
+                                    label: 'Add Exercise',
+                                    icon: Icons.add,
+                                    variant: AppButtonVariant.tonal,
+                                    onPressed: () => _addExercise(w.id),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: AppSpacing.xs, bottom: AppSpacing.sm),
+                                    child: _phaseSection(detail, WorkoutPhase.cooldown),
+                                  ),
+                                  const SizedBox(height: AppSpacing.sm),
+                                  AppButton(
+                                    label: 'Discard Workout',
+                                    icon: Icons.delete_outline,
+                                    variant: AppButtonVariant.destructiveText,
+                                    onPressed: () => _discardWorkout(w.id),
+                                  ),
+                                  const SizedBox(height: AppSpacing.xxl),
+                                ],
+                              ),
+                              itemBuilder: (context, exIdx) {
+                                final ex = detail.exercises[exIdx];
+                                final ssIdx = ex.supersetGroupId == null ? null : supersetOrder[ex.supersetGroupId!];
+                                final ssColor = ssIdx == null
+                                    ? null
+                                    : AppColors.supersetColors[ssIdx % AppColors.supersetColors.length];
+
+                                if (_reorderMode) {
+                                  final doneCount = ex.sets.where((s) => s.isCompleted).length;
+                                  return ReorderableDragStartListener(
+                                    key: ValueKey('ex-${ex.id}'),
+                                    index: exIdx,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                                      child: AppCard(
+                                        onTap: () => setState(() => _reorderMode = false),
+                                        borderColor: ssColor ?? theme.colorScheme.primary.withValues(alpha: 0.4),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: AppSpacing.sm,
+                                          vertical: AppSpacing.xs,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            CircleAvatar(
+                                              radius: 13,
+                                              backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.16),
+                                              child: Text(
+                                                '${exIdx + 1}',
+                                                style: theme.textTheme.labelSmall?.copyWith(
+                                                  color: theme.colorScheme.primary,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: AppSpacing.sm),
+                                            ExerciseIllustration(
+                                              equipment: ex.equipment,
+                                              exerciseType: ex.exerciseType,
+                                              muscleSlug: ex.primaryMuscleSlug,
+                                              exerciseId: ex.exerciseId,
+                                              exerciseName: ex.exerciseName,
+                                              size: 36,
+                                            ),
+                                            const SizedBox(width: AppSpacing.sm),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    ex.exerciseName,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: theme.textTheme.titleSmall,
+                                                  ),
+                                                  Text(
+                                                    '$doneCount of ${ex.sets.length} sets done',
+                                                    style: theme.textTheme.labelSmall,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: AppSpacing.xs),
+                                            Icon(Icons.drag_handle, color: theme.colorScheme.primary),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+
+                                final key = _exerciseKeys.putIfAbsent(ex.id, GlobalKey.new);
+                                return ReorderableDelayedDragStartListener(
+                                  key: ValueKey('ex-${ex.id}'),
+                                  index: exIdx,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                                    child: KeyedSubtree(
+                                      key: key,
+                                      child: _WorkoutExerciseCard(
+                                        workoutDetail: detail,
+                                        effectiveBodyweightGrams: effectiveBw,
+                                        exercise: ex,
+                                        exerciseIndex: exIdx,
+                                        supersetIndex: ssIdx,
+                                        supersetColor: ssColor,
+                                        weightUnit: weightUnit,
+                                        distanceUnit: distanceUnit,
+                                        hapticEnabled: settings?.hapticFeedback ?? true,
+                                        onLongPressHeader: () {
+                                          unawaited(
+                                            ref
+                                                .read(feedbackServiceProvider)
+                                                .triggerLightHaptic(settings?.hapticFeedback ?? true),
+                                          );
+                                          setState(() => _reorderMode = true);
+                                        },
+                                        onToggleSet: (s) async {
+                                          final res = await _coordinator.toggleSetCompletion(
+                                            detail: detail,
+                                            exercise: ex,
+                                            set: s,
+                                            smartSupersetScrolling: settings?.smartSupersetScrolling ?? true,
+                                            hapticEnabled: settings?.hapticFeedback ?? true,
+                                            restTimerEnabled: settings?.restTimerEnabled ?? true,
+                                            defaultRestSeconds: settings?.defaultRestSeconds ?? 90,
+                                            betweenExercisesRestSeconds: settings?.betweenExercisesRestSeconds ?? 150,
+                                            restTimerMode: settings?.restTimerMode ?? RestTimerMode.auto,
+                                            soundEnabled: settings?.timerSoundEnabled ?? true,
+                                            notificationEnabled: settings?.restCompletionNotification ?? true,
+                                            soundKey: settings?.timerSoundKey ?? 'cling',
+                                            vibrationPattern: settings?.vibrationPattern ?? RestVibrationPattern.pulse,
+                                            timerVolume: settings?.timerVolume ?? 85,
+                                            prSoundEnabled: settings?.prSoundEnabled ?? true,
+                                            prSoundKey: settings?.prSoundKey ?? 'champion',
+                                            prSoundVolume: settings?.prSoundVolume ?? 85,
+                                            weightUnit: weightUnit,
+                                          );
+                                          if (res.encouragementMessage != null) {
+                                            _showEncouragement(res.encouragementMessage!);
+                                          }
+                                          if (res.prAchieved != null && mounted) {
+                                            setState(() => _activePrCelebration = res.prAchieved);
+                                          }
+                                          if (res.scrollToExerciseId != null) {
+                                            await _scrollToExercise(res.scrollToExerciseId!);
+                                          }
+                                        },
+                                      ),
+                                    ),
                                   ),
                                 );
                               },
-                              child: child,
-                            );
-                          },
-                          onReorderItem: (oldIndex, newIndex) async {
-                            unawaited(
-                              ref
-                                  .read(feedbackServiceProvider)
-                                  .triggerLightHaptic(
-                                    settings?.hapticFeedback ?? true,
-                                  ),
-                            );
-                            final ids = detail.exercises
-                                .map((e) => e.id)
-                                .toList();
-                            final moved = ids.removeAt(oldIndex);
-                            ids.insert(newIndex, moved);
-                            await ref
-                                .read(workoutRepositoryProvider)
-                                .reorderWorkoutExercises(w.id, ids);
-                          },
-                          header: _reorderMode
-                              ? Padding(
-                                  padding: const EdgeInsets.only(
-                                    bottom: AppSpacing.sm,
-                                  ),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppSpacing.sm,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: theme.colorScheme.primaryContainer,
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.sm,
-                                      ),
-                                      border: Border.all(
-                                        color: theme.colorScheme.primary
-                                            .withValues(alpha: 0.5),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.swap_vert,
-                                          size: 18,
-                                          color: theme.colorScheme.primary,
-                                        ),
-                                        const SizedBox(width: AppSpacing.xs),
-                                        Expanded(
-                                          child: Text(
-                                            'Drag to change the order',
-                                            style: theme.textTheme.labelLarge,
-                                          ),
-                                        ),
-                                        FilledButton.tonal(
-                                          onPressed: () => setState(
-                                            () => _reorderMode = false,
-                                          ),
-                                          child: const Text('Done'),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                )
-                              : Padding(
-                                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                                  child: _phaseSection(detail, WorkoutPhase.warmup),
-                                ),
-                          footer: Column(
-                            children: [
-                              AppButton(
-                                label: 'Add Exercise',
-                                icon: Icons.add,
-                                variant: AppButtonVariant.tonal,
-                                onPressed: () => _addExercise(w.id),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  top: AppSpacing.xs,
-                                  bottom: AppSpacing.sm,
-                                ),
-                                child: _phaseSection(detail, WorkoutPhase.cooldown),
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                              AppButton(
-                                label: 'Discard Workout',
-                                icon: Icons.delete_outline,
-                                variant: AppButtonVariant.destructiveText,
-                                onPressed: () => _discardWorkout(w.id),
-                              ),
-                              const SizedBox(height: AppSpacing.xxl),
-                            ],
-                          ),
-                          itemBuilder: (context, exIdx) {
-                            final ex = detail.exercises[exIdx];
-                            final ssIdx = ex.supersetGroupId == null
-                                ? null
-                                : supersetOrder[ex.supersetGroupId!];
-                            final ssColor = ssIdx == null
-                                ? null
-                                : AppColors.supersetColors[ssIdx %
-                                      AppColors.supersetColors.length];
-
-                            if (_reorderMode) {
-                              final doneCount = ex.sets
-                                  .where((s) => s.isCompleted)
-                                  .length;
-                              return ReorderableDragStartListener(
-                                key: ValueKey('ex-${ex.id}'),
-                                index: exIdx,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(
-                                    bottom: AppSpacing.xs,
-                                  ),
-                                  child: AppCard(
-                                    onTap: () =>
-                                        setState(() => _reorderMode = false),
-                                    borderColor:
-                                        ssColor ??
-                                        theme.colorScheme.primary.withValues(
-                                          alpha: 0.4,
-                                        ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppSpacing.sm,
-                                      vertical: AppSpacing.xs,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        CircleAvatar(
-                                          radius: 13,
-                                          backgroundColor: theme
-                                              .colorScheme
-                                              .primary
-                                              .withValues(alpha: 0.16),
-                                          child: Text(
-                                            '${exIdx + 1}',
-                                            style: theme.textTheme.labelSmall
-                                                ?.copyWith(
-                                                  color:
-                                                      theme.colorScheme.primary,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: AppSpacing.sm),
-                                        ExerciseIllustration(
-                                          equipment: ex.equipment,
-                                          exerciseType: ex.exerciseType,
-                                          muscleSlug: ex.primaryMuscleSlug,
-                                          exerciseId: ex.exerciseId,
-                                          exerciseName: ex.exerciseName,
-                                          size: 36,
-                                        ),
-                                        const SizedBox(width: AppSpacing.sm),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                ex.exerciseName,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style:
-                                                    theme.textTheme.titleSmall,
-                                              ),
-                                              Text(
-                                                '$doneCount of ${ex.sets.length} sets done',
-                                                style:
-                                                    theme.textTheme.labelSmall,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: AppSpacing.xs),
-                                        Icon(
-                                          Icons.drag_handle,
-                                          color: theme.colorScheme.primary,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }
-
-                            final key = _exerciseKeys.putIfAbsent(
-                              ex.id,
-                              GlobalKey.new,
-                            );
-                            return ReorderableDelayedDragStartListener(
-                              key: ValueKey('ex-${ex.id}'),
-                              index: exIdx,
-                              child: Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: AppSpacing.md,
-                                ),
-                                child: KeyedSubtree(
-                                  key: key,
-                                  child: _WorkoutExerciseCard(
-                                    workoutDetail: detail,
-                                    effectiveBodyweightGrams: effectiveBw,
-                                    exercise: ex,
-                                  exerciseIndex: exIdx,
-                                  supersetIndex: ssIdx,
-                                  supersetColor: ssColor,
-                                  weightUnit: weightUnit,
-                                  distanceUnit: distanceUnit,
-                                  hapticEnabled:
-                                      settings?.hapticFeedback ?? true,
-                                  onLongPressHeader: () {
-                                    unawaited(
-                                      ref
-                                          .read(feedbackServiceProvider)
-                                          .triggerLightHaptic(
-                                            settings?.hapticFeedback ?? true,
-                                          ),
-                                    );
-                                    setState(() => _reorderMode = true);
-                                  },
-                                  onToggleSet: (s) async {
-                                    final res = await _coordinator
-                                        .toggleSetCompletion(
-                                          detail: detail,
-                                          exercise: ex,
-                                          set: s,
-                                          smartSupersetScrolling:
-                                              settings
-                                                  ?.smartSupersetScrolling ??
-                                              true,
-                                          hapticEnabled:
-                                              settings?.hapticFeedback ?? true,
-                                          restTimerEnabled:
-                                              settings?.restTimerEnabled ??
-                                              true,
-                                          defaultRestSeconds:
-                                              settings?.defaultRestSeconds ??
-                                              90,
-                                          betweenExercisesRestSeconds:
-                                              settings
-                                                  ?.betweenExercisesRestSeconds ??
-                                              150,
-                                          restTimerMode:
-                                              settings?.restTimerMode ??
-                                              RestTimerMode.auto,
-                                          soundEnabled:
-                                              settings?.timerSoundEnabled ??
-                                              true,
-                                          notificationEnabled:
-                                              settings
-                                                  ?.restCompletionNotification ??
-                                              true,
-                                          soundKey:
-                                              settings?.timerSoundKey ??
-                                              'cling',
-                                          vibrationPattern:
-                                              settings?.vibrationPattern ??
-                                              RestVibrationPattern.pulse,
-                                          timerVolume:
-                                              settings?.timerVolume ?? 85,
-                                          prSoundEnabled:
-                                              settings?.prSoundEnabled ?? true,
-                                          prSoundKey:
-                                              settings?.prSoundKey ?? 'champion',
-                                          prSoundVolume:
-                                              settings?.prSoundVolume ?? 85,
-                                          weightUnit: weightUnit,
-                                        );
-                                    if (res.encouragementMessage != null) {
-                                      _showEncouragement(
-                                        res.encouragementMessage!,
-                                      );
-                                    }
-                                    if (res.prAchieved != null && mounted) {
-                                      setState(
-                                        () => _activePrCelebration =
-                                            res.prAchieved,
-                                      );
-                                    }
-                                    if (res.scrollToExerciseId != null) {
-                                      await _scrollToExercise(
-                                        res.scrollToExerciseId!,
-                                      );
-                                    }
-                                  },
-                                ),
-                              ),
                             ),
-                            );
-                          },
-                        ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
             if (_activePrCelebration != null)
               PrCelebrationOverlay(
                 key: ValueKey('pr-${_activePrCelebration!.dedupKey}'),
@@ -1108,8 +921,7 @@ class _RestTimerDock extends StatelessWidget {
     final theme = Theme.of(context);
 
     WorkoutExerciseEntity? timerEx;
-    if (workout.activeTimerExerciseId != null &&
-        workout.activeTimerExerciseId != '__muscle_transition__') {
+    if (workout.activeTimerExerciseId != null && workout.activeTimerExerciseId != '__muscle_transition__') {
       for (final ex in exercises) {
         if (ex.id == workout.activeTimerExerciseId) {
           timerEx = ex;
@@ -1127,10 +939,7 @@ class _RestTimerDock extends StatelessWidget {
     );
 
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
       decoration: BoxDecoration(
         color: theme.colorScheme.primaryContainer,
         border: Border(bottom: BorderSide(color: theme.colorScheme.primary)),
@@ -1143,10 +952,7 @@ class _RestTimerDock extends StatelessWidget {
               const SizedBox(width: AppSpacing.xs),
               Text(
                 UnitConverter.formatClockDuration(remainingSeconds),
-                style: AppTypography.metric(
-                  context,
-                  size: 24,
-                ).copyWith(color: theme.colorScheme.primary),
+                style: AppTypography.metric(context, size: 24).copyWith(color: theme.colorScheme.primary),
               ),
               const SizedBox(width: AppSpacing.xs),
               Expanded(
@@ -1172,9 +978,7 @@ class _RestTimerDock extends StatelessWidget {
                 constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                 padding: EdgeInsets.zero,
                 iconSize: 20,
-                icon: Icon(
-                  workout.activeTimerPaused ? Icons.play_arrow : Icons.pause,
-                ),
+                icon: Icon(workout.activeTimerPaused ? Icons.play_arrow : Icons.pause),
                 onPressed: onTogglePause,
               ),
               IconButton(
@@ -1206,21 +1010,9 @@ class _RestTimerDock extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
-              TextButton(
-                style: compactTextBtn,
-                onPressed: () => onAdjust(-15),
-                child: const Text('-15s'),
-              ),
-              TextButton(
-                style: compactTextBtn,
-                onPressed: () => onAdjust(15),
-                child: const Text('+15s'),
-              ),
-              TextButton(
-                style: compactTextBtn,
-                onPressed: () => onAdjust(30),
-                child: const Text('+30s'),
-              ),
+              TextButton(style: compactTextBtn, onPressed: () => onAdjust(-15), child: const Text('-15s')),
+              TextButton(style: compactTextBtn, onPressed: () => onAdjust(15), child: const Text('+15s')),
+              TextButton(style: compactTextBtn, onPressed: () => onAdjust(30), child: const Text('+30s')),
             ],
           ),
         ],
@@ -1269,11 +1061,7 @@ class _WorkoutExerciseCard extends ConsumerWidget {
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                AppTextField(
-                  controller: notesCtrl,
-                  label: 'Exercise Note',
-                  maxLines: 3,
-                ),
+                AppTextField(controller: notesCtrl, label: 'Exercise Note', maxLines: 3),
                 const SizedBox(height: AppSpacing.md),
                 Text('Rest: ${formatHold(rest)}'),
                 Slider(
@@ -1302,14 +1090,8 @@ class _WorkoutExerciseCard extends ConsumerWidget {
               ],
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Save'),
-              ),
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Save')),
             ],
           ),
         ),
@@ -1323,15 +1105,10 @@ class _WorkoutExerciseCard extends ConsumerWidget {
   }
 
   Future<void> _linkSupersetDialog(BuildContext context, WidgetRef ref) async {
-    final others = workoutDetail.exercises
-        .where((e) => e.id != exercise.id)
-        .toList();
+    final others = workoutDetail.exercises.where((e) => e.id != exercise.id).toList();
     if (others.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Add at least two exercises to create a superset.'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Add at least two exercises to create a superset.')));
       return;
     }
 
@@ -1363,14 +1140,9 @@ class _WorkoutExerciseCard extends ConsumerWidget {
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
             FilledButton(
-              onPressed: selected.length >= 2
-                  ? () => Navigator.of(ctx).pop(true)
-                  : null,
+              onPressed: selected.length >= 2 ? () => Navigator.of(ctx).pop(true) : null,
               child: const Text('Group'),
             ),
           ],
@@ -1381,10 +1153,7 @@ class _WorkoutExerciseCard extends ConsumerWidget {
     if (ok == true && selected.length >= 2) {
       await ref
           .read(workoutRepositoryProvider)
-          .setWorkoutExerciseSuperset(
-            workoutExerciseIds: selected.toList(),
-            supersetGroupId: const Uuid().v4(),
-          );
+          .setWorkoutExerciseSuperset(workoutExerciseIds: selected.toList(), supersetGroupId: const Uuid().v4());
     }
   }
 
@@ -1407,18 +1176,14 @@ class _WorkoutExerciseCard extends ConsumerWidget {
         )
         .toList();
 
-    final overload =
-        previousSets.isNotEmpty &&
-            exercise.exerciseType == ExerciseType.weightedReps
+    final overload = previousSets.isNotEmpty && exercise.exerciseType == ExerciseType.weightedReps
         ? TrainingCalculators.evaluateProgressiveOverload(
             exerciseType: exercise.exerciseType,
             previousWorkingSets: previousSets,
             targetSetCount: exercise.sets.where((s) => s.setType.isWorkingSet).length.clamp(1, 6),
             minTargetReps: 8,
             maxTargetReps: 12,
-            progressionIncrementGrams: weightUnit == WeightUnit.kg
-                ? 2500
-                : 2268,
+            progressionIncrementGrams: weightUnit == WeightUnit.kg ? 2500 : 2268,
           )
         : null;
 
@@ -1451,16 +1216,13 @@ class _WorkoutExerciseCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                      InkWell(
+                    InkWell(
                       key: ValueKey('ex-title-${exercise.id}'),
                       borderRadius: BorderRadius.circular(AppRadius.xs),
                       onTap: () => context.push('/exercises/${exercise.exerciseId}'),
                       child: Text(exercise.exerciseName, style: theme.textTheme.titleMedium),
                     ),
-                    if (supersetIndex case final superset?) ...[
-                      const SizedBox(height: 2),
-                      SupersetMark(superset),
-                    ],
+                    if (supersetIndex case final superset?) ...[const SizedBox(height: 2), SupersetMark(superset)],
                     const SizedBox(height: 2),
                     Text(_facts(), style: theme.textTheme.bodySmall),
                     if (exercise.calculationProfile.supportsPerHandPairInput &&
@@ -1483,87 +1245,56 @@ class _WorkoutExerciseCard extends ConsumerWidget {
                     ],
                   ],
                 ),
-                ),
-                PopupMenuButton<String>(
-                  onSelected: (action) async {
-                    final repo = ref.read(workoutRepositoryProvider);
-                    switch (action) {
-                      case 'reorder':
-                        onLongPressHeader();
-                      case 'showcase':
-                        await context.push('/exercises/${exercise.exerciseId}');
-                      case 'notes':
-                        await _editNotesAndRest(context, ref);
-                      case 'superset':
-                        await _linkSupersetDialog(context, ref);
-                      case 'unsuperset':
-                        await repo.setWorkoutExerciseSuperset(
-                          workoutExerciseIds: [exercise.id],
-                          supersetGroupId: null,
-                        );
-                      case 'replace':
-                        final picked = await Navigator.of(context)
-                            .push<List<String>>(
-                              MaterialPageRoute(
-                                builder: (_) => const ExerciseLibraryScreen(
-                                  pickerMode: true,
-                                  allowMultiSelect: false,
-                                ),
-                              ),
-                            );
-                        if (picked != null && picked.isNotEmpty) {
-                          await repo.replaceWorkoutExercise(
-                            workoutExerciseId: exercise.id,
-                            newExerciseId: picked.first,
-                          );
-                        }
-                      case 'remove':
-                        await repo.removeWorkoutExercise(exercise.id);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: 'reorder',
-                      child: Text('Change the Order'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'showcase',
-                      child: Text('How to Do It'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'notes',
-                      child: Text('Note and Rest'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'superset',
-                      child: Text('Superset with…'),
-                    ),
-                    if (exercise.supersetGroupId != null)
-                      PopupMenuItem(
-                        value: 'unsuperset',
-                        child: Text(
-                          'Remove from Superset',
-                          style: TextStyle(color: theme.colorScheme.error),
+              ),
+              PopupMenuButton<String>(
+                onSelected: (action) async {
+                  final repo = ref.read(workoutRepositoryProvider);
+                  switch (action) {
+                    case 'reorder':
+                      onLongPressHeader();
+                    case 'showcase':
+                      await context.push('/exercises/${exercise.exerciseId}');
+                    case 'notes':
+                      await _editNotesAndRest(context, ref);
+                    case 'superset':
+                      await _linkSupersetDialog(context, ref);
+                    case 'unsuperset':
+                      await repo.setWorkoutExerciseSuperset(workoutExerciseIds: [exercise.id], supersetGroupId: null);
+                    case 'replace':
+                      final picked = await Navigator.of(context).push<List<String>>(
+                        MaterialPageRoute(
+                          builder: (_) => const ExerciseLibraryScreen(pickerMode: true, allowMultiSelect: false),
                         ),
-                      ),
-                    const PopupMenuItem(
-                      value: 'replace',
-                      child: Text('Replace Exercise'),
-                    ),
+                      );
+                      if (picked != null && picked.isNotEmpty) {
+                        await repo.replaceWorkoutExercise(workoutExerciseId: exercise.id, newExerciseId: picked.first);
+                      }
+                    case 'remove':
+                      await repo.removeWorkoutExercise(exercise.id);
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'reorder', child: Text('Change the Order')),
+                  const PopupMenuItem(value: 'showcase', child: Text('How to Do It')),
+                  const PopupMenuItem(value: 'notes', child: Text('Note and Rest')),
+                  const PopupMenuItem(value: 'superset', child: Text('Superset with…')),
+                  if (exercise.supersetGroupId != null)
                     PopupMenuItem(
-                      value: 'remove',
-                      child: Text(
-                        'Remove Exercise',
-                        style: TextStyle(
-                          color: theme.colorScheme.error,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      value: 'unsuperset',
+                      child: Text('Remove from Superset', style: TextStyle(color: theme.colorScheme.error)),
                     ),
-                  ],
-                ),
-              ],
-            ),
+                  const PopupMenuItem(value: 'replace', child: Text('Replace Exercise')),
+                  PopupMenuItem(
+                    value: 'remove',
+                    child: Text(
+                      'Remove Exercise',
+                      style: TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
           if (exercise.notes.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.xs),
             Text(exercise.notes, style: theme.textTheme.bodySmall),
@@ -1600,23 +1331,20 @@ class _WorkoutExerciseCard extends ConsumerWidget {
           DefaultTextStyle.merge(
             style: theme.textTheme.labelSmall,
             child: Row(
-            children: [
-              const SizedBox(width: 34, child: Text('Set')),
-              const Expanded(flex: 2, child: Text('Last')),
-              if (exercise.exerciseType.tracksWeight)
-                Expanded(flex: 2, child: Text(weightUnit.label, textAlign: TextAlign.center)),
-              if (exercise.exerciseType.tracksReps)
-                const Expanded(flex: 2, child: Text('Reps', textAlign: TextAlign.center)),
-              if (exercise.exerciseType.tracksDuration)
-                const Expanded(flex: 2, child: Text('Seconds', textAlign: TextAlign.center)),
-              if (exercise.exerciseType.tracksDistance)
-                Expanded(
-                  flex: 2,
-                  child: Text(distanceUnit.label, textAlign: TextAlign.center),
-                ),
-              const SizedBox(width: 48),
-            ],
-          ),
+              children: [
+                const SizedBox(width: 34, child: Text('Set')),
+                const Expanded(flex: 2, child: Text('Last')),
+                if (exercise.exerciseType.tracksWeight)
+                  Expanded(flex: 2, child: Text(weightUnit.label, textAlign: TextAlign.center)),
+                if (exercise.exerciseType.tracksReps)
+                  const Expanded(flex: 2, child: Text('Reps', textAlign: TextAlign.center)),
+                if (exercise.exerciseType.tracksDuration)
+                  const Expanded(flex: 2, child: Text('Seconds', textAlign: TextAlign.center)),
+                if (exercise.exerciseType.tracksDistance)
+                  Expanded(flex: 2, child: Text(distanceUnit.label, textAlign: TextAlign.center)),
+                const SizedBox(width: 48),
+              ],
+            ),
           ),
           const SizedBox(height: 6),
           ...exercise.sets.asMap().entries.map((entry) {
@@ -1641,11 +1369,7 @@ class _WorkoutExerciseCard extends ConsumerWidget {
             compact: true,
             variant: AppButtonVariant.secondary,
             onPressed: () {
-              unawaited(
-                ref
-                    .read(feedbackServiceProvider)
-                    .triggerLightHaptic(hapticEnabled),
-              );
+              unawaited(ref.read(feedbackServiceProvider).triggerLightHaptic(hapticEnabled));
               ref.read(workoutRepositoryProvider).addSet(exercise.id);
             },
           ),
@@ -1727,48 +1451,35 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
     super.initState();
     _weightCtrl = TextEditingController(text: _formatWeightInput());
     _repsCtrl = TextEditingController(text: widget.set.reps?.toString() ?? '');
-    _durCtrl = TextEditingController(
-      text: widget.set.durationSeconds?.toString() ?? '',
-    );
+    _durCtrl = TextEditingController(text: widget.set.durationSeconds?.toString() ?? '');
     _distCtrl = TextEditingController(text: _formatDistInput());
   }
 
   @override
   void didUpdateWidget(covariant _WorkoutSetRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.set.weightGrams != widget.set.weightGrams &&
-        !_weightFocus.hasFocus) {
+    if (oldWidget.set.weightGrams != widget.set.weightGrams && !_weightFocus.hasFocus) {
       _weightCtrl.text = _formatWeightInput();
     }
     if (oldWidget.set.reps != widget.set.reps && !_repsFocus.hasFocus) {
       _repsCtrl.text = widget.set.reps?.toString() ?? '';
     }
-    if (oldWidget.set.durationSeconds != widget.set.durationSeconds &&
-        !_durFocus.hasFocus) {
+    if (oldWidget.set.durationSeconds != widget.set.durationSeconds && !_durFocus.hasFocus) {
       _durCtrl.text = widget.set.durationSeconds?.toString() ?? '';
     }
-    if (oldWidget.set.distanceMm != widget.set.distanceMm &&
-        !_distFocus.hasFocus) {
+    if (oldWidget.set.distanceMm != widget.set.distanceMm && !_distFocus.hasFocus) {
       _distCtrl.text = _formatDistInput();
     }
   }
 
   String _formatWeightInput() {
     if (widget.set.weightGrams == null) return '';
-    return UnitConverter.formatWeight(
-      widget.set.weightGrams!,
-      widget.weightUnit,
-      includeUnit: false,
-    );
+    return UnitConverter.formatWeight(widget.set.weightGrams!, widget.weightUnit, includeUnit: false);
   }
 
   String _formatDistInput() {
     if (widget.set.distanceMm == null) return '';
-    return UnitConverter.formatDistance(
-      widget.set.distanceMm!,
-      widget.distanceUnit,
-      includeUnit: false,
-    );
+    return UnitConverter.formatDistance(widget.set.distanceMm!, widget.distanceUnit, includeUnit: false);
   }
 
   @override
@@ -1800,10 +1511,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
         // The text is rounded, so an untouched one must not replace the value.
         final pW = parseDecimalInput(rawW);
         if (pW != null) {
-          parsedWeight = UnitConverter.weightToGrams(
-            pW < 0 ? 0.0 : pW,
-            widget.weightUnit,
-          );
+          parsedWeight = UnitConverter.weightToGrams(pW < 0 ? 0.0 : pW, widget.weightUnit);
         }
       }
     }
@@ -1842,10 +1550,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
       } else if (rawDist != _formatDistInput()) {
         final pDist = parseDecimalInput(rawDist);
         if (pDist != null) {
-          parsedDist = UnitConverter.distanceToMm(
-            pDist < 0 ? 0.0 : pDist,
-            widget.distanceUnit,
-          );
+          parsedDist = UnitConverter.distanceToMm(pDist < 0 ? 0.0 : pDist, widget.distanceUnit);
         }
       }
     }
@@ -1862,19 +1567,14 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
     final p = widget.set.previous;
     if (p == null) return '—';
     if (widget.exercise.exerciseType.tracksWeight && p.weightGrams != null) {
-      final wStr = UnitConverter.formatWeight(
-        p.weightGrams!,
-        widget.weightUnit,
-        includeUnit: false,
-      );
+      final wStr = UnitConverter.formatWeight(p.weightGrams!, widget.weightUnit, includeUnit: false);
       if (p.reps != null) return '$wStr×${p.reps}';
       return '$wStr ${widget.weightUnit.label}';
     }
     if (widget.exercise.exerciseType.tracksReps && p.reps != null) {
       return '${p.reps}r';
     }
-    if (widget.exercise.exerciseType.tracksDuration &&
-        p.durationSeconds != null) {
+    if (widget.exercise.exerciseType.tracksDuration && p.durationSeconds != null) {
       return UnitConverter.formatDuration(p.durationSeconds!);
     }
     return '—';
@@ -1911,8 +1611,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                 final moved = ids.removeAt(widget.index);
                 ids.insert(widget.index - 1, moved);
                 await repo.reorderSets(widget.exercise.id, ids);
-              } else if (action == 'down' &&
-                  widget.index < widget.totalCount - 1) {
+              } else if (action == 'down' && widget.index < widget.totalCount - 1) {
                 final ids = widget.exercise.sets.map((e) => e.id).toList();
                 final moved = ids.removeAt(widget.index);
                 ids.insert(widget.index + 1, moved);
@@ -1922,26 +1621,16 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
               }
             },
             itemBuilder: (_) => [
-              ...SetType.values.map(
-                (t) => PopupMenuItem(
-                  value: 'type:${t.dbValue}',
-                  child: Text(t.label),
-                ),
-              ),
+              ...SetType.values.map((t) => PopupMenuItem(value: 'type:${t.dbValue}', child: Text(t.label))),
               const PopupMenuDivider(),
               const PopupMenuItem(value: 'dup', child: Text('Duplicate Set')),
-              if (widget.index > 0)
-                const PopupMenuItem(value: 'up', child: Text('Move Up')),
-              if (widget.index < widget.totalCount - 1)
-                const PopupMenuItem(value: 'down', child: Text('Move Down')),
+              if (widget.index > 0) const PopupMenuItem(value: 'up', child: Text('Move Up')),
+              if (widget.index < widget.totalCount - 1) const PopupMenuItem(value: 'down', child: Text('Move Down')),
               PopupMenuItem(
                 value: 'del',
                 child: Text(
                   'Delete Set',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.error,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
@@ -1963,9 +1652,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
               _previousDisplay(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontFeatures: AppTypography.tabular,
-              ),
+              style: theme.textTheme.bodySmall?.copyWith(fontFeatures: AppTypography.tabular),
             ),
           ),
           if (widget.exercise.exerciseType.tracksWeight)
@@ -1977,19 +1664,12 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                   controller: _weightCtrl,
                   focusNode: _weightFocus,
                   textAlign: TextAlign.center,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontFeatures: AppTypography.tabular,
-                  ),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  style: theme.textTheme.bodyMedium?.copyWith(fontFeatures: AppTypography.tabular),
                   decoration: const InputDecoration(
                     hintText: '—',
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 3,
-                      vertical: 8,
-                    ),
+                    contentPadding: EdgeInsets.symmetric(horizontal: 3, vertical: 8),
                   ),
                   onChanged: (v) {
                     final live = _snapshotWithLiveControllers(s);
@@ -1998,11 +1678,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                       unawaited(
                         ref
                             .read(workoutRepositoryProvider)
-                            .updateSetAndCascadeWeight(
-                              editedSet: live,
-                              weightGrams: grams,
-                              stepGrams: 0,
-                            ),
+                            .updateSetAndCascadeWeight(editedSet: live, weightGrams: grams, stepGrams: 0),
                       );
                     } else {
                       _persist(live);
@@ -2021,16 +1697,11 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                   focusNode: _repsFocus,
                   textAlign: TextAlign.center,
                   keyboardType: TextInputType.number,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontFeatures: AppTypography.tabular,
-                  ),
+                  style: theme.textTheme.bodyMedium?.copyWith(fontFeatures: AppTypography.tabular),
                   decoration: const InputDecoration(
                     hintText: '—',
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 3,
-                      vertical: 8,
-                    ),
+                    contentPadding: EdgeInsets.symmetric(horizontal: 3, vertical: 8),
                   ),
                   onChanged: (_) => _persist(_snapshotWithLiveControllers(s)),
                 ),
@@ -2049,10 +1720,7 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                   decoration: const InputDecoration(
                     hintText: 'sec',
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 3,
-                      vertical: 8,
-                    ),
+                    contentPadding: EdgeInsets.symmetric(horizontal: 3, vertical: 8),
                   ),
                   onChanged: (_) => _persist(_snapshotWithLiveControllers(s)),
                 ),
@@ -2067,16 +1735,11 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
                   controller: _distCtrl,
                   focusNode: _distFocus,
                   textAlign: TextAlign.center,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
                     hintText: '—',
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 3,
-                      vertical: 8,
-                    ),
+                    contentPadding: EdgeInsets.symmetric(horizontal: 3, vertical: 8),
                   ),
                   onChanged: (_) => _persist(_snapshotWithLiveControllers(s)),
                 ),
@@ -2090,23 +1753,18 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
               checked: s.isCompleted,
               label: 'Set $badge done',
               child: Material(
-              color: s.isCompleted
-                  ? AppColors.success
-                  : theme.colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(AppRadius.xs),
-              child: InkWell(
-                onTap: () =>
-                    widget.onToggleComplete(_snapshotWithLiveControllers(s)),
+                color: s.isCompleted ? AppColors.success : theme.colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(AppRadius.xs),
-                child: Icon(
-                  Icons.check,
-                  color: s.isCompleted
-                      ? Colors.white
-                      : theme.colorScheme.onSurfaceVariant,
-                  size: 19,
+                child: InkWell(
+                  onTap: () => widget.onToggleComplete(_snapshotWithLiveControllers(s)),
+                  borderRadius: BorderRadius.circular(AppRadius.xs),
+                  child: Icon(
+                    Icons.check,
+                    color: s.isCompleted ? Colors.white : theme.colorScheme.onSurfaceVariant,
+                    size: 19,
+                  ),
                 ),
               ),
-            ),
             ),
           ),
         ],
@@ -2114,11 +1772,9 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
     );
   }
 
-  Future<void> _confirmAndDeleteSet(
-    BuildContext context,
-    WorkoutSetEntity set,
-  ) async {
-    final hasEnteredData = set.isCompleted ||
+  Future<void> _confirmAndDeleteSet(BuildContext context, WorkoutSetEntity set) async {
+    final hasEnteredData =
+        set.isCompleted ||
         (set.weightGrams != null && set.weightGrams! > 0) ||
         (set.reps != null && set.reps! > 0) ||
         (set.durationSeconds != null && set.durationSeconds! > 0);
@@ -2127,27 +1783,18 @@ class _WorkoutSetRowState extends ConsumerState<_WorkoutSetRow> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Delete This Set?'),
-          content: const Text(
-            'Its weight and reps are removed from this workout.',
-          ),
+          content: const Text('Its weight and reps are removed from this workout.'),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
               style: FilledButton.styleFrom(
-                backgroundColor:
-                    Theme.of(ctx).colorScheme.error.withValues(alpha: 0.14),
+                backgroundColor: Theme.of(ctx).colorScheme.error.withValues(alpha: 0.14),
                 foregroundColor: Theme.of(ctx).colorScheme.error,
               ),
               child: Text(
                 'Delete Set',
-                style: TextStyle(
-                  color: Theme.of(ctx).colorScheme.error,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontWeight: FontWeight.w700),
               ),
             ),
           ],

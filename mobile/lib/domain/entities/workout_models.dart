@@ -9,12 +9,7 @@ import 'package:ironlog/domain/services/exercise_calculation_engine.dart';
 
 @immutable
 class PreviousSetData {
-  const PreviousSetData({
-    this.weightGrams,
-    this.reps,
-    this.durationSeconds,
-    this.distanceMm,
-  });
+  const PreviousSetData({this.weightGrams, this.reps, this.durationSeconds, this.distanceMm});
 
   final int? weightGrams;
   final int? reps;
@@ -81,19 +76,13 @@ class WorkoutSetEntity {
       setType: setType ?? this.setType,
       weightGrams: weightGrams != null ? weightGrams() : this.weightGrams,
       reps: reps != null ? reps() : this.reps,
-      durationSeconds: durationSeconds != null
-          ? durationSeconds()
-          : this.durationSeconds,
+      durationSeconds: durationSeconds != null ? durationSeconds() : this.durationSeconds,
       distanceMm: distanceMm != null ? distanceMm() : this.distanceMm,
       isCompleted: isCompleted ?? this.isCompleted,
-      completedAtMs: completedAtMs != null
-          ? completedAtMs()
-          : this.completedAtMs,
+      completedAtMs: completedAtMs != null ? completedAtMs() : this.completedAtMs,
       notes: notes ?? this.notes,
       previous: previous != null ? previous() : this.previous,
-      assistanceGrams: assistanceGrams != null
-          ? assistanceGrams()
-          : this.assistanceGrams,
+      assistanceGrams: assistanceGrams != null ? assistanceGrams() : this.assistanceGrams,
       manualEffectiveLoadGrams: manualEffectiveLoadGrams != null
           ? manualEffectiveLoadGrams()
           : this.manualEffectiveLoadGrams,
@@ -158,25 +147,20 @@ class WorkoutExerciseEntity {
   final List<String> secondaryMuscleIds;
   final List<String> stabilizerMuscleIds;
 
-  ExerciseCalculationProfile get calculationProfile =>
-      ExerciseCalculationEngine.resolveProfile(
-        exerciseId: exerciseId,
-        exerciseName: exerciseName,
-        equipment: equipment,
-        exerciseType: exerciseType,
-        primaryMuscleId: primaryMuscleId,
-        secondaryMuscleIds: secondaryMuscleIds,
-        stabilizerMuscleIds: stabilizerMuscleIds,
-        resistanceModeOverride: resistanceModeSnapshot,
-        bodyweightFactorOverride: bodyweightFactorBpsSnapshot != null
-            ? bodyweightFactorBpsSnapshot! / 10000.0
-            : null,
-        resistanceRatioOverride: resistanceRatioBpsSnapshot != null
-            ? resistanceRatioBpsSnapshot! / 10000.0
-            : null,
-        machineBaseWeightGramsOverride: machineBaseWeightGramsSnapshot,
-        isUnilateralOverride: isUnilateralSnapshot,
-      );
+  ExerciseCalculationProfile get calculationProfile => ExerciseCalculationEngine.resolveProfile(
+    exerciseId: exerciseId,
+    exerciseName: exerciseName,
+    equipment: equipment,
+    exerciseType: exerciseType,
+    primaryMuscleId: primaryMuscleId,
+    secondaryMuscleIds: secondaryMuscleIds,
+    stabilizerMuscleIds: stabilizerMuscleIds,
+    resistanceModeOverride: resistanceModeSnapshot,
+    bodyweightFactorOverride: bodyweightFactorBpsSnapshot != null ? bodyweightFactorBpsSnapshot! / 10000.0 : null,
+    resistanceRatioOverride: resistanceRatioBpsSnapshot != null ? resistanceRatioBpsSnapshot! / 10000.0 : null,
+    machineBaseWeightGramsOverride: machineBaseWeightGramsSnapshot,
+    isUnilateralOverride: isUnilateralSnapshot,
+  );
 
   WorkoutExerciseEntity copyWith({
     String? exerciseId,
@@ -213,29 +197,18 @@ class WorkoutExerciseEntity {
       primaryMuscleId: primaryMuscleId ?? this.primaryMuscleId,
       primaryMuscleSlug: primaryMuscleSlug ?? this.primaryMuscleSlug,
       sortOrder: sortOrder ?? this.sortOrder,
-      supersetGroupId: supersetGroupId != null
-          ? supersetGroupId()
-          : this.supersetGroupId,
-      supersetOrder: supersetOrder != null
-          ? supersetOrder()
-          : this.supersetOrder,
+      supersetGroupId: supersetGroupId != null ? supersetGroupId() : this.supersetGroupId,
+      supersetOrder: supersetOrder != null ? supersetOrder() : this.supersetOrder,
       restSeconds: restSeconds ?? this.restSeconds,
       notes: notes ?? this.notes,
       sets: sets ?? this.sets,
-      previousCompletedSetCount:
-          previousCompletedSetCount ?? this.previousCompletedSetCount,
-      previousSessionVolumeGramReps:
-          previousSessionVolumeGramReps ?? this.previousSessionVolumeGramReps,
-      previousBestWeightGrams:
-          previousBestWeightGrams ?? this.previousBestWeightGrams,
-      resistanceModeSnapshot:
-          resistanceModeSnapshot ?? this.resistanceModeSnapshot,
-      bodyweightFactorBpsSnapshot:
-          bodyweightFactorBpsSnapshot ?? this.bodyweightFactorBpsSnapshot,
-      resistanceRatioBpsSnapshot:
-          resistanceRatioBpsSnapshot ?? this.resistanceRatioBpsSnapshot,
-      machineBaseWeightGramsSnapshot:
-          machineBaseWeightGramsSnapshot ?? this.machineBaseWeightGramsSnapshot,
+      previousCompletedSetCount: previousCompletedSetCount ?? this.previousCompletedSetCount,
+      previousSessionVolumeGramReps: previousSessionVolumeGramReps ?? this.previousSessionVolumeGramReps,
+      previousBestWeightGrams: previousBestWeightGrams ?? this.previousBestWeightGrams,
+      resistanceModeSnapshot: resistanceModeSnapshot ?? this.resistanceModeSnapshot,
+      bodyweightFactorBpsSnapshot: bodyweightFactorBpsSnapshot ?? this.bodyweightFactorBpsSnapshot,
+      resistanceRatioBpsSnapshot: resistanceRatioBpsSnapshot ?? this.resistanceRatioBpsSnapshot,
+      machineBaseWeightGramsSnapshot: machineBaseWeightGramsSnapshot ?? this.machineBaseWeightGramsSnapshot,
       isUnilateralSnapshot: isUnilateralSnapshot ?? this.isUnilateralSnapshot,
       loadInputMode: loadInputMode ?? this.loadInputMode,
       secondaryMuscleIds: secondaryMuscleIds ?? this.secondaryMuscleIds,
@@ -416,7 +389,10 @@ class AutoFinishedWorkout {
 
   @override
   bool operator ==(Object other) =>
-      other is AutoFinishedWorkout && other.workoutId == workoutId && other.name == name && other.endedAtMs == endedAtMs;
+      other is AutoFinishedWorkout &&
+      other.workoutId == workoutId &&
+      other.name == name &&
+      other.endedAtMs == endedAtMs;
 
   @override
   int get hashCode => Object.hash(workoutId, name, endedAtMs);
@@ -444,10 +420,7 @@ class WorkoutDetailEntity {
   List<WorkoutPhaseActivityEntity> get warmupActivities => phase(WorkoutPhase.warmup);
   List<WorkoutPhaseActivityEntity> get cooldownActivities => phase(WorkoutPhase.cooldown);
 
-  int get completedSetCount => exercises.fold(
-    0,
-    (sum, ex) => sum + ex.sets.where((s) => s.isCompleted).length,
-  );
+  int get completedSetCount => exercises.fold(0, (sum, ex) => sum + ex.sets.where((s) => s.isCompleted).length);
 
   /// When something was last logged: stored with the workout, else the latest finished set, else the start.
   int get lastEntryMs {
@@ -463,16 +436,12 @@ class WorkoutDetailEntity {
 
   int get totalVolumeGramReps => effectiveTotalVolumeGramReps();
 
-  int effectiveTotalVolumeGramReps({int? overrideBodyweightGrams}) =>
-      calculateSummary(
-        excludeWarmupsFromWorking: false,
-        overrideBodyweightGrams: overrideBodyweightGrams,
-      ).combinedDisplayVolumeGramReps;
+  int effectiveTotalVolumeGramReps({int? overrideBodyweightGrams}) => calculateSummary(
+    excludeWarmupsFromWorking: false,
+    overrideBodyweightGrams: overrideBodyweightGrams,
+  ).combinedDisplayVolumeGramReps;
 
-  WorkoutCalculationSummary calculateSummary({
-    bool excludeWarmupsFromWorking = true,
-    int? overrideBodyweightGrams,
-  }) {
+  WorkoutCalculationSummary calculateSummary({bool excludeWarmupsFromWorking = true, int? overrideBodyweightGrams}) {
     return ExerciseCalculationEngine.calculateWorkout(
       exercises: exercises
           .map(

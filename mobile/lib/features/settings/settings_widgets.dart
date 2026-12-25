@@ -36,9 +36,8 @@ class NameAvatar extends StatelessWidget {
             : Text(
                 letters,
                 textScaler: TextScaler.noScaling,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium!.copyWith(fontSize: radius * 0.72, color: scheme.onPrimaryContainer),
+                style: Theme.of(context).textTheme.titleMedium!
+                    .copyWith(fontSize: radius * 0.72, color: scheme.onPrimaryContainer),
               ),
       ),
     );

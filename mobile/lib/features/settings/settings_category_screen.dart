@@ -80,8 +80,7 @@ class _AccountPage extends ConsumerWidget {
     final session = ref.watch(authSessionProvider).value;
     final status = ref.watch(syncStatusProvider).value ?? const SyncStatusSnapshot();
     final name = profile?.displayName ?? session?.displayName ?? 'Athlete';
-    String weight(int? grams) =>
-        grams == null ? 'Not set' : UnitConverter.formatWeight(grams, settings.weightUnit);
+    String weight(int? grams) => grams == null ? 'Not set' : UnitConverter.formatWeight(grams, settings.weightUnit);
 
     return _Page(
       children: [
@@ -117,11 +116,7 @@ class _AccountPage extends ConsumerWidget {
             AppRow(title: 'Current Weight', value: weight(profile?.currentWeightGrams)),
             AppRow(title: 'Target Weight', value: weight(profile?.targetWeightGrams)),
             AppRow(title: 'Weekly Goal', value: '${profile?.weeklyWorkoutGoal ?? 4} sessions'),
-            AppRow(
-              icon: Icons.edit_outlined,
-              title: 'Edit Profile',
-              onTap: () => context.push('/profile-setup'),
-            ),
+            AppRow(icon: Icons.edit_outlined, title: 'Edit Profile', onTap: () => context.push('/profile-setup')),
           ],
         ),
         AppGroup(
@@ -613,10 +608,7 @@ class _ThemeRow extends StatelessWidget {
           child: Container(
             width: 16,
             height: 16,
-            decoration: BoxDecoration(
-              color: isDark ? palette.darkAccent : palette.lightAccent,
-              shape: BoxShape.circle,
-            ),
+            decoration: BoxDecoration(color: isDark ? palette.darkAccent : palette.lightAccent, shape: BoxShape.circle),
           ),
         ),
         title: variant.label,
@@ -664,10 +656,10 @@ class _DataPage extends ConsumerWidget {
             ),
             AppRow(
               leading: status.isSyncing
-                  ? const SizedBox.square(dimension: 22, child: Padding(
-                      padding: EdgeInsets.all(2),
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ))
+                  ? const SizedBox.square(
+                      dimension: 22,
+                      child: Padding(padding: EdgeInsets.all(2), child: CircularProgressIndicator(strokeWidth: 2)),
+                    )
                   : null,
               icon: Icons.sync_rounded,
               title: status.isSyncing ? 'Syncing…' : 'Sync Now',

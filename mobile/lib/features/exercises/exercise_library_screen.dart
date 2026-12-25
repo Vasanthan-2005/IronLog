@@ -1,4 +1,3 @@
-
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,14 +18,11 @@ class ExerciseFilterNotifier extends Notifier<ExerciseFilter> {
 
   void setMuscle(String? id) => state = state.copyWith(muscleGroupId: () => id);
 
-  void setEquipment(EquipmentType? eq) =>
-      state = state.copyWith(equipment: () => eq);
+  void setEquipment(EquipmentType? eq) => state = state.copyWith(equipment: () => eq);
 
-  void setExerciseType(ExerciseType? t) =>
-      state = state.copyWith(exerciseType: () => t);
+  void setExerciseType(ExerciseType? t) => state = state.copyWith(exerciseType: () => t);
 
-  void toggleFavorites() =>
-      state = state.copyWith(favoritesOnly: !state.favoritesOnly);
+  void toggleFavorites() => state = state.copyWith(favoritesOnly: !state.favoritesOnly);
 
   void toggleCustom() => state = state.copyWith(customOnly: !state.customOnly);
 
@@ -59,18 +55,13 @@ final recentExercisesProvider = FutureProvider<List<ExerciseEntity>>((ref) {
 });
 
 class ExerciseLibraryScreen extends ConsumerStatefulWidget {
-  const ExerciseLibraryScreen({
-    super.key,
-    this.pickerMode = false,
-    this.allowMultiSelect = false,
-  });
+  const ExerciseLibraryScreen({super.key, this.pickerMode = false, this.allowMultiSelect = false});
 
   final bool pickerMode;
   final bool allowMultiSelect;
 
   @override
-  ConsumerState<ExerciseLibraryScreen> createState() =>
-      _ExerciseLibraryScreenState();
+  ConsumerState<ExerciseLibraryScreen> createState() => _ExerciseLibraryScreenState();
 }
 
 class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
@@ -92,17 +83,13 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
           builder: (context, ref, _) {
             final filter = ref.watch(exerciseFilterProvider);
             final notifier = ref.read(exerciseFilterProvider.notifier);
-            final muscles =
-                ref.watch(muscleGroupsProvider).asData?.value ?? const [];
+            final muscles = ref.watch(muscleGroupsProvider).asData?.value ?? const [];
 
             return ListView(
               shrinkWrap: true,
               padding: const EdgeInsets.all(AppSpacing.md),
               children: [
-                Text(
-                  'Muscle Group',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
+                Text('Muscle Group', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: AppSpacing.xs),
                 Wrap(
                   spacing: AppSpacing.xs,
@@ -117,44 +104,30 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                       (m) => AppChip(
                         label: m.name,
                         selected: filter.muscleGroupId == m.id,
-                        onTap: () => notifier.setMuscle(
-                          filter.muscleGroupId == m.id ? null : m.id,
-                        ),
+                        onTap: () => notifier.setMuscle(filter.muscleGroupId == m.id ? null : m.id),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.md),
-                Text(
-                  'Equipment',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
+                Text('Equipment', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: AppSpacing.xs),
                 Wrap(
                   spacing: AppSpacing.xs,
                   runSpacing: AppSpacing.xs,
                   children: [
-                    AppChip(
-                      label: 'All',
-                      selected: filter.equipment == null,
-                      onTap: () => notifier.setEquipment(null),
-                    ),
+                    AppChip(label: 'All', selected: filter.equipment == null, onTap: () => notifier.setEquipment(null)),
                     ...EquipmentType.values.map(
                       (eq) => AppChip(
                         label: eq.label,
                         selected: filter.equipment == eq,
-                        onTap: () => notifier.setEquipment(
-                          filter.equipment == eq ? null : eq,
-                        ),
+                        onTap: () => notifier.setEquipment(filter.equipment == eq ? null : eq),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.md),
-                Text(
-                  'Exercise Type',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
+                Text('Exercise Type', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: AppSpacing.xs),
                 Wrap(
                   spacing: AppSpacing.xs,
@@ -169,9 +142,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                       (t) => AppChip(
                         label: t.label,
                         selected: filter.exerciseType == t,
-                        onTap: () => notifier.setExerciseType(
-                          filter.exerciseType == t ? null : t,
-                        ),
+                        onTap: () => notifier.setExerciseType(filter.exerciseType == t ? null : t),
                       ),
                     ),
                   ],
@@ -192,10 +163,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
-                      child: AppButton(
-                        label: 'Apply',
-                        onPressed: () => Navigator.of(sheetCtx).pop(),
-                      ),
+                      child: AppButton(label: 'Apply', onPressed: () => Navigator.of(sheetCtx).pop()),
                     ),
                   ],
                 ),
@@ -216,16 +184,12 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          widget.pickerMode ? 'Select Exercises' : 'Exercise Library',
-        ),
+        title: Text(widget.pickerMode ? 'Select Exercises' : 'Exercise Library'),
         actions: [
           IconButton(
             tooltip: 'Filters',
             icon: Icon(
-              filter.hasActiveFilters
-                  ? Icons.filter_alt
-                  : Icons.filter_alt_outlined,
+              filter.hasActiveFilters ? Icons.filter_alt : Icons.filter_alt_outlined,
               color: filter.hasActiveFilters ? theme.colorScheme.primary : null,
             ),
             onPressed: _openFilterSheet,
@@ -237,10 +201,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
           ),
         ],
       ),
-      floatingActionButton:
-          widget.pickerMode &&
-              widget.allowMultiSelect &&
-              _selectedIds.isNotEmpty
+      floatingActionButton: widget.pickerMode && widget.allowMultiSelect && _selectedIds.isNotEmpty
           ? FloatingActionButton.extended(
               onPressed: () => Navigator.of(context).pop(_selectedIds.toList()),
               icon: const Icon(Icons.check),
@@ -251,12 +212,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.xs,
-                AppSpacing.md,
-                AppSpacing.xs,
-              ),
+              padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.xs),
               child: AppTextField(
                 controller: _searchController,
                 hint: 'Search exercises, muscles, equipment...',
@@ -286,12 +242,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                     onTap: notifier.toggleFavorites,
                   ),
                   const SizedBox(width: AppSpacing.xs),
-                  AppChip(
-                    label: 'Custom',
-                    icon: Icons.tune,
-                    selected: filter.customOnly,
-                    onTap: notifier.toggleCustom,
-                  ),
+                  AppChip(label: 'Custom', icon: Icons.tune, selected: filter.customOnly, onTap: notifier.toggleCustom),
                   const SizedBox(width: AppSpacing.xs),
                   ...muscles.map((mg) {
                     return Padding(
@@ -299,9 +250,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
                       child: AppChip(
                         label: mg.name,
                         selected: filter.muscleGroupId == mg.id,
-                        onTap: () => notifier.setMuscle(
-                          filter.muscleGroupId == mg.id ? null : mg.id,
-                        ),
+                        onTap: () => notifier.setMuscle(filter.muscleGroupId == mg.id ? null : mg.id),
                       ),
                     );
                   }),
@@ -421,11 +370,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
 
   void _show(ExerciseEntity ex) {
     if (widget.pickerMode) {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ExerciseDetailScreen(exerciseId: ex.id),
-        ),
-      );
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ExerciseDetailScreen(exerciseId: ex.id)));
       return;
     }
     context.push('/exercises/${ex.id}');
@@ -433,11 +378,7 @@ class _ExerciseLibraryScreenState extends ConsumerState<ExerciseLibraryScreen> {
 
   void _openCreateCustomExercise(BuildContext context) {
     if (widget.pickerMode) {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => const CustomExerciseFormScreen(),
-        ),
-      );
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CustomExerciseFormScreen()));
       return;
     }
     context.push('/exercises/create');

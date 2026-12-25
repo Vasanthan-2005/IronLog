@@ -51,7 +51,9 @@ class AnatomyFigure {
   }();
 
   factory AnatomyFigure._fromJson(Map<String, dynamic> json) {
-    List<List<int>> outlines(Object? value) => [for (final o in value! as List<dynamic>) (o as List<dynamic>).cast<int>()];
+    List<List<int>> outlines(Object? value) => [
+      for (final o in value! as List<dynamic>) (o as List<dynamic>).cast<int>(),
+    ];
     Path joined(Object? value) {
       final path = Path();
       for (final outline in outlines(value)) {

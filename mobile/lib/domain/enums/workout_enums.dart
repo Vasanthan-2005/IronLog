@@ -1,22 +1,8 @@
 /// Supported exercise tracking formats.
 enum ExerciseType {
   weightedReps('weighted_reps', 'Weighted Reps', true, true, false, false),
-  bodyweightReps(
-    'bodyweight_reps',
-    'Bodyweight Reps',
-    false,
-    true,
-    false,
-    false,
-  ),
-  assistedBodyweight(
-    'assisted_bodyweight',
-    'Assisted Bodyweight',
-    true,
-    true,
-    false,
-    false,
-  ),
+  bodyweightReps('bodyweight_reps', 'Bodyweight Reps', false, true, false, false),
+  assistedBodyweight('assisted_bodyweight', 'Assisted Bodyweight', true, true, false, false),
   duration('duration', 'Duration', false, false, true, false),
   distance('distance', 'Distance', false, false, true, true),
   cardio('cardio', 'Cardio', false, false, true, true);
@@ -37,15 +23,10 @@ enum ExerciseType {
   final bool tracksDuration;
   final bool tracksDistance;
 
-  bool get isBodyweight =>
-      this == ExerciseType.bodyweightReps ||
-      this == ExerciseType.assistedBodyweight;
+  bool get isBodyweight => this == ExerciseType.bodyweightReps || this == ExerciseType.assistedBodyweight;
 
   static ExerciseType fromDb(String value) {
-    return ExerciseType.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => ExerciseType.weightedReps,
-    );
+    return ExerciseType.values.firstWhere((e) => e.dbValue == value, orElse: () => ExerciseType.weightedReps);
   }
 }
 
@@ -70,10 +51,7 @@ enum EquipmentType {
   final String label;
 
   static EquipmentType fromDb(String value) {
-    return EquipmentType.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => EquipmentType.other,
-    );
+    return EquipmentType.values.firstWhere((e) => e.dbValue == value, orElse: () => EquipmentType.other);
   }
 }
 
@@ -100,10 +78,7 @@ enum SetType {
   };
 
   static SetType fromDb(String value) {
-    return SetType.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => SetType.normal,
-    );
+    return SetType.values.firstWhere((e) => e.dbValue == value, orElse: () => SetType.normal);
   }
 }
 
@@ -119,10 +94,7 @@ enum WorkoutStatus {
   final String label;
 
   static WorkoutStatus fromDb(String value) {
-    return WorkoutStatus.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => WorkoutStatus.completed,
-    );
+    return WorkoutStatus.values.firstWhere((e) => e.dbValue == value, orElse: () => WorkoutStatus.completed);
   }
 }
 
@@ -159,10 +131,7 @@ enum WeightUnit {
   final String label;
 
   static WeightUnit fromDb(String value) {
-    return WeightUnit.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => WeightUnit.kg,
-    );
+    return WeightUnit.values.firstWhere((e) => e.dbValue == value, orElse: () => WeightUnit.kg);
   }
 }
 
@@ -177,10 +146,7 @@ enum DistanceUnit {
   final String label;
 
   static DistanceUnit fromDb(String value) {
-    return DistanceUnit.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => DistanceUnit.km,
-    );
+    return DistanceUnit.values.firstWhere((e) => e.dbValue == value, orElse: () => DistanceUnit.km);
   }
 }
 
@@ -194,10 +160,7 @@ enum BodyMeasurementUnit {
   final String label;
 
   static BodyMeasurementUnit fromDb(String value) {
-    return BodyMeasurementUnit.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => BodyMeasurementUnit.cm,
-    );
+    return BodyMeasurementUnit.values.firstWhere((e) => e.dbValue == value, orElse: () => BodyMeasurementUnit.cm);
   }
 }
 
@@ -212,10 +175,7 @@ enum AppThemePreference {
   final String label;
 
   static AppThemePreference fromDb(String value) {
-    return AppThemePreference.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => AppThemePreference.dark,
-    );
+    return AppThemePreference.values.firstWhere((e) => e.dbValue == value, orElse: () => AppThemePreference.dark);
   }
 }
 
@@ -236,10 +196,7 @@ enum AppThemeVariant {
   final String label;
 
   static AppThemeVariant fromDb(String value) {
-    return AppThemeVariant.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => AppThemeVariant.obsidianOrange,
-    );
+    return AppThemeVariant.values.firstWhere((e) => e.dbValue == value, orElse: () => AppThemeVariant.obsidianOrange);
   }
 }
 
@@ -253,10 +210,7 @@ enum PreviousValueMode {
   final String label;
 
   static PreviousValueMode fromDb(String value) {
-    return PreviousValueMode.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => PreviousValueMode.allRoutines,
-    );
+    return PreviousValueMode.values.firstWhere((e) => e.dbValue == value, orElse: () => PreviousValueMode.allRoutines);
   }
 }
 
@@ -285,10 +239,7 @@ enum RestTimerMode {
   final String label;
 
   static RestTimerMode fromDb(String value) {
-    return RestTimerMode.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => RestTimerMode.auto,
-    );
+    return RestTimerMode.values.firstWhere((e) => e.dbValue == value, orElse: () => RestTimerMode.auto);
   }
 }
 
@@ -302,10 +253,7 @@ enum BodyModelPreference {
   final String label;
 
   static BodyModelPreference fromDb(String value) {
-    return BodyModelPreference.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => BodyModelPreference.male,
-    );
+    return BodyModelPreference.values.firstWhere((e) => e.dbValue == value, orElse: () => BodyModelPreference.male);
   }
 }
 
@@ -320,10 +268,7 @@ enum RestVibrationPattern {
   final String label;
 
   static RestVibrationPattern fromDb(String value) {
-    return RestVibrationPattern.values.firstWhere(
-      (e) => e.dbValue == value,
-      orElse: () => RestVibrationPattern.pulse,
-    );
+    return RestVibrationPattern.values.firstWhere((e) => e.dbValue == value, orElse: () => RestVibrationPattern.pulse);
   }
 }
 
@@ -335,12 +280,7 @@ enum RestExerciseCategory {
   abdominal('Abdominal / Core', 45, 90, 60),
   superset('Superset Transition', 15, 60, 30);
 
-  const RestExerciseCategory(
-    this.label,
-    this.minSeconds,
-    this.maxSeconds,
-    this.recommendedSeconds,
-  );
+  const RestExerciseCategory(this.label, this.minSeconds, this.maxSeconds, this.recommendedSeconds);
 
   final String label;
   final int minSeconds;

@@ -420,15 +420,11 @@ abstract final class AnatomyCatalog {
     ),
   ];
 
-  static final Map<String, AnatomySubMuscleSpec> subMuscleByKey = {
-    for (final s in subMuscles) s.subKey: s,
-  };
+  static final Map<String, AnatomySubMuscleSpec> subMuscleByKey = {for (final s in subMuscles) s.subKey: s};
 
   static List<AnatomySubMuscleSpec> subMusclesForParent(String parentSlug) {
     final normalized = normalizeParentSlug(parentSlug);
-    return subMuscles
-        .where((s) => s.parentSlug == normalized)
-        .toList(growable: false);
+    return subMuscles.where((s) => s.parentSlug == normalized).toList(growable: false);
   }
 
   static String normalizeParentSlug(String slug) {
@@ -449,10 +445,7 @@ abstract final class AnatomyCatalog {
   }
 
   /// The parts of a muscle group that an exercise trains, for exercises whose movement is not known.
-  static Map<String, double> subMuscleWeightsForExercise({
-    required String exerciseName,
-    required String muscleSlug,
-  }) {
+  static Map<String, double> subMuscleWeightsForExercise({required String exerciseName, required String muscleSlug}) {
     final lower = exerciseName.toLowerCase();
     final norm = normalizeParentSlug(muscleSlug);
 
@@ -468,36 +461,18 @@ abstract final class AnatomyCatalog {
         }
         break;
       case 'shoulders':
-        if (lower.contains('rear') ||
-            lower.contains('reverse') ||
-            lower.contains('face pull')) {
-          base = {
-            'posterior_deltoid': 1.0,
-            'lateral_deltoid': 0.25,
-          };
+        if (lower.contains('rear') || lower.contains('reverse') || lower.contains('face pull')) {
+          base = {'posterior_deltoid': 1.0, 'lateral_deltoid': 0.25};
         } else if (lower.contains('lateral') || lower.contains('upright')) {
-          base = {
-            'lateral_deltoid': 1.0,
-            'anterior_deltoid': 0.35,
-          };
+          base = {'lateral_deltoid': 1.0, 'anterior_deltoid': 0.35};
         } else if (lower.contains('arnold')) {
-          base = {
-            'anterior_deltoid': 1.0,
-            'lateral_deltoid': 0.84,
-            'posterior_deltoid': 0.22,
-          };
+          base = {'anterior_deltoid': 1.0, 'lateral_deltoid': 0.84, 'posterior_deltoid': 0.22};
         } else {
-          base = {
-            'anterior_deltoid': 1.0,
-            'lateral_deltoid': 0.62,
-            'posterior_deltoid': 0.16,
-          };
+          base = {'anterior_deltoid': 1.0, 'lateral_deltoid': 0.62, 'posterior_deltoid': 0.16};
         }
         break;
       case 'biceps':
-        if (lower.contains('hammer') ||
-            lower.contains('reverse') ||
-            lower.contains('cross-body')) {
+        if (lower.contains('hammer') || lower.contains('reverse') || lower.contains('cross-body')) {
           base = {'brachialis': 1.0, 'biceps': 0.68};
         } else {
           base = {'biceps': 1.0, 'brachialis': 0.58};
@@ -522,36 +497,22 @@ abstract final class AnatomyCatalog {
             lower.contains('hyperextension') ||
             lower.contains('good morning') ||
             lower.contains('rack pull')) {
-          base = {
-            'lower_back': 1.0,
-            'lats': 0.45,
-            'traps_upper': 0.52,
-            'traps_mid_lower': 0.45,
-          };
+          base = {'lower_back': 1.0, 'lats': 0.45, 'traps_upper': 0.52, 'traps_mid_lower': 0.45};
         } else if (lower.contains('face pull') || lower.contains('external')) {
-          base = {
-            'rotator_cuff': 1.0,
-            'traps_mid_lower': 0.78,
-          };
+          base = {'rotator_cuff': 1.0, 'traps_mid_lower': 0.78};
         } else if (lower.contains('pulldown') ||
             lower.contains('pull up') ||
             lower.contains('pull-up') ||
             lower.contains('chin up') ||
             lower.contains('chin-up') ||
             lower.contains('pullover')) {
-          base = {
-            'lats': 1.0,
-            'rotator_cuff': 0.54,
-            'traps_mid_lower': 0.46,
-          };
+          base = {'lats': 1.0, 'rotator_cuff': 0.54, 'traps_mid_lower': 0.46};
         } else {
           base = {
             'traps_mid_lower': 0.94,
             'lats': 0.90,
             'rotator_cuff': 0.68,
-            'lower_back': lower.contains('bent') || lower.contains('t-bar')
-                ? 0.48
-                : 0.22,
+            'lower_back': lower.contains('bent') || lower.contains('t-bar') ? 0.48 : 0.22,
           };
         }
         break;
@@ -566,9 +527,7 @@ abstract final class AnatomyCatalog {
         }
         break;
       case 'glutes':
-        if (lower.contains('abduct') ||
-            lower.contains('clamshell') ||
-            lower.contains('lateral')) {
+        if (lower.contains('abduct') || lower.contains('clamshell') || lower.contains('lateral')) {
           base = {'gluteus_medius': 1.0, 'gluteus_maximus': 0.32};
         } else {
           base = {'gluteus_maximus': 1.0, 'gluteus_medius': 0.44};
@@ -633,7 +592,8 @@ abstract final class AnatomyCatalog {
     List<String> secondaryMuscleSlugs = const [],
     Map<String, double>? shares,
   }) {
-    final engaged = shares ??
+    final engaged =
+        shares ??
         MuscleEngagement.of(
           exerciseId: exerciseId,
           name: exerciseName,
@@ -670,10 +630,7 @@ abstract final class AnatomyCatalog {
 
   /// Adds up what the exercises did for every muscle. [weeks] is how long the period is that they
   /// come from; leave it out for a single day or workout.
-  static WorkoutAnatomyProfile buildWorkoutProfile(
-    List<AnatomyExerciseInput> exercises, {
-    double? weeks,
-  }) {
+  static WorkoutAnatomyProfile buildWorkoutProfile(List<AnatomyExerciseInput> exercises, {double? weeks}) {
     final subSets = <String, double>{};
     final parentHardSets = <String, double>{};
     final parentSets = <String, int>{};
@@ -704,9 +661,7 @@ abstract final class AnatomyCatalog {
             .add(ex, hardSets);
       });
       // A set counts once for a group, however many of its parts it trains.
-      groupShares.forEach(
-        (group, share) => parentHardSets[group] = (parentHardSets[group] ?? 0) + hardSets * share,
-      );
+      groupShares.forEach((group, share) => parentHardSets[group] = (parentHardSets[group] ?? 0) + hardSets * share);
     }
     if (parts.isEmpty) return WorkoutAnatomyProfile.empty;
 
@@ -722,15 +677,13 @@ abstract final class AnatomyCatalog {
     final contributions = {
       for (final e in parts.entries)
         e.key: List<AnatomyExerciseContribution>.unmodifiable(
-          e.value.values.map((c) => c.result).toList()
-            ..sort((a, b) {
-              final byWork = b.hardSets.compareTo(a.hardSets);
-              return byWork != 0 ? byWork : a.exerciseName.compareTo(b.exerciseName);
-            }),
+          e.value.values.map((c) => c.result).toList()..sort((a, b) {
+            final byWork = b.hardSets.compareTo(a.hardSets);
+            return byWork != 0 ? byWork : a.exerciseName.compareTo(b.exerciseName);
+          }),
         ),
     };
-    bool isMain(List<AnatomyExerciseContribution> list) =>
-        list.any((c) => c.role == MuscleInvolvementRole.primary);
+    bool isMain(List<AnatomyExerciseContribution> list) => list.any((c) => c.role == MuscleInvolvementRole.primary);
     return WorkoutAnatomyProfile(
       subMuscleScores: scored(subSets),
       parentScores: scored(parentHardSets),

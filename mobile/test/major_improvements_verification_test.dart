@@ -39,21 +39,16 @@ class _FakeTwoStepResetSyncService extends CloudAuthSyncService {
   String? lastUserIdentifier;
 
   @override
-  Future<({String verificationToken, int expiresAtMs})>
-  verifyAdminForPasswordReset({
+  Future<({String verificationToken, int expiresAtMs})> verifyAdminForPasswordReset({
     required String adminIdentifier,
     required String adminPassword,
     String? customBackendUrl,
   }) async {
     verifyCalls++;
-    if (adminIdentifier.trim().toLowerCase() != 'admin@ironlog.test' ||
-        adminPassword != 'AdminPass123') {
+    if (adminIdentifier.trim().toLowerCase() != 'admin@ironlog.test' || adminPassword != 'AdminPass123') {
       throw const NetworkApiFailure('Administrator verification failed.');
     }
-    return (
-      verificationToken: 'rst_widget_tok_1',
-      expiresAtMs: DateTime.now().toUtc().millisecondsSinceEpoch + 600000,
-    );
+    return (verificationToken: 'rst_widget_tok_1', expiresAtMs: DateTime.now().toUtc().millisecondsSinceEpoch + 600000);
   }
 
   @override
@@ -75,555 +70,466 @@ class _FakeTwoStepResetSyncService extends CloudAuthSyncService {
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   group('Major Improvements End-to-End Verification', () {
-    testWidgets(
-      'GoRouter enforces authentication on protected routes and exposes /login & /forgot-password',
-      (WidgetTester tester) async {
-        final db = AppDatabase(NativeDatabase.memory());
+    testWidgets('GoRouter enforces authentication on protected routes and exposes /login & /forgot-password', (
+      WidgetTester tester,
+    ) async {
+      final db = AppDatabase(NativeDatabase.memory());
 
-        final authService = CloudAuthSyncService(db);
-        await tester.runAsync(() => authService.ensureSessionStatusLoaded());
+      final authService = CloudAuthSyncService(db);
+      await tester.runAsync(() => authService.ensureSessionStatusLoaded());
 
-        final router = createIronLogRouter(
-          initialLocation: '/home',
-          authService: authService,
-          enforceAuth: true,
-        );
+      final router = createIronLogRouter(initialLocation: '/home', authService: authService, enforceAuth: true);
 
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              appDatabaseProvider.overrideWithValue(db),
-              cloudAuthSyncServiceProvider.overrideWithValue(authService),
-            ],
-            child: MaterialApp.router(
-              theme: AppTheme.darkTheme,
-              routerConfig: router,
-            ),
-          ),
-        );
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 100)),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            cloudAuthSyncServiceProvider.overrideWithValue(authService),
+          ],
+          child: MaterialApp.router(theme: AppTheme.darkTheme, routerConfig: router),
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
 
-        // Protected route /home must redirect strictly to /login when logged out.
-        expect(find.byType(LoginScreen), findsOneWidget);
-        expect(find.text('Forgot Password?'), findsOneWidget);
+      // Protected route /home must redirect strictly to /login when logged out.
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.text('Forgot Password?'), findsOneWidget);
 
-        // Protected /settings must also redirect to /login.
-        router.go('/settings');
-        await tester.pumpAndSettle();
-        expect(find.byType(LoginScreen), findsOneWidget);
+      // Protected /settings must also redirect to /login.
+      router.go('/settings');
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
 
-        // /forgot-password is public and reachable from /login (starts in Step 1 Admin Verification).
-        router.go('/forgot-password');
-        await tester.pumpAndSettle();
-        expect(find.byType(ForgotPasswordScreen), findsOneWidget);
-        expect(
-          find.text('Step 1 of 2 · Administrator'),
-          findsOneWidget,
-        );
-        expect(find.text('Save New Password'), findsNothing);
+      // /forgot-password is public and reachable from /login (starts in Step 1 Admin Verification).
+      router.go('/forgot-password');
+      await tester.pumpAndSettle();
+      expect(find.byType(ForgotPasswordScreen), findsOneWidget);
+      expect(find.text('Step 1 of 2 · Administrator'), findsOneWidget);
+      expect(find.text('Save New Password'), findsNothing);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(milliseconds: 50));
-        router.dispose();
-        authService.dispose();
-        await tester.runAsync(db.close);
-      },
-    );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+      router.dispose();
+      authService.dispose();
+      await tester.runAsync(db.close);
+    });
 
-    test(
-      'Event-driven sync, Render wake-retry (503), safe pre-logout blocking & offline preservation, multi-user isolation, and set tombstones',
-      () async {
-        final previousOverrides = HttpOverrides.current;
-        HttpOverrides.global = _TestDirectHttpOverrides();
-        addTearDown(() => HttpOverrides.global = previousOverrides);
+    test('Event-driven sync, Render wake-retry (503), safe pre-logout blocking & offline preservation, multi-user isolation, and set tombstones', () async {
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = _TestDirectHttpOverrides();
+      addTearDown(() => HttpOverrides.global = previousOverrides);
 
-        final pushedBatches = <Map<String, dynamic>>[];
-        var serverSleepingOnce = false;
-        var currentPullUser = 'usr_a';
-        var online = true;
+      final pushedBatches = <Map<String, dynamic>>[];
+      var serverSleepingOnce = false;
+      var currentPullUser = 'usr_a';
+      var online = true;
 
-        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-        addTearDown(() => server.close(force: true));
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
 
-        server.listen((req) async {
-          final bodyText = await utf8.decodeStream(req);
-          final body = bodyText.trim().isEmpty
-              ? <String, dynamic>{}
-              : (jsonDecode(bodyText) as Map<String, dynamic>);
-          req.response.headers.contentType = ContentType.json;
+      server.listen((req) async {
+        final bodyText = await utf8.decodeStream(req);
+        final body = bodyText.trim().isEmpty ? <String, dynamic>{} : (jsonDecode(bodyText) as Map<String, dynamic>);
+        req.response.headers.contentType = ContentType.json;
 
-          if (serverSleepingOnce) {
-            serverSleepingOnce = false;
-            req.response.statusCode = 503;
-            req.response.write(jsonEncode({'error': 'Waking up...'}));
-            await req.response.close();
-            return;
-          }
-
-          if (req.uri.path == '/api/v1/auth/login') {
-            final email = '${body['email'] ?? ''}';
-            final uid = email.startsWith('userb') ? 'usr_b' : 'usr_a';
-            currentPullUser = uid;
-            req.response.statusCode = 200;
-            req.response.write(
-              jsonEncode({
-                'user': {
-                  'userId': uid,
-                  'email': email,
-                  'displayName': uid == 'usr_b' ? 'User B' : 'User A',
-                },
-                'accessToken': 'tok_$uid',
-                'refreshToken': 'ref_$uid',
-                'expiresAtMs':
-                    DateTime.now().toUtc().millisecondsSinceEpoch + 3600000,
-              }),
-            );
-            await req.response.close();
-            return;
-          }
-
-          if (req.uri.path == '/api/v1/sync/push') {
-            pushedBatches.add(body);
-            final records = body['records'] as List<dynamic>? ?? const [];
-            req.response.statusCode = 200;
-            req.response.write(
-              jsonEncode({
-                'ackedIds': records.map((r) => (r as Map)['queueId']).toList(),
-              }),
-            );
-            await req.response.close();
-            return;
-          }
-
-          if (req.uri.path == '/api/v1/sync/pull') {
-            req.response.statusCode = 200;
-            // Remote server still lists a deleted set 'set_tomb_deleted' inside User A's workout,
-            // to prove client tombstones prevent deleted sets from resurrecting.
-            final workouts = currentPullUser == 'usr_a'
-                ? [
-                    {
-                      'id': 'w_remote_a',
-                      'name': 'Remote Workout A',
-                      'status': 'completed',
-                      'startedAtMs': 1700000000000,
-                      'durationSeconds': 1800,
-                      'updatedAtMs': 1700000001000,
-                      'exercises': [
-                        {
-                          'id': 'we_remote_a',
-                          'exerciseId': ExerciseSeedCatalog.exercises.first.id,
-                          'exerciseName': ExerciseSeedCatalog.exercises.first.name,
-                          'exerciseType': 'weighted_reps',
-                          'equipment': 'barbell',
-                          'primaryMuscleId':
-                              ExerciseSeedCatalog.exercises.first.primaryMuscleId,
-                          'sortOrder': 0,
-                          'sets': [
-                            {
-                              'id': 'set_keep_1',
-                              'workoutExerciseId': 'we_remote_a',
-                              'sortOrder': 0,
-                              'weightGrams': 50000,
-                              'reps': 8,
-                              'isCompleted': true,
-                            },
-                            {
-                              'id': 'set_tomb_deleted',
-                              'workoutExerciseId': 'we_remote_a',
-                              'sortOrder': 1,
-                              'weightGrams': 50000,
-                              'reps': 8,
-                              'isCompleted': true,
-                            },
-                          ],
-                        },
-                      ],
-                    },
-                  ]
-                : [];
-            req.response.write(
-              jsonEncode({
-                'syncedAtMs': DateTime.now().toUtc().millisecondsSinceEpoch,
-                'profile': {'displayName': currentPullUser == 'usr_b' ? 'User B' : 'User A'},
-                'workouts': workouts,
-                'exercises': [],
-                'bodyMeasurements': [],
-                'foodEntries': [],
-                'tombstones': [],
-              }),
-            );
-            await req.response.close();
-            return;
-          }
-
-          if (req.uri.path == '/api/v1/auth/logout') {
-            req.response.statusCode = 200;
-            req.response.write(jsonEncode({'ok': true}));
-            await req.response.close();
-            return;
-          }
-
-          req.response.statusCode = 404;
+        if (serverSleepingOnce) {
+          serverSleepingOnce = false;
+          req.response.statusCode = 503;
+          req.response.write(jsonEncode({'error': 'Waking up...'}));
           await req.response.close();
-        });
+          return;
+        }
 
-        final baseUrl = 'http://127.0.0.1:${server.port}';
-        final db = AppDatabase(NativeDatabase.memory());
-        addTearDown(db.close);
+        if (req.uri.path == '/api/v1/auth/login') {
+          final email = '${body['email'] ?? ''}';
+          final uid = email.startsWith('userb') ? 'usr_b' : 'usr_a';
+          currentPullUser = uid;
+          req.response.statusCode = 200;
+          req.response.write(
+            jsonEncode({
+              'user': {'userId': uid, 'email': email, 'displayName': uid == 'usr_b' ? 'User B' : 'User A'},
+              'accessToken': 'tok_$uid',
+              'refreshToken': 'ref_$uid',
+              'expiresAtMs': DateTime.now().toUtc().millisecondsSinceEpoch + 3600000,
+            }),
+          );
+          await req.response.close();
+          return;
+        }
 
-        await (db.update(db.nutritionTargets)
-              ..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId)))
-            .write(NutritionTargetsCompanion(nutritionApiBaseUrl: Value(baseUrl)));
+        if (req.uri.path == '/api/v1/sync/push') {
+          pushedBatches.add(body);
+          final records = body['records'] as List<dynamic>? ?? const [];
+          req.response.statusCode = 200;
+          req.response.write(jsonEncode({'ackedIds': records.map((r) => (r as Map)['queueId']).toList()}));
+          await req.response.close();
+          return;
+        }
 
-        final syncSvc = CloudAuthSyncService(
-          db,
-          connectivityProbe: () async => online, documentsPath: () async => Directory.systemTemp.path,
-        );
-        addTearDown(syncSvc.dispose);
+        if (req.uri.path == '/api/v1/sync/pull') {
+          req.response.statusCode = 200;
+          // Remote server still lists a deleted set 'set_tomb_deleted' inside User A's workout,
+          // to prove client tombstones prevent deleted sets from resurrecting.
+          final workouts = currentPullUser == 'usr_a'
+              ? [
+                  {
+                    'id': 'w_remote_a',
+                    'name': 'Remote Workout A',
+                    'status': 'completed',
+                    'startedAtMs': 1700000000000,
+                    'durationSeconds': 1800,
+                    'updatedAtMs': 1700000001000,
+                    'exercises': [
+                      {
+                        'id': 'we_remote_a',
+                        'exerciseId': ExerciseSeedCatalog.exercises.first.id,
+                        'exerciseName': ExerciseSeedCatalog.exercises.first.name,
+                        'exerciseType': 'weighted_reps',
+                        'equipment': 'barbell',
+                        'primaryMuscleId': ExerciseSeedCatalog.exercises.first.primaryMuscleId,
+                        'sortOrder': 0,
+                        'sets': [
+                          {
+                            'id': 'set_keep_1',
+                            'workoutExerciseId': 'we_remote_a',
+                            'sortOrder': 0,
+                            'weightGrams': 50000,
+                            'reps': 8,
+                            'isCompleted': true,
+                          },
+                          {
+                            'id': 'set_tomb_deleted',
+                            'workoutExerciseId': 'we_remote_a',
+                            'sortOrder': 1,
+                            'weightGrams': 50000,
+                            'reps': 8,
+                            'isCompleted': true,
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ]
+              : [];
+          req.response.write(
+            jsonEncode({
+              'syncedAtMs': DateTime.now().toUtc().millisecondsSinceEpoch,
+              'profile': {'displayName': currentPullUser == 'usr_b' ? 'User B' : 'User A'},
+              'workouts': workouts,
+              'exercises': [],
+              'bodyMeasurements': [],
+              'foodEntries': [],
+              'tombstones': [],
+            }),
+          );
+          await req.response.close();
+          return;
+        }
 
-        // Render sleeping (503) recovers seamlessly via wake retry on sign in!
-        serverSleepingOnce = true;
-        final loginA = await syncSvc.signInWithEmailPassword(
-          email: 'usera@example.com',
-          password: 'Password#1',
-          customBackendUrl: baseUrl,
-        );
-        expect(loginA.session.userId, 'usr_a');
+        if (req.uri.path == '/api/v1/auth/logout') {
+          req.response.statusCode = 200;
+          req.response.write(jsonEncode({'ok': true}));
+          await req.response.close();
+          return;
+        }
 
-        // Delete 'set_tomb_deleted' locally via WorkoutRepositoryImpl -> renumbers & records tombstone,
-        // then verify re-pulling remote workout NEVER resurrects the deleted set!
-        final workoutRepo = WorkoutRepositoryImpl(
-          db,
-          PersonalRecordRepositoryImpl(db),
-        );
-        await workoutRepo.deleteSet('set_tomb_deleted');
-        await syncSvc.pullUserSnapshot(baseUrl: baseUrl);
-        final setsAfterPull = await db.select(db.workoutSets).get();
-        expect(setsAfterPull.any((s) => s.id == 'set_tomb_deleted'), isFalse);
-        expect(setsAfterPull.any((s) => s.id == 'set_keep_1'), isTrue);
+        req.response.statusCode = 404;
+        await req.response.close();
+      });
 
-        // Log offline mutation -> attemptSignOutSafely must block and NOT discard local data!
-        online = false;
-        final wOffline = await workoutRepo.startEmptyWorkout(name: 'Offline Session A');
-        await workoutRepo.finishWorkout(wOffline.workout.id);
+      final baseUrl = 'http://127.0.0.1:${server.port}';
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
 
-        final blockedLogout = await syncSvc.attemptSignOutSafely(
-          customBackendUrl: baseUrl,
-        );
-        expect(blockedLogout.signedOut, isFalse);
-        expect(blockedLogout.pendingBlocked, isTrue);
-        expect(blockedLogout.pendingPreservedCount, greaterThan(0));
+      await (db.update(db.nutritionTargets)..where((t) => t.id.equals(AppDatabase.defaultNutritionTargetsId))).write(
+        NutritionTargetsCompanion(nutritionApiBaseUrl: Value(baseUrl)),
+      );
 
-        // Force offline sign out preserves User A's data & queue inside Vault!
-        final offlineLogout = await syncSvc.attemptSignOutSafely(
-          forceOfflinePreserve: true,
-          customBackendUrl: baseUrl,
-        );
-        expect(offlineLogout.signedOut, isTrue);
-        expect(offlineLogout.pendingPreservedCount, greaterThan(0));
-        expect(await syncSvc.getCurrentSession(), isNull);
+      final syncSvc = CloudAuthSyncService(
+        db,
+        connectivityProbe: () async => online,
+        documentsPath: () async => Directory.systemTemp.path,
+      );
+      addTearDown(syncSvc.dispose);
 
-        // User B signs in on same device -> ZERO of User A's workouts leak into User B's workspace!
-        online = true;
-        final loginB = await syncSvc.signInWithEmailPassword(
-          email: 'userb@example.com',
-          password: 'Password#2',
-          customBackendUrl: baseUrl,
-        );
-        expect(loginB.session.userId, 'usr_b');
-        final bWorkouts = await db.select(db.workouts).get();
-        expect(bWorkouts, isEmpty);
+      // Render sleeping (503) recovers seamlessly via wake retry on sign in!
+      serverSleepingOnce = true;
+      final loginA = await syncSvc.signInWithEmailPassword(
+        email: 'usera@example.com',
+        password: 'Password#1',
+        customBackendUrl: baseUrl,
+      );
+      expect(loginA.session.userId, 'usr_a');
 
-        // Switch back to User A -> User A's vault + offline workout restores seamlessly & syncs!
-        await syncSvc.attemptSignOutSafely(customBackendUrl: baseUrl);
-        final reloginA = await syncSvc.signInWithEmailPassword(
-          email: 'usera@example.com',
-          password: 'Password#1',
-          customBackendUrl: baseUrl,
-        );
-        expect(reloginA.session.userId, 'usr_a');
-        final aWorkouts = await db.select(db.workouts).get();
-        expect(aWorkouts.any((w) => w.name == 'Offline Session A'), isTrue);
-        expect(
-          (await syncSvc.getSyncStatus()).visualState,
-          CloudSyncVisualState.synced,
-        );
-        expect(pushedBatches, isNotEmpty);
-      },
-    );
+      // Delete 'set_tomb_deleted' locally via WorkoutRepositoryImpl -> renumbers & records tombstone,
+      // then verify re-pulling remote workout NEVER resurrects the deleted set!
+      final workoutRepo = WorkoutRepositoryImpl(db, PersonalRecordRepositoryImpl(db));
+      await workoutRepo.deleteSet('set_tomb_deleted');
+      await syncSvc.pullUserSnapshot(baseUrl: baseUrl);
+      final setsAfterPull = await db.select(db.workoutSets).get();
+      expect(setsAfterPull.any((s) => s.id == 'set_tomb_deleted'), isFalse);
+      expect(setsAfterPull.any((s) => s.id == 'set_keep_1'), isTrue);
 
-    test(
-      'Workout mode: previous-workout weights prepopulate without inserting 0kg and deleteSet renumbers + recalculates + creates tombstone',
-      () async {
-        final db = AppDatabase(NativeDatabase.memory());
-        addTearDown(db.close);
-        final prRepo = PersonalRecordRepositoryImpl(db);
-        final repo = WorkoutRepositoryImpl(db, prRepo);
+      // Log offline mutation -> attemptSignOutSafely must block and NOT discard local data!
+      online = false;
+      final wOffline = await workoutRepo.startEmptyWorkout(name: 'Offline Session A');
+      await workoutRepo.finishWorkout(wOffline.workout.id);
 
-        final bench = ExerciseSeedCatalog.exercises.firstWhere(
-          (e) => e.name == 'Barbell Bench Press',
-        );
+      final blockedLogout = await syncSvc.attemptSignOutSafely(customBackendUrl: baseUrl);
+      expect(blockedLogout.signedOut, isFalse);
+      expect(blockedLogout.pendingBlocked, isTrue);
+      expect(blockedLogout.pendingPreservedCount, greaterThan(0));
 
-        // 1. First workout with no prior history: all sets start completely blank (weightGrams == null, NO 0 kg)
-        final w1 = await repo.startEmptyWorkout(name: 'First Session');
-        final we1 = await repo.addExerciseToWorkout(
-          workoutId: w1.workout.id,
-          exerciseId: bench.id,
-        );
-        expect(we1.sets.length, 3);
-        expect(we1.sets.every((s) => s.weightGrams == null), isTrue);
+      // Force offline sign out preserves User A's data & queue inside Vault!
+      final offlineLogout = await syncSvc.attemptSignOutSafely(forceOfflinePreserve: true, customBackendUrl: baseUrl);
+      expect(offlineLogout.signedOut, isTrue);
+      expect(offlineLogout.pendingPreservedCount, greaterThan(0));
+      expect(await syncSvc.getCurrentSession(), isNull);
 
-        // Complete Set 1 (20kg x 10), Set 2 (25kg x 10), Set 3 (25kg x 8)
-        await repo.updateSet(
-          we1.sets[0].copyWith(
-            weightGrams: () => 20000,
-            reps: () => 10,
-            isCompleted: true,
-          ),
-        );
-        await repo.updateSet(
-          we1.sets[1].copyWith(
-            weightGrams: () => 25000,
-            reps: () => 10,
-            isCompleted: true,
-          ),
-        );
-        await repo.updateSet(
-          we1.sets[2].copyWith(
-            weightGrams: () => 25000,
-            reps: () => 8,
-            isCompleted: true,
-          ),
-        );
-        await repo.finishWorkout(w1.workout.id);
+      // User B signs in on same device -> ZERO of User A's workouts leak into User B's workspace!
+      online = true;
+      final loginB = await syncSvc.signInWithEmailPassword(
+        email: 'userb@example.com',
+        password: 'Password#2',
+        customBackendUrl: baseUrl,
+      );
+      expect(loginB.session.userId, 'usr_b');
+      final bWorkouts = await db.select(db.workouts).get();
+      expect(bWorkouts, isEmpty);
 
-        // 2. Next workout automatically prepopulates [20kg, 25kg, 25kg]
-        final w2 = await repo.startEmptyWorkout(name: 'Second Session');
-        final we2 = await repo.addExerciseToWorkout(
-          workoutId: w2.workout.id,
-          exerciseId: bench.id,
-        );
-        expect(we2.sets.map((s) => s.weightGrams).toList(), [20000, 25000, 25000]);
+      // Switch back to User A -> User A's vault + offline workout restores seamlessly & syncs!
+      await syncSvc.attemptSignOutSafely(customBackendUrl: baseUrl);
+      final reloginA = await syncSvc.signInWithEmailPassword(
+        email: 'usera@example.com',
+        password: 'Password#1',
+        customBackendUrl: baseUrl,
+      );
+      expect(reloginA.session.userId, 'usr_a');
+      final aWorkouts = await db.select(db.workouts).get();
+      expect(aWorkouts.any((w) => w.name == 'Offline Session A'), isTrue);
+      expect((await syncSvc.getSyncStatus()).visualState, CloudSyncVisualState.synced);
+      expect(pushedBatches, isNotEmpty);
+    });
 
-        // 3. Deleting middle set (#2) renumbers sortOrders [0, 1], records tombstone, and updates volume
-        final deletedSetId = we2.sets[1].id;
-        await repo.deleteSet(deletedSetId);
-        final reloaded = await repo.getWorkoutDetail(w2.workout.id);
-        final setsAfterDelete = reloaded.exercises.single.sets;
-        expect(setsAfterDelete.length, 2);
-        expect(setsAfterDelete.map((s) => s.sortOrder).toList(), [0, 1]);
-        expect(setsAfterDelete.any((s) => s.id == deletedSetId), isFalse);
-      },
-    );
+    test('Workout mode: previous-workout weights prepopulate without inserting 0kg and deleteSet renumbers + recalculates + creates tombstone', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final repo = WorkoutRepositoryImpl(db, prRepo);
 
-    test(
-      'Anatomy outlier normalization keeps moderate/isometric muscles visible, adapts to themes, and resets each calendar week',
-      () async {
-        // 1. An extreme leg workout does not make other muscles look untrained
-        final profile = AnatomyCatalog.buildWorkoutProfile([
-          const AnatomyExerciseInput(
-            exerciseId: 'leg_press',
-            exerciseName: 'Leg Press',
-            equipment: EquipmentType.machine,
-            primaryMuscleSlug: 'quadriceps',
-            secondaryMuscleSlugs: ['glutes'],
-            completedSets: 4,
-            totalVolumeGramReps: 25000000, // 25,000 kg extreme outlier
-          ),
-          const AnatomyExerciseInput(
-            exerciseId: 'curl',
-            exerciseName: 'Barbell Curl',
-            equipment: EquipmentType.barbell,
-            primaryMuscleSlug: 'biceps',
-            completedSets: 3,
-            totalVolumeGramReps: 900000, // 900 kg moderate
-          ),
-          const AnatomyExerciseInput(
-            exerciseId: 'plank',
-            exerciseName: 'Forearm Plank',
-            equipment: EquipmentType.bodyweight,
-            primaryMuscleSlug: 'core',
-            completedSets: 3,
-            totalVolumeGramReps: 0, // Isometric timed exercise (0 kg)
-          ),
-        ]);
-        final legs = profile.parentScores['quadriceps']!;
-        expect(profile.parentScores['biceps']!, inExclusiveRange(0.30, legs));
-        expect(profile.parentScores['core'], profile.parentScores['biceps']);
-        expect(profile.parentScores.containsKey('chest'), isFalse);
+      final bench = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Barbell Bench Press');
 
-        // 2. Theme adaptation check
-        final darkPalette = AnatomyThemePalette.fromColorScheme(
-          AppTheme.darkThemeFor(AppThemeVariant.midnightCobalt).colorScheme,
-        );
-        final lightPalette = AnatomyThemePalette.fromColorScheme(
-          AppTheme.lightThemeFor(AppThemeVariant.midnightCobalt).colorScheme,
-        );
-        expect(darkPalette.studioBackground, isNot(lightPalette.studioBackground));
-        expect(darkPalette.inactiveColor, isNot(lightPalette.inactiveColor));
-        expect(darkPalette.heatMidColor, isNot(lightPalette.heatMidColor));
+      // 1. First workout with no prior history: all sets start completely blank (weightGrams == null, NO 0 kg)
+      final w1 = await repo.startEmptyWorkout(name: 'First Session');
+      final we1 = await repo.addExerciseToWorkout(workoutId: w1.workout.id, exerciseId: bench.id);
+      expect(we1.sets.length, 3);
+      expect(we1.sets.every((s) => s.weightGrams == null), isTrue);
 
-        // 3. Weekly calendar reset across Sunday -> Monday boundary
-        final db = AppDatabase(NativeDatabase.memory());
-        addTearDown(db.close);
-        final prRepo = PersonalRecordRepositoryImpl(db);
-        final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
-        final analytics = AnalyticsService(db);
+      // Complete Set 1 (20kg x 10), Set 2 (25kg x 10), Set 3 (25kg x 8)
+      await repo.updateSet(we1.sets[0].copyWith(weightGrams: () => 20000, reps: () => 10, isCompleted: true));
+      await repo.updateSet(we1.sets[1].copyWith(weightGrams: () => 25000, reps: () => 10, isCompleted: true));
+      await repo.updateSet(we1.sets[2].copyWith(weightGrams: () => 25000, reps: () => 8, isCompleted: true));
+      await repo.finishWorkout(w1.workout.id);
 
-        final bench = ExerciseSeedCatalog.exercises.firstWhere(
-          (e) => e.name == 'Barbell Bench Press',
-        );
+      // 2. Next workout automatically prepopulates [20kg, 25kg, 25kg]
+      final w2 = await repo.startEmptyWorkout(name: 'Second Session');
+      final we2 = await repo.addExerciseToWorkout(workoutId: w2.workout.id, exerciseId: bench.id);
+      expect(we2.sets.map((s) => s.weightGrams).toList(), [20000, 25000, 25000]);
 
-        // Log workout on Sunday Dec 6, 2026 (Week 1)
-        final wSunday = await workoutRepo.startEmptyWorkout(name: 'Sunday Chest');
-        final weSunday = await workoutRepo.addExerciseToWorkout(
-          workoutId: wSunday.workout.id,
-          exerciseId: bench.id,
-        );
-        await workoutRepo.updateSet(
-          weSunday.sets.first.copyWith(
-            weightGrams: () => 80000,
-            reps: () => 8,
-            isCompleted: true,
-          ),
-        );
-        await workoutRepo.finishWorkout(wSunday.workout.id);
-        final sundayLocal = DateTime(2026, 12, 6, 18, 0);
-        await (db.update(db.workouts)
-              ..where((t) => t.id.equals(wSunday.workout.id)))
-            .write(
-              WorkoutsCompanion(
-                startedAtMs: Value(sundayLocal.toUtc().millisecondsSinceEpoch),
-              ),
-            );
+      // 3. Deleting middle set (#2) renumbers sortOrders [0, 1], records tombstone, and updates volume
+      final deletedSetId = we2.sets[1].id;
+      await repo.deleteSet(deletedSetId);
+      final reloaded = await repo.getWorkoutDetail(w2.workout.id);
+      final setsAfterDelete = reloaded.exercises.single.sets;
+      expect(setsAfterDelete.length, 2);
+      expect(setsAfterDelete.map((s) => s.sortOrder).toList(), [0, 1]);
+      expect(setsAfterDelete.any((s) => s.id == deletedSetId), isFalse);
+    });
 
-        // Inspect Monday Dec 7, 2026 (start of Week 2, weekStartDay = 1 Monday) -> MUST reset!
-        final mondayWeek2 = DateTime(2026, 12, 7, 10, 0);
-        final week2Stats = await analytics.getDashboardStats(
-          range: TimeFilterRange.sevenDays,
-          weekStartDay: 1,
-          weekOffset: 0,
-          nowOverride: mondayWeek2,
-        );
-        expect(week2Stats.totalWorkouts, 0);
-        expect(week2Stats.anatomyProfile.parentScores, isEmpty);
-        expect(week2Stats.muscleDistribution, isEmpty);
+    test('Anatomy outlier normalization keeps moderate/isometric muscles visible, adapts to themes, and resets each calendar week', () async {
+      // 1. An extreme leg workout does not make other muscles look untrained
+      final profile = AnatomyCatalog.buildWorkoutProfile([
+        const AnatomyExerciseInput(
+          exerciseId: 'leg_press',
+          exerciseName: 'Leg Press',
+          equipment: EquipmentType.machine,
+          primaryMuscleSlug: 'quadriceps',
+          secondaryMuscleSlugs: ['glutes'],
+          completedSets: 4,
+          totalVolumeGramReps: 25000000, // 25,000 kg extreme outlier
+        ),
+        const AnatomyExerciseInput(
+          exerciseId: 'curl',
+          exerciseName: 'Barbell Curl',
+          equipment: EquipmentType.barbell,
+          primaryMuscleSlug: 'biceps',
+          completedSets: 3,
+          totalVolumeGramReps: 900000, // 900 kg moderate
+        ),
+        const AnatomyExerciseInput(
+          exerciseId: 'plank',
+          exerciseName: 'Forearm Plank',
+          equipment: EquipmentType.bodyweight,
+          primaryMuscleSlug: 'core',
+          completedSets: 3,
+          totalVolumeGramReps: 0, // Isometric timed exercise (0 kg)
+        ),
+      ]);
+      final legs = profile.parentScores['quadriceps']!;
+      expect(profile.parentScores['biceps']!, inExclusiveRange(0.30, legs));
+      expect(profile.parentScores['core'], profile.parentScores['biceps']);
+      expect(profile.parentScores.containsKey('chest'), isFalse);
 
-        // Previous week (weekOffset: -1) STILL preserves Sunday Dec 6 Chest workout!
-        final prevWeekStats = await analytics.getDashboardStats(
-          range: TimeFilterRange.sevenDays,
-          weekStartDay: 1,
-          weekOffset: -1,
-          nowOverride: mondayWeek2,
-        );
-        expect(prevWeekStats.totalWorkouts, 1);
-        // One set in a week is little training, but it is seen.
-        expect(prevWeekStats.anatomyProfile.parentScores['chest'], greaterThan(0.1));
-      },
-    );
+      // 2. Theme adaptation check
+      final darkPalette = AnatomyThemePalette.fromColorScheme(
+        AppTheme.darkThemeFor(AppThemeVariant.midnightCobalt).colorScheme,
+      );
+      final lightPalette = AnatomyThemePalette.fromColorScheme(
+        AppTheme.lightThemeFor(AppThemeVariant.midnightCobalt).colorScheme,
+      );
+      expect(darkPalette.studioBackground, isNot(lightPalette.studioBackground));
+      expect(darkPalette.inactiveColor, isNot(lightPalette.inactiveColor));
+      expect(darkPalette.heatMidColor, isNot(lightPalette.heatMidColor));
 
-    test(
-      'CloudAuthSyncService enforces Step 1 admin verification before Step 2 password reset over HTTP',
-      () async {
-        final previousOverrides = HttpOverrides.current;
-        HttpOverrides.global = _TestDirectHttpOverrides();
-        addTearDown(() => HttpOverrides.global = previousOverrides);
+      // 3. Weekly calendar reset across Sunday -> Monday boundary
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final prRepo = PersonalRecordRepositoryImpl(db);
+      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+      final analytics = AnalyticsService(db);
 
-        var verifyCalls = 0;
-        var resetCalls = 0;
-        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-        addTearDown(() => server.close(force: true));
+      final bench = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Barbell Bench Press');
 
-        server.listen((req) async {
-          final bodyText = await utf8.decodeStream(req);
-          final body = bodyText.trim().isEmpty
-              ? <String, dynamic>{}
-              : (jsonDecode(bodyText) as Map<String, dynamic>);
-          req.response.headers.contentType = ContentType.json;
+      // Log workout on Sunday Dec 6, 2026 (Week 1)
+      final wSunday = await workoutRepo.startEmptyWorkout(name: 'Sunday Chest');
+      final weSunday = await workoutRepo.addExerciseToWorkout(workoutId: wSunday.workout.id, exerciseId: bench.id);
+      await workoutRepo.updateSet(
+        weSunday.sets.first.copyWith(weightGrams: () => 80000, reps: () => 8, isCompleted: true),
+      );
+      await workoutRepo.finishWorkout(wSunday.workout.id);
+      final sundayLocal = DateTime(2026, 12, 6, 18, 0);
+      await (db.update(db.workouts)..where((t) => t.id.equals(wSunday.workout.id))).write(
+        WorkoutsCompanion(startedAtMs: Value(sundayLocal.toUtc().millisecondsSinceEpoch)),
+      );
 
-          if (req.uri.path == '/api/v1/auth/forgot-password-verify-admin') {
-            verifyCalls++;
-            if (body['adminEmail'] == 'admin@ironlog.test' &&
-                body['adminPassword'] == 'AdminPass123') {
-              req.response.statusCode = 200;
-              req.response.write(jsonEncode({
+      // Inspect Monday Dec 7, 2026 (start of Week 2, weekStartDay = 1 Monday) -> MUST reset!
+      final mondayWeek2 = DateTime(2026, 12, 7, 10, 0);
+      final week2Stats = await analytics.getDashboardStats(
+        range: TimeFilterRange.sevenDays,
+        weekStartDay: 1,
+        weekOffset: 0,
+        nowOverride: mondayWeek2,
+      );
+      expect(week2Stats.totalWorkouts, 0);
+      expect(week2Stats.anatomyProfile.parentScores, isEmpty);
+      expect(week2Stats.muscleDistribution, isEmpty);
+
+      // Previous week (weekOffset: -1) STILL preserves Sunday Dec 6 Chest workout!
+      final prevWeekStats = await analytics.getDashboardStats(
+        range: TimeFilterRange.sevenDays,
+        weekStartDay: 1,
+        weekOffset: -1,
+        nowOverride: mondayWeek2,
+      );
+      expect(prevWeekStats.totalWorkouts, 1);
+      // One set in a week is little training, but it is seen.
+      expect(prevWeekStats.anatomyProfile.parentScores['chest'], greaterThan(0.1));
+    });
+
+    test('CloudAuthSyncService enforces Step 1 admin verification before Step 2 password reset over HTTP', () async {
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = _TestDirectHttpOverrides();
+      addTearDown(() => HttpOverrides.global = previousOverrides);
+
+      var verifyCalls = 0;
+      var resetCalls = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((req) async {
+        final bodyText = await utf8.decodeStream(req);
+        final body = bodyText.trim().isEmpty ? <String, dynamic>{} : (jsonDecode(bodyText) as Map<String, dynamic>);
+        req.response.headers.contentType = ContentType.json;
+
+        if (req.uri.path == '/api/v1/auth/forgot-password-verify-admin') {
+          verifyCalls++;
+          if (body['adminEmail'] == 'admin@ironlog.test' && body['adminPassword'] == 'AdminPass123') {
+            req.response.statusCode = 200;
+            req.response.write(
+              jsonEncode({
                 'ok': true,
                 'verificationToken': 'rst_test_token_123',
-                'expiresAtMs':
-                    DateTime.now().toUtc().millisecondsSinceEpoch + 600000,
-              }));
-            } else {
-              req.response.statusCode = 401;
-              req.response.write(jsonEncode({
-                'error': 'Administrator verification failed.',
-              }));
-            }
-            await req.response.close();
-            return;
+                'expiresAtMs': DateTime.now().toUtc().millisecondsSinceEpoch + 600000,
+              }),
+            );
+          } else {
+            req.response.statusCode = 401;
+            req.response.write(jsonEncode({'error': 'Administrator verification failed.'}));
           }
-
-          if (req.uri.path == '/api/v1/auth/forgot-password-admin-reset') {
-            resetCalls++;
-            if (body['verificationToken'] == 'rst_test_token_123' &&
-                body['userIdentifier'] == 'athlete@test.com' &&
-                body['newPassword'] == 'StrongPass99') {
-              req.response.statusCode = 200;
-              req.response.write(jsonEncode({'ok': true}));
-            } else {
-              req.response.statusCode = 401;
-              req.response.write(jsonEncode({'error': 'Invalid token'}));
-            }
-            await req.response.close();
-            return;
-          }
-
-          req.response.statusCode = 404;
           await req.response.close();
-        });
+          return;
+        }
 
-        final db = AppDatabase(NativeDatabase.memory());
-        addTearDown(db.close);
-        final baseUrl = 'http://127.0.0.1:${server.port}';
-        final syncSvc = CloudAuthSyncService(
-          db,
-          connectivityProbe: () async => true, documentsPath: () async => Directory.systemTemp.path,
-          enableBackgroundTimers: false,
-        );
-        addTearDown(syncSvc.dispose);
+        if (req.uri.path == '/api/v1/auth/forgot-password-admin-reset') {
+          resetCalls++;
+          if (body['verificationToken'] == 'rst_test_token_123' &&
+              body['userIdentifier'] == 'athlete@test.com' &&
+              body['newPassword'] == 'StrongPass99') {
+            req.response.statusCode = 200;
+            req.response.write(jsonEncode({'ok': true}));
+          } else {
+            req.response.statusCode = 401;
+            req.response.write(jsonEncode({'error': 'Invalid token'}));
+          }
+          await req.response.close();
+          return;
+        }
 
-        await expectLater(
-          () => syncSvc.forgotPasswordAdminReset(
-            verificationToken: '',
-            userIdentifier: 'athlete@test.com',
-            newPassword: 'StrongPass99',
-            confirmPassword: 'StrongPass99',
-            customBackendUrl: baseUrl,
-          ),
-          throwsA(isA<Exception>()),
-        );
-        expect(resetCalls, 0);
+        req.response.statusCode = 404;
+        await req.response.close();
+      });
 
-        final verified = await syncSvc.verifyAdminForPasswordReset(
-          adminIdentifier: 'admin@ironlog.test',
-          adminPassword: 'AdminPass123',
-          customBackendUrl: baseUrl,
-        );
-        expect(verifyCalls, 1);
-        expect(verified.verificationToken, 'rst_test_token_123');
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final baseUrl = 'http://127.0.0.1:${server.port}';
+      final syncSvc = CloudAuthSyncService(
+        db,
+        connectivityProbe: () async => true,
+        documentsPath: () async => Directory.systemTemp.path,
+        enableBackgroundTimers: false,
+      );
+      addTearDown(syncSvc.dispose);
 
-        await syncSvc.forgotPasswordAdminReset(
-          verificationToken: verified.verificationToken,
+      await expectLater(
+        () => syncSvc.forgotPasswordAdminReset(
+          verificationToken: '',
           userIdentifier: 'athlete@test.com',
           newPassword: 'StrongPass99',
           confirmPassword: 'StrongPass99',
           customBackendUrl: baseUrl,
-        );
-        expect(resetCalls, 1);
-      },
-    );
+        ),
+        throwsA(isA<Exception>()),
+      );
+      expect(resetCalls, 0);
+
+      final verified = await syncSvc.verifyAdminForPasswordReset(
+        adminIdentifier: 'admin@ironlog.test',
+        adminPassword: 'AdminPass123',
+        customBackendUrl: baseUrl,
+      );
+      expect(verifyCalls, 1);
+      expect(verified.verificationToken, 'rst_test_token_123');
+
+      await syncSvc.forgotPasswordAdminReset(
+        verificationToken: verified.verificationToken,
+        userIdentifier: 'athlete@test.com',
+        newPassword: 'StrongPass99',
+        confirmPassword: 'StrongPass99',
+        customBackendUrl: baseUrl,
+      );
+      expect(resetCalls, 1);
+    });
 
     testWidgets(
       'Two-step ForgotPasswordScreen verifies admin first before unlocking Step 2 & resets password cleanly',
@@ -637,19 +543,13 @@ void main() {
               appDatabaseProvider.overrideWithValue(db),
               cloudAuthSyncServiceProvider.overrideWithValue(syncSvc),
             ],
-            child: MaterialApp(
-              theme: AppTheme.darkTheme,
-              home: const ForgotPasswordScreen(),
-            ),
+            child: MaterialApp(theme: AppTheme.darkTheme, home: const ForgotPasswordScreen()),
           ),
         );
         await tester.pumpAndSettle();
 
         // Step 1 shows ONLY admin fields & Verify Admin button
-        expect(
-          find.text('Step 1 of 2 · Administrator'),
-          findsOneWidget,
-        );
+        expect(find.text('Step 1 of 2 · Administrator'), findsOneWidget);
         expect(find.text('Save New Password'), findsNothing);
 
         final step1Fields = find.byType(TextFormField);
@@ -675,10 +575,7 @@ void main() {
 
         expect(syncSvc.resetCalls, 1);
         expect(syncSvc.lastUserIdentifier, 'athlete@test.com');
-        expect(
-          find.textContaining('new password is set'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('new password is set'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 50));
@@ -687,89 +584,91 @@ void main() {
       },
     );
 
-    testWidgets(
-      'The list of unsent entries says what waits and lets the user send it',
-      (WidgetTester tester) async {
-        final db = AppDatabase(NativeDatabase.memory());
+    testWidgets('The list of unsent entries says what waits and lets the user send it', (WidgetTester tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
 
-        await tester.runAsync(() async {
-          final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
-          await db.into(db.authSessions).insertOnConflictUpdate(
-            AuthSessionsCompanion.insert(
-              id: AppDatabase.currentSessionId,
-              userId: 'usr_sync_ui',
-              email: 'sync@test.com',
-              displayName: 'Sync Tester',
-              accessToken: 'tok',
-              refreshToken: 'ref',
-              expiresAtMs: nowMs + 3600000,
-              signedInAtMs: nowMs,
-              updatedAtMs: nowMs,
-            ),
-          );
-          await db.into(db.syncQueue).insertOnConflictUpdate(
-            SyncQueueCompanion.insert(
-              id: 'workout::w_pending_1',
-              entityType: 'workout',
-              entityId: 'w_pending_1',
-              operation: 'upsert',
-              payloadJson: Value(jsonEncode({
-                'name': 'Pull & Rear Delts',
-                'exercises': [{}, {}],
-                'mappedUserId': 'usr_sync_ui',
-              })),
-              recordUpdatedAtMs: nowMs,
-              createdAtMs: nowMs,
-              attemptCount: const Value(2),
-              lastError: const Value('HTTP 503 Waking backend'),
-              status: const Value('failed'),
-            ),
-          );
-        });
+      await tester.runAsync(() async {
+        final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+        await db
+            .into(db.authSessions)
+            .insertOnConflictUpdate(
+              AuthSessionsCompanion.insert(
+                id: AppDatabase.currentSessionId,
+                userId: 'usr_sync_ui',
+                email: 'sync@test.com',
+                displayName: 'Sync Tester',
+                accessToken: 'tok',
+                refreshToken: 'ref',
+                expiresAtMs: nowMs + 3600000,
+                signedInAtMs: nowMs,
+                updatedAtMs: nowMs,
+              ),
+            );
+        await db
+            .into(db.syncQueue)
+            .insertOnConflictUpdate(
+              SyncQueueCompanion.insert(
+                id: 'workout::w_pending_1',
+                entityType: 'workout',
+                entityId: 'w_pending_1',
+                operation: 'upsert',
+                payloadJson: Value(
+                  jsonEncode({
+                    'name': 'Pull & Rear Delts',
+                    'exercises': [{}, {}],
+                    'mappedUserId': 'usr_sync_ui',
+                  }),
+                ),
+                recordUpdatedAtMs: nowMs,
+                createdAtMs: nowMs,
+                attemptCount: const Value(2),
+                lastError: const Value('HTTP 503 Waking backend'),
+                status: const Value('failed'),
+              ),
+            );
+      });
 
-        final syncSvc = CloudAuthSyncService(
-          db,
-          connectivityProbe: () async => false, documentsPath: () async => Directory.systemTemp.path,
-          enableBackgroundTimers: false,
-        );
+      final syncSvc = CloudAuthSyncService(
+        db,
+        connectivityProbe: () async => false,
+        documentsPath: () async => Directory.systemTemp.path,
+        enableBackgroundTimers: false,
+      );
 
-        final queuedItems = await tester.runAsync(syncSvc.listSyncQueueItems);
-        expect(queuedItems, isNotNull);
-        expect(queuedItems!.length, 1);
-        expect(queuedItems.first.title, 'Pull & Rear Delts');
-        expect(queuedItems.first.status, 'failed');
-        expect(queuedItems.first.lastError, contains('503'));
+      final queuedItems = await tester.runAsync(syncSvc.listSyncQueueItems);
+      expect(queuedItems, isNotNull);
+      expect(queuedItems!.length, 1);
+      expect(queuedItems.first.title, 'Pull & Rear Delts');
+      expect(queuedItems.first.status, 'failed');
+      expect(queuedItems.first.lastError, contains('503'));
 
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              appDatabaseProvider.overrideWithValue(db),
-              cloudAuthSyncServiceProvider.overrideWithValue(syncSvc),
-            ],
-            child: MaterialApp(
-              theme: AppTheme.darkTheme,
-              home: const Scaffold(body: SyncQueueInspectorSheet()),
-            ),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            cloudAuthSyncServiceProvider.overrideWithValue(syncSvc),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const Scaffold(body: SyncQueueInspectorSheet()),
           ),
-        );
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 120)),
-        );
-        await tester.pumpAndSettle();
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+      await tester.pumpAndSettle();
 
-        expect(find.text('Waiting for the Cloud'), findsOneWidget);
-        expect(find.text('Pull & Rear Delts'), findsOneWidget);
-        expect(find.textContaining('Workout Session'), findsOneWidget);
-        expect(find.textContaining('Not sent yet'), findsOneWidget);
-        // What the server answered means nothing to the user.
-        expect(find.textContaining('HTTP'), findsNothing);
-        expect(find.text('Send Now'), findsOneWidget);
+      expect(find.text('Waiting for the Cloud'), findsOneWidget);
+      expect(find.text('Pull & Rear Delts'), findsOneWidget);
+      expect(find.textContaining('Workout Session'), findsOneWidget);
+      expect(find.textContaining('Not sent yet'), findsOneWidget);
+      // What the server answered means nothing to the user.
+      expect(find.textContaining('HTTP'), findsNothing);
+      expect(find.text('Send Now'), findsOneWidget);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(milliseconds: 50));
-        syncSvc.dispose();
-        await tester.runAsync(db.close);
-      },
-    );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+      syncSvc.dispose();
+      await tester.runAsync(db.close);
+    });
   });
 }

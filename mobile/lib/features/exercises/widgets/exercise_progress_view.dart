@@ -10,14 +10,7 @@ import 'package:ironlog/domain/services/training_statistics.dart';
 /// The progress of one exercise: a chart of what can be followed, the best of it, and the latest
 /// workout next to the one before. All of it comes from the sets that were logged.
 class ExerciseProgressView extends StatefulWidget {
-  const ExerciseProgressView({
-    super.key,
-    required this.detail,
-    required this.units,
-    this.start,
-    this.end,
-    this.header,
-  });
+  const ExerciseProgressView({super.key, required this.detail, required this.units, this.start, this.end, this.header});
 
   final ExerciseDetailEntity detail;
   final TrainingUnits units;
@@ -57,7 +50,8 @@ class _ExerciseProgressViewState extends State<ExerciseProgressView> {
         child: AppEmptyState(
           icon: Icons.show_chart_rounded,
           title: 'No Progress Yet',
-          message: 'Log this exercise in a workout. From the first one on you see your best sets here, and from the '
+          message:
+              'Log this exercise in a workout. From the first one on you see your best sets here, and from the '
               'second one how you improve.',
         ),
       );
@@ -197,10 +191,7 @@ class _ExerciseProgressViewState extends State<ExerciseProgressView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('Latest Workout', style: theme.textTheme.titleMedium),
-          Text(
-            '${day(latestFirst.first)} compared with ${day(latestFirst[1])}',
-            style: theme.textTheme.bodySmall,
-          ),
+          Text('${day(latestFirst.first)} compared with ${day(latestFirst[1])}', style: theme.textTheme.bodySmall),
           const SizedBox(height: AppSpacing.xs),
           for (final (i, c) in comparison.indexed)
             _row(

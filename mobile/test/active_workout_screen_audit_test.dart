@@ -33,19 +33,13 @@ void main() {
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 5; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 40)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
       await tester.pump(const Duration(milliseconds: 250));
     }
   }
 
   /// Opens a workout that started [startedMinutesAgo] with one bench press.
-  Future<void> open(
-    WidgetTester tester, {
-    int startedMinutesAgo = 5,
-    Future<void> Function()? seed,
-  }) async {
+  Future<void> open(WidgetTester tester, {int startedMinutesAgo = 5, Future<void> Function()? seed}) async {
     tester.view.physicalSize = const Size(420, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -53,24 +47,16 @@ void main() {
       await seed?.call();
       final w = await workouts.startEmptyWorkout(name: 'Push');
       workoutId = w.workout.id;
-      await workouts.addExerciseToWorkout(
-        workoutId: workoutId,
-        exerciseId: ExerciseSeedCatalog.exercises.first.id,
-      );
+      await workouts.addExerciseToWorkout(workoutId: workoutId, exerciseId: ExerciseSeedCatalog.exercises.first.id);
       await workouts.updateWorkoutMeta(
         workoutId: workoutId,
-        startedAtMs: DateTime.now()
-            .subtract(Duration(minutes: startedMinutesAgo))
-            .millisecondsSinceEpoch,
+        startedAtMs: DateTime.now().subtract(Duration(minutes: startedMinutesAgo)).millisecondsSinceEpoch,
       );
     });
     router = createIronLogRouter(initialLocation: '/workout/active');
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          cloudAuthSyncServiceProvider.overrideWithValue(sync),
-        ],
+        overrides: [appDatabaseProvider.overrideWithValue(db), cloudAuthSyncServiceProvider.overrideWithValue(sync)],
         child: IronLogApp(routerOverride: router),
       ),
     );
@@ -90,9 +76,8 @@ void main() {
 
   /// Fields in screen order: the first two are weight and reps of the first set.
   /// The fields of the sets, without the minutes of the warm-up above them.
-  Finder field(int i) => find
-      .byWidgetPredicate((w) => w is TextField && w.key != const ValueKey('minutes-warmup'))
-      .at(i);
+  Finder field(int i) =>
+      find.byWidgetPredicate((w) => w is TextField && w.key != const ValueKey('minutes-warmup')).at(i);
 
   testWidgets('renaming a workout does not freeze its duration', (tester) async {
     await open(tester);
@@ -109,10 +94,7 @@ void main() {
       await tester.tap(find.text('Push A'));
       await settle(tester);
       await tester.enterText(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(TextField),
-        ).at(1),
+        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)).at(1),
         minutes,
       );
       await tester.tap(find.text('Save'));
@@ -127,10 +109,7 @@ void main() {
     await open(tester);
     await tester.enterText(field(0), '82,5');
     await settle(tester);
-    expect(
-      (await detail(tester)).exercises.single.sets.first.weightGrams,
-      82500,
-    );
+    expect((await detail(tester)).exercises.single.sets.first.weightGrams, 82500);
     await close(tester);
   });
 
@@ -143,12 +122,7 @@ void main() {
     );
     await tester.runAsync(() async {
       final d = await workouts.getWorkoutDetail(workoutId);
-      await workouts.updateSet(
-        d.exercises.single.sets.first.copyWith(
-          weightGrams: () => 82501,
-          reps: () => 5,
-        ),
-      );
+      await workouts.updateSet(d.exercises.single.sets.first.copyWith(weightGrams: () => 82501, reps: () => 5));
     });
     await settle(tester);
     await tester.tap(find.byIcon(Icons.check).first);
@@ -176,13 +150,7 @@ void main() {
           workoutId: w.workout.id,
           exerciseId: ExerciseSeedCatalog.exercises.first.id,
         );
-        await workouts.updateSet(
-          we.sets.first.copyWith(
-            weightGrams: () => 40000,
-            reps: () => 5,
-            isCompleted: true,
-          ),
-        );
+        await workouts.updateSet(we.sets.first.copyWith(weightGrams: () => 40000, reps: () => 5, isCompleted: true));
         await workouts.finishWorkout(w.workout.id);
       },
     );

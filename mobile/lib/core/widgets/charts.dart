@@ -52,11 +52,9 @@ Widget _onAxis({required String semantics, required WidgetBuilder builder}) => S
   ),
 );
 
-TextStyle _axisStyle(BuildContext context) => Theme.of(context).textTheme.labelSmall!.copyWith(
-  fontSize: 10,
-  letterSpacing: 0,
-  fontFeatures: AppTypography.tabular,
-);
+TextStyle _axisStyle(BuildContext context) =>
+    Theme.of(context).textTheme.labelSmall!
+        .copyWith(fontSize: 10, letterSpacing: 0, fontFeatures: AppTypography.tabular);
 
 double _widthOf(BuildContext context, String text, TextStyle style) => (TextPainter(
   text: TextSpan(text: text, style: style),
@@ -396,10 +394,7 @@ class TrendChart extends StatelessWidget {
                   isStrokeCapRound: true,
                   isStrokeJoinRound: true,
                   showingIndicators: [if (shown < points.length) shown],
-                  dotData: FlDotData(
-                    show: points.length <= _mostDots,
-                    getDotPainter: (_, _, _, _) => _dot(theme, 4),
-                  ),
+                  dotData: FlDotData(show: points.length <= _mostDots, getDotPainter: (_, _, _, _) => _dot(theme, 4)),
                 ),
               ],
             ),
@@ -410,12 +405,8 @@ class TrendChart extends StatelessWidget {
     );
   }
 
-  FlDotPainter _dot(ThemeData theme, double radius) => FlDotCirclePainter(
-    radius: radius,
-    color: color,
-    strokeWidth: 2,
-    strokeColor: theme.colorScheme.surface,
-  );
+  FlDotPainter _dot(ThemeData theme, double radius) =>
+      FlDotCirclePainter(radius: radius, color: color, strokeWidth: 2, strokeColor: theme.colorScheme.surface);
 }
 
 /// How far something is, from 0 to 1.

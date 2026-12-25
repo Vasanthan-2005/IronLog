@@ -20,9 +20,7 @@ void main() {
     for (final motion in catalog.motions.values) {
       final highlight = MotionMuscles.of(motion).highlight;
       out[motion.key] = {
-        for (final e in AnatomyTint.bodyMaterials(
-          colorOf: (subKey) => highlight.subColor(subKey, palette),
-        ).entries)
+        for (final e in AnatomyTint.bodyMaterials(colorOf: (subKey) => highlight.subColor(subKey, palette)).entries)
           e.key: [for (final v in e.value) double.parse(v.toStringAsFixed(5))],
       };
     }

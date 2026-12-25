@@ -6,8 +6,7 @@ import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/nutrition_models.dart';
 
 /// "2", "1.5"
-String amountText(double value) =>
-    value == value.roundToDouble() ? '${value.round()}' : value.toStringAsFixed(1);
+String amountText(double value) => value == value.roundToDouble() ? '${value.round()}' : value.toStringAsFixed(1);
 
 /// "Protein 10.6 g · Carbs 54 g · Fat 5.3 g"
 String macroText({required double protein, required double carbs, required double fat}) =>
@@ -32,16 +31,8 @@ class MealPicker extends StatelessWidget {
       runSpacing: AppSpacing.xs,
       children: [
         for (var n = 1; n <= count; n++)
-          AppChip(
-            label: MealSlot(n).label,
-            selected: selected.number == n,
-            onTap: () => onChanged(MealSlot(n)),
-          ),
-        AppChip(
-          label: 'Add Meal',
-          icon: Icons.add_rounded,
-          onTap: () => onChanged(MealSlot(count + 1)),
-        ),
+          AppChip(label: MealSlot(n).label, selected: selected.number == n, onTap: () => onChanged(MealSlot(n))),
+        AppChip(label: 'Add Meal', icon: Icons.add_rounded, onTap: () => onChanged(MealSlot(count + 1))),
       ],
     );
   }

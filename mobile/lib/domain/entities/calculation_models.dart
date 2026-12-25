@@ -24,8 +24,7 @@ enum ResistanceCalculationMode {
       this == ResistanceCalculationMode.assistedBodyweight;
 
   bool get isRepetitionResistance =>
-      this != ResistanceCalculationMode.isometricDuration &&
-      this != ResistanceCalculationMode.cardioOrDistance;
+      this != ResistanceCalculationMode.isometricDuration && this != ResistanceCalculationMode.cardioOrDistance;
 
   static ResistanceCalculationMode? fromDbOrNull(String? value) {
     if (value == null || value.isEmpty) return null;
@@ -46,10 +45,8 @@ enum LoadInputMode {
   final String dbValue;
   final String label;
 
-  static LoadInputMode fromDb(String? value) => LoadInputMode.values.firstWhere(
-    (e) => e.dbValue == value,
-    orElse: () => LoadInputMode.combinedTotal,
-  );
+  static LoadInputMode fromDb(String? value) =>
+      LoadInputMode.values.firstWhere((e) => e.dbValue == value, orElse: () => LoadInputMode.combinedTotal);
 }
 
 /// Muscle involvement tier for fractional working-set & volume attribution.
@@ -63,11 +60,10 @@ enum MuscleContributionRole {
   final String label;
   final double defaultSetCredit;
 
-  static MuscleContributionRole fromDb(String? value) =>
-      MuscleContributionRole.values.firstWhere(
-        (e) => e.dbValue == value,
-        orElse: () => MuscleContributionRole.secondary,
-      );
+  static MuscleContributionRole fromDb(String? value) => MuscleContributionRole.values.firstWhere(
+    (e) => e.dbValue == value,
+    orElse: () => MuscleContributionRole.secondary,
+  );
 }
 
 /// Modality-specific progressive overload signal categories.
@@ -162,8 +158,7 @@ class ExerciseCalculationProfile {
 
   /// True for isometric holds and pure duration exercises (never forced into kg volume).
   bool get isDurationBased =>
-      exerciseType == ExerciseType.duration ||
-      resistanceMode == ResistanceCalculationMode.isometricDuration;
+      exerciseType == ExerciseType.duration || resistanceMode == ResistanceCalculationMode.isometricDuration;
 }
 
 @immutable
@@ -314,8 +309,7 @@ class ExerciseVolumeSummary {
   int get combinedDisplayVolumeGramReps => profile.isDurationBased
       ? 0
       : (profile.dependsOnBodyweight
-            ? (rawAllSetsEstimatedEffectiveVolumeGramReps >
-                      rawAllSetsExternalVolumeGramReps
+            ? (rawAllSetsEstimatedEffectiveVolumeGramReps > rawAllSetsExternalVolumeGramReps
                   ? rawAllSetsEstimatedEffectiveVolumeGramReps
                   : rawAllSetsExternalVolumeGramReps)
             : rawAllSetsExternalVolumeGramReps);
@@ -384,8 +378,6 @@ class WorkoutCalculationSummary {
   final Map<String, ExerciseVolumeSummary> exerciseSummaries;
   final Map<String, MuscleStimulationBucket> muscleStimulation;
 
-  int get combinedDisplayVolumeGramReps => exerciseSummaries.values.fold<int>(
-    0,
-    (sum, ex) => sum + ex.combinedDisplayVolumeGramReps,
-  );
+  int get combinedDisplayVolumeGramReps =>
+      exerciseSummaries.values.fold<int>(0, (sum, ex) => sum + ex.combinedDisplayVolumeGramReps);
 }

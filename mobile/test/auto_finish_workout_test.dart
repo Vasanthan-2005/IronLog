@@ -6,7 +6,6 @@ import 'dart:io';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironlog/core/services/idle_workout_watcher.dart';
@@ -28,8 +27,7 @@ const _minute = 60000;
 
 WorkoutRepositoryImpl _repositoryOf(AppDatabase db) => WorkoutRepositoryImpl(db, PersonalRecordRepositoryImpl(db));
 
-Future<Workout> _row(AppDatabase db, String id) =>
-    (db.select(db.workouts)..where((t) => t.id.equals(id))).getSingle();
+Future<Workout> _row(AppDatabase db, String id) => (db.select(db.workouts)..where((t) => t.id.equals(id))).getSingle();
 
 Future<List<WorkoutEvent>> _events(AppDatabase db, String type) =>
     (db.select(db.workoutEvents)..where((t) => t.eventType.equals(type))).get();
@@ -263,8 +261,9 @@ void main() {
       /// Pretends that everything so far was an hour ago and tells if [work] counted as an entry.
       Future<bool> counts(Future<Object?> Function() work) async {
         const hourAgo = 1000;
-        await (db.update(db.workouts)..where((t) => t.id.equals(id)))
-            .write(const WorkoutsCompanion(lastEntryAtMs: Value(hourAgo)));
+        await (db.update(
+          db.workouts,
+        )..where((t) => t.id.equals(id))).write(const WorkoutsCompanion(lastEntryAtMs: Value(hourAgo)));
         await work();
         return (await _row(db, id)).lastEntryAtMs! > hourAgo;
       }
@@ -278,7 +277,9 @@ void main() {
       expect(await counts(() => workouts.addSet(exercise.id)), isTrue);
       expect(await counts(() async => workouts.duplicateSet((await firstSet()).id)), isTrue);
       expect(
-        await counts(() async => workouts.updateSet((await firstSet()).copyWith(weightGrams: () => 60000, reps: () => 8))),
+        await counts(
+          () async => workouts.updateSet((await firstSet()).copyWith(weightGrams: () => 60000, reps: () => 8)),
+        ),
         isTrue,
       );
       expect(await counts(() async => workouts.updateSet((await firstSet()).copyWith(isCompleted: true))), isTrue);
@@ -309,8 +310,9 @@ void main() {
       final start = DateTime(2026, 12, 25, 9);
       final last = DateTime(2026, 12, 25, 10);
       await _openWorkout(db, start: start, lastEntry: last);
-      await (db.update(db.workouts)..where((t) => t.id.equals('open')))
-          .write(WorkoutsCompanion(pausedAtMs: Value(last.millisecondsSinceEpoch + 2 * _minute)));
+      await (db.update(db.workouts)..where((t) => t.id.equals('open'))).write(
+        WorkoutsCompanion(pausedAtMs: Value(last.millisecondsSinceEpoch + 2 * _minute)),
+      );
       await workouts.finishIdleWorkout(nowMs: last.millisecondsSinceEpoch + 25 * _minute);
       final row = await _row(db, 'open');
       expect(row.endedAtMs, last.millisecondsSinceEpoch + 5 * _minute);
@@ -368,10 +370,7 @@ void main() {
       expect(await workouts.finishIdleWorkout(nowMs: now.millisecondsSinceEpoch + 60 * _minute), isNull);
       expect((await _row(db, 'open')).endedAtMs, row.endedAtMs);
       expect(await workouts.watchAutoFinished().first, isNull);
-      expect(
-        jsonDecode((await _events(db, 'completed')).single.payloadJson),
-        isNot(contains('automatically')),
-      );
+      expect(jsonDecode((await _events(db, 'completed')).single.payloadJson), isNot(contains('automatically')));
     });
 
     test('an empty workout that was opened and left is not put into the history', () async {
@@ -402,7 +401,14 @@ void main() {
       final last = DateTime(2026, 12, 25, 10);
       await _openWorkout(old, start: DateTime(2026, 12, 25, 9), lastEntry: last);
       final bench = await exerciseIdOf(old, 'Barbell Bench Press');
-      await insertWorkout(old, id: 'done', start: DateTime(2026, 12, 20, 9), exercises: {bench: const [SeedSet(70, 5)]});
+      await insertWorkout(
+        old,
+        id: 'done',
+        start: DateTime(2026, 12, 20, 9),
+        exercises: {
+          bench: const [SeedSet(70, 5)],
+        },
+      );
       await old.customStatement('ALTER TABLE workouts DROP COLUMN last_entry_at_ms;');
       await old.customStatement('PRAGMA user_version = 16;');
       await old.close();
@@ -435,11 +441,7 @@ void main() {
       final watcher = IdleWorkoutWatcher(workouts, WorkoutFeedbackService(), now: () => now);
       final detail = await tester.runAsync(() async {
         await db.select(db.exercises).get();
-        await _openWorkout(
-          db,
-          start: DateTime(2026, 12, 25, 9),
-          lastEntry: DateTime.fromMillisecondsSinceEpoch(last),
-        );
+        await _openWorkout(db, start: DateTime(2026, 12, 25, 9), lastEntry: DateTime.fromMillisecondsSinceEpoch(last));
         return workouts.getActiveWorkout();
       });
 

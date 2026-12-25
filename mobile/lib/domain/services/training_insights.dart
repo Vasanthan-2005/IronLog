@@ -79,6 +79,7 @@ class TrainingInsights {
 
   factory TrainingInsights.of(
     Iterable<TrainingSession> sessions, {
+
     /// Days of all training, also cardio and sports.
     required Map<DateTime, TrainingDay> days,
 

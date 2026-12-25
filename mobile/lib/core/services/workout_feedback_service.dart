@@ -11,8 +11,7 @@ class WorkoutFeedbackService {
   /// Called with what the tapped notification stands for.
   void Function(String? payload)? onNotificationTap;
 
-  final FlutterLocalNotificationsPlugin _notifications =
-      FlutterLocalNotificationsPlugin();
+  final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
 
   bool _initialized = false;
 
@@ -22,15 +21,10 @@ class WorkoutFeedbackService {
   static const int autoFinishedNotificationId = 4104;
   static const String openActiveWorkoutPayload = 'open_active_workout';
 
-  static const MethodChannel _hapticChannel = MethodChannel(
-    'com.ironlog.app/haptics',
-  );
-  static const MethodChannel _restTimerChannel = MethodChannel(
-    'com.ironlog.app/rest_timer',
-  );
+  static const MethodChannel _hapticChannel = MethodChannel('com.ironlog.app/haptics');
+  static const MethodChannel _restTimerChannel = MethodChannel('com.ironlog.app/rest_timer');
 
-  bool get _isAndroid =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -45,8 +39,7 @@ class WorkoutFeedbackService {
         },
       );
 
-      final launchDetails = await _notifications
-          .getNotificationAppLaunchDetails();
+      final launchDetails = await _notifications.getNotificationAppLaunchDetails();
       if (launchDetails?.didNotificationLaunchApp == true) {
         onNotificationTap?.call(launchDetails?.notificationResponse?.payload);
       }
@@ -59,16 +52,11 @@ class WorkoutFeedbackService {
     if (!_initialized) await initialize();
     if (_isAndroid) {
       try {
-        await _restTimerChannel.invokeMethod<void>(
-          'requestNotificationPermission',
-        );
+        await _restTimerChannel.invokeMethod<void>('requestNotificationPermission');
       } catch (_) {}
     }
     try {
-      final android = _notifications
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >();
+      final android = _notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       final granted = await android?.requestNotificationsPermission();
       return granted ?? true;
     } catch (_) {
@@ -79,9 +67,7 @@ class WorkoutFeedbackService {
   Future<bool> areNotificationsEnabled() async {
     if (!_isAndroid) return true;
     try {
-      final enabled = await _restTimerChannel.invokeMethod<bool>(
-        'areNotificationsEnabled',
-      );
+      final enabled = await _restTimerChannel.invokeMethod<bool>('areNotificationsEnabled');
       return enabled ?? true;
     } catch (_) {
       return true;
@@ -91,9 +77,7 @@ class WorkoutFeedbackService {
   Future<bool> canScheduleExactAlarms() async {
     if (!_isAndroid) return true;
     try {
-      final allowed = await _restTimerChannel.invokeMethod<bool>(
-        'canScheduleExactAlarms',
-      );
+      final allowed = await _restTimerChannel.invokeMethod<bool>('canScheduleExactAlarms');
       return allowed ?? true;
     } catch (_) {
       return true;
@@ -103,16 +87,11 @@ class WorkoutFeedbackService {
   Future<void> requestExactAlarmPermission() async {
     if (!_isAndroid) return;
     try {
-      await _restTimerChannel.invokeMethod<void>(
-        'requestExactAlarmPermission',
-      );
+      await _restTimerChannel.invokeMethod<void>('requestExactAlarmPermission');
     } catch (_) {}
   }
 
-  Future<void> showActiveWorkoutOngoing({
-    required String workoutName,
-    required String subtitle,
-  }) async {
+  Future<void> showActiveWorkoutOngoing({required String workoutName, required String subtitle}) async {
     if (!_initialized) return;
     try {
       const androidDetails = AndroidNotificationDetails(
@@ -156,9 +135,7 @@ class WorkoutFeedbackService {
     if (remainingSeconds <= 0) return;
     if (_isAndroid) {
       try {
-        final effectiveTargetMs =
-            targetAtMs ??
-            (DateTime.now().millisecondsSinceEpoch + remainingSeconds * 1000);
+        final effectiveTargetMs = targetAtMs ?? (DateTime.now().millisecondsSinceEpoch + remainingSeconds * 1000);
         await _restTimerChannel.invokeMethod<void>('scheduleRestAlarm', {
           'targetAtMs': effectiveTargetMs,
           'exerciseName': exerciseName,
@@ -188,10 +165,7 @@ class WorkoutFeedbackService {
   Future<bool> markRestAlarmHandled(int targetAtMs) async {
     if (!_isAndroid || targetAtMs <= 0) return true;
     try {
-      final allowed = await _restTimerChannel.invokeMethod<bool>(
-        'markTargetHandled',
-        {'targetAtMs': targetAtMs},
-      );
+      final allowed = await _restTimerChannel.invokeMethod<bool>('markTargetHandled', {'targetAtMs': targetAtMs});
       return allowed ?? true;
     } catch (_) {
       return true;
@@ -201,18 +175,13 @@ class WorkoutFeedbackService {
   Future<int?> consumeFiredAlarmTargetMs() async {
     if (!_isAndroid) return null;
     try {
-      final value = await _restTimerChannel.invokeMethod<int>(
-        'consumeFiredTargetMs',
-      );
+      final value = await _restTimerChannel.invokeMethod<int>('consumeFiredTargetMs');
       if (value != null && value > 0) return value;
     } catch (_) {}
     return null;
   }
 
-  Future<void> showPersonalRecordNotification({
-    required String exerciseName,
-    required String detail,
-  }) async {
+  Future<void> showPersonalRecordNotification({required String exerciseName, required String detail}) async {
     if (!_initialized) return;
     try {
       const androidDetails = AndroidNotificationDetails(
@@ -296,10 +265,7 @@ class WorkoutFeedbackService {
     }
   }
 
-  Future<void> testRestSound({
-    required String soundKey,
-    required int volumePercent,
-  }) async {
+  Future<void> testRestSound({required String soundKey, required int volumePercent}) async {
     if (_isAndroid) {
       try {
         await _restTimerChannel.invokeMethod<void>('playSound', {
@@ -340,8 +306,7 @@ class WorkoutFeedbackService {
     bool hapticEnabled = true,
   }) async {
     final now = DateTime.now();
-    if (_lastPrChimeAt != null &&
-        now.difference(_lastPrChimeAt!) < const Duration(milliseconds: 1200)) {
+    if (_lastPrChimeAt != null && now.difference(_lastPrChimeAt!) < const Duration(milliseconds: 1200)) {
       return;
     }
     _lastPrChimeAt = now;
@@ -353,25 +318,16 @@ class WorkoutFeedbackService {
   }
 
   /// Previews one of the 4 motivational PR sounds immediately without triggering PR haptics.
-  Future<void> previewPrSound({
-    required String soundKey,
-    int volumePercent = 85,
-  }) async {
+  Future<void> previewPrSound({required String soundKey, int volumePercent = 85}) async {
     final safeVol = volumePercent.clamp(0, 100);
     if (safeVol <= 0) return;
     if (_isAndroid) {
       try {
-        await _restTimerChannel.invokeMethod<void>('playPrChime', {
-          'soundKey': soundKey,
-          'volume': safeVol,
-        });
+        await _restTimerChannel.invokeMethod<void>('playPrChime', {'soundKey': soundKey, 'volume': safeVol});
         return;
       } catch (_) {
         try {
-          await _restTimerChannel.invokeMethod<void>('playSound', {
-            'soundKey': 'chime',
-            'volume': safeVol,
-          });
+          await _restTimerChannel.invokeMethod<void>('playSound', {'soundKey': 'chime', 'volume': safeVol});
           return;
         } catch (_) {}
       }
@@ -382,20 +338,12 @@ class WorkoutFeedbackService {
   }
 
   Future<void> testRestVibration({required String pattern}) async {
-    await _vibrate(
-      pattern,
-      fallback: () => HapticFeedback.heavyImpact(),
-    );
+    await _vibrate(pattern, fallback: () => HapticFeedback.heavyImpact());
   }
 
-  Future<void> _vibrate(
-    String pattern, {
-    required Future<void> Function() fallback,
-  }) async {
+  Future<void> _vibrate(String pattern, {required Future<void> Function() fallback}) async {
     try {
-      await _hapticChannel.invokeMethod<void>('vibrate', {
-        'pattern': pattern,
-      });
+      await _hapticChannel.invokeMethod<void>('vibrate', {'pattern': pattern});
       return;
     } catch (_) {
       // Fallback for non-Android / unit tests.

@@ -9,13 +9,7 @@ import 'package:ironlog/domain/services/training_statistics.dart';
 /// What the statistics are about: the days, and maybe only one muscle or kind of equipment.
 @immutable
 class StatisticsScope {
-  const StatisticsScope({
-    this.range = StatsRange.quarter,
-    this.back = 0,
-    this.custom,
-    this.muscleId,
-    this.equipment,
-  });
+  const StatisticsScope({this.range = StatsRange.quarter, this.back = 0, this.custom, this.muscleId, this.equipment});
 
   final StatsRange range;
 
@@ -35,13 +29,8 @@ class StatisticsScope {
     equipment: equipment,
   );
 
-  StatisticsScope withFilter({String? muscleId, EquipmentType? equipment}) => StatisticsScope(
-    range: range,
-    back: back,
-    custom: custom,
-    muscleId: muscleId,
-    equipment: equipment,
-  );
+  StatisticsScope withFilter({String? muscleId, EquipmentType? equipment}) =>
+      StatisticsScope(range: range, back: back, custom: custom, muscleId: muscleId, equipment: equipment);
 
   StatsPeriod period({required DateTime now, required int weekStartDay, DateTime? first}) => StatsPeriod.of(
     range,
@@ -54,9 +43,8 @@ class StatisticsScope {
   );
 
   /// Only what the filter lets through.
-  List<TrainingSession> apply(List<TrainingSession> sessions) => hasFilter
-      ? [for (final s in sessions) ?s.only(muscleId: muscleId, equipment: equipment)]
-      : sessions;
+  List<TrainingSession> apply(List<TrainingSession> sessions) =>
+      hasFilter ? [for (final s in sessions) ?s.only(muscleId: muscleId, equipment: equipment)] : sessions;
 }
 
 /// The choice of the period. It stays above the statistics, so that a chart further down can be
@@ -168,8 +156,7 @@ class StatisticsPeriodHeader extends StatelessWidget {
               child: Column(
                 children: [
                   Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
-                  for (final note in notes)
-                    Text(note, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+                  for (final note in notes) Text(note, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
                 ],
               ),
             ),

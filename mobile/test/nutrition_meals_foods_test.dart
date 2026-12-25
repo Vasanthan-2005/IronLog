@@ -81,7 +81,11 @@ void main() {
       summary = await repository.getDailySummary(nutritionDateKey(day));
       expect(summary.meals.length, 6, reason: 'as many meals as wanted');
       expect(summary.entries.length, 4);
-      expect((await db.select(db.foodEntries).get()).where((r) => r.mealType == 'breakfast').length, 1, reason: 'old records are not rewritten');
+      expect(
+        (await db.select(db.foodEntries).get()).where((r) => r.mealType == 'breakfast').length,
+        1,
+        reason: 'old records are not rewritten',
+      );
     });
 
     test('a new food goes to the meal that is being eaten, else to the next one', () {
@@ -104,16 +108,59 @@ void main() {
 
     test('has the foods of a Tamil Nadu kitchen, raw and cooked', () {
       const wanted = [
-        'idli', 'dosa', 'plain dosa', 'masala dosa', 'ven pongal', 'upma', 'sambar', 'rasam', 'curd rice', 'lemon rice',
-        'tamarind rice', 'chicken biryani', 'mutton biryani', 'chicken 65', 'parotta', 'chapati', 'poori', 'appam', 'puttu',
-        'coconut rice', 'full meals', 'beans poriyal', 'vatha kulambu', 'mor kulambu', 'medu vada', 'kesari', 'payasam',
-        'vanjaram', 'nethili', 'prawn', 'crab', 'mutton chukka', 'egg curry', 'murungai keerai', 'vazhaipoo', 'nungu',
-        'tender coconut', 'filter coffee', 'murukku', 'sundal', 'thinai', 'kambu', 'samai', 'ragi',
+        'idli',
+        'dosa',
+        'plain dosa',
+        'masala dosa',
+        'ven pongal',
+        'upma',
+        'sambar',
+        'rasam',
+        'curd rice',
+        'lemon rice',
+        'tamarind rice',
+        'chicken biryani',
+        'mutton biryani',
+        'chicken 65',
+        'parotta',
+        'chapati',
+        'poori',
+        'appam',
+        'puttu',
+        'coconut rice',
+        'full meals',
+        'beans poriyal',
+        'vatha kulambu',
+        'mor kulambu',
+        'medu vada',
+        'kesari',
+        'payasam',
+        'vanjaram',
+        'nethili',
+        'prawn',
+        'crab',
+        'mutton chukka',
+        'egg curry',
+        'murungai keerai',
+        'vazhaipoo',
+        'nungu',
+        'tender coconut',
+        'filter coffee',
+        'murukku',
+        'sundal',
+        'thinai',
+        'kambu',
+        'samai',
+        'ragi',
       ];
       for (final name in wanted) {
         expect(NutritionFoodCatalog.search(name), isNotEmpty, reason: name);
       }
-      for (final (raw, cooked) in [('mutton-raw', 'mutton-cooked'), ('white-rice-raw', 'white-rice-cooked'), ('prawn-raw', 'prawn-cooked')]) {
+      for (final (raw, cooked) in [
+        ('mutton-raw', 'mutton-cooked'),
+        ('white-rice-raw', 'white-rice-cooked'),
+        ('prawn-raw', 'prawn-cooked'),
+      ]) {
         final a = NutritionFoodCatalog.findById('food-$raw')!;
         final b = NutritionFoodCatalog.findById('food-$cooked')!;
         expect(a.caloriesPer100, isNot(b.caloriesPer100), reason: 'raw and cooked are different foods');
@@ -200,16 +247,25 @@ void main() {
     });
 
     test('is understood from an old and from a new server', () {
-      final old = VisionAnalyzedFoodItem.fromJson(
-        {'name': 'Dosa', 'quantity': 1, 'unit': 'piece', 'caloriesKcal': 150, 'referenceId': null},
-        fallbackId: 'x',
-      );
+      final old = VisionAnalyzedFoodItem.fromJson({
+        'name': 'Dosa',
+        'quantity': 1,
+        'unit': 'piece',
+        'caloriesKcal': 150,
+        'referenceId': null,
+      }, fallbackId: 'x');
       expect((old.caloriesLow, old.foodId), (null, null));
       expect(old.alternatives, isEmpty);
-      final now = VisionAnalyzedFoodItem.fromJson(
-        {'name': 'Dosa', 'quantity': 1, 'unit': 'piece', 'caloriesKcal': 150, 'caloriesLow': 120, 'caloriesHigh': 190, 'referenceId': 'food-idli', 'alternatives': ['food-poori', 3]},
-        fallbackId: 'x',
-      );
+      final now = VisionAnalyzedFoodItem.fromJson({
+        'name': 'Dosa',
+        'quantity': 1,
+        'unit': 'piece',
+        'caloriesKcal': 150,
+        'caloriesLow': 120,
+        'caloriesHigh': 190,
+        'referenceId': 'food-idli',
+        'alternatives': ['food-poori', 3],
+      }, fallbackId: 'x');
       expect(now.caloriesHigh, 190);
       expect(now.alternatives, ['food-poori']);
     });

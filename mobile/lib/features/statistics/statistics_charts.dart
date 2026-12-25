@@ -87,7 +87,9 @@ class _VolumeCardState extends State<VolumeCard> with _ColumnSelection {
         if (totals.workouts > 0) '${formatVolume(totals.volumeGramReps ~/ totals.workouts, widget.unit)} a workout',
       ].join(' · '),
       chart: ColumnChart(
-        columns: [for (final v in values) [v]],
+        columns: [
+          for (final v in values) [v],
+        ],
         colors: const [AppColors.gym],
         labels: labels,
         semantics: [
@@ -376,7 +378,8 @@ class _StrengthCardState extends State<StrengthCard> {
     final shown = lift.points[selected ?? lift.points.length - 1];
     final change = lift.points.last.value - lift.points.first.value;
     final number = NumberFormat('#,##0.#');
-    String text(double value) => lift.isLoad ? '${number.format(value)} ${widget.unit.label}' : '${number.format(value)} reps';
+    String text(double value) =>
+        lift.isLoad ? '${number.format(value)} ${widget.unit.label}' : '${number.format(value)} reps';
     return StatsChartCard(
       title: 'Strength',
       choice: lifts.length < 2
@@ -426,12 +429,7 @@ class _StrengthCardState extends State<StrengthCard> {
 
 /// The sessions of every week against the goal.
 class WeeklyConsistencyCard extends StatefulWidget {
-  const WeeklyConsistencyCard({
-    super.key,
-    required this.weeks,
-    required this.consistency,
-    required this.now,
-  });
+  const WeeklyConsistencyCard({super.key, required this.weeks, required this.consistency, required this.now});
 
   final List<({DateTime start, int sessions})> weeks;
   final TrainingConsistency consistency;
@@ -477,7 +475,8 @@ class _WeeklyConsistencyCardState extends State<WeeklyConsistencyCard> {
       legend: [
         StatsLegendItem(color: AppColors.gym, label: 'Goal reached', value: '$reached'),
         StatsLegendItem(color: AppColors.rest, label: 'Below the goal', value: '${judged - reached}'),
-        if (judged < weeks.length) StatsLegendItem(color: _running, label: 'This week', value: '${weeks.last.sessions}'),
+        if (judged < weeks.length)
+          StatsLegendItem(color: _running, label: 'This week', value: '${weeks.last.sessions}'),
       ],
       chart: ColumnChart(
         columns: [
@@ -543,12 +542,13 @@ class _BodyWeightCardState extends ConsumerState<BodyWeightCard> {
   Widget build(BuildContext context) {
     final from = DateTime(widget.until.year, widget.until.month, widget.until.day - widget.weeks * 7);
     final measurements = ref.watch(bodyMeasurementsProvider).value ?? const <BodyMeasurementEntity>[];
-    final points = [
-      for (final m in measurements)
-        if (m.bodyWeightGrams case final grams? when grams > 0)
-          (date: DateTime.fromMillisecondsSinceEpoch(m.measuredAtMs, isUtc: true).toLocal(), grams: grams),
-    ].where((p) => !p.date.isBefore(from) && p.date.isBefore(widget.until)).toList()
-      ..sort((a, b) => a.date.compareTo(b.date));
+    final points =
+        [
+            for (final m in measurements)
+              if (m.bodyWeightGrams case final grams? when grams > 0)
+                (date: DateTime.fromMillisecondsSinceEpoch(m.measuredAtMs, isUtc: true).toLocal(), grams: grams),
+          ].where((p) => !p.date.isBefore(from) && p.date.isBefore(widget.until)).toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
     if (points.length < 2) return const SizedBox.shrink();
     final selected = _selected != null && _selected! < points.length ? _selected : null;
     final shown = points[selected ?? points.length - 1];
@@ -567,9 +567,7 @@ class _BodyWeightCardState extends ConsumerState<BodyWeightCard> {
         ].join(' · '),
         chart: TrendChart(
           color: AppColors.body,
-          points: [
-            for (final p in points) (date: p.date, value: UnitConverter.gramsToWeight(p.grams, widget.unit)),
-          ],
+          points: [for (final p in points) (date: p.date, value: UnitConverter.gramsToWeight(p.grams, widget.unit))],
           semantics: [for (final p in points) '${formatDay(dayOf(p.date))}: ${text(p.grams)}'],
           selected: selected,
           onSelected: (i) => setState(() => _selected = i == _selected ? null : i),

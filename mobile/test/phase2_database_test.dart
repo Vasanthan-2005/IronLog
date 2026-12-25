@@ -48,17 +48,11 @@ void main() {
       );
 
       final tableRows = await db
-          .customSelect(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';",
-          )
+          .customSelect("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';")
           .get();
       final tableNames = tableRows.map((r) => r.read<String>('name')).toSet();
 
-      expect(
-        tableNames.length,
-        greaterThanOrEqualTo(21),
-        reason: 'All 21 Drift tables must be created in SQLite.',
-      );
+      expect(tableNames.length, greaterThanOrEqualTo(21), reason: 'All 21 Drift tables must be created in SQLite.');
       expect(
         tableNames,
         containsAll([
@@ -87,45 +81,42 @@ void main() {
       );
     });
 
-    test(
-      'enforces foreign keys and rolls back failed transactions cleanly',
-      () async {
-        final db = AppDatabase(NativeDatabase.memory());
-        addTearDown(db.close);
-        await db.select(db.muscleGroups).get();
+    test('enforces foreign keys and rolls back failed transactions cleanly', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.select(db.muscleGroups).get();
 
-        // Foreign key violation must throw.
-        await expectLater(
-          () => db
-              .into(db.exercises)
-              .insert(
-                ExercisesCompanion.insert(
-                  id: 'bad-fk-ex',
-                  name: 'Broken Exercise',
-                  equipment: EquipmentType.barbell.dbValue,
-                  primaryMuscleId: 'non-existent-muscle',
-                  exerciseType: ExerciseType.weightedReps.dbValue,
-                  createdAtMs: 1,
-                  updatedAtMs: 1,
-                ),
+      // Foreign key violation must throw.
+      await expectLater(
+        () => db
+            .into(db.exercises)
+            .insert(
+              ExercisesCompanion.insert(
+                id: 'bad-fk-ex',
+                name: 'Broken Exercise',
+                equipment: EquipmentType.barbell.dbValue,
+                primaryMuscleId: 'non-existent-muscle',
+                exerciseType: ExerciseType.weightedReps.dbValue,
+                createdAtMs: 1,
+                updatedAtMs: 1,
               ),
-          throwsException,
-        );
+            ),
+        throwsException,
+      );
 
-        // Transaction rollback must leave zero partial records.
-        final routineRepo = RoutineRepositoryImpl(db);
-        await expectLater(
-          () => db.transaction(() async {
-            await routineRepo.createFolder('Temp Folder');
-            throw const DatabaseFailure('Simulated mid-transaction failure');
-          }),
-          throwsA(isA<DatabaseFailure>()),
-        );
+      // Transaction rollback must leave zero partial records.
+      final routineRepo = RoutineRepositoryImpl(db);
+      await expectLater(
+        () => db.transaction(() async {
+          await routineRepo.createFolder('Temp Folder');
+          throw const DatabaseFailure('Simulated mid-transaction failure');
+        }),
+        throwsA(isA<DatabaseFailure>()),
+      );
 
-        final folders = await db.select(db.routineFolders).get();
-        expect(folders, isEmpty);
-      },
-    );
+      final folders = await db.select(db.routineFolders).get();
+      expect(folders, isEmpty);
+    });
 
     test('migrates cleanly from schema v1 to schema v2', () async {
       final tempDir = await Directory.systemTemp.createTemp('ironlog_mig_');
@@ -194,36 +185,13 @@ void main() {
       final opener = AppDatabase(raw);
       try {
         await opener.customSelect('SELECT COUNT(*) FROM user_settings;').get();
-        final cols = await opener
-            .customSelect('PRAGMA table_info(user_settings);')
-            .get();
-        expect(
-          cols.any((r) => r.read<String>('name') == 'include_warmups_in_pr'),
-          isTrue,
-        );
-        expect(
-          cols.any((r) => r.read<String>('name') == 'rest_timer_enabled'),
-          isTrue,
-        );
-        expect(
-          cols.any((r) => r.read<String>('name') == 'theme_variant'),
-          isTrue,
-        );
-        expect(
-          cols.any(
-            (r) => r.read<String>('name') == 'between_exercises_rest_seconds',
-          ),
-          isTrue,
-        );
-        final wCols = await opener
-            .customSelect('PRAGMA table_info(workouts);')
-            .get();
-        expect(
-          wCols.any(
-            (r) => r.read<String>('name') == 'active_timer_exercise_id',
-          ),
-          isTrue,
-        );
+        final cols = await opener.customSelect('PRAGMA table_info(user_settings);').get();
+        expect(cols.any((r) => r.read<String>('name') == 'include_warmups_in_pr'), isTrue);
+        expect(cols.any((r) => r.read<String>('name') == 'rest_timer_enabled'), isTrue);
+        expect(cols.any((r) => r.read<String>('name') == 'theme_variant'), isTrue);
+        expect(cols.any((r) => r.read<String>('name') == 'between_exercises_rest_seconds'), isTrue);
+        final wCols = await opener.customSelect('PRAGMA table_info(workouts);').get();
+        expect(wCols.any((r) => r.read<String>('name') == 'active_timer_exercise_id'), isTrue);
       } finally {
         await opener.close();
         if (await tempDir.exists()) {
@@ -270,9 +238,7 @@ void main() {
       );
 
       final active = await workoutRepo.startRoutineWorkout(routine.id);
-      await workoutRepo.updateSet(
-        active.exercises.first.sets.first.copyWith(isCompleted: true),
-      );
+      await workoutRepo.updateSet(active.exercises.first.sets.first.copyWith(isCompleted: true));
       await workoutRepo.finishWorkout(active.workout.id);
 
       // Now edit and delete the original routine.
@@ -285,41 +251,32 @@ void main() {
       expect(historical.exercises.first.sets.first.reps, 8);
     });
 
-    test(
-      'custom exercise persists uploaded image path into ExerciseMedia',
-      () async {
-        final db = AppDatabase(NativeDatabase.memory());
-        addTearDown(db.close);
+    test('custom exercise persists uploaded image path into ExerciseMedia', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
 
-        final exRepo = ExerciseRepositoryImpl(db);
-        final tempDir = await Directory.systemTemp.createTemp('ironlog_img_');
-        addTearDown(() => tempDir.delete(recursive: true));
-        final fakePhoto = File(p.join(tempDir.path, 'custom_demo.png'));
-        await fakePhoto.writeAsBytes([137, 80, 78, 71, 13, 10, 26, 10]);
+      final exRepo = ExerciseRepositoryImpl(db);
+      final tempDir = await Directory.systemTemp.createTemp('ironlog_img_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final fakePhoto = File(p.join(tempDir.path, 'custom_demo.png'));
+      await fakePhoto.writeAsBytes([137, 80, 78, 71, 13, 10, 26, 10]);
 
-        final created = await exRepo.createCustomExercise(
-          name: 'Landmine Chest Press',
-          description: 'Angled barbell pressing pattern',
-          equipment: EquipmentType.barbell,
-          primaryMuscleId: ExerciseSeedCatalog.mgChest,
-          secondaryMuscleIds: const [],
-          exerciseType: ExerciseType.weightedReps,
-          instructions:
-              'Angled barbell pressing pattern from anchored landmine.',
-          imagePath: fakePhoto.path,
-        );
+      final created = await exRepo.createCustomExercise(
+        name: 'Landmine Chest Press',
+        description: 'Angled barbell pressing pattern',
+        equipment: EquipmentType.barbell,
+        primaryMuscleId: ExerciseSeedCatalog.mgChest,
+        secondaryMuscleIds: const [],
+        exerciseType: ExerciseType.weightedReps,
+        instructions: 'Angled barbell pressing pattern from anchored landmine.',
+        imagePath: fakePhoto.path,
+      );
 
-        expect(created.mediaAssetPath, fakePhoto.path);
-        final detail = await exRepo.getExerciseDetail(created.id);
-        expect(detail.mediaAssetPath, fakePhoto.path);
-        final streamList = await exRepo
-            .watchExercises(const ExerciseFilter())
-            .first;
-        expect(
-          streamList.firstWhere((e) => e.id == created.id).mediaAssetPath,
-          fakePhoto.path,
-        );
-      },
-    );
+      expect(created.mediaAssetPath, fakePhoto.path);
+      final detail = await exRepo.getExerciseDetail(created.id);
+      expect(detail.mediaAssetPath, fakePhoto.path);
+      final streamList = await exRepo.watchExercises(const ExerciseFilter()).first;
+      expect(streamList.firstWhere((e) => e.id == created.id).mediaAssetPath, fakePhoto.path);
+    });
   });
 }

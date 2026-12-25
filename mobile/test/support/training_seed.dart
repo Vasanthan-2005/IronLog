@@ -153,10 +153,7 @@ Future<int> seedTraining(AppDatabase db, {required DateTime now, int weeks = 30}
           name: name,
           start: day,
           minutes: 52 + (week * 7 + weekday * 5) % 23,
-          exercises: {
-            for (final MapEntry(key: exercise, value: sets) in exercises.entries)
-              ids[exercise]!: sets,
-          },
+          exercises: {for (final MapEntry(key: exercise, value: sets) in exercises.entries) ids[exercise]!: sets},
         );
       }
     }

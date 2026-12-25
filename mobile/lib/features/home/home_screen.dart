@@ -144,10 +144,7 @@ class _StartCard extends ConsumerWidget {
           if (active == null && next != null)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.xxs),
-              child: TextButton(
-                onPressed: () => startWorkout(context, ref),
-                child: const Text('Start Empty Workout'),
-              ),
+              child: TextButton(onPressed: () => startWorkout(context, ref), child: const Text('Start Empty Workout')),
             ),
           const RecentActivityChips(),
         ],
@@ -214,10 +211,7 @@ class _WeekCard extends ConsumerWidget {
                     child: ExcludeSemantics(
                       child: Column(
                         children: [
-                          Text(
-                            DateFormat.E().format(day).substring(0, 1),
-                            style: theme.textTheme.labelSmall,
-                          ),
+                          Text(DateFormat.E().format(day).substring(0, 1), style: theme.textTheme.labelSmall),
                           const SizedBox(height: 6),
                           SizedBox.square(
                             dimension: 34,
@@ -231,10 +225,7 @@ class _WeekCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          MeterBar(
-            value: consistency.week,
-            color: missing <= 0 ? AppColors.success : null,
-          ),
+          MeterBar(value: consistency.week, color: missing <= 0 ? AppColors.success : null),
           const SizedBox(height: 6),
           Text(
             missing <= 0
@@ -253,10 +244,12 @@ class _WeekCard extends ConsumerWidget {
                 ('Volume', formatVolume(sum((d) => d.volumeGramReps), unit)),
                 (
                   'Sets',
-                  formatCount([
-                    for (final s in sessions ?? const <TrainingSession>[])
-                      if (!s.day.isBefore(first)) ...s.exercises,
-                  ].fold(0, (total, e) => total + e.completedSets)),
+                  formatCount(
+                    [
+                      for (final s in sessions ?? const <TrainingSession>[])
+                        if (!s.day.isBefore(first)) ...s.exercises,
+                    ].fold(0, (total, e) => total + e.completedSets),
+                  ),
                 ),
               ])
                 Expanded(
@@ -349,11 +342,7 @@ class _NutritionSection extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppSectionHeader(
-            title: 'Nutrition Today',
-            actionLabel: 'Open',
-            onAction: () => context.push('/nutrition'),
-          ),
+          AppSectionHeader(title: 'Nutrition Today', actionLabel: 'Open', onAction: () => context.push('/nutrition')),
           const SizedBox(height: AppSpacing.xs),
           AppCard(
             onTap: () => context.push('/nutrition'),
@@ -435,10 +424,7 @@ class _RecordsSection extends ConsumerWidget {
           const SizedBox(height: AppSpacing.xs),
           AppCard(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xxs),
-            child: RecordRows(
-              records: records.take(3).toList(),
-              units: ref.watch(trainingUnitsProvider),
-            ),
+            child: RecordRows(records: records.take(3).toList(), units: ref.watch(trainingUnitsProvider)),
           ),
         ],
       ),
@@ -465,11 +451,7 @@ class _RecentSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AppSectionHeader(
-          title: 'Recent Activity',
-          actionLabel: 'History',
-          onAction: () => context.go('/history'),
-        ),
+        AppSectionHeader(title: 'Recent Activity', actionLabel: 'History', onAction: () => context.go('/history')),
         const SizedBox(height: AppSpacing.xs),
         AppGroup(
           children: [

@@ -31,44 +31,32 @@ class _TestDirectHttpOverrides extends HttpOverrides {
 
 void main() {
   group('Phase 5 Verification: Defaults, RPE Removal, Offline-First, OAuth & Sync', () {
-    test('default sets: strength/BW exercises get 3 sets [12, 10, 8], duration gets 3x30s without forcing 12/10/8 reps', () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+    test(
+      'default sets: strength/BW exercises get 3 sets [12, 10, 8], duration gets 3x30s without forcing 12/10/8 reps',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
 
-      final prRepo = PersonalRecordRepositoryImpl(db);
-      final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
-      final w = await workoutRepo.startEmptyWorkout(name: 'Defaults Verification');
+        final prRepo = PersonalRecordRepositoryImpl(db);
+        final workoutRepo = WorkoutRepositoryImpl(db, prRepo);
+        final w = await workoutRepo.startEmptyWorkout(name: 'Defaults Verification');
 
-      final benchId = ExerciseSeedCatalog.exercises
-          .firstWhere((e) => e.name == 'Barbell Bench Press')
-          .id;
-      final pushUpId = ExerciseSeedCatalog.exercises
-          .firstWhere((e) => e.name == 'Push-Up')
-          .id;
-      final plankId = ExerciseSeedCatalog.exercises
-          .firstWhere((e) => e.name == 'Forearm Plank')
-          .id;
+        final benchId = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Barbell Bench Press').id;
+        final pushUpId = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Push-Up').id;
+        final plankId = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Forearm Plank').id;
 
-      final weBench = await workoutRepo.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: benchId,
-      );
-      expect(weBench.sets.map((s) => s.reps).toList(), [12, 10, 8]);
+        final weBench = await workoutRepo.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: benchId);
+        expect(weBench.sets.map((s) => s.reps).toList(), [12, 10, 8]);
 
-      final wePush = await workoutRepo.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: pushUpId,
-      );
-      expect(wePush.sets.map((s) => s.reps).toList(), [12, 10, 8]);
+        final wePush = await workoutRepo.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: pushUpId);
+        expect(wePush.sets.map((s) => s.reps).toList(), [12, 10, 8]);
 
-      final wePlank = await workoutRepo.addExerciseToWorkout(
-        workoutId: w.workout.id,
-        exerciseId: plankId,
-      );
-      expect(wePlank.sets.length, 3);
-      expect(wePlank.sets.every((s) => s.reps == null), isTrue);
-      expect(wePlank.sets.every((s) => s.durationSeconds == 30), isTrue);
-    });
+        final wePlank = await workoutRepo.addExerciseToWorkout(workoutId: w.workout.id, exerciseId: plankId);
+        expect(wePlank.sets.length, 3);
+        expect(wePlank.sets.every((s) => s.reps == null), isTrue);
+        expect(wePlank.sets.every((s) => s.durationSeconds == 30), isTrue);
+      },
+    );
 
     testWidgets('RPE UI is completely removed from ActiveWorkoutScreen and SettingsScreen', (
       WidgetTester tester,
@@ -96,9 +84,7 @@ void main() {
           child: const MaterialApp(home: ActiveWorkoutScreen()),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
@@ -111,9 +97,7 @@ void main() {
           child: const MaterialApp(home: SettingsScreen()),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
@@ -123,9 +107,7 @@ void main() {
       expect(find.text('Sign in with Google'), findsNothing);
       await tester.tap(find.text('Account & Profile'));
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Sign in with Google'), findsNothing);
       expect(find.text('Sign In / Create Account'), findsOneWidget);
@@ -150,12 +132,9 @@ void main() {
       addTearDown(() => mockServer.close(force: true));
       mockServer.listen((req) async {
         final bodyStr = await utf8.decodeStream(req);
-        final body = bodyStr.trim().isEmpty
-            ? <String, dynamic>{}
-            : jsonDecode(bodyStr) as Map<String, dynamic>;
+        final body = bodyStr.trim().isEmpty ? <String, dynamic>{} : jsonDecode(bodyStr) as Map<String, dynamic>;
 
-        if (req.uri.path == '/api/v1/auth/register' ||
-            req.uri.path == '/api/v1/auth/login') {
+        if (req.uri.path == '/api/v1/auth/register' || req.uri.path == '/api/v1/auth/login') {
           authCalls++;
           final now = DateTime.now().toUtc().millisecondsSinceEpoch;
           req.response
@@ -206,9 +185,7 @@ void main() {
           } else {
             receivedBatches.add(body);
             final recs = (body['records'] as List<dynamic>? ?? const []);
-            final ackedIds = partialAckMode
-                ? [recs.first['queueId']]
-                : recs.map((r) => r['queueId']).toList();
+            final ackedIds = partialAckMode ? [recs.first['queueId']] : recs.map((r) => r['queueId']).toList();
             req.response
               ..statusCode = 200
               ..headers.contentType = ContentType.json
@@ -251,22 +228,15 @@ void main() {
       final nutRepo = NutritionRepositoryImpl(db);
       final settingsRepo = SettingsRepositoryImpl(db);
       await settingsRepo.saveProfile(
-        (await settingsRepo.ensureProfile()).copyWith(
-          displayName: 'Offline Athlete',
-          currentWeightGrams: 70000,
-        ),
+        (await settingsRepo.ensureProfile()).copyWith(displayName: 'Offline Athlete', currentWeightGrams: 70000),
       );
 
       final w = await workoutRepo.startEmptyWorkout(name: 'Offline Session');
       final exPush = await workoutRepo.addExerciseToWorkout(
         workoutId: w.workout.id,
-        exerciseId: ExerciseSeedCatalog.exercises
-            .firstWhere((e) => e.name == 'Push-Up')
-            .id,
+        exerciseId: ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Push-Up').id,
       );
-      await workoutRepo.updateSet(
-        exPush.sets[0].copyWith(isCompleted: true),
-      );
+      await workoutRepo.updateSet(exPush.sets[0].copyWith(isCompleted: true));
       await workoutRepo.finishWorkout(w.workout.id);
 
       await nutRepo.addFoodEntry(
@@ -289,20 +259,15 @@ void main() {
 
       var syncSvc = CloudAuthSyncService(
         db,
-        connectivityProbe: () async => isOnline, documentsPath: () async => Directory.systemTemp.path,
-        httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
-          () => HttpClient(),
-          _TestDirectHttpOverrides(),
-        ),
+        connectivityProbe: () async => isOnline,
+        documentsPath: () async => Directory.systemTemp.path,
+        httpClientFactory: () => HttpOverrides.runWithHttpOverrides(() => HttpClient(), _TestDirectHttpOverrides()),
       );
 
       // 1b. Strict pre-account no-upload invariant: even if online with existing
       // workouts & food logs, ZERO records enter sync_queue or upload before an account exists!
       isOnline = true;
-      final preAuthSync = await syncSvc.runDueSyncIfNeeded(
-        forceImmediate: true,
-        customBackendUrl: backendUrl,
-      );
+      final preAuthSync = await syncSvc.runDueSyncIfNeeded(forceImmediate: true, customBackendUrl: backendUrl);
       expect(preAuthSync.skippedUnauthenticated, isTrue);
       expect(receivedBatches.isEmpty, isTrue);
 
@@ -323,11 +288,9 @@ void main() {
       db = AppDatabase(NativeDatabase(dbFile));
       syncSvc = CloudAuthSyncService(
         db,
-        connectivityProbe: () async => isOnline, documentsPath: () async => Directory.systemTemp.path,
-        httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
-          () => HttpClient(),
-          _TestDirectHttpOverrides(),
-        ),
+        connectivityProbe: () async => isOnline,
+        documentsPath: () async => Directory.systemTemp.path,
+        httpClientFactory: () => HttpOverrides.runWithHttpOverrides(() => HttpClient(), _TestDirectHttpOverrides()),
       );
       final reloadedWorkouts = await WorkoutRepositoryImpl(
         db,
@@ -355,10 +318,7 @@ void main() {
       final mappedAfterRegister = await syncSvc.getSyncStatus();
       expect(mappedAfterRegister.pendingCount, greaterThanOrEqualTo(4));
       final firstQueueRow = await db.select(db.syncQueue).get();
-      expect(
-        firstQueueRow.every((q) => q.payloadJson.contains('"mappedUserId":"usr_test_1"')),
-        isTrue,
-      );
+      expect(firstQueueRow.every((q) => q.payloadJson.contains('"mappedUserId":"usr_test_1"')), isTrue);
 
       // Go OFFLINE at 12:00 PM noon schedule -> preserves mapped queue safely!
       isOnline = false;
@@ -426,23 +386,12 @@ LOCAL_LAN=http://192.168.6.163:8787/health # inline comment
         AppEnvConfig.normalizeBackendBaseUrl('http://ironlog-jgxq.onrender.com/'),
         'https://ironlog-jgxq.onrender.com',
       );
-      expect(
-        AppEnvConfig.normalizeBackendBaseUrl('192.168.6.163:8787/health'),
-        'http://192.168.6.163:8787',
-      );
+      expect(AppEnvConfig.normalizeBackendBaseUrl('192.168.6.163:8787/health'), 'http://192.168.6.163:8787');
 
-      final fakeBundle = _InMemoryTextAssetBundle({
-        '.env': 'IRONLOG_API_BASE_URL=https://from-env.example.com/\n',
-      });
+      final fakeBundle = _InMemoryTextAssetBundle({'.env': 'IRONLOG_API_BASE_URL=https://from-env.example.com/\n'});
+      expect(await AppEnvConfig.resolveBackendBaseUrl(bundle: fakeBundle), 'https://from-env.example.com');
       expect(
-        await AppEnvConfig.resolveBackendBaseUrl(bundle: fakeBundle),
-        'https://from-env.example.com',
-      );
-      expect(
-        await AppEnvConfig.resolveBackendBaseUrl(
-          savedSettingsUrl: 'http://192.168.1.25:8787/',
-          bundle: fakeBundle,
-        ),
+        await AppEnvConfig.resolveBackendBaseUrl(savedSettingsUrl: 'http://192.168.1.25:8787/', bundle: fakeBundle),
         'http://192.168.1.25:8787',
       );
       expect(
@@ -455,56 +404,48 @@ LOCAL_LAN=http://192.168.6.163:8787/health # inline comment
       );
     });
 
-    testWidgets(
-      'Bundled root .env is automatically loaded by CloudAuthSyncService when DB override is blank',
-      (WidgetTester tester) async {
-        AppEnvConfig.resetCacheForTesting();
-        final db = AppDatabase(NativeDatabase.memory());
-        addTearDown(() async => tester.runAsync(db.close));
+    testWidgets('Bundled root .env is automatically loaded by CloudAuthSyncService when DB override is blank', (
+      WidgetTester tester,
+    ) async {
+      AppEnvConfig.resetCacheForTesting();
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(() async => tester.runAsync(db.close));
 
-        final syncSvc = CloudAuthSyncService(db);
-        final resolved = await tester.runAsync(
-          () => syncSvc.resolveBackendBaseUrl(),
-        );
-        expect(resolved, isNotNull);
-        expect(resolved, 'https://ironlog-jgxq.onrender.com');
-      },
-    );
+      final syncSvc = CloudAuthSyncService(db);
+      final resolved = await tester.runAsync(() => syncSvc.resolveBackendBaseUrl());
+      expect(resolved, isNotNull);
+      expect(resolved, 'https://ironlog-jgxq.onrender.com');
+    });
 
-    test(
-      'wakeBackend triggers /health?warm=1 even unauthenticated and debounces repeat calls',
-      () async {
-        final db = AppDatabase(NativeDatabase.memory());
-        addTearDown(db.close);
+    test('wakeBackend triggers /health?warm=1 even unauthenticated and debounces repeat calls', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
 
-        final hitPaths = <String>[];
-        final server = await HttpServer.bind('127.0.0.1', 0);
-        addTearDown(() => server.close(force: true));
-        server.listen((req) async {
-          hitPaths.add('${req.method} ${req.uri.path}?${req.uri.query}');
-          req.response.statusCode = 200;
-          req.response.write('{"status":"ok"}');
-          await req.response.close();
-        });
+      final hitPaths = <String>[];
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        hitPaths.add('${req.method} ${req.uri.path}?${req.uri.query}');
+        req.response.statusCode = 200;
+        req.response.write('{"status":"ok"}');
+        await req.response.close();
+      });
 
-        final syncSvc = CloudAuthSyncService(
-          db,
-          connectivityProbe: () async => true, documentsPath: () async => Directory.systemTemp.path,
-          httpClientFactory: () => HttpOverrides.runWithHttpOverrides(
-            () => HttpClient(),
-            _TestDirectHttpOverrides(),
-          ),
-        );
-        final url = 'http://127.0.0.1:${server.port}';
+      final syncSvc = CloudAuthSyncService(
+        db,
+        connectivityProbe: () async => true,
+        documentsPath: () async => Directory.systemTemp.path,
+        httpClientFactory: () => HttpOverrides.runWithHttpOverrides(() => HttpClient(), _TestDirectHttpOverrides()),
+      );
+      final url = 'http://127.0.0.1:${server.port}';
 
-        final first = await syncSvc.wakeBackend(customBackendUrl: url);
-        final second = await syncSvc.wakeBackend(customBackendUrl: url);
-        expect(first, isTrue);
-        expect(second, isTrue);
-        expect(hitPaths.length, 1);
-        expect(hitPaths.first, 'GET /health?warm=1');
-      },
-    );
+      final first = await syncSvc.wakeBackend(customBackendUrl: url);
+      final second = await syncSvc.wakeBackend(customBackendUrl: url);
+      expect(first, isTrue);
+      expect(second, isTrue);
+      expect(hitPaths.length, 1);
+      expect(hitPaths.first, 'GET /health?warm=1');
+    });
   });
 }
 

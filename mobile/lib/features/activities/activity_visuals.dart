@@ -28,17 +28,13 @@ IconData activityIcon(ActivityType type) => switch (type) {
   ActivityType.treadmillRunning ||
   ActivityType.trailRunning ||
   ActivityType.jogging => Icons.directions_run_rounded,
-  ActivityType.walking ||
-  ActivityType.outdoorWalking ||
-  ActivityType.treadmillWalking => Icons.directions_walk_rounded,
+  ActivityType.walking || ActivityType.outdoorWalking || ActivityType.treadmillWalking => Icons.directions_walk_rounded,
   ActivityType.hiking => Icons.hiking_rounded,
   ActivityType.cycling ||
   ActivityType.outdoorCycling ||
   ActivityType.indoorCycling ||
   ActivityType.mountainBiking => Icons.directions_bike_rounded,
-  ActivityType.swimming ||
-  ActivityType.poolSwimming ||
-  ActivityType.openWaterSwimming => Icons.pool_rounded,
+  ActivityType.swimming || ActivityType.poolSwimming || ActivityType.openWaterSwimming => Icons.pool_rounded,
   ActivityType.elliptical => Icons.nordic_walking_rounded,
   ActivityType.stairClimbing => Icons.stairs_rounded,
   ActivityType.rowing => Icons.rowing_rounded,
@@ -167,19 +163,15 @@ extension ActivityText on ActivityLogEntity {
   String? distanceText(DistanceUnit? setting) =>
       distanceMeters == null ? null : formatLength(distanceMeters!, _unit(setting));
 
-  String? rateText(ActivityRate rate, DistanceUnit? setting) => metersPerSecond == null
-      ? null
-      : formatRate(rate, metersPerSecond!, rateUnitOf(rate, _unit(setting), setting));
+  String? rateText(ActivityRate rate, DistanceUnit? setting) =>
+      metersPerSecond == null ? null : formatRate(rate, metersPerSecond!, rateUnitOf(rate, _unit(setting), setting));
 
   /// The pace or speed people use for this activity.
   String? mainRateText(DistanceUnit? setting) =>
       type.profile.rates.isEmpty ? null : rateText(type.profile.rates.first, setting);
 
   /// "Dec 23, 6:30 PM", or only the day when no start time was entered.
-  String get whenText => [
-    formatActivityDay(day),
-    if (hasStartTime) DateFormat.jm().format(startedLocal),
-  ].join(', ');
+  String get whenText => [formatActivityDay(day), if (hasStartTime) DateFormat.jm().format(startedLocal)].join(', ');
 }
 
 /// Says exactly what a record compares.

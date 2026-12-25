@@ -30,9 +30,7 @@ Future<void> dailySyncBackgroundMain() async {
     final workouts = WorkoutRepositoryImpl(db, PersonalRecordRepositoryImpl(db));
     await IdleWorkoutWatcher(workouts, WorkoutFeedbackService()).check();
     final service = CloudAuthSyncService(db);
-    final res = await service.runDueSyncIfNeeded(
-      triggerSource: 'event_connectivity_bg',
-    );
+    final res = await service.runDueSyncIfNeeded(triggerSource: 'event_connectivity_bg');
     ok = res.success;
     tryAgain = !ok && !res.skippedUnauthenticated && res.remainingPendingCount > 0;
   } catch (_) {
@@ -74,8 +72,7 @@ class IronLogApp extends ConsumerStatefulWidget {
   ConsumerState<IronLogApp> createState() => _IronLogAppState();
 }
 
-class _IronLogAppState extends ConsumerState<IronLogApp>
-    with WidgetsBindingObserver {
+class _IronLogAppState extends ConsumerState<IronLogApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -83,8 +80,7 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
     // Run notification & offline-first sync scheduling after the first frame paints so startup stays snappy.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final GoRouter router =
-          widget.routerOverride ?? ref.read(appRouterProvider);
+      final GoRouter router = widget.routerOverride ?? ref.read(appRouterProvider);
       final service = ref.read(feedbackServiceProvider)
         ..onNotificationTap = (payload) {
           if (payload == WorkoutFeedbackService.openActiveWorkoutPayload) {
@@ -132,9 +128,7 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
     final router = widget.routerOverride ?? ref.watch(appRouterProvider);
     final settings = ref.watch(userSettingsProvider).asData?.value;
     final bodyModel =
-        ref.watch(userProfileProvider).asData?.value?.gender.dbValue ??
-        settings?.bodyModel.dbValue ??
-        'male';
+        ref.watch(userProfileProvider).asData?.value?.gender.dbValue ?? settings?.bodyModel.dbValue ?? 'male';
     final pref = settings?.themeMode ?? AppThemePreference.dark;
     final variant = settings?.themeVariant ?? AppThemeVariant.obsidianOrange;
 
@@ -151,10 +145,7 @@ class _IronLogAppState extends ConsumerState<IronLogApp>
       theme: AppTheme.lightThemeFor(variant),
       darkTheme: AppTheme.darkThemeFor(variant),
       routerConfig: router,
-      builder: (context, child) => AthleteScope(
-        bodyModel: bodyModel,
-        child: child ?? const SizedBox.shrink(),
-      ),
+      builder: (context, child) => AthleteScope(bodyModel: bodyModel, child: child ?? const SizedBox.shrink()),
     );
   }
 }

@@ -40,32 +40,33 @@ Future<void> startWorkoutAgain(BuildContext context, WidgetRef ref, String worko
 
 /// Starts the routine of a [day] of [split]. If it does not exist yet, or was deleted from the
 /// routine list, activating the split creates it.
-Future<void> startSplitDay(BuildContext context, WidgetRef ref, WorkoutSplitEntity split, SplitDayTemplate day) => _start(
-  context,
-  ref,
-  begin: () async {
-    final workouts = ref.read(workoutRepositoryProvider);
-    if (day.linkedRoutineId case final linkedId?) {
-      try {
-        await workouts.startRoutineWorkout(linkedId);
+Future<void> startSplitDay(BuildContext context, WidgetRef ref, WorkoutSplitEntity split, SplitDayTemplate day) =>
+    _start(
+      context,
+      ref,
+      begin: () async {
+        final workouts = ref.read(workoutRepositoryProvider);
+        if (day.linkedRoutineId case final linkedId?) {
+          try {
+            await workouts.startRoutineWorkout(linkedId);
+            return true;
+          } on NotFoundFailure {
+            // Created again below.
+          }
+        }
+        // Two days can have the same name, so the position decides.
+        final index = split.days.indexOf(day);
+        final activated = await ref.read(routineRepositoryProvider).activateSplit(split.id);
+        final created = index >= 0 && index < activated.days.length
+            ? activated.days[index]
+            : activated.days.where((d) => !d.isRestDay && d.dayName == day.dayName).firstOrNull;
+        final routineId = created?.linkedRoutineId;
+        if (routineId == null) return false;
+        await workouts.startRoutineWorkout(routineId);
         return true;
-      } on NotFoundFailure {
-        // Created again below.
-      }
-    }
-    // Two days can have the same name, so the position decides.
-    final index = split.days.indexOf(day);
-    final activated = await ref.read(routineRepositoryProvider).activateSplit(split.id);
-    final created = index >= 0 && index < activated.days.length
-        ? activated.days[index]
-        : activated.days.where((d) => !d.isRestDay && d.dayName == day.dayName).firstOrNull;
-    final routineId = created?.linkedRoutineId;
-    if (routineId == null) return false;
-    await workouts.startRoutineWorkout(routineId);
-    return true;
-  },
-  isRunning: (runningRoutineId) => day.linkedRoutineId != null && runningRoutineId == day.linkedRoutineId,
-);
+      },
+      isRunning: (runningRoutineId) => day.linkedRoutineId != null && runningRoutineId == day.linkedRoutineId,
+    );
 
 Future<void> _start(
   BuildContext context,
@@ -85,7 +86,9 @@ Future<void> _start(
       if (!await begin()) return;
     } else if (isRunning != null && !isRunning(active.workout.routineId)) {
       messenger?.showSnackBar(
-        SnackBar(content: Text('"${active.workout.name}" is still in progress. Finish it before you start another one.')),
+        SnackBar(
+          content: Text('"${active.workout.name}" is still in progress. Finish it before you start another one.'),
+        ),
       );
     }
     if (context.mounted) unawaited(context.push('/workout/active'));

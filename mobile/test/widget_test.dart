@@ -18,192 +18,166 @@ import 'package:ironlog/main.dart';
 import 'support/while_running.dart';
 
 void main() {
-  testWidgets(
-    'Bottom navigation switches across all 5 tabs and theme switches dynamically on narrow screens',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(360, 740);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('Bottom navigation switches across all 5 tabs and theme switches dynamically on narrow screens', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final db = AppDatabase(NativeDatabase.memory());
-      await tester.runAsync(() => db.select(db.muscleGroups).get());
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(() => db.select(db.muscleGroups).get());
 
-      final router = createIronLogRouter(initialLocation: '/home');
-      addTearDown(router.dispose);
+    final router = createIronLogRouter(initialLocation: '/home');
+    addTearDown(router.dispose);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [appDatabaseProvider.overrideWithValue(db)],
-          child: IronLogApp(routerOverride: router),
-        ),
-      );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWithValue(db)],
+        child: IronLogApp(routerOverride: router),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
 
-      // Starts in dark theme by default.
-      var app = tester.widget<MaterialApp>(find.byType(MaterialApp));
-      expect(app.themeMode, ThemeMode.dark);
+    // Starts in dark theme by default.
+    var app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeMode, ThemeMode.dark);
 
-      // Verify all 5 bottom navigation destinations work cleanly.
-      expect(find.text('Ready to train?'), findsOneWidget);
+    // Verify all 5 bottom navigation destinations work cleanly.
+    expect(find.text('Ready to train?'), findsOneWidget);
 
-      Finder navTab(String label) => find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text(label),
-      );
+    Finder navTab(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
 
-      await tester.tap(navTab('Workouts'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('My Routines'), findsOneWidget);
+    await tester.tap(navTab('Workouts'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('My Routines'), findsOneWidget);
 
-      await tester.tap(navTab('History'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byTooltip('Calendar View'), findsOneWidget);
+    await tester.tap(navTab('History'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byTooltip('Calendar View'), findsOneWidget);
 
-      await tester.tap(navTab('Statistics'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Week'), findsOneWidget);
+    await tester.tap(navTab('Statistics'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Week'), findsOneWidget);
 
-      await tester.tap(navTab('Profile'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.widgetWithText(AppBar, 'Profile'), findsOneWidget);
+    await tester.tap(navTab('Profile'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.widgetWithText(AppBar, 'Profile'), findsOneWidget);
 
-      // Switch back to Home and verify navigation survives tab switches.
-      await tester.tap(navTab('Home'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Quick Start Routines'), findsOneWidget);
+    // Switch back to Home and verify navigation survives tab switches.
+    await tester.tap(navTab('Home'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Quick Start Routines'), findsOneWidget);
 
-      // Switch theme preference in settings stream and verify MaterialApp updates.
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(IronLogApp)),
-      );
-      await tester.runAsync(() async {
-        final settingsRepo = container.read(settingsRepositoryProvider);
-        final current = await settingsRepo.getSettings();
-        await settingsRepo.saveSettings(
-          current.copyWith(themeMode: AppThemePreference.light),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+    // Switch theme preference in settings stream and verify MaterialApp updates.
+    final container = ProviderScope.containerOf(tester.element(find.byType(IronLogApp)));
+    await tester.runAsync(() async {
+      final settingsRepo = container.read(settingsRepositoryProvider);
+      final current = await settingsRepo.getSettings();
+      await settingsRepo.saveSettings(current.copyWith(themeMode: AppThemePreference.light));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
 
-      app = tester.widget<MaterialApp>(find.byType(MaterialApp));
-      expect(app.themeMode, ThemeMode.light);
+    app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeMode, ThemeMode.light);
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.runAsync(db.close);
-    },
-  );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(db.close);
+  });
 
-  testWidgets(
-    'Exercise page sections, exercise statistics and routines for a week work on a narrow screen',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(360, 740);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('Exercise page sections, exercise statistics and routines for a week work on a narrow screen', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final db = AppDatabase(NativeDatabase.memory());
-      await tester.runAsync(() => db.select(db.muscleGroups).get());
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(() => db.select(db.muscleGroups).get());
 
-      final dumbbellRow = ExerciseSeedCatalog.exercises.firstWhere(
-        (e) => e.name == 'Dumbbell Row',
-      );
-      final router = createIronLogRouter(
-        initialLocation: '/exercises/${dumbbellRow.id}',
-      );
-      addTearDown(router.dispose);
+    final dumbbellRow = ExerciseSeedCatalog.exercises.firstWhere((e) => e.name == 'Dumbbell Row');
+    final router = createIronLogRouter(initialLocation: '/exercises/${dumbbellRow.id}');
+    addTearDown(router.dispose);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [appDatabaseProvider.overrideWithValue(db)],
-          child: IronLogApp(routerOverride: router),
-        ),
-      );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWithValue(db)],
+        child: IronLogApp(routerOverride: router),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('Dumbbell Row'), findsWidgets);
-      // The three sections are chosen with buttons, below the demonstration.
-      expect(find.byType(ExerciseAnimation), findsOneWidget);
-      expect(find.text('How to'), findsOneWidget);
-      expect(find.text('Progress'), findsOneWidget);
-      expect(find.text('History'), findsOneWidget);
-      final page = find
-          .descendant(of: find.byType(ExerciseDetailScreen), matching: find.byType(Scrollable))
-          .first;
-      for (final title in ['Recommended Target', 'Form & Execution', 'How to Log It']) {
-        await tester.scrollUntilVisible(find.text(title), 120, scrollable: page);
-        expect(find.text(title), findsOneWidget);
+    expect(find.text('Dumbbell Row'), findsWidgets);
+    // The three sections are chosen with buttons, below the demonstration.
+    expect(find.byType(ExerciseAnimation), findsOneWidget);
+    expect(find.text('How to'), findsOneWidget);
+    expect(find.text('Progress'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
+    final page = find.descendant(of: find.byType(ExerciseDetailScreen), matching: find.byType(Scrollable)).first;
+    for (final title in ['Recommended Target', 'Form & Execution', 'How to Log It']) {
+      await tester.scrollUntilVisible(find.text(title), 120, scrollable: page);
+      expect(find.text(title), findsOneWidget);
+    }
+
+    await tester.tap(find.text('Progress'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Form & Execution'), findsNothing);
+    await tester.tap(find.text('History'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Not Done Yet'), findsOneWidget);
+
+    // The statistics of the exercises, before there is any workout.
+    router.go('/statistics/exercises');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.takeException(), isNull);
+
+    // Navigate to Workouts tab and create a 5-day routine split.
+    router.go('/workouts');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    await tester.tap(find.text('Routines for a Whole Week'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Create 5 Routines'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Create 5 Routines'));
+    await tester.pump();
+    await tester.tap(find.text('Create 5 Routines'));
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+      await tester.pump(const Duration(milliseconds: 150));
+      if (find.text('Create 5 Routines').evaluate().isEmpty && find.textContaining('Bro Split').evaluate().isNotEmpty) {
+        break;
       }
+    }
 
-      await tester.tap(find.text('Progress'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Form & Execution'), findsNothing);
-      await tester.tap(find.text('History'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Not Done Yet'), findsOneWidget);
+    final splitFolderFinder = find.textContaining('Bro Split');
+    expect(splitFolderFinder, findsWidgets);
 
-      // The statistics of the exercises, before there is any workout.
-      router.go('/statistics/exercises');
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(tester.takeException(), isNull);
-
-      // Navigate to Workouts tab and create a 5-day routine split.
-      router.go('/workouts');
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-
-      await tester.tap(find.text('Routines for a Whole Week'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Create 5 Routines'), findsOneWidget);
-
-      await tester.ensureVisible(find.text('Create 5 Routines'));
-      await tester.pump();
-      await tester.tap(find.text('Create 5 Routines'));
-      for (var i = 0; i < 10; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 120)),
-        );
-        await tester.pump(const Duration(milliseconds: 150));
-        if (find.text('Create 5 Routines').evaluate().isEmpty &&
-            find.textContaining('Bro Split').evaluate().isNotEmpty) {
-          break;
-        }
-      }
-
-      final splitFolderFinder = find.textContaining('Bro Split');
-      expect(splitFolderFinder, findsWidgets);
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.runAsync(db.close);
-    },
-  );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(db.close);
+  });
 
   testWidgets(
     'Long-press reorder tabs, picker long-press showcase, custom photo UI, and rest-timer setting render cleanly',
@@ -225,9 +199,7 @@ void main() {
           child: IronLogApp(routerOverride: router),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -235,9 +207,7 @@ void main() {
       expect(find.text('Workout Preferences'), findsOneWidget);
       await tester.tap(find.text('Workout Preferences'));
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Rest Timer'), findsOneWidget);
 
@@ -251,31 +221,21 @@ void main() {
       );
       await tester.tap(find.text('Data & Synchronization'));
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 250));
-      await tester.scrollUntilVisible(
-        find.text('Clear All Data'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.scrollUntilVisible(find.text('Clear All Data'), 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('Clear All Data'), findsOneWidget);
 
       // 2. Custom Exercise form includes Gallery & Camera photo upload buttons.
       router.go('/exercises/create');
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Own Picture'), findsOneWidget);
       expect(find.text('Take Photo'), findsOneWidget);
 
       // 3. Seed an active workout with two exercises and test long-press short-tab reorder & picker showcase.
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(IronLogApp)),
-      );
+      final container = ProviderScope.containerOf(tester.element(find.byType(IronLogApp)));
       await whileRunning(tester, () async {
         final workoutRepo = container.read(workoutRepositoryProvider);
         final active = await workoutRepo.startEmptyWorkout(name: 'UI Test');
@@ -290,9 +250,7 @@ void main() {
       });
 
       router.go('/workout/active');
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 150)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -320,41 +278,28 @@ void main() {
       // Verify rest timer clock icon toggles rest dock on & off cleanly.
       await tester.tap(find.byTooltip('Start Rest Timer'));
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byTooltip('Skip Rest'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Hide Rest Timer'));
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byTooltip('Skip Rest'), findsNothing);
 
       // Scroll to Add Exercise, open picker, and long-press an exercise to inspect Showcase.
-      await tester.scrollUntilVisible(
-        find.text('Add Exercise'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.scrollUntilVisible(find.text('Add Exercise'), 200, scrollable: find.byType(Scrollable).first);
       await tester.ensureVisible(find.text('Add Exercise'));
       await tester.pump();
       await tester.tap(find.text('Add Exercise'));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
       expect(find.text('Select Exercises'), findsOneWidget);
       await tester.enterText(
-        find.descendant(
-          of: find.byType(ExerciseLibraryScreen),
-          matching: find.byType(TextField),
-        ),
+        find.descendant(of: find.byType(ExerciseLibraryScreen), matching: find.byType(TextField)),
         'Bench Press',
       );
       await tester.pump();
@@ -366,9 +311,7 @@ void main() {
       );
       expect(pickerBench, findsOneWidget);
       await tester.longPress(pickerBench);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -379,10 +322,7 @@ void main() {
         100,
         scrollable: find.descendant(of: find.byType(ExerciseDetailScreen), matching: find.byType(Scrollable)).first,
       );
-      expect(
-        target,
-        findsOneWidget,
-      );
+      expect(target, findsOneWidget);
       expect(find.text('3–4 sets'), findsOneWidget);
       expect(find.text('6–10 reps'), findsOneWidget);
 
@@ -412,17 +352,13 @@ void main() {
           child: IronLogApp(routerOverride: router),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
       await tester.tap(find.text('Workout Preferences'));
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Rest Timer Mode'), findsOneWidget);
       expect(find.text('Between Sets'), findsNothing);
@@ -432,17 +368,9 @@ void main() {
       await tester.tap(find.text('Manual'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
-      await tester.scrollUntilVisible(
-        find.text('Between Sets'),
-        150,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.scrollUntilVisible(find.text('Between Sets'), 150, scrollable: find.byType(Scrollable).first);
       expect(find.text('Between Sets'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Between Exercises'),
-        150,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.scrollUntilVisible(find.text('Between Exercises'), 150, scrollable: find.byType(Scrollable).first);
       expect(find.text('Between Exercises'), findsOneWidget);
 
       router.pop();
@@ -450,15 +378,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
       await tester.tap(find.text('Appearance & Themes'));
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 250));
-      await tester.scrollUntilVisible(
-        find.text('Black & Crimson'),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.scrollUntilVisible(find.text('Black & Crimson'), 250, scrollable: find.byType(Scrollable).first);
       await tester.ensureVisible(find.text('Black & Crimson'));
       await tester.pump();
       expect(find.text('Theme Brightness'), findsOneWidget);
@@ -470,9 +392,7 @@ void main() {
 
       await tester.tap(find.text('Black & Crimson'));
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 250));
 
       final afterApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -480,9 +400,7 @@ void main() {
 
       router.go('/statistics/reports');
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 150)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
       await tester.pump(const Duration(milliseconds: 250));
 
       await tester.pump();
@@ -543,16 +461,12 @@ void main() {
           child: IronLogApp(routerOverride: router),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
       router.go('/workout/summary', extra: summary);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 450));
 
@@ -575,9 +489,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.runAsync(db.close);
     },

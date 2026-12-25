@@ -105,13 +105,7 @@ class TrainingSession {
           e,
     ];
     if (kept.isEmpty) return null;
-    return TrainingSession(
-      id: id,
-      name: name,
-      startedAt: startedAt,
-      durationSeconds: durationSeconds,
-      exercises: kept,
-    );
+    return TrainingSession(id: id, name: name, startedAt: startedAt, durationSeconds: durationSeconds, exercises: kept);
   }
 }
 
@@ -415,10 +409,8 @@ class StatsColumn {
 class TrainingAmount {
   const TrainingAmount({this.sessions = 0, this.seconds = 0});
 
-  factory TrainingAmount.of(Iterable<ActivityLogEntity> activities) => TrainingAmount(
-    sessions: activities.length,
-    seconds: activities.fold(0, (sum, a) => sum + a.durationSeconds),
-  );
+  factory TrainingAmount.of(Iterable<ActivityLogEntity> activities) =>
+      TrainingAmount(sessions: activities.length, seconds: activities.fold(0, (sum, a) => sum + a.durationSeconds));
 
   final int sessions;
   final int seconds;
@@ -469,11 +461,7 @@ List<ExerciseTotals> exerciseTotals(Iterable<TrainingSession> sessions) {
     }
   }
   return result.values.sorted((a, b) {
-    for (final order in [
-      b.workouts.compareTo(a.workouts),
-      b.sets.compareTo(a.sets),
-      a.name.compareTo(b.name),
-    ]) {
+    for (final order in [b.workouts.compareTo(a.workouts), b.sets.compareTo(a.sets), a.name.compareTo(b.name)]) {
       if (order != 0) return order;
     }
     return 0;
@@ -668,9 +656,7 @@ List<({DateTime start, int sessions})> sessionsPerWeek(
 /// A goal per week, for all days of a month.
 int monthlyGoalOf(int weeklyGoal, DateTime month) => math.max(
   1,
-  (math.max(1, weeklyGoal) *
-          daysBetween(DateTime(month.year, month.month), DateTime(month.year, month.month + 1)) /
-          7)
+  (math.max(1, weeklyGoal) * daysBetween(DateTime(month.year, month.month), DateTime(month.year, month.month + 1)) / 7)
       .round(),
 );
 
@@ -688,10 +674,7 @@ class TrainingDay {
   int get sessions => gym + cardio + sport;
 }
 
-Map<DateTime, TrainingDay> trainingDays(
-  Iterable<TrainingSession> sessions,
-  Iterable<ActivityLogEntity> activities,
-) {
+Map<DateTime, TrainingDay> trainingDays(Iterable<TrainingSession> sessions, Iterable<ActivityLogEntity> activities) {
   final days = <DateTime, TrainingDay>{};
   void add(DateTime day, {int gym = 0, int cardio = 0, int sport = 0, int seconds = 0, int volume = 0}) {
     final d = days[day] ?? const TrainingDay();
@@ -741,17 +724,13 @@ class TrainingReport {
     final others = activities.where((a) => period.contains(a.day)).toList();
     final totals = StrengthTotals.of(within);
     // Someone who began in the middle of the period is measured from that day on.
-    final firstEver = [
-      for (final s in sessions) s.day,
-      for (final a in activities) a.day,
-    ].minOrNull;
+    final firstEver = [for (final s in sessions) s.day, for (final a in activities) a.day].minOrNull;
     final previous = period.before(now, since: firstEver);
     final from = firstEver != null && firstEver.isAfter(period.start) ? firstEver : period.start;
     final to = period.elapsedEnd(now);
     final days = math.max(0, daysBetween(from, to));
 
-    DateTime weekOf(DateTime day) =>
-        startOfPeriod(TrainingPeriod.week, day, weekStartDay: period.weekStartDay);
+    DateTime weekOf(DateTime day) => startOfPeriod(TrainingPeriod.week, day, weekStartDay: period.weekStartDay);
     final perWeek = <DateTime, int>{};
     for (final day in [for (final s in within) s.day, for (final a in others) a.day]) {
       perWeek.update(weekOf(day), (count) => count + 1, ifAbsent: () => 1);

@@ -20,17 +20,11 @@ Future<RoutineEntity?> showMakeRoutineFromWorkoutDialog(
   String workoutNotes = '',
 }) async {
   final folders = await ref.read(routineRepositoryProvider).watchFolders().first;
-  final activeFolderId =
-      ref.read(userSettingsProvider).asData?.value.activeSplitFolderId;
+  final activeFolderId = ref.read(userSettingsProvider).asData?.value.activeSplitFolderId;
 
-  String? selectedFolder =
-      activeFolderId != null && folders.any((f) => f.id == activeFolderId)
-      ? activeFolderId
-      : null;
+  String? selectedFolder = activeFolderId != null && folders.any((f) => f.id == activeFolderId) ? activeFolderId : null;
 
-  final nameCtrl = TextEditingController(
-    text: defaultName.trim().isNotEmpty ? defaultName.trim() : 'Saved Routine',
-  );
+  final nameCtrl = TextEditingController(text: defaultName.trim().isNotEmpty ? defaultName.trim() : 'Saved Routine');
   final newFolderCtrl = TextEditingController();
 
   if (!context.mounted) {
@@ -53,56 +47,29 @@ Future<RoutineEntity?> showMakeRoutineFromWorkoutDialog(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  AppTextField(
-                    controller: nameCtrl,
-                    label: 'Name',
-                    hint: 'Push Day',
-                    autofocus: true,
-                  ),
+                  AppTextField(controller: nameCtrl, label: 'Name', hint: 'Push Day', autofocus: true),
                   const SizedBox(height: AppSpacing.md),
                   DropdownButtonFormField<String?>(
                     initialValue: selectedFolder,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Folder',
-                    ),
+                    decoration: const InputDecoration(labelText: 'Folder'),
                     items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('No folder'),
-                      ),
-                      ...folders.map(
-                        (f) => DropdownMenuItem<String?>(
-                          value: f.id,
-                          child: Text(f.name),
-                        ),
-                      ),
-                      const DropdownMenuItem<String?>(
-                        value: _newSplitFolderSentinel,
-                        child: Text('New folder…'),
-                      ),
+                      const DropdownMenuItem<String?>(value: null, child: Text('No folder')),
+                      ...folders.map((f) => DropdownMenuItem<String?>(value: f.id, child: Text(f.name))),
+                      const DropdownMenuItem<String?>(value: _newSplitFolderSentinel, child: Text('New folder…')),
                     ],
                     onChanged: (val) => setState(() => selectedFolder = val),
                   ),
                   if (isCreatingFolder) ...[
                     const SizedBox(height: AppSpacing.sm),
-                    AppTextField(
-                      controller: newFolderCtrl,
-                      label: 'Folder name',
-                    ),
+                    AppTextField(controller: newFolderCtrl, label: 'Folder name'),
                   ],
                 ],
               ),
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Save'),
-              ),
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Save')),
             ],
           );
         },
@@ -120,8 +87,7 @@ Future<RoutineEntity?> showMakeRoutineFromWorkoutDialog(
     final folderTitle = newFolderName.isNotEmpty
         ? newFolderName
         : (routineName.isNotEmpty ? '$routineName Split' : 'Custom Split');
-    final createdFolder =
-        await ref.read(routineRepositoryProvider).createFolder(folderTitle);
+    final createdFolder = await ref.read(routineRepositoryProvider).createFolder(folderTitle);
     finalFolderId = createdFolder.id;
   } else {
     finalFolderId = selectedFolder;

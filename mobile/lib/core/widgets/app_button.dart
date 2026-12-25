@@ -29,31 +29,11 @@ class AppButton extends StatelessWidget {
     final minHeight = compact ? 40.0 : 48.0;
 
     final (bg, fg, border) = switch (variant) {
-      AppButtonVariant.primary => (
-        scheme.primary,
-        scheme.onPrimary,
-        Colors.transparent,
-      ),
-      AppButtonVariant.secondary => (
-        scheme.surfaceContainerHighest,
-        scheme.onSurface,
-        scheme.outline,
-      ),
-      AppButtonVariant.tonal => (
-        scheme.primaryContainer,
-        scheme.onPrimaryContainer,
-        Colors.transparent,
-      ),
-      AppButtonVariant.ghost => (
-        Colors.transparent,
-        scheme.primary,
-        Colors.transparent,
-      ),
-      AppButtonVariant.danger => (
-        scheme.error,
-        scheme.onError,
-        Colors.transparent,
-      ),
+      AppButtonVariant.primary => (scheme.primary, scheme.onPrimary, Colors.transparent),
+      AppButtonVariant.secondary => (scheme.surfaceContainerHighest, scheme.onSurface, scheme.outline),
+      AppButtonVariant.tonal => (scheme.primaryContainer, scheme.onPrimaryContainer, Colors.transparent),
+      AppButtonVariant.ghost => (Colors.transparent, scheme.primary, Colors.transparent),
+      AppButtonVariant.danger => (scheme.error, scheme.onError, Colors.transparent),
       AppButtonVariant.destructiveText => (
         scheme.error.withValues(alpha: 0.10),
         scheme.error,
@@ -65,10 +45,7 @@ class AppButton extends StatelessWidget {
         ? SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation<Color>(fg),
-            ),
+            child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(fg)),
           )
         : Row(
             mainAxisSize: MainAxisSize.min,
@@ -82,8 +59,7 @@ class AppButton extends StatelessWidget {
                 child: Text(
                   label,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelLarge
-                      ?.copyWith(color: fg, fontSize: compact ? 13 : 14),
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(color: fg, fontSize: compact ? 13 : 14),
                 ),
               ),
             ],
@@ -102,9 +78,7 @@ class AppButton extends StatelessWidget {
           onTap: isLoading ? null : onPressed,
           borderRadius: BorderRadius.circular(AppRadius.md),
           child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? AppSpacing.sm : AppSpacing.md,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: compact ? AppSpacing.sm : AppSpacing.md),
             child: Center(child: child),
           ),
         ),

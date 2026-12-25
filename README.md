@@ -43,10 +43,10 @@ IRONLOG is a completely offline-first, production-grade Android strength and wor
 cd mobile
 flutter pub get
 dart run build_runner build --delete-conflicting-outputs
-dart format .
+dart format .                       # line width 120, set in analysis_options.yaml
 flutter analyze --no-pub
 flutter test --no-pub
-flutter build apk --release
+flutter test --no-pub integration_test/app_test.dart   # first start to running workout, on a connected phone
 flutter build apk --split-per-abi
 ```
 

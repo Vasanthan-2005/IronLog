@@ -64,8 +64,7 @@ class StudioTexture extends StatefulWidget {
   static bool? debugSupported;
 
   static bool get supported =>
-      debugSupported ??
-      (!kIsWeb && Platform.isAndroid && !Platform.environment.containsKey('FLUTTER_TEST'));
+      debugSupported ?? (!kIsWeb && Platform.isAndroid && !Platform.environment.containsKey('FLUTTER_TEST'));
 
   @override
   State<StudioTexture> createState() => _StudioTextureState();
@@ -192,9 +191,7 @@ class _StudioTextureState extends State<StudioTexture> {
 
   void _turn(Offset delta) {
     if (_size.height <= 0) return;
-    unawaited(
-      _channel?.call('turn', {'dx': delta.dx / _size.height, 'dy': delta.dy / _size.height}),
-    );
+    unawaited(_channel?.call('turn', {'dx': delta.dx / _size.height, 'dy': delta.dy / _size.height}));
   }
 
   void _onScaleUpdate(ScaleUpdateDetails details) {
@@ -230,13 +227,12 @@ class _StudioTextureState extends State<StudioTexture> {
         (tap) => tap.onTapUp = (details) => widget.onTap?.call(details.localPosition, _size),
       ),
     if (!widget.takesEveryTouch)
-      HorizontalDragGestureRecognizer:
-          GestureRecognizerFactoryWithHandlers<HorizontalDragGestureRecognizer>(
-            HorizontalDragGestureRecognizer.new,
-            (drag) => drag
-              ..onUpdate = ((details) => _turn(details.delta))
-              ..onEnd = ((_) => widget.onTouched?.call()),
-          ),
+      HorizontalDragGestureRecognizer: GestureRecognizerFactoryWithHandlers<HorizontalDragGestureRecognizer>(
+        HorizontalDragGestureRecognizer.new,
+        (drag) => drag
+          ..onUpdate = ((details) => _turn(details.delta))
+          ..onEnd = ((_) => widget.onTouched?.call()),
+      ),
     ScaleGestureRecognizer: GestureRecognizerFactoryWithHandlers<ScaleGestureRecognizer>(
       ScaleGestureRecognizer.new,
       (scale) => scale
@@ -262,9 +258,7 @@ class _StudioTextureState extends State<StudioTexture> {
       return RawGestureDetector(
         behavior: HitTestBehavior.opaque,
         gestures: _gestures,
-        child: channel == null
-            ? const SizedBox.expand()
-            : RepaintBoundary(child: Texture(textureId: channel.id)),
+        child: channel == null ? const SizedBox.expand() : RepaintBoundary(child: Texture(textureId: channel.id)),
       );
     },
   );

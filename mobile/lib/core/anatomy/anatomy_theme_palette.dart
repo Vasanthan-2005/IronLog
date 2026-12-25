@@ -61,11 +61,7 @@ class AnatomyThemePalette {
         heatHighColor: const Color(0xFFEF4444),
         heatPeakColor: const Color(0xFFB4122F),
         inactiveColor: const Color(0xFFE6E2DB),
-        studioBackground: Color.lerp(
-          scheme.surface,
-          const Color(0xFF090E18),
-          0.58,
-        )!,
+        studioBackground: Color.lerp(scheme.surface, const Color(0xFF090E18), 0.58)!,
         mapBodyColor: ink(0.14),
         mapHairColor: ink(0.24),
         mapIdleColor: ink(0.36),

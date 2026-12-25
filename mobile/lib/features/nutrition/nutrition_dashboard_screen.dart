@@ -93,9 +93,7 @@ class _NutritionDashboardScreenState extends ConsumerState<NutritionDashboardScr
           IconButton(
             tooltip: 'Daily targets',
             icon: const Icon(Icons.tune_rounded),
-            onPressed: targets == null
-                ? null
-                : () => showNutritionTargetsSheet(context, currentTargets: targets),
+            onPressed: targets == null ? null : () => showNutritionTargetsSheet(context, currentTargets: targets),
           ),
         ],
       ),
@@ -108,10 +106,8 @@ class _NutritionDashboardScreenState extends ConsumerState<NutritionDashboardScr
             child: AppButton(
               label: 'Add Food',
               icon: Icons.add_rounded,
-              onPressed: () => _enterFood(
-                dateKey,
-                meal: MealSlot.forNow(summary.value?.entries ?? const [], DateTime.now()),
-              ),
+              onPressed: () =>
+                  _enterFood(dateKey, meal: MealSlot.forNow(summary.value?.entries ?? const [], DateTime.now())),
             ),
           ),
         ),
@@ -132,9 +128,7 @@ class _NutritionDashboardScreenState extends ConsumerState<NutritionDashboardScr
                     isToday: day == today,
                     onBack: () => _choose(DateTime(day.year, day.month, day.day - 1)),
                     onPick: () => _pickDay(day),
-                    onForward: day == today
-                        ? null
-                        : () => _choose(DateTime(day.year, day.month, day.day + 1)),
+                    onForward: day == today ? null : () => _choose(DateTime(day.year, day.month, day.day + 1)),
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   _DaySummary(summary: summary),
@@ -189,11 +183,7 @@ class _DayBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      IconButton(
-        tooltip: 'Previous day',
-        icon: const Icon(Icons.chevron_left_rounded),
-        onPressed: onBack,
-      ),
+      IconButton(tooltip: 'Previous day', icon: const Icon(Icons.chevron_left_rounded), onPressed: onBack),
       Expanded(
         child: TextButton(
           onPressed: onPick,
@@ -204,11 +194,7 @@ class _DayBar extends StatelessWidget {
           ),
         ),
       ),
-      IconButton(
-        tooltip: 'Next day',
-        icon: const Icon(Icons.chevron_right_rounded),
-        onPressed: onForward,
-      ),
+      IconButton(tooltip: 'Next day', icon: const Icon(Icons.chevron_right_rounded), onPressed: onForward),
     ],
   );
 }
@@ -306,10 +292,7 @@ class _Amount extends StatelessWidget {
               ),
             ],
           ),
-          if (target > 0) ...[
-            const SizedBox(height: 6),
-            MeterBar(value: eaten / target, height: 6),
-          ],
+          if (target > 0) ...[const SizedBox(height: 6), MeterBar(value: eaten / target, height: 6)],
         ],
       ),
     );
@@ -342,20 +325,11 @@ class _Meal extends StatelessWidget {
               ? 'Nothing yet'
               : '${_whole.format(sum((e) => e.caloriesKcal).round())} kcal\n'
                     '${shortMacros(protein: sum((e) => e.proteinGrams), carbs: sum((e) => e.carbsGrams), fat: sum((e) => e.fatGrams))}',
-          trailing: IconButton(
-            tooltip: 'Add to ${meal.label}',
-            icon: const Icon(Icons.add_rounded),
-            onPressed: onAdd,
-          ),
+          trailing: IconButton(tooltip: 'Add to ${meal.label}', icon: const Icon(Icons.add_rounded), onPressed: onAdd),
           onTap: onAdd,
         ),
         for (final entry in entries)
-          _Food(
-            key: ValueKey(entry.id),
-            entry: entry,
-            onTap: () => onEdit(entry),
-            onDelete: () => onDelete(entry),
-          ),
+          _Food(key: ValueKey(entry.id), entry: entry, onTap: () => onEdit(entry), onDelete: () => onDelete(entry)),
       ],
     );
   }
@@ -372,8 +346,7 @@ class _Food extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final grams = entry.estimatedGrams;
-    final weighed =
-        entry.unit == FoodMeasurementUnit.grams || entry.unit == FoodMeasurementUnit.ml;
+    final weighed = entry.unit == FoodMeasurementUnit.grams || entry.unit == FoodMeasurementUnit.ml;
     final amount = [
       '${amountText(entry.quantity)} ${entry.unit.shortLabel}',
       if (grams != null && !weighed) '(${grams.round()} g)',
@@ -391,19 +364,11 @@ class _Food extends StatelessWidget {
                   Text(entry.foodName, style: theme.textTheme.titleSmall),
                   const SizedBox(height: 2),
                   Text(
-                    [
-                      amount,
-                      '${entry.caloriesKcal.round()} kcal',
-                      if (entry.isEstimated) 'estimate',
-                    ].join(' · '),
+                    [amount, '${entry.caloriesKcal.round()} kcal', if (entry.isEstimated) 'estimate'].join(' · '),
                     style: theme.textTheme.bodyMedium,
                   ),
                   Text(
-                    macroText(
-                      protein: entry.proteinGrams,
-                      carbs: entry.carbsGrams,
-                      fat: entry.fatGrams,
-                    ),
+                    macroText(protein: entry.proteinGrams, carbs: entry.carbsGrams, fat: entry.fatGrams),
                     style: theme.textTheme.bodySmall,
                   ),
                 ],

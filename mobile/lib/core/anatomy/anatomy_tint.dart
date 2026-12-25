@@ -108,13 +108,7 @@ abstract final class AnatomyTint {
 
   /// Fits factor and glow so that a dark and a bright spot of the surface get
   /// the colour that [onGrey] gives them.
-  static Float64List _tinted(
-    Color overlay,
-    double shade,
-    double dark,
-    double bright,
-    double amount,
-  ) {
+  static Float64List _tinted(Color overlay, double shade, double dark, double bright, double amount) {
     final atDark = onGrey(overlay, dark);
     final atBright = onGrey(overlay, bright);
     final x0 = toLinear(dark);
@@ -131,11 +125,9 @@ abstract final class AnatomyTint {
     return out;
   }
 
-  static double toLinear(double c) =>
-      c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+  static double toLinear(double c) => c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
 
-  static double _luminosity(List<double> c) =>
-      0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  static double _luminosity(List<double> c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
 
   /// The "color" blend mode: hue and saturation of [c] with another brightness.
   static List<double> _withLuminosity(List<double> c, double luminosity) {
@@ -145,15 +137,12 @@ abstract final class AnatomyTint {
     final high = v.reduce(math.max);
     if (low < 0) {
       for (var i = 0; i < 3; i++) {
-        v[i] =
-            luminosity + (v[i] - luminosity) * luminosity / (luminosity - low);
+        v[i] = luminosity + (v[i] - luminosity) * luminosity / (luminosity - low);
       }
     }
     if (high > 1) {
       for (var i = 0; i < 3; i++) {
-        v[i] =
-            luminosity +
-            (v[i] - luminosity) * (1 - luminosity) / (high - luminosity);
+        v[i] = luminosity + (v[i] - luminosity) * (1 - luminosity) / (high - luminosity);
       }
     }
     return v;
