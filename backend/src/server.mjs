@@ -1044,7 +1044,8 @@ export function createNutritionBackendServer({
 
       sendJson(res, 404, { error: 'Endpoint not found.' }, origin);
     } catch (err) {
-      const status = Number(err?.statusCode) || (err instanceof URIError ? 400 : 500);
+      const isBadAddress = err instanceof URIError || err?.code === 'ERR_INVALID_URL';
+      const status = Number(err?.statusCode) || (isBadAddress ? 400 : 500);
       if (err?.statusCode) {
         sendJson(res, status, { error: err.message || 'Internal server error.', code: err.code || 'INTERNAL_ERROR' }, origin);
         return;

@@ -368,3 +368,14 @@ test('unexpected errors do not reveal internal details', async () => {
     server.close();
   }
 });
+
+test('an address that cannot be read is the fault of the caller', async () => {
+  const { server, baseUrl } = await startTestServer({});
+  try {
+    const res = await fetch(`${baseUrl}//`);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).code, 'BAD_REQUEST');
+  } finally {
+    server.close();
+  }
+});
