@@ -3,9 +3,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNutritionBackendServer } from '../src/server.mjs';
-import { connectCloudStore, createInMemoryCloudStore } from '../src/cloud_store.mjs';
+import { connectCloudStore, createInMemoryCloudStore, createResilientCloudStore } from '../src/cloud_store.mjs';
 
-const stores = [['memory', async () => createInMemoryCloudStore()]];
+const stores = [
+  ['memory', async () => createInMemoryCloudStore()],
+  // What server.mjs really runs on: it only has the methods that it passes on. The tests look into the store behind it.
+  ['resilient', async () => {
+    const store = createInMemoryCloudStore();
+    return [store, await createResilientCloudStore({ connectFn: async () => store, retryIntervalMs: 0 })];
+  }],
+];
 if (process.env.TEST_MONGODB_URI) {
   const mongoUri = process.env.TEST_MONGODB_URI;
   // These tests write: only ever to a database on this computer.
@@ -22,9 +29,10 @@ const rec = (entityType, entityId, updatedAtMs, payload, operation = 'upsert') =
 });
 
 async function start(makeStore) {
-  const store = await makeStore();
+  const made = await makeStore();
+  const [store, cloudStore] = Array.isArray(made) ? made : [made, made];
   const server = createNutritionBackendServer({
-    cloudStore: store, jwtSecret: 'test-user-secret-0123456789abcdef', adminJwtSecret: 'test-admin-secret-0123456789abcdef', clientAppToken: '',
+    cloudStore, jwtSecret: 'test-user-secret-0123456789abcdef', adminJwtSecret: 'test-admin-secret-0123456789abcdef', clientAppToken: '',
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -50,7 +58,7 @@ async function start(makeStore) {
       getPhoto: (id) => fetch(`${base}/api/v1/sync/photos/${id}`, { headers: auth }),
     };
   };
-  return { store, newUser, close: async () => { await new Promise((r) => server.close(r)); await store.close(); } };
+  return { store, newUser, close: async () => { await new Promise((r) => server.close(r)); await cloudStore.close(); } };
 }
 
 for (const [name, makeStore] of stores) {

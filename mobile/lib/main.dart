@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/exercise3d/athlete_scope.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/core/providers/app_updater_provider.dart';
 import 'package:ironlog/core/router/app_router.dart';
 import 'package:ironlog/core/services/idle_workout_watcher.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
@@ -94,6 +95,7 @@ class _IronLogAppState extends ConsumerState<IronLogApp> with WidgetsBindingObse
       // Wake cloud backend immediately on open even before account creation/login.
       unawaited(syncService.wakeBackend());
       unawaited(syncService.runDueSyncIfNeeded(triggerSource: 'app_startup'));
+      unawaited(ref.read(appUpdaterProvider).start());
     });
   }
 

@@ -1,7 +1,9 @@
+import 'package:app_updater/app_updater.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/core/providers/app_updater_provider.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/entities/sync_models.dart';
@@ -125,7 +127,12 @@ class SettingsScreen extends ConsumerWidget {
                   subtitle: 'A file with everything, or tables',
                   onTap: () => openSettingsPage(context, '/settings/backup', (_) => const BackupScreen()),
                 ),
-                row(SettingsCategory.about, 'Version $appVersion'),
+                Consumer(
+                  builder: (context, ref, _) => InstalledVersion(
+                    ref.watch(appUpdaterProvider),
+                    builder: (context, version) => row(SettingsCategory.about, 'Version $version · App updates'),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -150,8 +157,6 @@ class SettingsScreen extends ConsumerWidget {
     return text[0].toUpperCase() + text.substring(1);
   }
 }
-
-const appVersion = '1.0.0';
 
 /// Whether everything is in the cloud, in a few words.
 String syncText(SyncStatusSnapshot status) {

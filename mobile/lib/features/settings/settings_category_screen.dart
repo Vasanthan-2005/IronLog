@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:app_updater/app_updater.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/core/providers/app_updater_provider.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/theme/app_theme.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
@@ -697,7 +699,7 @@ class _DataPage extends ConsumerWidget {
   }
 }
 
-class _AboutPage extends StatelessWidget {
+class _AboutPage extends ConsumerWidget {
   const _AboutPage();
 
   Future<void> _showLicences(BuildContext context) async {
@@ -720,22 +722,34 @@ class _AboutPage extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => _Page(
-    children: [
-      AppGroup(
-        children: [
-          const AppRow(title: 'IRONLOG', value: 'Version $appVersion'),
-          AppRow(
-            title: '3D Model Licenses',
-            subtitle: 'Z-Anatomy and BodyParts3D (CC BY-SA 4.0), MakeHuman (CC0)',
-            onTap: () => _showLicences(context),
-          ),
-          AppRow(
-            title: 'Open-Source Licenses',
-            onTap: () => showLicensePage(context: context, applicationName: 'IRONLOG', applicationVersion: appVersion),
-          ),
-        ],
-      ),
-    ],
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final updater = ref.watch(appUpdaterProvider);
+    ref.watch(activeWorkoutProvider); // No installation during a workout.
+    return _Page(
+      children: [
+        AppGroup(title: 'App Updates', children: [UpdatePanel(updater)]),
+        AppGroup(
+          children: [
+            InstalledVersion(
+              updater,
+              builder: (context, version) => AppRow(title: 'IRONLOG', value: 'Version $version'),
+            ),
+            AppRow(
+              title: '3D Model Licenses',
+              subtitle: 'Z-Anatomy and BodyParts3D (CC BY-SA 4.0), MakeHuman (CC0)',
+              onTap: () => _showLicences(context),
+            ),
+            AppRow(
+              title: 'Open-Source Licenses',
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: 'IRONLOG',
+                applicationVersion: updater.installed?.versionName,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }

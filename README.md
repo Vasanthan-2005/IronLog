@@ -47,21 +47,39 @@ dart format .                       # line width 120, set in analysis_options.ya
 flutter analyze --no-pub
 flutter test --no-pub
 flutter test --no-pub integration_test/app_test.dart   # first start to running workout, on a connected phone
-flutter build apk --split-per-abi
+flutter build apk
 ```
 
 Before the first build copy `mobile/.env.example` to `mobile/.env`.
 
-A release is signed with your own key when `mobile/android/key.properties` exists, otherwise with the debug key, which the Play Store refuses:
+### Android releases and updates
+Every push to `main` that changes `mobile/` (other than tests and `.md` files) publishes a new version by itself. [`release.yml`](.github/workflows/release.yml) runs the analysis and tests, builds and signs the APK, and creates a GitHub Release with the APK, its SHA-256 and `update.json`. Installed apps read that file, show the new version and install it after the user agrees in Android's own window. Nothing is published when a test fails, when the key is missing or different, or when the commit was released before.
+
+- **Version:** the last number goes up by itself (1.1.0, 1.1.1, …) and so does the version code. For a bigger step, such as 1.2.0, change `version` in `mobile/pubspec.yaml`.
+- **Release notes** are the commit messages that touched `mobile/`. For your own text start the workflow by hand: **Actions → Android release → Run workflow**.
+- **In the app:** Settings → About & Support. The app also checks by itself, at most every 12 hours. The code is in [`mobile/packages/app_updater`](mobile/packages/app_updater/README.md).
+
+**Once per repository**, under **Settings → Secrets and variables → Actions**:
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | the keystore file as Base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | password of the keystore |
+| `ANDROID_KEY_ALIAS` | name of the key in it |
+| `ANDROID_KEY_PASSWORD` | password of the key |
+
+**Keep the key.** Android only installs an update that is signed with the same key. When the key is lost, every user has to uninstall the app, which deletes its data on the phone. Keep a copy of the keystore and its passwords in a second safe place, and never in this repository. The workflow knows the key's fingerprint (`SIGNER_SHA256`) and refuses any other.
+
+For a signed build on your own computer create `mobile/android/key.properties` (ignored by Git):
 
 ```properties
-storeFile=C:/path/to/upload-keystore.jks
+storeFile=C:/path/to/release.jks
 storePassword=...
-keyAlias=upload
+keyAlias=...
 keyPassword=...
 ```
 
-Keep that file and the keystore out of the repository (`.gitignore` covers both) and make a copy of them: without the key no update can be published. An app signed with another key cannot be installed over the present one; sign out first, so that everything is uploaded.
+> `flutter run` and `flutter install` **uninstall the app and delete its data** when the phone has a version signed with another key, such as a release. Use an emulator or a phone without the app for development.
 
 ### Backend (`backend/`)
 ```bash

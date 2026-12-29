@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createNutritionBackendServer } from '../src/server.mjs';
 import { createInMemoryCloudStore, createResilientCloudStore } from '../src/cloud_store.mjs';
@@ -339,6 +340,17 @@ test('ResilientCloudStore starts cleanly even on initial Mongo error and auto-re
   }
 });
 
+test('the resilient store has every store method that the server calls', async () => {
+  const source = readFileSync(new URL('../src/server.mjs', import.meta.url), 'utf8');
+  const called = new Set([...source.matchAll(/cloudStore\.(\w+)\(/g)].map((m) => m[1]));
+  assert.ok(called.size > 10);
+  const resilient = await createResilientCloudStore({ connectFn: async () => createInMemoryCloudStore(), retryIntervalMs: 0 });
+  try {
+    assert.deepEqual([...called].filter((method) => typeof resilient[method] !== 'function'), []);
+  } finally {
+    await resilient.close();
+  }
+});
 test('createResilientCloudStore with deferInitialConnect returns immediately without blocking server startup', async () => {
   let resolveSlowConnect;
   const slowConnectPromise = new Promise((r) => {

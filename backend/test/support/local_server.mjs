@@ -5,7 +5,7 @@
 //   POST /__test/lose?userId=&type=  delete stored records, as a data loss would
 import http from 'node:http';
 import { MongoClient } from 'mongodb';
-import { connectCloudStore } from '../../src/cloud_store.mjs';
+import { connectCloudStore, createResilientCloudStore } from '../../src/cloud_store.mjs';
 import { createNutritionBackendServer } from '../../src/server.mjs';
 
 const mongoUri = process.env.TEST_MONGODB_URI || '';
@@ -20,7 +20,8 @@ const client = await new MongoClient(mongoUri).connect();
 const db = client.db(dbName);
 
 const app = createNutritionBackendServer({
-  cloudStore: store,
+  // Wrapped as in src/server.mjs, so that the app is tested with what really runs.
+  cloudStore: await createResilientCloudStore({ connectFn: async () => store, retryIntervalMs: 0 }),
   jwtSecret: 'test-user-secret-0123456789abcdef',
   adminJwtSecret: 'test-admin-secret-0123456789abcdef',
   clientAppToken: '',

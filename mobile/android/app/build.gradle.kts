@@ -6,12 +6,15 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// The key that signs releases for a store. `key.properties` (never committed) names it:
-// storeFile, storePassword, keyAlias, keyPassword.
-val releaseKey = Properties().apply {
+// The key that signs releases: android/key.properties here (never commit it), or the
+// ANDROID_* environment variables on the build server. Both name the same permanent key.
+val keyProperties = Properties().apply {
     val file = rootProject.file("key.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
+fun signingValue(property: String, variable: String): String? =
+    (keyProperties.getProperty(property) ?: System.getenv(variable))?.takeIf { it.isNotBlank() }
+val releaseStore = signingValue("storeFile", "ANDROID_KEYSTORE_PATH")
 
 android {
     namespace = "com.ironlog.app"
@@ -34,21 +37,21 @@ android {
     }
 
     signingConfigs {
-        if (!releaseKey.isEmpty) {
+        if (releaseStore != null) {
             create("release") {
-                storeFile = rootProject.file(releaseKey.getProperty("storeFile"))
-                storePassword = releaseKey.getProperty("storePassword")
-                keyAlias = releaseKey.getProperty("keyAlias")
-                keyPassword = releaseKey.getProperty("keyPassword")
+                storeFile = rootProject.file(releaseStore)
+                storePassword = signingValue("storePassword", "ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "ANDROID_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "ANDROID_KEY_PASSWORD")
             }
         }
     }
 
     buildTypes {
         release {
-            // Without a release key the APK is signed with the debug key: fine on the own phone,
-            // but a store refuses it.
-            signingConfig = signingConfigs.getByName(if (releaseKey.isEmpty) "debug" else "release")
+            // Without the key this is only a local test build: it cannot update an installed release,
+            // and the release workflow refuses to publish it.
+            signingConfig = signingConfigs.getByName(if (releaseStore == null) "debug" else "release")
         }
     }
 }

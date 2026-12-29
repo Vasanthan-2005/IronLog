@@ -1,7 +1,9 @@
+import 'package:app_updater/app_updater.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
+import 'package:ironlog/core/providers/app_updater_provider.dart';
 import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/theme/app_typography.dart';
 import 'package:ironlog/core/utils/training_text.dart';
@@ -25,6 +27,7 @@ class MainShellScreen extends StatelessWidget {
       body: Column(
         children: [
           Expanded(child: navigationShell),
+          const _UpdateNotice(),
           const _SyncProblem(),
           const _AutoFinishedWorkout(),
           const _RunningWorkout(),
@@ -69,6 +72,17 @@ class MainShellScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Says that there is a new version, but never during a workout.
+class _UpdateNotice extends ConsumerWidget {
+  const _UpdateNotice();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(activeWorkoutProvider);
+    return UpdateBanner(ref.watch(appUpdaterProvider));
   }
 }
 
