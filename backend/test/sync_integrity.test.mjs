@@ -212,6 +212,45 @@ test('the number of database calls does not grow with the size of a push', async
   }
 });
 
+test('achievements are kept as sent, returned, listed and deletable', async () => {
+  const t = await start();
+  try {
+    const badge = { id: 'first_workout', title: 'First Workout', earned_at_ms: 1000 };
+    const r = await t.push([
+      rec('achievement', 'first_workout', 1000, { ...badge, mappedUserId: 'me' }),
+      rec('achievement', 'streak_3', 1000, { id: 'streak_3' }),
+      rec('food_entry', 'f', 1000, { loggedDateKey: '2026-12-27' }),
+    ]);
+    assert.deepEqual(r.json.failed, []);
+    assert.equal(r.json.ackedIds.length, 3);
+    const inventory = () => t.call('GET', '/api/v1/sync/inventory', { token: t.token });
+    assert.equal((await inventory()).json.items['achievement::first_workout'], 1000);
+    const sent = (await t.pull()).json.records.find((x) => x.entityId === 'first_workout');
+    assert.equal(sent.entityType, 'achievement');
+    assert.deepEqual(sent.payload, badge);
+
+    await t.push([rec('achievement', 'streak_3', 2000, {}, 'delete')]);
+    assert.equal((await inventory()).json.items['achievement::streak_3'], undefined);
+    assert.ok((await t.pull()).json.tombstones.some((x) => x.entityType === 'achievement' && x.entityId === 'streak_3'));
+  } finally {
+    t.server.close();
+  }
+});
+
+test('achievements are accepted under the names an app may use, other unknown types are not', async () => {
+  const t = await start();
+  try {
+    const accepted = ['achievement', 'achievements', 'user_achievement', 'achievement_unlock', 'earned_achievements'];
+    const refused = ['Achievement', 'achievement::x', '$achievement', 'hologram'];
+    const r = await t.push([...accepted, ...refused].map((type) => rec(type, '1', 1000, {})));
+    assert.deepEqual(r.json.ackedIds, accepted.map((type) => `${type}::1`));
+    assert.deepEqual(r.json.failed.map((f) => f.entityType), refused);
+    assert.match(r.json.failed[0].error, /not supported by this server/);
+  } finally {
+    t.server.close();
+  }
+});
+
 test('a record whose data could not be stored is reported, never acknowledged', async () => {
   const t = await start();
   try {

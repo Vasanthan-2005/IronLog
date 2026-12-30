@@ -344,6 +344,12 @@ const GENERIC_ENTITY_TYPES = new Set([
 ]);
 const MAX_GENERIC_PAYLOAD_BYTES = 512 * 1024;
 
+/**
+ * Achievements come from an app build whose source is lost, so the exact name of their
+ * type is not known. They are kept as sent; an app that does not know them skips them.
+ */
+const isStoredAsSent = (type) => GENERIC_ENTITY_TYPES.has(type) || /^([a-z]+_)*achievements?(_[a-z]+)*$/.test(type);
+
 /** What an activity can have since the app stores it with `date_only`. */
 const ACTIVITY_DETAILS = ['date_only', 'elevation_gain_mm', 'pool_length_mm', 'laps', 'cadence_per_minute', 'max_heart_rate_bpm'];
 const ACTIVITY_VALUES = ['distance_meters', 'steps', 'calories_kcal', 'avg_heart_rate_bpm'];
@@ -913,7 +919,7 @@ class BaseCloudStore {
 
       if (!entityType || !entityId) continue;
 
-      if (GENERIC_ENTITY_TYPES.has(entityType)) {
+      if (isStoredAsSent(entityType)) {
         const ackId = rec.queueId || `${entityType}:${entityId}`;
         const id = `${entityType}::${entityId}`;
         const existing = await buf.user_records.findOne({ userId, id });
@@ -1505,6 +1511,12 @@ class BaseCloudStore {
         if (!notStored.has(id)) continue;
         failed.push({ queueId: rec.queueId ?? null, entityType: rec.entityType ?? null, entityId: rec.entityId ?? null, error: notStored.get(id) });
       }
+    }
+
+    if (failed.length > 0 && process.env.NODE_ENV !== 'test') {
+      // The app only says that something waits; without this nobody could see why.
+      const reasons = new Set(failed.map((f) => `${f.entityType}: ${f.error}`));
+      console.warn(`[sync] ${failed.length} of ${records.length} records refused. ${[...reasons].slice(0, 5).join(' | ')}`);
     }
 
     // Deleting a progress photo removes the image too, once its deletion is stored.

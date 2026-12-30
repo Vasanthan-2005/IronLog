@@ -618,6 +618,55 @@ void main() {
       expect((await a.settings.getSettings()).weightUnit, WeightUnit.lb);
     });
 
+    test('achievements of an app this one does not know stay in the cloud and disturb nothing', () async {
+      final email = _email();
+      final old = _Phone();
+      await old.register(email);
+      final workout = await old.finishWorkout();
+      await old.syncOk();
+      final token = (await old.sync.getCurrentSession())!.accessToken;
+      Future<void> push(String id, String operation, int at) async {
+        final client = HttpClient()..findProxy = (_) => 'DIRECT';
+        final request = await client.postUrl(Uri.parse('$_url/api/v1/sync/push'));
+        request.headers
+          ..contentType = ContentType.json
+          ..set('Authorization', 'Bearer $token');
+        request.write(
+          jsonEncode({
+            'syncBatchId': '$id-$operation',
+            'records': [
+              {
+                'queueId': 'achievement::$id',
+                'entityType': 'achievement',
+                'entityId': id,
+                'operation': operation,
+                'updatedAtMs': at,
+                'payload': {'id': id, 'title': 'First Workout'},
+              },
+            ],
+          }),
+        );
+        final answer = jsonDecode(await utf8.decodeStream(await request.close())) as Map<String, dynamic>;
+        client.close();
+        expect(answer['ackedIds'], ['achievement::$id']);
+      }
+
+      await push('first_workout', 'upsert', 1000);
+      await push('streak', 'upsert', 1000);
+      await push('streak', 'delete', 2000);
+
+      final fresh = _Phone();
+      await fresh.signIn(email);
+      await fresh.syncOk();
+      expect((await fresh.workouts.getWorkoutDetail(workout)).workout.name, 'Push day');
+      await fresh.finishWorkout(name: 'Pull day');
+      await fresh.syncOk();
+      await old.syncOk();
+      final cloud = await fresh.stored();
+      expect(cloud['workouts'], hasLength(2));
+      expect([for (final r in cloud['user_records'] as List) r['entityId']], ['first_workout']);
+    });
+
     test('records the cloud lost are noticed and sent again', () async {
       final a = _Phone();
       await a.register(_email());
