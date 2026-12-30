@@ -18,6 +18,7 @@ import 'package:ironlog/features/exercises/exercise_detail_screen.dart';
 import 'package:ironlog/features/exercises/exercise_library_screen.dart';
 import 'package:ironlog/features/history/edit_completed_workout_screen.dart';
 import 'package:ironlog/features/history/history_screen.dart';
+import 'package:ironlog/features/history/share_workout_screen.dart';
 import 'package:ironlog/features/history/workout_detail_screen.dart';
 import 'package:ironlog/features/home/home_screen.dart';
 import 'package:ironlog/features/measurements/measurements_screen.dart';
@@ -157,6 +158,11 @@ GoRouter createIronLogRouter({
         path: '/history/:id/edit',
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, state) => EditCompletedWorkoutScreen(workoutId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/history/:id/share',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) => ShareWorkoutScreen(workoutId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/measurements',

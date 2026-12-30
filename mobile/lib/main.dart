@@ -30,7 +30,8 @@ Future<void> dailySyncBackgroundMain() async {
     // First, so that a workout finished here is sent along.
     final workouts = WorkoutRepositoryImpl(db, PersonalRecordRepositoryImpl(db));
     await IdleWorkoutWatcher(workouts, WorkoutFeedbackService()).check();
-    final service = CloudAuthSyncService(db);
+    // One run, then the database closes: Android starts the next one, not a timer.
+    final service = CloudAuthSyncService(db, enableBackgroundTimers: false);
     final res = await service.runDueSyncIfNeeded(triggerSource: 'event_connectivity_bg');
     ok = res.success;
     tryAgain = !ok && !res.skippedUnauthenticated && res.remainingPendingCount > 0;

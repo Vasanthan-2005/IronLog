@@ -982,9 +982,10 @@ class CloudAuthSyncService {
       }
     }
     try {
-      // Backups and reports exported for sharing.
+      // Backups, reports and pictures made for sharing, and the copy the share menu keeps of the last one.
       await for (final f in (await getTemporaryDirectory()).list()) {
-        if (f is File && p.basename(f.path).toLowerCase().startsWith('ironlog')) await f.delete();
+        final name = p.basename(f.path).toLowerCase();
+        if (f is File ? name.startsWith('ironlog') : name == 'share_plus') await f.delete(recursive: true);
       }
     } catch (_) {}
   }

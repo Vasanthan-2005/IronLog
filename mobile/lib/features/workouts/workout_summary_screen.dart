@@ -118,7 +118,22 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
           bottomNavigationBar: SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.sm),
-              child: AppButton(label: 'Done', onPressed: () => context.go('/home')),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: AppButton(
+                      label: 'Share',
+                      icon: Icons.share_rounded,
+                      variant: AppButtonVariant.secondary,
+                      onPressed: () => context.push('/history/${workout.id}/share'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: AppButton(label: 'Done', onPressed: () => context.go('/home')),
+                  ),
+                ],
+              ),
             ),
           ),
           body: SafeArea(

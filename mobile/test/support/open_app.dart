@@ -6,6 +6,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ironlog/core/providers/app_providers.dart';
@@ -19,9 +20,9 @@ import 'package:path/path.dart' as p;
 Future<void> loadPhoneFonts() async {
   final dir = p.join(p.dirname(Platform.resolvedExecutable), '..', '..', 'material_fonts');
   final roboto = FontLoader('Roboto');
-  for (final name in ['roboto-regular.ttf', 'roboto-medium.ttf', 'roboto-bold.ttf', 'roboto-black.ttf']) {
-    final file = File(p.join(dir, name));
-    if (file.existsSync()) roboto.addFont(Future.value(ByteData.sublistView(file.readAsBytesSync())));
+  // Spelled as in Flutter's own package: Linux tells upper and lower case apart.
+  for (final name in ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf', 'Roboto-Black.ttf']) {
+    roboto.addFont(Future.value(ByteData.sublistView(File(p.join(dir, name)).readAsBytesSync())));
   }
   await roboto.load();
 }
@@ -54,6 +55,7 @@ class OpenApp {
     String location, {
     Size size = const Size(400, 860),
     Future<void> Function()? seed,
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -66,7 +68,11 @@ class OpenApp {
     router = createIronLogRouter(initialLocation: isTab ? location : '/home');
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [appDatabaseProvider.overrideWithValue(db), cloudAuthSyncServiceProvider.overrideWithValue(sync)],
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          cloudAuthSyncServiceProvider.overrideWithValue(sync),
+          ...overrides,
+        ],
         child: IronLogApp(routerOverride: router),
       ),
     );

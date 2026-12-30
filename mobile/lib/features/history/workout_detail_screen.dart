@@ -74,6 +74,11 @@ class WorkoutDetailScreen extends ConsumerWidget {
         actions: [
           if (workout != null) ...[
             IconButton(
+              tooltip: 'Share Workout',
+              icon: const Icon(Icons.share_rounded),
+              onPressed: () => context.push('/history/$workoutId/share'),
+            ),
+            IconButton(
               tooltip: 'Edit Workout',
               icon: const Icon(Icons.edit_outlined),
               onPressed: () => _edit(context, ref),

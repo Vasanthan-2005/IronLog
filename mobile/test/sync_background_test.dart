@@ -287,6 +287,12 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
       expect(sent, ['food_entry::f1']);
+      // That sync still has to write down its result before the database may be closed.
+      for (var i = 0; i < 100 && (await sync.getSyncStatus()).isSyncing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect((await sync.getSyncStatus()).isSyncing, isFalse);
+      expect(await waiting(db), isEmpty);
     });
   });
 }
