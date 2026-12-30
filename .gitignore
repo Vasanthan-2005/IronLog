@@ -54,6 +54,8 @@ mobile/.env
 website/.env
 *.env.local
 .env.*.local
+.env.*
+!.env.example
 
 # Flutter / Android generated paths inside mobile/
 mobile/.dart_tool/
