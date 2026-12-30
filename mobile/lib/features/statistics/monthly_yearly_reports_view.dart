@@ -578,7 +578,7 @@ class _MusclesCard extends StatelessWidget {
         children: [
           const _CardTitle('Muscles'),
           AnatomicalBodyMap(bodyModel: bodyModel, profile: anatomy, weightUnit: unit, height: 290),
-          const MuscleLevelLegend(isOnMap: true),
+          const MuscleLevelLegend(),
           _gap,
           for (final m in sorted.take(8))
             if (amount(m) > 0)

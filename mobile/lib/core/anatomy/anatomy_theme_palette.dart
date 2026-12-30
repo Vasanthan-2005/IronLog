@@ -15,9 +15,7 @@ class AnatomyThemePalette {
     required this.heatPeakColor,
     required this.inactiveColor,
     required this.studioBackground,
-    required this.mapBodyColor,
-    required this.mapHairColor,
-    required this.mapIdleColor,
+    required this.emptyStepColor,
   });
 
   final bool isDark;
@@ -28,10 +26,8 @@ class AnatomyThemePalette {
   final Color inactiveColor;
   final Color studioBackground;
 
-  /// The 2D map: the body, the hair and the muscles that were not trained.
-  final Color mapBodyColor;
-  final Color mapHairColor;
-  final Color mapIdleColor;
+  /// The steps of a meter that were not reached.
+  final Color emptyStepColor;
 
   int get studioBackgroundArgb => studioBackground.toARGB32();
 
@@ -62,9 +58,7 @@ class AnatomyThemePalette {
         heatPeakColor: const Color(0xFFB4122F),
         inactiveColor: const Color(0xFFE6E2DB),
         studioBackground: Color.lerp(scheme.surface, const Color(0xFF090E18), 0.58)!,
-        mapBodyColor: ink(0.14),
-        mapHairColor: ink(0.24),
-        mapIdleColor: ink(0.36),
+        emptyStepColor: ink(0.14),
       );
     }
 
@@ -76,9 +70,7 @@ class AnatomyThemePalette {
       heatPeakColor: const Color(0xFF9F1239),
       inactiveColor: const Color(0xFFCDC7BE),
       studioBackground: const Color(0xFFDFD8D2),
-      mapBodyColor: ink(0.13),
-      mapHairColor: ink(0.36),
-      mapIdleColor: ink(0.28),
+      emptyStepColor: ink(0.13),
     );
   }
 
@@ -87,9 +79,6 @@ class AnatomyThemePalette {
     final overlay = overlayColorForScore(score);
     return overlay == null ? inactiveColor : AnatomyTint.swatch(overlay);
   }
-
-  /// The color of a muscle on the 2D map.
-  Color mapColorForScore(double score) => overlayColorForScore(score) == null ? mapIdleColor : colorForScore(score);
 
   /// Where the colours of the scale lie: in the middle of low, moderate and high, and at the end.
   static const _stops = [0.12, 0.45, 0.74, 1.0];

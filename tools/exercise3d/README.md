@@ -31,6 +31,6 @@ For a new catalogue exercise also add it to `motion/data/catalogue.json` (name, 
 - `motion/`: skeleton and pose solver (`human.py`), equipment (`prim.py`, `gym*.py`), movements (`moves.py`, `m_*.py`; the sports are in `m_sport.py` and `gym_sport.py`), checks, preview, export (`bakem.py`)
 - `js/`: writes the GLB files; `belly.mjs` adds the map that lets the colour of a trained muscle glow in its middle and fade towards its edges; `waist.mjs` raises the waistband of the male athlete (run it once on the file that `belly.mjs` wrote)
 - `web/`: draws the pictures with the same engine as the app; `figures.mjs` draws the muscle maps in `body/maps` from the 3D bodies
-- `body/`: how the two athletes, the still female body and the muscle maps were made. This is a record of the method. It does not run on its own: it needs the MakeHuman and Z-Anatomy sources and intermediate files that are too large for this repository. The exception is `figures2d.py`: it turns `body/maps` into the flat front and back views of the app (`mobile/assets/anatomy/figures.json`) and runs as it is.
+- `body/`: how the two athletes, the still female body and the muscle maps were made. This is a record of the method. It does not run on its own: it needs the MakeHuman and Z-Anatomy sources and intermediate files that are too large for this repository.
 
 Sources and licences are in `mobile/assets/anatomy/NOTICE.txt` and `mobile/assets/exercise3d/NOTICE.txt`.

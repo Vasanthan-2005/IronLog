@@ -18,7 +18,6 @@ class MuscleActivationPanel extends StatelessWidget {
     this.profile,
     this.periodLabel,
     this.weightUnit = WeightUnit.kg,
-    this.isOnMap = false,
     this.onClose,
   });
 
@@ -31,9 +30,6 @@ class MuscleActivationPanel extends StatelessWidget {
   /// The days or the workout that the numbers belong to, such as "This week".
   final String? periodLabel;
   final WeightUnit weightUnit;
-
-  /// Shown with the 2D map, not with the 3D body.
-  final bool isOnMap;
   final VoidCallback? onClose;
 
   /// Exercises that only touch a muscle are left out of the list, unless there are no others.
@@ -79,7 +75,7 @@ class MuscleActivationPanel extends StatelessWidget {
             ),
             Row(
               children: [
-                MuscleLevelDot(score: score, isOnMap: isOnMap),
+                MuscleLevelDot(score: score),
                 const SizedBox(width: 6),
                 Text(AnatomyActivationTier.fromScore(score).label, style: theme.textTheme.titleSmall),
                 if (periodLabel != null) ...[
@@ -213,13 +209,10 @@ class _Figure extends StatelessWidget {
 
 /// A dot in the colour that the muscle has on the body.
 class MuscleLevelDot extends StatelessWidget {
-  const MuscleLevelDot({super.key, required this.score, this.size = 10, this.isOnMap = false});
+  const MuscleLevelDot({super.key, required this.score, this.size = 10});
 
   final double score;
   final double size;
-
-  /// Not trained muscles are gray on the 2D map and white on the 3D body.
-  final bool isOnMap;
 
   @override
   Widget build(BuildContext context) {
@@ -228,7 +221,7 @@ class MuscleLevelDot extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: isOnMap ? palette.mapColorForScore(score) : palette.colorForScore(score),
+        color: palette.colorForScore(score),
         shape: BoxShape.circle,
         border: Border.all(color: Theme.of(context).colorScheme.outlineVariant, width: 0.5),
       ),
@@ -238,9 +231,7 @@ class MuscleLevelDot extends StatelessWidget {
 
 /// The steps from not trained to very high, with the colours used on the body.
 class MuscleLevelLegend extends StatelessWidget {
-  const MuscleLevelLegend({super.key, this.isOnMap = false});
-
-  final bool isOnMap;
+  const MuscleLevelLegend({super.key});
 
   @override
   Widget build(BuildContext context) => Wrap(
@@ -252,7 +243,7 @@ class MuscleLevelLegend extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            MuscleLevelDot(score: step.typicalScore, size: 9, isOnMap: isOnMap),
+            MuscleLevelDot(score: step.typicalScore, size: 9),
             const SizedBox(width: 4),
             Text(step.label, style: Theme.of(context).textTheme.bodySmall!.copyWith(fontSize: 11)),
           ],

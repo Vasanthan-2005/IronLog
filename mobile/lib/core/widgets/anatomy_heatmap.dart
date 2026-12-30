@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
@@ -52,7 +53,7 @@ class AnatomicalBodyMap extends StatelessWidget {
   final bool showMostTrained;
   final bool allowExpandModal;
 
-  /// The muscle with an outline.
+  /// The muscle that stays bright while everything else gets darker, as on the 3D body.
   final String? selectedSubKey;
 
   /// Called with the tapped muscle, or null for a tap beside all muscles.
@@ -74,13 +75,15 @@ class AnatomicalBodyMap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scores = AnatomyHighlight.resolve(
+    final highlight = AnatomyHighlight.resolve(
       primaryMuscleSlug: primaryMuscleSlug,
       secondaryMuscleSlugs: secondaryMuscleSlugs,
       muscleIntensity: muscleIntensity,
       profile: profile,
       subMuscleIntensities: subMuscleIntensities,
-    ).subScores;
+    );
+    final palette = AnatomyThemePalette.of(context);
+    final colors = {for (final muscle in AnatomyFigure.muscles) muscle: ?highlight.subColor(muscle, palette)};
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -95,7 +98,8 @@ class AnatomicalBodyMap extends StatelessWidget {
                 child: _BodySide(
                   bodyModel: bodyModel,
                   front: front,
-                  scores: scores,
+                  scores: highlight.subScores,
+                  colors: colors,
                   selected: selectedSubKey,
                   height: height,
                   showMostTrained: showMostTrained,
@@ -116,7 +120,7 @@ class AnatomicalBodyMap extends StatelessWidget {
                 selectedSubKey,
                 front:
                     selectedSubKey == null ||
-                    (AnatomyFigure.peek(bodyModel, front: true)?.muscles.containsKey(selectedSubKey) ?? true),
+                    (AnatomyFigure.peek(bodyModel, front: true)?.visibleMuscles.contains(selectedSubKey) ?? true),
               ),
               icon: const Icon(Icons.view_in_ar_rounded, size: 18),
               label: const Text('Open in 3D'),
@@ -134,6 +138,7 @@ class _BodySide extends StatefulWidget {
     required this.bodyModel,
     required this.front,
     required this.scores,
+    required this.colors,
     required this.selected,
     required this.height,
     required this.showMostTrained,
@@ -143,6 +148,9 @@ class _BodySide extends StatefulWidget {
   final String bodyModel;
   final bool front;
   final Map<String, double> scores;
+
+  /// The color of every trained muscle.
+  final Map<String, Color> colors;
   final String? selected;
   final double height;
   final bool showMostTrained;
@@ -156,30 +164,56 @@ class _BodySideState extends State<_BodySide> {
   /// Muscles in the list below the figure.
   static const _listed = 3;
 
+  /// The painted picture, or null until it is ready.
+  ui.Image? _image;
+  int _request = 0;
+
   AnatomyFigure? get _figure => AnatomyFigure.peek(widget.bodyModel, front: widget.front);
 
   @override
   void initState() {
     super.initState();
-    if (_figure == null) {
-      unawaited(
-        AnatomyFigure.load().then((_) {
-          if (mounted) setState(() {});
-        }),
-      );
+    _show();
+  }
+
+  @override
+  void didUpdateWidget(covariant _BodySide old) {
+    super.didUpdateWidget(old);
+    final isOtherBody = old.bodyModel != widget.bodyModel || old.front != widget.front;
+    if (isOtherBody) _image = null;
+    if (isOtherBody || old.selected != widget.selected || !mapEquals(old.colors, widget.colors)) _show();
+  }
+
+  /// Shows the picture at once if it was painted before. Otherwise the last one of this body stays until then.
+  void _show() {
+    final request = ++_request;
+    // The list below the figure needs both sides.
+    final isLoaded = [
+      for (final front in const [true, false]) AnatomyFigure.peek(widget.bodyModel, front: front),
+    ].every((figure) => figure != null);
+    final ready = isLoaded ? _figure!.painted(widget.colors, selected: widget.selected) : null;
+    if (ready != null) {
+      _image = ready;
+      return;
     }
+    unawaited(() async {
+      if (!isLoaded) await AnatomyFigure.loadBoth(widget.bodyModel);
+      final image = await _figure?.paint(widget.colors, selected: widget.selected);
+      if (mounted && request == _request) setState(() => _image = image);
+    }());
   }
 
   void _tapped(Offset position, Size size) {
-    final place = _BodyPainter.placeOn(size, position);
-    widget.onTapMuscle!(_figure?.muscleAt(place));
+    final picture = _BodyPainter.placeOn(size);
+    final place = position - picture.topLeft;
+    widget.onTapMuscle!(_figure?.muscleAt(place.dx / picture.width, place.dy / picture.height));
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final figure = _figure;
+    final image = _image;
     final name = widget.front ? 'Front' : 'Back';
     final trained = [
       for (final spec in AnatomyCatalog.subMuscles)
@@ -215,17 +249,14 @@ class _BodySideState extends State<_BodySide> {
                     behavior: HitTestBehavior.opaque,
                     onTapUp: widget.onTapMuscle == null ? null : (details) => _tapped(details.localPosition, size),
                     child: RepaintBoundary(
-                      child: CustomPaint(
+                      child: SizedBox.fromSize(
                         size: size,
-                        painter: figure == null
-                            ? null
-                            : _BodyPainter(
-                                figure: figure,
-                                scores: widget.scores,
-                                selected: widget.selected,
-                                palette: AnatomyThemePalette.of(context),
-                                outline: scheme.onSurface,
-                              ),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 180),
+                          child: image == null
+                              ? const SizedBox.expand()
+                              : CustomPaint(size: Size.infinite, painter: _BodyPainter(image)),
+                        ),
                       ),
                     ),
                   ),
@@ -299,7 +330,7 @@ class _LevelMeter extends StatelessWidget {
             height: 8,
             margin: const EdgeInsets.only(left: 2),
             decoration: BoxDecoration(
-              color: step <= level ? palette.mapColorForScore(score) : palette.mapBodyColor,
+              color: step <= level ? palette.colorForScore(score) : palette.emptyStepColor,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -309,78 +340,28 @@ class _LevelMeter extends StatelessWidget {
 }
 
 class _BodyPainter extends CustomPainter {
-  const _BodyPainter({
-    required this.figure,
-    required this.scores,
-    required this.selected,
-    required this.palette,
-    required this.outline,
-  });
+  const _BodyPainter(this.image);
 
-  final AnatomyFigure figure;
-  final Map<String, double> scores;
-  final String? selected;
-  final AnatomyThemePalette palette;
-  final Color outline;
+  final ui.Image image;
 
-  static double _scaleOn(Size size) =>
-      math.min(size.width / AnatomyFigure.size.width, size.height / AnatomyFigure.size.height);
-
-  /// Where the drawing begins: as large as possible, in the middle.
-  static Offset _originOn(Size size) =>
-      size.center(Offset.zero) - AnatomyFigure.size.center(Offset.zero) * _scaleOn(size);
-
-  /// The place of the drawing under a point of the widget.
-  static Offset placeOn(Size size, Offset point) => (point - _originOn(size)) / _scaleOn(size);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final scale = _scaleOn(size);
-    if (scale <= 0) return;
-    final origin = _originOn(size);
-    canvas
-      ..save()
-      ..translate(origin.dx, origin.dy)
-      ..scale(scale)
-      ..drawPath(figure.body, Paint()..color = palette.mapBodyColor)
-      ..drawPath(figure.hair, Paint()..color = palette.mapHairColor);
-    for (final MapEntry(key: muscle, value: shapes) in figure.muscles.entries) {
-      final color = palette.mapColorForScore(scores[muscle] ?? 0);
-      final isFaded = selected != null && selected != muscle;
-      for (final shape in shapes) {
-        final bounds = shape.getBounds();
-        // Lit from above, which sets the muscles apart without lines of their own.
-        final paint = Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              for (final shade in [Color.lerp(color, Colors.white, 0.16)!, Color.lerp(color, Colors.black, 0.05)!])
-                isFaded ? Color.lerp(shade, palette.mapBodyColor, 0.55)! : shade,
-            ],
-          ).createShader(bounds);
-        canvas.drawPath(shape, paint);
-      }
-    }
-    if (figure.muscles[selected] case final shapes?) {
-      final line = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2 / scale
-        ..strokeJoin = StrokeJoin.round
-        ..color = outline;
-      for (final shape in shapes) {
-        canvas.drawPath(shape, line);
-      }
-    }
-    canvas.restore();
+  /// Where the picture lies: as large as possible, in the middle.
+  static Rect placeOn(Size size) {
+    final scale = math.min(size.width / AnatomyFigure.size.width, size.height / AnatomyFigure.size.height);
+    return Rect.fromCenter(
+      center: size.center(Offset.zero),
+      width: AnatomyFigure.size.width * scale,
+      height: AnatomyFigure.size.height * scale,
+    );
   }
 
   @override
-  bool shouldRepaint(covariant _BodyPainter old) =>
-      old.figure != figure ||
-      old.selected != selected ||
-      old.palette.mapBodyColor != palette.mapBodyColor ||
-      old.palette.isDark != palette.isDark ||
-      old.outline != outline ||
-      !mapEquals(old.scores, scores);
+  void paint(Canvas canvas, Size size) => canvas.drawImageRect(
+    image,
+    Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+    placeOn(size),
+    Paint()..filterQuality = FilterQuality.medium,
+  );
+
+  @override
+  bool shouldRepaint(covariant _BodyPainter old) => old.image != image;
 }

@@ -269,11 +269,10 @@ class _MusclesCardState extends ConsumerState<_MusclesCard> {
               profile: profile,
               periodLabel: periodTitle(period, now),
               weightUnit: weightUnit,
-              isOnMap: true,
               onClose: () => setState(() => _selected = null),
             ),
     );
-    const legend = MuscleLevelLegend(isOnMap: true);
+    const legend = MuscleLevelLegend();
     final note = Text(muscleEstimateNote, textAlign: TextAlign.center, style: theme.textTheme.bodySmall);
 
     return AppCard(

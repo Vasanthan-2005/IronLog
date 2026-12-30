@@ -16,6 +16,8 @@ import 'package:ironlog/data/seed/exercise_seed_catalog.dart';
 import 'package:ironlog/domain/entities/exercise_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
 
+import 'support/body_pictures.dart';
+
 class _InMemoryTestAssetBundle extends CachingAssetBundle {
   /// One white pixel
   static const String _gif = 'R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=';
@@ -135,8 +137,6 @@ void main() {
     testWidgets('preloads 3D anatomy assets and renders interactive Z-Anatomy AnatomicalBodyMap (male & female)', (
       WidgetTester tester,
     ) async {
-      await tester.runAsync(AnatomyFigure.load);
-
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
@@ -150,7 +150,7 @@ void main() {
         ),
       );
 
-      await tester.pump(const Duration(milliseconds: 120));
+      await bodyIsPainted(tester);
       // Inline widget shows side-by-side Front & Back figures (not direct 3D).
       expect(find.text('Front'), findsOneWidget);
       expect(find.text('Back'), findsOneWidget);
@@ -186,7 +186,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump(const Duration(milliseconds: 120));
+      await bodyIsPainted(tester);
       expect(find.text('Open in 3D'), findsOneWidget);
 
       await tester.tap(find.text('Open in 3D'));
@@ -196,10 +196,8 @@ void main() {
     });
 
     testWidgets('a tapped muscle on the 2D map is the one that 3D shows', (tester) async {
-      await tester.runAsync(AnatomyFigure.load);
-      final figures = find.byWidgetPredicate((w) => w is CustomPaint && '${w.painter.runtimeType}' == '_BodyPainter');
       Future<void> tapAt(int side, double x, double y) async {
-        final box = tester.getRect(figures.at(side));
+        final box = tester.getRect(bodyPictures.at(side));
         expect(box.height / box.width, closeTo(AnatomyFigure.size.height / AnatomyFigure.size.width, 0.02));
         await tester.tapAt(box.topLeft + Offset(x * box.width, y * box.height));
         await tester.pump();
@@ -228,7 +226,7 @@ void main() {
         // Selected in place
         final selected = <String?>[];
         await tester.pumpWidget(map(model, onSelected: selected.add));
-        expect(figures, findsNWidgets(2));
+        await bodyIsPainted(tester);
         await tapAt(0, 0.38, 0.655); // the front of the thigh
         await tapAt(1, 0.5 - 0.09, 0.49); // the buttock
         await tapAt(0, 0.5, 0.05); // the head
