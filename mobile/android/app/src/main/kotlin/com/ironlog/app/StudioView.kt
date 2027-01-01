@@ -1,7 +1,9 @@
 package com.ironlog.app
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.view.Choreographer
+import android.view.Display
 import android.view.Surface
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
@@ -79,30 +81,25 @@ internal class StudioPlugin(
  * A Filament picture inside a Flutter texture: surface, camera, light and the loop that draws only
  * when something changed. Functions marked "main thread" are called by [StudioPlugin]; everything
  * else runs on the thread of [FilamentStudio].
+ *
+ * The camera follows the finger through [OrbitCamera], once for every picture of the screen, and
+ * [pace] sees to it that the device can keep that up.
  */
 internal abstract class StudioView(
   protected val context: Context,
   messenger: BinaryMessenger,
   private val target: TextureRegistry.SurfaceProducer,
+  private val pace: StudioPace,
 ) {
   private companion object {
     /** Frames drawn after the last change, so nothing keeps the graphics chip busy in a still view. */
     const val SETTLE_FRAMES = 4
 
-    /** No more than about 60 pictures a second, also on screens that show 120. */
-    const val SHORTEST_FRAME_NANOS = 10_000_000L
+    /** After so many frames the first of them is on the screen. */
+    const val SEEN_FRAMES = 3
 
-    /** Frames that are looked at before deciding whether the device keeps up. */
-    const val WATCHED_FRAMES = 60
-    const val WARM_UP_FRAMES = 30
-    const val LATE_NANOS = 25_000_000L
-
-    /**
-     * What to give up on a device that does not keep up, step by step: sharpness (share of the
-     * full resolution), and at last every second picture, evenly. Kept for the views to come.
-     */
-    val QUALITY = floatArrayOf(1f, 0.8f, 0.65f, 0.65f)
-    var quality = 0
+    /** How often to look up the rate of the screen while something moves. */
+    const val LOOK_UP_NANOS = 500_000_000L
   }
 
   protected val channel = MethodChannel(messenger, "com.ironlog.app/studio_${target.id()}")
@@ -117,7 +114,10 @@ internal abstract class StudioView(
   protected var keyLight = 0
   private var skybox: Skybox? = null
   private var swapChain: SwapChain? = null
-  private var shownQuality = 0
+  private var shownShare = 0f
+  private val display: Display? by lazy {
+    (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
+  }
 
   protected var viewAspect = 1.0
   protected var backgroundColor = 0xFF0D1219.toInt()
@@ -137,8 +137,9 @@ internal abstract class StudioView(
   private var looping = false
   private var lastFrameNanos = 0L
   private var lastDrawNanos = 0L
-  private var watched = 0
-  private var late = 0
+  private var lastLookUpNanos = 0L
+  private var framesUntilSeen = 0
+  private var messageWhenSeen: Pair<String, Any?>? = null
 
   private val frameCallback = Choreographer.FrameCallback { now -> onFrame(now) }
 
@@ -151,7 +152,7 @@ internal abstract class StudioView(
       FilamentStudio.handler.post {
         if (opened && !closed) {
           try {
-            onCall(method, arguments)
+            if (!onFinger(method, arguments)) onCall(method, arguments)
             wake()
           } catch (t: Throwable) {
             fail(t, "The 3D view could not be updated")
@@ -233,10 +234,28 @@ internal abstract class StudioView(
   protected abstract fun onCall(method: String, arguments: Any?)
   protected abstract fun onClose()
 
+  protected abstract val orbit: OrbitCamera
+
+  /** Something is still on its way to the graphics chip, which says nothing about its speed. */
+  protected abstract val loading: Boolean
+
   /** Moves everything on; returns whether it has to be called again even if nothing is drawn. */
   protected abstract fun step(dt: Double): Boolean
   protected open fun onActive() {}
   protected open fun onAspect() {}
+
+  /** One finger does the same in every view. */
+  private fun onFinger(method: String, arguments: Any?): Boolean {
+    val map = arguments as? Map<*, *>
+    fun number(key: String) = (map?.get(key) as? Number)?.toDouble() ?: 0.0
+    when (method) {
+      "turn" -> orbit.turn(number("dx"), number("dy"))
+      "swipe" -> orbit.swipe(number("dx"), number("dy"))
+      "hold" -> orbit.hold()
+      else -> return false
+    }
+    return true
+  }
 
   // ---- Scene
 
@@ -249,7 +268,7 @@ internal abstract class StudioView(
     camera.setExposure(1.0f)
     filamentView.camera = camera
     FilamentStudio.configureView(studio, filamentView)
-    applyQuality()
+    useShare(1f)
   }
 
   protected fun setBackground(argb: Int) {
@@ -304,9 +323,10 @@ internal abstract class StudioView(
     engine.flushAndWait()
   }
 
-  private fun applyQuality() {
-    shownQuality = quality
-    val share = QUALITY[quality]
+  /** Draws with this share of the full resolution from now on. */
+  private fun useShare(share: Float) {
+    if (share == shownShare) return
+    shownShare = share
     filamentView.dynamicResolutionOptions = FilamentView.DynamicResolutionOptions().apply {
       enabled = share < 1f
       homogeneousScaling = true
@@ -329,6 +349,7 @@ internal abstract class StudioView(
     looping = true
     lastFrameNanos = 0L
     lastDrawNanos = 0L
+    lastLookUpNanos = 0L
     Choreographer.getInstance().postFrameCallback(frameCallback)
   }
 
@@ -338,17 +359,25 @@ internal abstract class StudioView(
     if (value) {
       onActive()
       redraw()
+    } else {
+      tellNow()
     }
   }
 
   private fun onFrame(now: Long) {
     if (closed) return
-    val shortest = if (quality == QUALITY.lastIndex) 3 * SHORTEST_FRAME_NANOS else SHORTEST_FRAME_NANOS
-    if (lastFrameNanos != 0L && now - lastFrameNanos < shortest) {
+    if (now - lastLookUpNanos > LOOK_UP_NANOS) {
+      lastLookUpNanos = now
+      display?.let { pace.useScreen(it.refreshRate) }
+    }
+    // How many pictures of the screen this one lasts
+    val due = if (orbit.moving) pace.every else pace.everyWhilePlaying
+    if (due > 1 && lastFrameNanos != 0L && now - lastFrameNanos < (due - 0.5) * pace.periodNanos) {
       Choreographer.getInstance().postFrameCallback(frameCallback)
       return
     }
-    val dt = if (lastFrameNanos == 0L) 0.016 else ((now - lastFrameNanos) / 1e9).coerceIn(0.001, 0.1)
+    val since = if (lastFrameNanos == 0L) pace.periodNanos else (now - lastFrameNanos).toDouble()
+    val dt = (since / 1e9).coerceIn(0.001, 0.1)
     lastFrameNanos = now
     var again = false
     try {
@@ -357,9 +386,15 @@ internal abstract class StudioView(
         if (swapChain == null) {
           framesToDraw = 1 // waits for the surface, which wakes the loop
         } else {
+          val moves = again && !loading
+          useShare(if (moves) pace.share else 1f)
           val drawn = draw(now)
-          if (drawn) framesToDraw--
-          watch(now, drawn)
+          if (moves && lastDrawNanos != 0L) pace.watch(now - lastDrawNanos, due, drawn) else pace.pause()
+          lastDrawNanos = if (moves) now else 0L
+          if (drawn) {
+            framesToDraw--
+            if (framesUntilSeen > 0 && --framesUntilSeen == 0) tellNow()
+          }
           again = again || framesToDraw > 0
         }
       }
@@ -370,28 +405,28 @@ internal abstract class StudioView(
   }
 
   private fun draw(now: Long): Boolean {
-    if (shownQuality != quality) applyQuality()
     if (!renderer.beginFrame(swapChain ?: return false, now)) return false
     renderer.render(filamentView)
     renderer.endFrame()
     return true
   }
 
-  private fun watch(now: Long, drawn: Boolean) {
-    val since = now - lastDrawNanos
-    val known = lastDrawNanos != 0L
-    lastDrawNanos = now
-    if (!known || quality == QUALITY.lastIndex) return
-    watched++
-    if (watched <= WARM_UP_FRAMES) return
-    if (!drawn || since > LATE_NANOS) late++
-    if (watched < WARM_UP_FRAMES + WATCHED_FRAMES) return
-    if (late * 3 > WATCHED_FRAMES) quality++
-    watched = 0
-    late = 0
+  // ---- Messages to Dart
+
+  /** Once the scene as it is now is on the screen: until then Dart keeps a picture in front of it. */
+  protected fun tellWhenSeen(method: String, arguments: Any?) {
+    messageWhenSeen = method to arguments
+    framesUntilSeen = SEEN_FRAMES
+    // Nothing is drawn while another page covers this one.
+    if (active) redraw() else tellNow()
   }
 
-  // ---- Messages to Dart
+  private fun tellNow() {
+    val (method, arguments) = messageWhenSeen ?: return
+    messageWhenSeen = null
+    framesUntilSeen = 0
+    tell(method, arguments)
+  }
 
   protected fun tell(method: String, arguments: Any?) {
     FilamentStudio.mainHandler.post { channel.invokeMethod(method, arguments) }

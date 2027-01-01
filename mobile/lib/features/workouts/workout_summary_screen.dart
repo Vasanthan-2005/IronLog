@@ -11,6 +11,7 @@ import 'package:ironlog/core/widgets/pr_celebration_overlay.dart';
 import 'package:ironlog/domain/entities/calculation_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/achievements/achievements_screen.dart';
 import 'package:ironlog/features/workouts/workout_parts.dart';
 
 class WorkoutSummaryScreen extends ConsumerStatefulWidget {
@@ -167,6 +168,7 @@ class _WorkoutSummaryScreenState extends ConsumerState<WorkoutSummaryScreen> {
                 const SizedBox(height: AppSpacing.md),
                 WorkoutFacts(summary),
                 if (hasRecords) ...[const SizedBox(height: AppSpacing.lg), WorkoutRecords(summary.newRecords)],
+                NewAchievements(workoutStart: start),
                 if (summary.exercises.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.lg),
                   AppGroup(

@@ -7,11 +7,8 @@ import com.google.android.filament.gltfio.ResourceLoader
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.view.TextureRegistry
 import java.nio.ByteBuffer
-import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -25,11 +22,10 @@ internal class AnatomyView(
   context: Context,
   messenger: BinaryMessenger,
   target: TextureRegistry.SurfaceProducer,
-) : StudioView(context, messenger, target) {
+) : StudioView(context, messenger, target, PACE) {
 
   private companion object {
-    const val MIN_ZOOM = 0.70f
-    const val MAX_ZOOM = 3.40f
+    val PACE = StudioPace()
 
     /** Natural white; only used until the first colours arrive from Dart. */
     val PLAIN_MATERIAL = doubleArrayOf(1.6, 1.576, 1.5392, 0.0, 0.0, 0.0)
@@ -51,14 +47,10 @@ internal class AnatomyView(
   private var baseDistance = 7.1f
 
   private var aimed = false
-  private var yawDeg = 0f
-  private var targetYawDeg = 0f
-  private var pitchDeg = 0f
-  private var targetPitchDeg = 0f
-  private var zoomFactor = 1f
-  private var targetZoomFactor = 1f
-  private val focus = floatArrayOf(0f, 0.92f, 0f)
-  private var targetFocus = floatArrayOf(0f, 0.92f, 0f)
+
+  /** Looks at a place in the room: the middle of the body, or a muscle. */
+  override val orbit = OrbitCamera(lowest = -45.0, highest = 58.0)
+  override val loading: Boolean get() = !loaded
 
   override fun onOpen(params: Map<String, Any?>) {
     scene = engine.createScene()
@@ -68,14 +60,13 @@ internal class AnatomyView(
     keyLight = FilamentStudio.createKeyLight(engine)
     scene.addEntity(keyLight)
     filamentView.scene = scene
-    yawDeg = (params["initialYaw"] as? Number)?.toFloat() ?: 0f
-    targetYawDeg = yawDeg
+    orbit.jump((params["initialYaw"] as? Number)?.toDouble() ?: 0.0, 0.0)
     updateState(params)
   }
 
   override fun onClose() {
     loadGeneration++
-    dropBody()
+    leaveBody()
     loader.destroy()
     scene.remove(keyLight)
     engine.destroyEntity(keyLight)
@@ -106,6 +97,13 @@ internal class AnatomyView(
   private fun load(model: String) {
     val generation = ++loadGeneration
     loaded = false
+    leaveBody()
+    studio.bodies[model]?.let { body ->
+      asset = body
+      frame(body)
+      finish(body)
+      return
+    }
     FilamentStudio.ioExecutor.execute {
       val file = runCatching { FilamentStudio.readAsset(context, "assets/anatomy/$model.glb") }
       FilamentStudio.handler.post {
@@ -122,7 +120,6 @@ internal class AnatomyView(
   }
 
   private fun install(file: ByteBuffer) {
-    dropBody()
     val body = studio.assets.createAsset(file) ?: error("The anatomy model could not be read")
     asset = body
     paint(body)
@@ -137,15 +134,17 @@ internal class AnatomyView(
     }
   }
 
-  private fun dropBody() {
-    if (uploading) loader.asyncCancelLoad()
-    loader.evictResourceData()
-    uploading = false
-    asset?.let {
-      scene.removeEntities(it.entities)
-      studio.assets.destroyAsset(it)
-    }
+  /** A finished body stays ready for the next view, one that is still loading is given up. */
+  private fun leaveBody() {
+    val body = asset
     asset = null
+    if (body != null) scene.removeEntities(body.entities)
+    if (uploading) {
+      uploading = false
+      loader.asyncCancelLoad()
+      body?.let(studio.assets::destroyAsset)
+    }
+    loader.evictResourceData()
   }
 
   private fun stepUpload() {
@@ -161,11 +160,16 @@ internal class AnatomyView(
   }
 
   private fun finish(body: FilamentAsset) {
+    if (studio.bodies[bodyModel] !== body) {
+      // Only one is kept: with its texture a body takes about 40 MB.
+      studio.bodies.values.forEach(studio.assets::destroyAsset)
+      studio.bodies.clear()
+      studio.bodies[bodyModel] = body
+    }
     scene.addEntities(body.entities)
     paint(body)
     loaded = true
-    redraw()
-    tell("onModelLoaded", mapOf("bodyModel" to bodyModel))
+    tellWhenSeen("onModelLoaded", mapOf("bodyModel" to bodyModel))
   }
 
   private fun paint(body: FilamentAsset) {
@@ -185,8 +189,7 @@ internal class AnatomyView(
     modelHalfWidth = sane(half[0], 0.52f).coerceIn(0.2f, 1.2f)
     modelHalfHeight = sane(half[1], 0.99f).coerceIn(0.45f, 2.2f)
     modelCenter = floatArrayOf(sane(center[0], 0f), sane(center[1], 0.92f), sane(center[2], 0f))
-    modelCenter.copyInto(focus)
-    targetFocus = modelCenter.copyOf()
+    for (i in 0..2) orbit.place[i].jump(modelCenter[i].toDouble())
     fitModelIntoView()
   }
 
@@ -200,45 +203,60 @@ internal class AnatomyView(
   override fun step(dt: Double): Boolean {
     if (uploading) stepUpload()
     if (!active) return uploading
-    val moving = stepCamera(dt.toFloat())
+    val moved = orbit.step(dt)
+    if (moved) {
+      aimed = false
+      redraw()
+    }
     if (!aimed) aimCamera()
-    return uploading || moving
+    return uploading || moved
   }
 
-  private fun stepCamera(dt: Float): Boolean {
-    val turn = ((targetYawDeg - yawDeg + 540f) % 360f + 360f) % 360f - 180f
-    var moving = abs(turn) > 0.02f || abs(targetPitchDeg - pitchDeg) > 0.02f ||
-      abs(targetZoomFactor - zoomFactor) > 0.0005f
-    for (i in 0..2) moving = moving || abs(targetFocus[i] - focus[i]) > 0.0005f
-    if (!moving) return false
-    val alpha = 1f - exp(-10f * dt)
-    // The shortest way round, so front <-> back spins smoothly
-    yawDeg += turn * alpha
-    pitchDeg += (targetPitchDeg - pitchDeg) * alpha
-    zoomFactor += (targetZoomFactor - zoomFactor) * alpha
-    for (i in 0..2) focus[i] += (targetFocus[i] - focus[i]) * alpha
-    aimed = false
-    redraw()
-    return true
-  }
+  private val distance: Double get() = baseDistance / orbit.zoom.value
 
   private fun aimCamera() {
     aimed = true
-    val yaw = yawDeg * PI / 180.0
-    val pitch = pitchDeg * PI / 180.0
-    val distance = (baseDistance / zoomFactor).toDouble()
+    val yaw = Math.toRadians(orbit.yaw.value)
+    val pitch = Math.toRadians(orbit.pitch.value)
+    val (x, y, z) = orbit.place.map { it.value }
     FilamentStudio.turnLight(engine, ambientLight, keyLight, yaw, pitch)
     camera.lookAt(
-      focus[0] + distance * cos(pitch) * sin(yaw),
-      focus[1] + distance * sin(pitch),
-      focus[2] + distance * cos(pitch) * cos(yaw),
-      focus[0].toDouble(),
-      focus[1].toDouble(),
-      focus[2].toDouble(),
+      x + distance * cos(pitch) * sin(yaw),
+      y + distance * sin(pitch),
+      z + distance * cos(pitch) * cos(yaw),
+      x,
+      y,
+      z,
       0.0,
       1.0,
       0.0,
     )
+  }
+
+  /** What the camera moves towards: a place in the room, or the middle of the body. */
+  private fun lookAt(place: DoubleArray? = null) {
+    for (i in 0..2) orbit.place[i].target = place?.get(i) ?: modelCenter[i].toDouble()
+  }
+
+  /** Two fingers also move the body, by shares of the height of the view. */
+  private fun move(dx: Double, dy: Double) {
+    val height = 2 * baseDistance / orbit.zoom.target * tan(Math.toRadians(FilamentStudio.FOV_Y_DEG * 0.5))
+    val yaw = Math.toRadians(orbit.yaw.value)
+    val pitch = Math.toRadians(orbit.pitch.value)
+    val right = -dx * height
+    val up = dy * height
+    orbit.place[0].target += right * cos(yaw) - up * sin(yaw) * sin(pitch)
+    orbit.place[1].target += up * cos(pitch)
+    orbit.place[2].target += -right * sin(yaw) - up * cos(yaw) * sin(pitch)
+  }
+
+  /** The closer the camera is, the further it may look away from the middle. The whole body is always in the middle. */
+  private fun keepInView() {
+    val share = (orbit.zoom.target - 1).coerceIn(0.0, 1.0)
+    for ((i, half) in floatArrayOf(modelHalfWidth, modelHalfHeight, modelHalfWidth).withIndex()) {
+      val place = orbit.place[i]
+      place.target = place.target.coerceIn(modelCenter[i] - half * share, modelCenter[i] + half * share)
+    }
   }
 
   /** Answers with how the camera stands, so Dart can find the muscle under the finger. */
@@ -247,12 +265,12 @@ internal class AnatomyView(
     tell(
       "onTap",
       at + mapOf(
-        "yaw" to yawDeg.toDouble(),
-        "pitch" to pitchDeg.toDouble(),
-        "distance" to (baseDistance / zoomFactor).toDouble(),
-        "focusX" to focus[0].toDouble(),
-        "focusY" to focus[1].toDouble(),
-        "focusZ" to focus[2].toDouble(),
+        "yaw" to orbit.yaw.value,
+        "pitch" to orbit.pitch.value,
+        "distance" to distance,
+        "focusX" to orbit.place[0].value,
+        "focusY" to orbit.place[1].value,
+        "focusZ" to orbit.place[2].value,
         "fovY" to FilamentStudio.FOV_Y_DEG,
       ),
     )
@@ -262,7 +280,7 @@ internal class AnatomyView(
 
   override fun onCall(method: String, arguments: Any?) {
     val map = arguments as? Map<*, *> ?: emptyMap<String, Any?>()
-    fun number(key: String) = (map[key] as? Number)?.toFloat()
+    fun number(key: String) = (map[key] as? Number)?.toDouble()
     when (method) {
       "setState" -> {
         @Suppress("UNCHECKED_CAST")
@@ -271,33 +289,21 @@ internal class AnatomyView(
 
       "setActive" -> changeActive(arguments == true)
       "tap" -> reportTap(map)
-      "turn" -> {
-        targetYawDeg -= (number("dx") ?: 0f) * 240f
-        targetPitchDeg = (targetPitchDeg + (number("dy") ?: 0f) * 160f).coerceIn(-45f, 58f)
-        yawDeg = targetYawDeg
-        pitchDeg = targetPitchDeg
-        aimed = false
-        redraw()
-      }
-
       "zoom" -> {
-        targetZoomFactor = (targetZoomFactor * (number("scale") ?: 1f)).coerceIn(MIN_ZOOM, MAX_ZOOM)
-        zoomFactor = targetZoomFactor
-        aimed = false
-        redraw()
+        orbit.pinch(number("scale") ?: 1.0)
+        move(number("dx") ?: 0.0, number("dy") ?: 0.0)
+        keepInView()
       }
 
       "setCameraPreset" -> {
-        targetYawDeg = when (map["preset"]) {
-          "back" -> 180f
-          "left" -> 90f
-          "right" -> -90f
-          else -> 0f
+        val yaw = when (map["preset"]) {
+          "back" -> 180.0
+          "left" -> 90.0
+          "right" -> -90.0
+          else -> 0.0
         }
-        targetPitchDeg = 0f
-        targetZoomFactor = 1f
-        targetFocus = modelCenter.copyOf()
-        redraw()
+        orbit.goTo(yaw, pitchDeg = 0.0, zoomFactor = 1.0)
+        lookAt()
       }
 
       "focusRegion" -> {
@@ -305,24 +311,25 @@ internal class AnatomyView(
         val y = number("targetY")
         val z = number("targetZ")
         if (x != null && y != null && z != null) {
-          val dx = (number("dirX") ?: 0f).toDouble()
-          val dy = (number("dirY") ?: 0.06f).toDouble()
-          val dz = (number("dirZ") ?: 1f).toDouble()
-          targetFocus = floatArrayOf(x, y, z)
-          targetYawDeg = (atan2(dx, dz) * 180.0 / PI).toFloat()
+          val dx = number("dirX") ?: 0.0
+          val dy = number("dirY") ?: 0.06
+          val dz = number("dirZ") ?: 1.0
           val level = sqrt(dx * dx + dz * dz).coerceAtLeast(1e-4)
-          targetPitchDeg = (atan2(dy, level) * 180.0 / PI).toFloat().coerceIn(-45f, 58f)
-          number("zoom")?.let { targetZoomFactor = it.coerceIn(MIN_ZOOM, MAX_ZOOM) }
+          orbit.goTo(
+            Math.toDegrees(atan2(dx, dz)),
+            Math.toDegrees(atan2(dy, level)),
+            number("zoom") ?: orbit.zoom.target,
+          )
+          lookAt(doubleArrayOf(x, y, z))
         } else {
-          targetFocus = modelCenter.copyOf()
-          targetZoomFactor = 1f
+          orbit.zoomTo(1.0)
+          lookAt()
         }
-        redraw()
       }
 
       "adjustZoom" -> {
-        targetZoomFactor = (targetZoomFactor + (number("delta") ?: 0f)).coerceIn(MIN_ZOOM, MAX_ZOOM)
-        redraw()
+        orbit.zoomTo(orbit.zoom.target + (number("delta") ?: 0.0))
+        keepInView()
       }
     }
   }

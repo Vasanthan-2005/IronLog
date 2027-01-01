@@ -146,23 +146,23 @@ void main() {
       final updater = await started();
       await updater.checkIfDue();
       expect(github.count('/repos/'), 1);
-      now = now.add(const Duration(hours: 11));
+      now = now.add(const Duration(minutes: 14));
       await updater.checkIfDue();
       await (await started()).checkIfDue();
       expect(github.count('/repos/'), 1);
-      now = now.add(const Duration(hours: 2));
+      now = now.add(const Duration(minutes: 1));
       await updater.checkIfDue();
       expect(github.count('/repos/'), 2);
     });
 
-    test('a failed one is repeated after an hour', () async {
+    test('a failed one is repeated after five minutes', () async {
       github.apiStatus = 500;
       final updater = await started();
       await updater.checkIfDue();
-      now = now.add(const Duration(minutes: 30));
+      now = now.add(const Duration(minutes: 4));
       await updater.checkIfDue();
       expect(github.count('/repos/'), 1);
-      now = now.add(const Duration(minutes: 31));
+      now = now.add(const Duration(minutes: 1));
       await updater.checkIfDue();
       expect(github.count('/repos/'), 2);
     });
@@ -179,6 +179,34 @@ void main() {
       final updater = await started();
       updater.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await _until(() => updater.available != null);
+    });
+
+    test('while the app stays open', () async {
+      github.released = false;
+      final updater = AppUpdater(
+        UpdaterConfig(
+          appName: 'App',
+          owner: 'me',
+          repository: 'app',
+          apiBase: github.base,
+          webBase: github.base,
+          checkInterval: const Duration(milliseconds: 60),
+          retryInterval: Duration.zero,
+        ),
+        platform: platform,
+        checksByItself: true,
+      );
+      open.add(updater);
+      await updater.start(delay: Duration.zero);
+      await _until(() => github.count('/repos/') >= 2);
+      expect(updater.available, isNull);
+      github.released = true;
+      await _until(() => updater.available != null);
+      updater.dispose();
+      open.remove(updater);
+      final requests = github.requests.length;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(github.requests.length, requests, reason: 'no checks after it was closed');
     });
 
     test('never in a debug build', () async {
@@ -226,6 +254,20 @@ void main() {
       github.changes = {'versionCode': 10002, 'versionName': '1.1.1'};
       await updater.check();
       expect(updater.showsBanner, isTrue);
+    });
+
+    test('every version is announced once, also after a restart', () async {
+      final updater = await checked();
+      expect(updater.wantsToAnnounce, isTrue);
+      await updater.announced();
+      expect(updater.wantsToAnnounce, isFalse);
+      expect(updater.showsBanner, isTrue, reason: 'the line stays');
+      expect((await started()).wantsToAnnounce, isFalse);
+      github.changes = {'versionCode': 10002, 'versionName': '1.1.1'};
+      await updater.check();
+      expect(updater.wantsToAnnounce, isTrue);
+      busy = 'Finish your workout first.';
+      expect(updater.wantsToAnnounce, isFalse);
     });
 
     test('the banner waits while the user is busy', () async {

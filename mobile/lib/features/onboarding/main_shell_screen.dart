@@ -75,14 +75,17 @@ class MainShellScreen extends StatelessWidget {
   }
 }
 
-/// Says that there is a new version, but never during a workout.
+/// Says by itself that there is a new version: once in a dialog and after that in one line. Never
+/// during a workout.
 class _UpdateNotice extends ConsumerWidget {
   const _UpdateNotice();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(activeWorkoutProvider);
-    return UpdateBanner(ref.watch(appUpdaterProvider));
+    // Until this is loaded, a running workout would not be known.
+    final isWorkoutKnown = ref.watch(activeWorkoutProvider).hasValue;
+    final updater = ref.watch(appUpdaterProvider);
+    return UpdateAnnouncer(updater, enabled: isWorkoutKnown, child: UpdateBanner(updater));
   }
 }
 

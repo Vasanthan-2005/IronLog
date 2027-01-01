@@ -9,6 +9,7 @@ import 'package:ironlog/core/theme/app_tokens.dart';
 import 'package:ironlog/core/utils/unit_converter.dart';
 import 'package:ironlog/core/widgets/app_widgets.dart';
 import 'package:ironlog/domain/enums/workout_enums.dart';
+import 'package:ironlog/features/achievements/achievement_badge.dart';
 import 'package:ironlog/features/onboarding/profile_setup_screen.dart';
 import 'package:ironlog/features/profile/profile_picture.dart';
 
@@ -36,6 +37,8 @@ class ProfileScreen extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(side, AppSpacing.xs, side, AppSpacing.xl),
             children: [
               const _AboutYou(),
+              const SizedBox(height: AppSpacing.sm),
+              const AppGroup(children: [_AchievementsRow()]),
               const SizedBox(height: AppSpacing.lg),
               AppSectionHeader(
                 title: 'Calendar',
@@ -81,6 +84,28 @@ class ProfileScreen extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _AchievementsRow extends ConsumerWidget {
+  const _AchievementsRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final achievements = ref.watch(achievementsProvider).value;
+    final latest = achievements?.latest;
+    return AppRow(
+      icon: Icons.emoji_events_outlined,
+      leading: latest == null ? null : AchievementBadge(latest, size: 40),
+      title: 'Achievements',
+      subtitle: achievements == null
+          ? 'What you reached with your training'
+          : [
+              '${achievements.earned.length} of ${achievements.all.length} earned',
+              if (latest != null) 'latest: ${latest.title}',
+            ].join(', '),
+      onTap: () => context.push('/achievements'),
+    );
+  }
 }
 
 class _AboutYou extends ConsumerWidget {

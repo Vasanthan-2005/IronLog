@@ -73,6 +73,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
+    // Until the scene is there, the page shows the picture of the body in its place.
+    expect(find.byKey(const ValueKey('still')), findsOneWidget);
+    expect(find.text('Loading the 3D body…'), findsOneWidget);
     // The native side says that the body is there
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
       scene.name,
@@ -81,6 +84,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(Texture), findsOneWidget);
+    expect(find.byKey(const ValueKey('still')), findsNothing);
+    expect(sent('create'), hasLength(1), reason: 'the scene is loaded once');
+    expect(find.text('Open'), findsNothing, reason: 'nothing behind the page is drawn');
   }
 
   ScrollPosition details(WidgetTester tester) => tester
@@ -89,13 +95,14 @@ void main() {
       .firstWhere((p) => p.axis == Axis.vertical && p.maxScrollExtent > 0);
 
   /// Moves like a finger, a few pixels at a time.
-  Future<void> finger(WidgetTester tester, Offset from, Offset by, {int steps = 40}) async {
+  Future<void> finger(WidgetTester tester, Offset from, Offset by, {int steps = 40, int frameMs = 16}) async {
     final gesture = await tester.startGesture(from);
-    for (var i = 0; i < steps; i++) {
-      await gesture.moveBy(by / steps.toDouble());
-      await tester.pump(const Duration(milliseconds: 16));
+    // With the time of every movement: that is where its speed comes from.
+    for (var i = 1; i <= steps; i++) {
+      await gesture.moveBy(by / steps.toDouble(), timeStamp: Duration(milliseconds: i * frameMs));
+      await tester.pump(Duration(milliseconds: frameMs));
     }
-    await gesture.up();
+    await gesture.up(timeStamp: Duration(milliseconds: steps * frameMs));
     await tester.pumpAndSettle();
   }
 
@@ -116,10 +123,33 @@ void main() {
         expect(turned.distance, inInclusiveRange(by.distance - slop - 6, by.distance), reason: '$by');
         expect(details(tester).pixels, 0);
         expect(tester.getRect(find.byType(Texture)), stage);
-        expect({for (final c in calls) c.method}, {'turn'});
+        // The movement goes on after the finger left.
+        expect({for (final c in calls) c.method}..remove('hold'), {
+          'turn',
+          'swipe',
+        }, reason: 'a finger stops the last one');
+        final swipe = sent('swipe').single.arguments as Map;
+        expect(Offset(swipe['dx'] as double, swipe['dy'] as double).direction, closeTo(by.direction, 0.2));
       }
     });
   }
+
+  testWidgets('a finger stops the body that still turns, and a slow one leaves it where it is', (tester) async {
+    await open(tester);
+    final middle = tester.getRect(find.byType(Texture)).center;
+    await finger(tester, middle, const Offset(120, 0));
+    expect(sent('swipe'), hasLength(1));
+    calls.clear();
+    final touch = await tester.startGesture(middle);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect({for (final c in calls) c.method}, {'hold'});
+    await touch.up();
+    await tester.pumpAndSettle();
+    calls.clear();
+    await finger(tester, middle, const Offset(80, 0), frameMs: 50);
+    expect(sent('turn'), isNotEmpty);
+    expect(sent('swipe'), isEmpty);
+  });
 
   testWidgets('scrolling the text leaves the body alone', (tester) async {
     await open(tester, size: const Size(360, 560));

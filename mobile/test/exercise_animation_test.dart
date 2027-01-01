@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
 import 'package:ironlog/core/anatomy/anatomy_figure.dart';
 import 'package:ironlog/core/animations/exercise_animation_registry.dart';
 import 'package:ironlog/core/exercise3d/exercise_motion_catalog.dart';
@@ -159,7 +160,8 @@ void main() {
 
       // Tapping anatomy opens the full 360-degree 3D modal.
       await tester.tap(find.text('Open in 3D'));
-      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('3D Muscular Anatomy'), findsOneWidget);
       expect(find.text('Left'), findsOneWidget);
       expect(find.text('Right'), findsOneWidget);
@@ -204,7 +206,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
-      Widget map(String model, {ValueChanged<String?>? onSelected}) => MaterialApp(
+      Widget map(String model) => MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
             child: Align(
@@ -213,8 +215,8 @@ void main() {
                 child: AnatomicalBodyMap(
                   bodyModel: model,
                   height: 400,
+                  showMostTrained: true,
                   muscleIntensity: const {'quadriceps': 1.0, 'back': 0.5},
-                  onSubMuscleSelected: onSelected,
                 ),
               ),
             ),
@@ -223,25 +225,32 @@ void main() {
       );
 
       for (final model in ['male', 'female']) {
-        // Selected in place
-        final selected = <String?>[];
-        await tester.pumpWidget(map(model, onSelected: selected.add));
-        await bodyIsPainted(tester);
-        await tapAt(0, 0.38, 0.655); // the front of the thigh
-        await tapAt(1, 0.5 - 0.09, 0.49); // the buttock
-        await tapAt(0, 0.5, 0.05); // the head
-        expect(selected, ['quadriceps', 'gluteus_maximus', null]);
-        expect(find.text('3D Muscular Anatomy'), findsNothing);
-
-        // Or opened in 3D
         await tester.pumpWidget(map(model));
-        await tapAt(0, 0.38, 0.655);
-        final viewer = tester.widget<Anatomical3DViewer>(find.byType(Anatomical3DViewer));
-        expect(viewer.selectedSubKey, 'quadriceps');
-        expect(viewer.initialViewPreset, 'front');
-        expect(viewer.bodyModel, model);
-        await tester.tap(find.byTooltip('Close'));
+        await bodyIsPainted(tester);
+        Future<void> opens(String? muscle, String side) async {
+          final viewer = tester.widget<Anatomical3DViewer>(find.byType(Anatomical3DViewer));
+          expect(viewer.selectedSubKey, muscle);
+          expect(viewer.initialViewPreset, side);
+          expect(viewer.bodyModel, model);
+          await tester.tap(find.byTooltip('Close'));
+          await tester.pumpAndSettle();
+          expect(find.byType(Anatomical3DViewer), findsNothing);
+        }
+
+        await tapAt(0, 0.38, 0.655); // the front of the thigh
+        await opens('quadriceps', 'front');
+        await tapAt(1, 0.5 - 0.09, 0.49); // the buttock
+        await opens('gluteus_maximus', 'back');
+        await tapAt(0, 0.5, 0.05); // the head, which is no muscle
+        await opens(null, 'front');
+        await tester.tap(find.text('Back')); // the title of the panel
         await tester.pumpAndSettle();
+        await opens(null, 'back');
+        await tester.tap(
+          find.text(AnatomyCatalog.subMuscleByKey['traps_mid_lower']!.shortLabel),
+        ); // a name below the figure
+        await tester.pumpAndSettle();
+        await opens('traps_mid_lower', 'back');
       }
     });
   });

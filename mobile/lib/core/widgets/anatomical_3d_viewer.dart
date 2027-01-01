@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
+import 'package:ironlog/core/anatomy/anatomy_figure.dart';
 import 'package:ironlog/core/anatomy/anatomy_highlight.dart';
 import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 import 'package:ironlog/core/anatomy/anatomy_tint.dart';
@@ -53,6 +55,9 @@ class Anatomical3DViewer extends StatefulWidget {
 class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
   StudioChannel? _channel;
   bool _isModelLoaded = false;
+
+  /// The scene covers the still picture completely.
+  bool _isSceneShown = false;
   String? _loadError;
   String? _selectedSubKey;
   final _stageKey = GlobalKey();
@@ -87,7 +92,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
       _selectedSubKey = widget.selectedSubKey;
     }
     if (oldWidget.bodyModel != widget.bodyModel) {
-      _isModelLoaded = false;
+      _isModelLoaded = _isSceneShown = false;
       _loadError = null;
       unawaited(AnatomyTouchModel.load(widget.bodyModel));
     }
@@ -142,7 +147,7 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
         });
       case 'onModelError':
         setState(() {
-          _isModelLoaded = false;
+          _isModelLoaded = _isSceneShown = false;
           _loadError = (arguments as Map<dynamic, dynamic>?)?['message'] as String? ?? '3D model error';
         });
       case 'onTap':
@@ -264,57 +269,50 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
         borderRadius: BorderRadius.circular(AppRadius.lg),
         child: Stack(
           children: [
-            if (useNativeFilament)
-              Positioned.fill(
-                child: StudioTexture(
-                  kind: 'anatomy',
-                  params: () => {
-                    ..._nativeState(_highlight(), AnatomyThemePalette.of(context)),
-                    'initialYaw': _initialYawForPreset(widget.initialViewPreset),
-                  },
-                  onCreated: _onSceneCreated,
-                  onMessage: _onSceneMessage,
-                  onFailed: () => setState(() => _loadError = 'The 3D view could not be started'),
-                  onTap: (at, size) => _channel?.call('tap', {
-                    'x': at.dx,
-                    'y': at.dy,
-                    'width': size.width,
-                    'height': size.height,
-                    'touchRadius': 12.0,
-                  }),
+            if (useNativeFilament) ...[
+              // The keys keep the scene as it is when the picture before it goes away.
+              if (!_isSceneShown)
+                Positioned.fill(
+                  key: const ValueKey('still'),
+                  child: _StillBody(
+                    bodyModel: widget.bodyModel,
+                    front: widget.initialViewPreset != 'back',
+                    colors: _highlight().figureColors(palette),
+                    selected: _selectedSubKey,
+                  ),
                 ),
-              )
-            else
+              Positioned.fill(
+                key: const ValueKey('scene'),
+                child: AnimatedOpacity(
+                  opacity: _isModelLoaded ? 1 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  onEnd: () => setState(() => _isSceneShown = _isModelLoaded),
+                  child: StudioTexture(
+                    kind: 'anatomy',
+                    params: () => {
+                      ..._nativeState(_highlight(), AnatomyThemePalette.of(context)),
+                      'initialYaw': _initialYawForPreset(widget.initialViewPreset),
+                    },
+                    onCreated: _onSceneCreated,
+                    onMessage: _onSceneMessage,
+                    onFailed: () => setState(() => _loadError = 'The 3D view could not be started'),
+                    onTap: (at, size) => _channel?.call('tap', {
+                      'x': at.dx,
+                      'y': at.dy,
+                      'width': size.width,
+                      'height': size.height,
+                      'touchRadius': 12.0,
+                    }),
+                  ),
+                ),
+              ),
+            ] else
               Positioned.fill(
                 child: _HeadlessAnatomyCanvas(
                   bodyModel: widget.bodyModel,
                   subScores: subScores,
                   selectedSubKey: _selectedSubKey,
                   onSelectSubKey: (k) => _selectSubKey(k, focusCamera: false),
-                ),
-              ),
-
-            if (useNativeFilament && !_isModelLoaded && _loadError == null)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: Container(
-                    color: const Color(0x880D1219),
-                    alignment: Alignment.center,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5)),
-                        const SizedBox(height: 10),
-                        Text(
-                          'Loading ${widget.bodyModel == 'female' ? 'Female' : 'Male'} 3D Anatomy...',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: Colors.white70,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
               ),
 
@@ -337,7 +335,11 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
               top: 18,
               right: 170,
               child: IgnorePointer(
-                child: Text('Drag to turn, pinch to zoom', maxLines: 2, style: theme.textTheme.bodySmall),
+                child: Text(
+                  useNativeFilament && !_isModelLoaded ? 'Loading the 3D body…' : 'Drag to turn, pinch to zoom',
+                  maxLines: 2,
+                  style: theme.textTheme.bodySmall,
+                ),
               ),
             ),
 
@@ -480,6 +482,64 @@ class _Anatomical3DViewerState extends State<Anatomical3DViewer> {
   }
 }
 
+/// The picture of the 2D map, just where the 3D body is about to stand: there is a body from the
+/// first moment on, and it does not move when the scene takes its place.
+class _StillBody extends StatefulWidget {
+  const _StillBody({required this.bodyModel, required this.front, required this.colors, required this.selected});
+
+  final String bodyModel;
+  final bool front;
+  final Map<String, Color> colors;
+  final String? selected;
+
+  @override
+  State<_StillBody> createState() => _StillBodyState();
+}
+
+class _StillBodyState extends State<_StillBody> {
+  /// The picture as a share of the height of the stage, and how far its middle is below that of
+  /// the stage. Measured on pictures of both, see `tools/exercise3d`.
+  static const _height = 0.905;
+  static const _below = 0.0025;
+
+  ui.Image? _image;
+
+  @override
+  void initState() {
+    super.initState();
+    // The map has painted this one already; the one with the chosen muscle takes a moment.
+    _image = AnatomyFigure.peek(widget.bodyModel, front: widget.front)?.painted(widget.colors);
+    unawaited(_paint());
+  }
+
+  Future<void> _paint() async {
+    final figure =
+        AnatomyFigure.peek(widget.bodyModel, front: widget.front) ??
+        await AnatomyFigure.load(widget.bodyModel, front: widget.front);
+    final image = await figure?.paint(widget.colors, selected: widget.selected);
+    if (mounted && image != null) setState(() => _image = image);
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final height = box.maxHeight * _height;
+      return Center(
+        child: Transform.translate(
+          offset: Offset(0, box.maxHeight * _below),
+          child: RawImage(
+            image: _image,
+            width: height * AnatomyFigure.size.width / AnatomyFigure.size.height,
+            height: height,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class _HeadlessAnatomyCanvas extends StatelessWidget {
   const _HeadlessAnatomyCanvas({
     required this.bodyModel,
@@ -606,6 +666,7 @@ class _CameraPresetChip extends StatelessWidget {
   }
 }
 
+/// Opens the 3D body on a page of its own.
 Future<void> showAnatomical3DModal(
   BuildContext context, {
   String bodyModel = 'male',
@@ -619,17 +680,26 @@ Future<void> showAnatomical3DModal(
   WeightUnit weightUnit = WeightUnit.kg,
   String? periodLabel,
 }) {
-  return showDialog<void>(
-    context: context,
-    useSafeArea: false,
-    builder: (dialogContext) => Dialog.fullscreen(
-      child: Scaffold(
+  // A page and not a dialog: what is behind a dialog is drawn again for every picture of the scene.
+  return Navigator.of(context, rootNavigator: true).push(
+    PageRouteBuilder<void>(
+      fullscreenDialog: true,
+      transitionDuration: const Duration(milliseconds: 240),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
+      transitionsBuilder: (_, animation, _, child) => FadeTransition(
+        opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
+        child: ScaleTransition(
+          scale: animation.drive(Tween(begin: 0.94, end: 1.0).chain(CurveTween(curve: Curves.easeOutCubic))),
+          child: child,
+        ),
+      ),
+      pageBuilder: (context, _, _) => Scaffold(
         appBar: AppBar(
           title: const Text('3D Muscular Anatomy'),
           leading: IconButton(
             tooltip: 'Close',
             icon: const Icon(Icons.close_rounded),
-            onPressed: () => Navigator.of(dialogContext).pop(),
+            onPressed: () => Navigator.of(context).pop(),
           ),
         ),
         body: SafeArea(

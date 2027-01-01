@@ -56,9 +56,16 @@ void main() {
     expect(container.read(appUpdaterProvider).config.downloadPrefix, '$_downloads/');
   });
 
-  testWidgets('a new version is one line on the main pages and complete in the settings', (tester) async {
+  testWidgets('a new version is told once by itself, then one line on the main pages, and complete in the settings', (
+    tester,
+  ) async {
     final app = OpenApp();
     await app.open(tester, '/home');
+    expect(find.byType(AlertDialog), findsOneWidget, reason: 'it opens without a tap');
+    expect(find.text('- Something new'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5)); // beside the dialog
+    await app.settle(tester);
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('New Update Available · 9.0.0'), findsOneWidget);
     await app.tap(tester, find.text('Update'));
     expect(find.text("What's new"), findsOneWidget);
@@ -78,6 +85,7 @@ void main() {
     final workouts = WorkoutRepositoryImpl(app.db, PersonalRecordRepositoryImpl(app.db));
     await app.open(tester, '/home', seed: () async => workouts.startEmptyWorkout(name: 'Push'));
     expect(find.text('Push'), findsWidgets);
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(UpdateBanner), findsOneWidget);
     expect(find.text('New Update Available · 9.0.0'), findsNothing);
     app.router.go('/settings/category/about');

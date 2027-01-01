@@ -61,6 +61,8 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
   DateTime? _lastAttempt;
   int? _laterCode;
   DateTime? _laterUntil;
+  int? _announcedCode;
+  Timer? _whileOpen;
   int _received = 0;
   ApkDownload? _download;
   Future<void>? _started;
@@ -90,9 +92,19 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
     return release.versionCode != _laterCode || until == null || _now().isAfter(until);
   }
 
+  /// Whether the user has not been told about this version yet. Each version is announced once;
+  /// after that the banner is enough.
+  bool get wantsToAnnounce => showsBanner && _phase == UpdatePhase.idle && _available!.versionCode != _announcedCode;
+
+  /// The user was told about the new version.
+  Future<void> announced() async {
+    _announcedCode = _available?.versionCode;
+    await _save();
+  }
+
   /// Call once the first frame is there. The first automatic check waits for [delay], so that it
   /// does not compete with the app starting up.
-  Future<void> start({Duration delay = const Duration(seconds: 6)}) => _started ??= _start(delay);
+  Future<void> start({Duration delay = const Duration(seconds: 2)}) => _started ??= _start(delay);
 
   Future<void> _start(Duration delay) async {
     try {
@@ -108,7 +120,13 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed) return;
     WidgetsBinding.instance.addObserver(this);
     notifyListeners();
-    if (checksByItself) Timer(delay, checkIfDue);
+    if (!checksByItself) return;
+    Timer(delay, checkIfDue);
+    // For an app that stays open. In the background there is nobody to tell.
+    _whileOpen = Timer.periodic(config.checkInterval ~/ 3, (_) {
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state == null || state == AppLifecycleState.resumed) unawaited(checkIfDue());
+    });
   }
 
   void _restore(String? state, InstalledApp installed) {
@@ -120,6 +138,7 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
       _lastAttempt = time('lastAttempt');
       _laterUntil = time('laterUntil');
       _laterCode = json['laterCode'] as int?;
+      _announcedCode = json['announcedCode'] as int?;
       if (json['available'] != null) {
         final release = ReleaseInfo.fromJson(json['available']);
         if (release.versionCode > installed.versionCode) _available = release;
@@ -137,6 +156,7 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
           'lastAttempt': _lastAttempt?.millisecondsSinceEpoch,
           'laterCode': _laterCode,
           'laterUntil': _laterUntil?.millisecondsSinceEpoch,
+          'announcedCode': _announcedCode,
           'available': _available?.toJson(),
         }),
       );
@@ -327,6 +347,7 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _disposed = true;
     _download?.cancel();
+    _whileOpen?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

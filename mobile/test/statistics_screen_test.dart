@@ -94,6 +94,8 @@ void main() {
       seed: () => seedTraining(app.db, now: DateTime.now()),
     );
     await app.tap(tester, find.text('Month').first);
+    // The month before is complete; this one has no training yet on its first days.
+    await app.tap(tester, find.byIcon(Icons.chevron_left_rounded).first);
     double top(String text) => tester.getTopLeft(find.text(text).first).dy;
     final order = [
       'Muscle activation',

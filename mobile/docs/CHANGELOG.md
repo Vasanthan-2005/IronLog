@@ -2,6 +2,20 @@
 
 All notable changes to IRONLOG will be documented in this file.
 
+## [Unreleased] - 2026-12-31
+
+### Added
+- Achievements: medals for workouts, streaks, personal records, lifted weight and muscle targets, with what comes next. They are worked out from the finished workouts and stored nowhere, so an edited or deleted workout counts as it is now. The page opens from the profile; new medals appear on the page after a workout.
+- A new version of the app is announced by itself: a message opens once for every version, a few seconds after the start or while the app is open. Never during a workout or on top of another page.
+
+### Changed
+- A tap anywhere on the 2D body opens the 3D body from that side, with the tapped muscle selected. The same details as before are shown there.
+- The app looks for a new version every 15 minutes while it is used, instead of twice a day.
+
+### Performance
+- The 3D body turns smoothly: movements follow the frames of the screen, go on for a moment after a swipe and stop at a touch. The bodies have far fewer triangles with the same look, and the picture is only as sharp as the phone can draw in time.
+- The page of the 3D body shows a picture of the body until the scene is ready, and nothing behind it is drawn.
+
 ## [Unreleased] - 2026-12-25
 
 ### Added

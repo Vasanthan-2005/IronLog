@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ironlog/core/anatomy/anatomy_catalog.dart';
+import 'package:ironlog/core/anatomy/anatomy_figure.dart';
 import 'package:ironlog/core/anatomy/anatomy_theme_palette.dart';
 
 /// Decides which muscles are coloured and how strongly.
@@ -68,4 +69,9 @@ class AnatomyHighlight {
 
   /// Translucent colour of a single muscle, or null when it is not trained.
   Color? subColor(String subKey, AnatomyThemePalette palette) => palette.overlayColorForScore(subScores[subKey] ?? 0);
+
+  /// The colour of every trained muscle of the 2D figures.
+  Map<String, Color> figureColors(AnatomyThemePalette palette) => {
+    for (final muscle in AnatomyFigure.muscles) muscle: ?subColor(muscle, palette),
+  };
 }

@@ -212,9 +212,9 @@ class StatisticsDashboard extends ConsumerWidget {
   }
 }
 
-/// The body from the front and from the back with the muscles that were trained. A tap on a
-/// muscle tells what trained it.
-class _MusclesCard extends ConsumerStatefulWidget {
+/// The body from the front and from the back with the muscles that were trained. A tap on it
+/// opens the 3D body, which tells what trained a muscle.
+class _MusclesCard extends ConsumerWidget {
   const _MusclesCard({required this.sessions, required this.period, required this.now, required this.first});
 
   final List<TrainingSession> sessions;
@@ -225,20 +225,12 @@ class _MusclesCard extends ConsumerStatefulWidget {
   final DateTime? first;
 
   @override
-  ConsumerState<_MusclesCard> createState() => _MusclesCardState();
-}
-
-class _MusclesCardState extends ConsumerState<_MusclesCard> {
-  /// Kept when the period changes, to compare a muscle over time.
-  String? _selected;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final _MusclesCard(:period, :now, :first) = widget;
+    final first = this.first;
     final from = first != null && first.isAfter(period.start) ? first : period.start;
     final profile = muscleActivation(
-      widget.sessions,
+      sessions,
       weeks: period.range == StatsRange.today ? null : max(1, daysBetween(from, period.elapsedEnd(now)) / 7),
     );
     final bodyModel =
@@ -246,7 +238,6 @@ class _MusclesCardState extends ConsumerState<_MusclesCard> {
         ref.watch(userSettingsProvider.select((s) => s.value?.bodyModel.dbValue)) ??
         'male';
     final weightUnit = ref.watch(trainingUnitsProvider).weight;
-    final selected = _selected;
     final map = AnatomicalBodyMap(
       bodyModel: bodyModel,
       profile: profile,
@@ -254,23 +245,6 @@ class _MusclesCardState extends ConsumerState<_MusclesCard> {
       periodLabel: periodTitle(period, now),
       height: 420,
       showMostTrained: true,
-      selectedSubKey: selected,
-      onSubMuscleSelected: (muscle) => setState(() => _selected = muscle == selected ? null : muscle),
-    );
-    final details = AnimatedSize(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOutCubic,
-      alignment: Alignment.topCenter,
-      child: selected == null
-          ? const SizedBox(width: double.infinity)
-          : MuscleActivationPanel(
-              subKey: selected,
-              score: profile.subMuscleScores[selected] ?? 0,
-              profile: profile,
-              periodLabel: periodTitle(period, now),
-              weightUnit: weightUnit,
-              onClose: () => setState(() => _selected = null),
-            ),
     );
     const legend = MuscleLevelLegend();
     final note = Text(muscleEstimateNote, textAlign: TextAlign.center, style: theme.textTheme.bodySmall);
@@ -283,7 +257,7 @@ class _MusclesCardState extends ConsumerState<_MusclesCard> {
           Text('Muscle activation', style: theme.textTheme.titleMedium),
           const SizedBox(height: 2),
           Text(
-            profile.isEmpty ? 'No muscles trained in this time.' : 'Tap a muscle to see what trained it.',
+            profile.isEmpty ? 'No muscles trained in this time.' : 'Tap the body or a muscle to see it in 3D.',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -301,7 +275,7 @@ class _MusclesCardState extends ConsumerState<_MusclesCard> {
                           children: [
                             legend,
                             const SizedBox(height: AppSpacing.sm),
-                            if (selected == null) note else details,
+                            note,
                           ],
                         ),
                       ),
@@ -313,8 +287,7 @@ class _MusclesCardState extends ConsumerState<_MusclesCard> {
                       map,
                       legend,
                       const SizedBox(height: AppSpacing.sm),
-                      details,
-                      if (selected == null) note,
+                      note,
                     ],
                   ),
           ),

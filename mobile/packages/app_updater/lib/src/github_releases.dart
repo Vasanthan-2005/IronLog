@@ -12,8 +12,8 @@ class UpdaterConfig {
     required this.repository,
     this.apiBase = const String.fromEnvironment('UPDATER_API_BASE', defaultValue: 'https://api.github.com'),
     this.webBase = const String.fromEnvironment('UPDATER_WEB_BASE', defaultValue: 'https://github.com'),
-    this.checkInterval = const Duration(hours: 12),
-    this.retryInterval = const Duration(hours: 1),
+    this.checkInterval = const Duration(minutes: 15),
+    this.retryInterval = const Duration(minutes: 5),
     this.laterInterval = const Duration(hours: 24),
   });
 
@@ -25,7 +25,7 @@ class UpdaterConfig {
   final String apiBase;
   final String webBase;
 
-  /// Between two automatic checks.
+  /// Between two automatic checks. GitHub allows 60 an hour.
   final Duration checkInterval;
 
   /// Before an automatic check that failed is repeated.

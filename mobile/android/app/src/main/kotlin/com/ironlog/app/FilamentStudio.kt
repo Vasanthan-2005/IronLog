@@ -17,6 +17,7 @@ import com.google.android.filament.Skybox
 import com.google.android.filament.ToneMapper
 import com.google.android.filament.View as FilamentView
 import com.google.android.filament.gltfio.AssetLoader
+import com.google.android.filament.gltfio.FilamentAsset
 import com.google.android.filament.gltfio.FilamentInstance
 import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.UbershaderProvider
@@ -66,12 +67,17 @@ internal object FilamentStudio {
     val assets = AssetLoader(engine, materials, engine.entityManager)
     val grading: ColorGrading = ColorGrading.Builder().toneMapper(ToneMapper.Linear()).build(engine)
 
+    /** The standing body that was shown last, ready to be shown again at once. */
+    val bodies = HashMap<String, FilamentAsset>()
+
     /** Closed together with the engine, before it. */
     var onClose: (() -> Unit)? = null
 
     fun close() {
       onClose?.invoke()
       onClose = null
+      bodies.values.forEach(assets::destroyAsset)
+      bodies.clear()
       engine.destroyColorGrading(grading)
       assets.destroy()
       materials.destroyMaterials()

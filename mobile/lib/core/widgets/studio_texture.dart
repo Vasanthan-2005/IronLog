@@ -27,7 +27,7 @@ class StudioChannel {
 /// for Flutter it is an ordinary picture that scrolls, clips and fades without extra cost.
 ///
 /// It only draws while it is on screen, and touches are handled here: one finger turns the scene,
-/// two fingers zoom and move it.
+/// two fingers zoom and move it. After a swipe the scene turns on for a while.
 class StudioTexture extends StatefulWidget {
   const StudioTexture({
     super.key,
@@ -186,15 +186,53 @@ class _StudioTextureState extends State<StudioTexture> {
 
   // ---- Touches
 
+  /// Slower than this, in pixels per second, the finger had stopped before it left.
+  static const _slowestSwipe = 100.0;
+
   int _fingers = 0;
   double _lastScale = 1;
 
+  /// Since two fingers were there. They never leave at the same moment, and the last one is no swipe.
+  Stopwatch? _sincePinch;
+
+  /// A swipe may still be turning the scene.
+  bool _turnsOn = false;
+
+  // What the fingers did since the scene was told last
+  Offset _turned = Offset.zero;
+  Offset _moved = Offset.zero;
+  double _scaled = 1;
+  bool _tellsSoon = false;
+
   void _turn(Offset delta) {
-    if (_size.height <= 0) return;
-    unawaited(_channel?.call('turn', {'dx': delta.dx / _size.height, 'dy': delta.dy / _size.height}));
+    _turned += delta;
+    _tellSoon();
+  }
+
+  /// A finger is reported more often than the screen shows a picture. What arrives together goes to
+  /// the scene in one message.
+  void _tellSoon() {
+    if (_tellsSoon) return;
+    _tellsSoon = true;
+    scheduleMicrotask(_tell);
+  }
+
+  void _tell() {
+    final (turned, moved, scaled) = (_turned, _moved, _scaled);
+    _turned = _moved = Offset.zero;
+    _scaled = 1;
+    _tellsSoon = false;
+    final height = _size.height;
+    final channel = _channel;
+    if (channel == null || height <= 0) return;
+    if (turned != Offset.zero) unawaited(channel.call('turn', {'dx': turned.dx / height, 'dy': turned.dy / height}));
+    if (scaled != 1 || moved != Offset.zero) {
+      unawaited(channel.call('zoom', {'scale': scaled, 'dx': moved.dx / height, 'dy': moved.dy / height}));
+    }
   }
 
   void _onScaleUpdate(ScaleUpdateDetails details) {
+    if (details.pointerCount > 1) _sincePinch = Stopwatch()..start();
     if (details.pointerCount != _fingers) {
       _fingers = details.pointerCount;
       _lastScale = details.scale;
@@ -204,15 +242,28 @@ class _StudioTextureState extends State<StudioTexture> {
       _turn(details.focalPointDelta);
       return;
     }
-    final scale = _lastScale <= 0 ? 1.0 : details.scale / _lastScale;
+    if (_lastScale > 0) _scaled *= details.scale / _lastScale;
     _lastScale = details.scale;
-    unawaited(
-      _channel?.call('zoom', {
-        'scale': scale,
-        'dx': details.focalPointDelta.dx / _size.height,
-        'dy': details.focalPointDelta.dy / _size.height,
-      }),
-    );
+    _moved += details.focalPointDelta;
+    _tellSoon();
+  }
+
+  /// The finger left with this speed: the scene turns on and comes to rest by itself.
+  void _onEnd(Velocity velocity) {
+    _tell();
+    final speed = velocity.pixelsPerSecond;
+    final wasPinch = (_sincePinch?.elapsedMilliseconds ?? 1000) < 250;
+    if (_size.height > 0 && speed.distance > _slowestSwipe && !wasPinch && !MediaQuery.disableAnimationsOf(context)) {
+      _turnsOn = true;
+      unawaited(_channel?.call('swipe', {'dx': speed.dx / _size.height, 'dy': speed.dy / _size.height}));
+    }
+    widget.onTouched?.call();
+  }
+
+  void _onDown(PointerDownEvent _) {
+    if (!_turnsOn) return;
+    _turnsOn = false;
+    unawaited(_channel?.call('hold'));
   }
 
   /// Decides sooner than a scrolling page around it, whatever the phone calls a drag: a page takes
@@ -231,7 +282,7 @@ class _StudioTextureState extends State<StudioTexture> {
         HorizontalDragGestureRecognizer.new,
         (drag) => drag
           ..onUpdate = ((details) => _turn(details.delta))
-          ..onEnd = ((_) => widget.onTouched?.call()),
+          ..onEnd = ((details) => _onEnd(details.velocity)),
       ),
     ScaleGestureRecognizer: GestureRecognizerFactoryWithHandlers<ScaleGestureRecognizer>(
       ScaleGestureRecognizer.new,
@@ -244,7 +295,7 @@ class _StudioTextureState extends State<StudioTexture> {
           _lastScale = 1;
         })
         ..onUpdate = _onScaleUpdate
-        ..onEnd = ((_) => widget.onTouched?.call()),
+        ..onEnd = ((details) => _onEnd(details.velocity)),
     ),
   };
 
@@ -255,10 +306,13 @@ class _StudioTextureState extends State<StudioTexture> {
       if (!_size.isEmpty && !_asked) unawaited(Future.microtask(() => mounted ? _create() : null));
       _fit();
       final channel = _channel;
-      return RawGestureDetector(
-        behavior: HitTestBehavior.opaque,
-        gestures: _gestures,
-        child: channel == null ? const SizedBox.expand() : RepaintBoundary(child: Texture(textureId: channel.id)),
+      return Listener(
+        onPointerDown: _onDown,
+        child: RawGestureDetector(
+          behavior: HitTestBehavior.opaque,
+          gestures: _gestures,
+          child: channel == null ? const SizedBox.expand() : RepaintBoundary(child: Texture(textureId: channel.id)),
+        ),
       );
     },
   );

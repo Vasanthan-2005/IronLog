@@ -10,8 +10,6 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.view.TextureRegistry
 import java.lang.ref.SoftReference
 import java.nio.ByteBuffer
-import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
@@ -542,11 +540,10 @@ internal class ExerciseMotionView(
   context: Context,
   messenger: BinaryMessenger,
   target: TextureRegistry.SurfaceProducer,
-) : StudioView(context, messenger, target) {
+) : StudioView(context, messenger, target, PACE) {
 
   private companion object {
-    const val MIN_ZOOM = 0.70f
-    const val MAX_ZOOM = 3.40f
+    val PACE = StudioPace()
     const val FRAME_MARGIN = 1.06
     const val PROGRESS_INTERVAL_S = 0.05
   }
@@ -569,16 +566,10 @@ internal class ExerciseMotionView(
   // Camera
   private val framing = OrbitFraming()
   private var aimed = false
-  private var yawDeg = 0f
-  private var targetYawDeg = 0f
-  private var pitchDeg = 0f
-  private var targetPitchDeg = 0f
-  private var zoomFactor = 1f
-  private var targetZoomFactor = 1f
-  private var panX = 0f
-  private var panY = 0f
-  private var targetPanX = 0f
-  private var targetPanY = 0f
+
+  /** Its place is how far the middle of the exercise was moved to the right and up. */
+  override val orbit = OrbitCamera(lowest = -12.0, highest = 72.0)
+  override val loading: Boolean get() = !loaded || !onStage
 
   val wantsStage: Boolean get() = active && !closed && wanted != null
   private val onStage: Boolean get() = stage.owner === this
@@ -624,10 +615,7 @@ internal class ExerciseMotionView(
 
   /** The stage shows this exercise from now on, though the athlete may still be on the way. */
   fun onStage(next: MotionRequest) {
-    if (exercise == null) {
-      yawDeg = next.yaw
-      pitchDeg = next.pitch
-    }
+    if (exercise == null) orbit.jump(next.yaw.toDouble(), next.pitch.toDouble())
     if (exercise?.key != next.key) resetCamera(next.yaw, next.pitch)
     exercise = next
     aimed = false
@@ -640,8 +628,7 @@ internal class ExerciseMotionView(
     stage.paint(look)
     poseDirty = true
     aimed = false
-    redraw()
-    tell("onModelLoaded", mapOf("exercise" to exercise?.key, "bodyModel" to exercise?.bodyModel))
+    tellWhenSeen("onModelLoaded", mapOf("exercise" to exercise?.key, "bodyModel" to exercise?.bodyModel))
   }
 
   // ---- State from Dart
@@ -704,13 +691,17 @@ internal class ExerciseMotionView(
     val waiting = onStage && stage.stepUpload()
     if (!active || !loaded || !onStage) return waiting
     if (playing) stepClock(dt)
-    val moving = stepCamera(dt.toFloat())
+    val moved = orbit.step(dt)
+    if (moved) {
+      aimed = false
+      redraw()
+    }
     if (poseDirty) {
       poseDirty = false
       stage.pose(position)
     }
     if (!aimed) aimCamera()
-    return waiting || playing || moving
+    return waiting || playing || moved
   }
 
   private fun stepClock(dt: Double) {
@@ -731,67 +722,38 @@ internal class ExerciseMotionView(
   // ---- Camera
 
   private fun resetCamera(yaw: Float, pitch: Float) {
-    targetYawDeg = yaw
-    targetPitchDeg = pitch
-    targetZoomFactor = 1f
-    targetPanX = 0f
-    targetPanY = 0f
-    redraw()
-  }
-
-  private fun stepCamera(dt: Float): Boolean {
-    val alpha = 1f - exp(-9f * dt)
-    val turn = ((targetYawDeg - yawDeg + 540f) % 360f + 360f) % 360f - 180f
-    val moving = abs(turn) > 0.02f || abs(targetPitchDeg - pitchDeg) > 0.02f ||
-      abs(targetZoomFactor - zoomFactor) > 0.0005f ||
-      abs(targetPanX - panX) > 0.0005f || abs(targetPanY - panY) > 0.0005f
-    if (!moving) return false
-    yawDeg += turn * alpha
-    pitchDeg += (targetPitchDeg - pitchDeg) * alpha
-    zoomFactor += (targetZoomFactor - zoomFactor) * alpha
-    panX += (targetPanX - panX) * alpha
-    panY += (targetPanY - panY) * alpha
-    aimed = false
-    redraw()
-    return true
+    orbit.goTo(yaw.toDouble(), pitch.toDouble(), zoomFactor = 1.0)
+    orbit.place.forEach { it.target = 0.0 }
   }
 
   private fun aimCamera() {
     val box = exercise?.box ?: return
     aimed = true
-    framing.fit(box, yawDeg.toDouble(), pitchDeg.toDouble(), FilamentStudio.FOV_Y_DEG, viewAspect, FRAME_MARGIN)
+    val yaw = orbit.yaw.value
+    val pitch = orbit.pitch.value
+    framing.fit(box, yaw, pitch, FilamentStudio.FOV_Y_DEG, viewAspect, FRAME_MARGIN)
     val axes = framing.axes
-    val distance = framing.distance / zoomFactor
-    val at = DoubleArray(3) { framing.target[it] + panX * axes[it] + panY * axes[3 + it] }
+    val distance = framing.distance / orbit.zoom.value
+    val (right, up) = orbit.place.map { it.value }
+    val at = DoubleArray(3) { framing.target[it] + right * axes[it] + up * axes[3 + it] }
     val eye = DoubleArray(3) { at[it] + distance * axes[6 + it] }
     camera.lookAt(eye[0], eye[1], eye[2], at[0], at[1], at[2], 0.0, 1.0, 0.0)
-    FilamentStudio.turnLight(engine, ambientLight, keyLight, yawDeg * PI / 180, pitchDeg * PI / 180)
+    FilamentStudio.turnLight(engine, ambientLight, keyLight, Math.toRadians(yaw), Math.toRadians(pitch))
     stage.clearSight(eye[0], eye[1], eye[2])
   }
 
-  /** Touches arrive as shares of the height of the view. */
-  private fun turn(dx: Float, dy: Float) {
-    targetYawDeg -= dx * 240f
-    targetPitchDeg = (targetPitchDeg + dy * 160f).coerceIn(-12f, 72f)
-    yawDeg = targetYawDeg
-    pitchDeg = targetPitchDeg
-    aimed = false
-    redraw()
-  }
-
-  /** Two fingers: closer or further, and to the side; the latter is only useful when zoomed in. */
-  private fun zoomAndMove(scale: Float, dx: Float, dy: Float) {
-    targetZoomFactor = (targetZoomFactor * scale).coerceIn(MIN_ZOOM, MAX_ZOOM)
-    zoomFactor = targetZoomFactor
+  /**
+   * Two fingers: closer or further, and to the side; the latter is only useful when zoomed in.
+   * Touches arrive as shares of the height of the view.
+   */
+  private fun zoomAndMove(scale: Double, dx: Double, dy: Double) {
+    orbit.pinch(scale)
     val box = exercise?.box ?: return
-    val worldPerHeight = (2 * framing.distance / zoomFactor * tan(FilamentStudio.FOV_Y_DEG * PI / 360)).toFloat()
-    val limit = max(0.25f, max(box[3], max(box[4], box[5])))
-    targetPanX = (targetPanX - dx * worldPerHeight).coerceIn(-limit, limit)
-    targetPanY = (targetPanY + dy * worldPerHeight).coerceIn(-limit, limit)
-    panX = targetPanX
-    panY = targetPanY
-    aimed = false
-    redraw()
+    val height = 2 * framing.distance / orbit.zoom.target * tan(Math.toRadians(FilamentStudio.FOV_Y_DEG * 0.5))
+    val limit = max(0.25f, max(box[3], max(box[4], box[5]))).toDouble()
+    val (right, up) = orbit.place
+    right.target = (right.target - dx * height).coerceIn(-limit, limit)
+    up.target = (up.target + dy * height).coerceIn(-limit, limit)
   }
 
   // ---- Calls from Dart
@@ -823,8 +785,10 @@ internal class ExerciseMotionView(
         number("pitch") ?: exercise?.pitch ?: 0f,
       )
 
-      "turn" -> turn(number("dx") ?: 0f, number("dy") ?: 0f)
-      "zoom" -> zoomAndMove(number("scale") ?: 1f, number("dx") ?: 0f, number("dy") ?: 0f)
+      "zoom" -> {
+        fun share(key: String, otherwise: Double) = (map[key] as? Number)?.toDouble() ?: otherwise
+        zoomAndMove(share("scale", 1.0), share("dx", 0.0), share("dy", 0.0))
+      }
     }
   }
 }

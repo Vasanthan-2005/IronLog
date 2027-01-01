@@ -20,6 +20,7 @@ class _Shown extends AppUpdater {
   final int received;
   final called = <String>[];
   bool banner = true;
+  bool told = false;
 
   @override
   InstalledApp? get installed => (packageName: packageName, versionName: '1.0.0', versionCode: 1);
@@ -34,7 +35,15 @@ class _Shown extends AppUpdater {
   @override
   double get progress => received / release!.apkSize;
   @override
-  bool get showsBanner => banner && release != null;
+  bool get showsBanner => banner && release != null && busyReason?.call() == null;
+  @override
+  bool get wantsToAnnounce => showsBanner && !told;
+  @override
+  Future<void> announced() async {
+    called.add('announced');
+    told = true;
+  }
+
   @override
   Future<void> check() async => called.add('check');
   @override
@@ -123,6 +132,70 @@ void main() {
     expect(updater.called, ['update', 'later']);
     expect(find.text('New Update Available'), findsNothing);
     expect(find.byType(InkWell), findsNothing, reason: 'the banner is gone');
+  });
+
+  group('telling by itself', () {
+    Widget page(AppUpdater updater, {bool enabled = true}) =>
+        UpdateAnnouncer(updater, enabled: enabled, child: const Text('Page'));
+
+    testWidgets('the dialog opens once for a new version', (tester) async {
+      final updater = _Shown(release: _release);
+      await show(tester, page(updater));
+      await tester.pumpAndSettle();
+      expect(find.text('New Update Available'), findsOneWidget);
+      expect(find.textContaining('Fixed a crash'), findsOneWidget);
+      expect(updater.called, ['announced']);
+      await tester.tapAt(const Offset(5, 5)); // beside the dialog
+      await tester.pumpAndSettle();
+      updater.become(UpdatePhase.checking);
+      updater.become(UpdatePhase.idle);
+      await tester.pumpAndSettle();
+      expect(find.text('New Update Available'), findsNothing);
+      expect(updater.called, ['announced']);
+    });
+
+    testWidgets('a version found later opens it then', (tester) async {
+      final updater = _Shown(release: _release)..banner = false;
+      await show(tester, page(updater));
+      await tester.pumpAndSettle();
+      expect(find.text('New Update Available'), findsNothing);
+      updater
+        ..banner = true
+        ..become(UpdatePhase.idle);
+      await tester.pumpAndSettle();
+      expect(find.text('New Update Available'), findsOneWidget);
+    });
+
+    testWidgets('it waits for a page or dialog on top, and until it is allowed', (tester) async {
+      final updater = _Shown(release: _release)..banner = false;
+      await show(tester, page(updater, enabled: false));
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('On top'))));
+      await tester.pumpAndSettle();
+      updater
+        ..banner = true
+        ..become(UpdatePhase.idle);
+      await tester.pumpAndSettle();
+      expect(find.text('New Update Available'), findsNothing);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('New Update Available'), findsNothing, reason: 'not allowed yet');
+      await show(tester, page(updater));
+      await tester.pumpAndSettle();
+      expect(find.text('New Update Available'), findsOneWidget);
+    });
+
+    testWidgets('never while the user is busy', (tester) async {
+      String? busy = 'Finish your workout first.';
+      final updater = _Shown(release: _release, busyReason: () => busy);
+      await show(tester, page(updater));
+      await tester.pumpAndSettle();
+      expect(find.text('New Update Available'), findsNothing);
+      busy = null;
+      updater.become(UpdatePhase.idle);
+      await tester.pumpAndSettle();
+      expect(find.text('New Update Available'), findsOneWidget);
+    });
   });
 
   testWidgets('no banner without an update', (tester) async {

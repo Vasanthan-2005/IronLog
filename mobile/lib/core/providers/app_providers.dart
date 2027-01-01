@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ironlog/core/providers/today_provider.dart';
 import 'package:ironlog/core/services/idle_workout_watcher.dart';
 import 'package:ironlog/core/services/workout_feedback_service.dart';
 import 'package:ironlog/core/utils/training_text.dart';
@@ -26,6 +27,7 @@ import 'package:ironlog/domain/entities/sync_models.dart';
 import 'package:ironlog/domain/entities/user_models.dart';
 import 'package:ironlog/domain/entities/workout_models.dart';
 import 'package:ironlog/domain/repositories/repositories.dart';
+import 'package:ironlog/domain/services/achievements.dart';
 import 'package:ironlog/domain/services/training_statistics.dart';
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
@@ -211,6 +213,18 @@ final personalRecordsProvider = FutureProvider<List<RecentPersonalRecord>>((ref)
   final analytics = ref.watch(analyticsServiceProvider);
   await ref.watch(trainingRevisionProvider.future);
   return analytics.loadPersonalRecords();
+});
+
+/// What was reached so far, from every finished workout and record.
+final achievementsProvider = FutureProvider<Achievements>((ref) async {
+  final today = ref.watch(todayProvider);
+  final unit = ref.watch(trainingUnitsProvider).weight;
+  final (weekStartDay, sessions, records) = await (
+    _weekStartDay(ref),
+    ref.watch(trainingSessionsProvider.future),
+    ref.watch(personalRecordsProvider.future),
+  ).wait;
+  return Achievements.of(sessions: sessions, records: records, today: today, weekStartDay: weekStartDay, unit: unit);
 });
 
 /// The first day of the week, once it is known.

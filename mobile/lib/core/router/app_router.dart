@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ironlog/features/achievements/achievements_screen.dart';
 import 'package:ironlog/features/activities/activity_detail_screen.dart';
 import 'package:ironlog/features/activities/activity_form_screen.dart';
 import 'package:ironlog/features/activities/activity_picker_screen.dart';
@@ -163,6 +164,11 @@ GoRouter createIronLogRouter({
         path: '/history/:id/share',
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, state) => ShareWorkoutScreen(workoutId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/achievements',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const AchievementsScreen(),
       ),
       GoRoute(
         path: '/measurements',

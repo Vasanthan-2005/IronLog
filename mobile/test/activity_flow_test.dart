@@ -197,7 +197,9 @@ void main() {
       final run = (await saved(tester)).single;
       expect((run.type, run.distanceMeters, run.durationSeconds), (ActivityType.running, 5000, 1800));
       expect((run.day, run.hasStartTime), (_day(1), false));
-      final day = DateFormat.MMMd().format(_day(1));
+      // On January 1 yesterday was last year, and the year is written too.
+      final sameYear = _day(1).year == _day(0).year;
+      final day = (sameYear ? DateFormat.MMMd() : DateFormat.yMMMd()).format(_day(1));
       expect(_containing('Cardio · $day'), findsOneWidget);
       expect(find.widgetWithText(InkWell, 'Running'), findsWidgets, reason: 'one tap to log it again');
 

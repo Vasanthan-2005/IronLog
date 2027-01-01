@@ -82,6 +82,73 @@ class UpdateBanner extends StatelessWidget {
   );
 }
 
+/// Opens the update dialog by itself, once for every new version. Put it around something on the
+/// page the user sees most; it waits while another page or dialog is on top of that page.
+class UpdateAnnouncer extends StatefulWidget {
+  const UpdateAnnouncer(this.updater, {super.key, this.enabled = true, required this.child});
+
+  final AppUpdater updater;
+
+  /// Off while the app does not know yet whether it may be interrupted.
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<UpdateAnnouncer> createState() => _UpdateAnnouncerState();
+}
+
+class _UpdateAnnouncerState extends State<UpdateAnnouncer> {
+  bool _isOnTop = false;
+  bool _isWaiting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.updater.addListener(_look);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isOnTop = ModalRoute.isCurrentOf(context) ?? true;
+    _look();
+  }
+
+  @override
+  void didUpdateWidget(UpdateAnnouncer old) {
+    super.didUpdateWidget(old);
+    if (old.updater != widget.updater) {
+      old.updater.removeListener(_look);
+      widget.updater.addListener(_look);
+    }
+    _look();
+  }
+
+  @override
+  void dispose() {
+    widget.updater.removeListener(_look);
+    super.dispose();
+  }
+
+  bool get _isTime => widget.enabled && _isOnTop && widget.updater.wantsToAnnounce;
+
+  void _look() {
+    if (_isWaiting || !_isTime) return;
+    _isWaiting = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _isWaiting = false;
+        if (!mounted || !_isTime) return;
+        unawaited(widget.updater.announced());
+        unawaited(showUpdateDialog(context, widget.updater));
+      })
+      ..ensureVisualUpdate();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 Future<void> showUpdateDialog(BuildContext context, AppUpdater updater) =>
     showDialog<void>(context: context, builder: (_) => _UpdateDialog(updater));
 
