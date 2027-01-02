@@ -104,3 +104,9 @@ npm run build
 ### Windows Cross-Drive Note
 
 When the project directory (`D:\ironlog\mobile`) and Pub cache (`C:\Users\<user>\AppData\Local\Pub\Cache`) reside on different drives, `mobile/android/gradle.properties` sets `kotlin.incremental=false` to avoid Kotlin incremental cache path-root exceptions.
+
+## Related projects
+
+- [MYVERSE](https://github.com/Vasanthan-2005/my_verse): the dashboard for all three apps, and the home of the shared sign-in
+- [Expense Tracker](https://github.com/Vasanthan-2005/Expense-Tracker): offline expense tracker
+- [Task Manager](https://github.com/Vasanthan-2005/taskmanager): tasks, reminders and progress
